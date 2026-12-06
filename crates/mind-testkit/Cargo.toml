@@ -1,0 +1,7 @@
+[package]
+name = "mind-testkit"
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true

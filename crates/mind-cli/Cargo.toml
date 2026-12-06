@@ -1,0 +1,16 @@
+[package]
+name = "mind-cli"
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "mind"
+path = "src/main.rs"
+
+[dependencies]
+mind-core.workspace = true
+rmcp.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "io-std"] }
+
+[lints]
+workspace = true

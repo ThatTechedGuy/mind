@@ -1,0 +1,53 @@
+[package]
+name = "mind-core"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+age.workspace = true
+comrak.workspace = true
+diffy.workspace = true
+frizbee.workspace = true
+object_store.workspace = true
+rusqlite.workspace = true
+tokio.workspace = true
+yaml-edit.workspace = true
+
+tree-sitter.workspace = true
+tree-sitter-highlight.workspace = true
+tree-sitter-bash.workspace = true
+tree-sitter-c.workspace = true
+tree-sitter-c-sharp.workspace = true
+tree-sitter-containerfile.workspace = true
+tree-sitter-cpp.workspace = true
+tree-sitter-css.workspace = true
+tree-sitter-diff.workspace = true
+tree-sitter-go.workspace = true
+tree-sitter-html.workspace = true
+tree-sitter-java.workspace = true
+tree-sitter-javascript.workspace = true
+tree-sitter-json.workspace = true
+tree-sitter-kotlin-sg.workspace = true
+tree-sitter-md.workspace = true
+tree-sitter-php.workspace = true
+tree-sitter-python.workspace = true
+tree-sitter-ruby.workspace = true
+tree-sitter-rust.workspace = true
+tree-sitter-sequel.workspace = true
+tree-sitter-swift.workspace = true
+tree-sitter-toml-ng.workspace = true
+tree-sitter-typescript.workspace = true
+tree-sitter-xml.workspace = true
+tree-sitter-yaml.workspace = true
+
+# On the iPhone, only Mind writes to the vault, thus the file watch is for the Mac only.
+[target.'cfg(target_os = "macos")'.dependencies]
+notify.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+mind-testkit.workspace = true
+nucleo-matcher.workspace = true
+
+[lints]
+workspace = true

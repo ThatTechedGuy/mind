@@ -1,0 +1,56 @@
+# Mind
+
+Mind is one app that replaces Notion and Obsidian for one person, on the Mac and the iPhone. Its editor and databases behave as Notion's do. It stores pages as Markdown files that the user owns, and coding agents read and write the vault through MCP.
+
+## Stack
+
+- All logic is in the Rust crate `mind-core`. Each app has only its editor view, its input handling, and its layout.
+- Mac: gpui-kit 0.12 with the `gpui-fast` feature. Do not add `gpui` from crates.io or from Zed.
+- iPhone: Swift, iOS 27 minimum. UIKit for the editor, SwiftUI for the other screens. The bridge is BoltFFI.
+- The vault folder is the only source of truth. Each write to it uses the one write path.
+- Notion behaviour wins. Markdown is the storage only.
+- Do no file, parse, index, highlight, or sync work on the UI thread.
+- No server, no telemetry, and no network call unless sync is on.
+- Use the libraries that the tech plan names. Do not add a library and do not replace one without approval.
+- Code follows the official Rust rules in `docs/04-tech-plan.md` section 8. Read the documentation of a library before you use it.
+
+## Commands
+
+Run each command from the repository root. `rust-toolchain.toml` selects the compiler.
+
+```
+cargo build --workspace     # build all crates
+cargo run -p mind-mac       # open the Mac app
+cargo run -p mind-cli       # run the `mind` CLI
+```
+
+A change is complete only when these three check commands pass:
+
+```
+cargo fmt --check
+CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets
+cargo test --workspace
+```
+
+## Screenshots
+
+- A screenshot can be the evidence for a UI result. Take it with `scripts/window-shot.sh <out.png>` while the Mac app is open. It captures only the Mind window.
+- Do not capture the full screen or a window of a different app. The screen can show private data.
+- Open the app with test data, not with the real notes of the user.
+- Look at each picture before you keep it. If it shows something that is not Mind or test data, delete it.
+
+## Documents
+
+Read a document only when the task needs it. Do not copy its content into this file.
+
+| Document | Holds | Read it when |
+|---|---|---|
+| `docs/01-prd.md` | Features with their IDs, constraints, success criteria. | You need the scope of a feature. |
+| `docs/02-site-contract.md` | Screen structure, UI text, and behaviour. | You build or change a screen or an interaction. |
+| `docs/03-design-standard.md` | Colours, type, spacing, depth, motion. | You make a visual decision. |
+| `docs/04-tech-plan.md` | Stack, file format, write path, sync, speed rules, risks, code rules. | You write code or select a library. |
+| `docs/05-build-plan.md` | Tasks, their phases and dependencies, and the rules for threads. | You start or complete a task. |
+
+Write each document in Simplified Technical English (ASD-STE100): short sentences, active voice, tables before prose.
+
+On the Mac, after you change a file in `docs/` or this file, run `~/Dev/plans/mind/sync.sh`. It copies the documents to the `plans` repository.
