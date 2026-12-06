@@ -5,6 +5,7 @@
 pub mod contract;
 pub mod find;
 pub mod git;
+pub mod markdown;
 pub mod props;
 pub mod vault;
 #[cfg(not(target_os = "ios"))]

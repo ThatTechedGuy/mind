@@ -4,6 +4,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+comrak.workspace = true
 frizbee.workspace = true
 yaml-edit.workspace = true
 
@@ -14,6 +15,7 @@ notify.workspace = true
 [dev-dependencies]
 criterion.workspace = true
 mind-testkit.workspace = true
+proptest.workspace = true
 rusqlite.workspace = true
 
 [[bench]]

@@ -11,6 +11,8 @@ gpui-kit = { version = "0.12.0", features = ["gpui-fast"] }
 frizbee = "0.13.0"
 notify = "9.0.0"
 yaml-edit = { version = "0.3.6", default-features = false }
+comrak = { version = "1.3.0", default-features = false }
+proptest = "1.12.0"
 criterion = "0.8.2"
 mind-testkit = { path = "crates/mind-testkit" }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
