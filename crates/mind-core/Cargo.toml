@@ -3,5 +3,16 @@ name = "mind-core"
 edition.workspace = true
 rust-version.workspace = true
 
+[dependencies]
+frizbee.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+mind-testkit.workspace = true
+
+[[bench]]
+name = "find"
+harness = false
+
 [lints]
 workspace = true
