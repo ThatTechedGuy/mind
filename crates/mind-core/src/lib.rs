@@ -5,5 +5,6 @@
 pub mod contract;
 pub mod find;
 pub mod git;
+pub mod vault;
 #[cfg(not(target_os = "ios"))]
 pub mod watch;
