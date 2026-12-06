@@ -1,5 +1,7 @@
 //! The Mac app of Mind: the editor view, the input handlers, and the layout.
 
+pub mod theme;
+
 use std::process;
 
 use gpui_kit::{AppContext as _, Context, Empty, IntoElement, Render, Window, WindowOptions};
