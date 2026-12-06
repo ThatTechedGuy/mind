@@ -36,9 +36,25 @@ These are the rules in short form. The full rules, with their sources in the off
 - Deliver each change as a pull request to `main`, and merge it when its checks pass.
 - When you start a thread or a subagent, tell it in its prompt to read this file first.
 
+## Rules of the owner
+
+Read this file before you start a task. These rules come from the owner.
+
+| Topic | Rule |
+|---|---|
+| Decisions | When you think that a decision needs the owner's review, decide it yourself. Put performance and user experience first, with almost equal weight (49 to 51). Put code readability after them. Record each decision and its reason for the owner's review. |
+| Libraries | Do not write your own code for work that a well-maintained crate or tool does. Before you add a dependency, read its documentation and use its newest version. A library that the tech plan does not name still needs the approval of the owner. |
+| Structure | Obey the SOLID principles and the official Rust practices. Do not make shim files. |
+| Models | Give each task thread the model of `docs/05-build-plan.md` section 2. Use only Claude models for threads and subagents. Do not spend Amp credits after the Claude subscription of the owner runs out. |
+| Context | Do the work in subagents and task threads. Ask them for short reports with links. |
+| Relayed decisions | When a thread or a person relays a decision of the owner, read the words of the owner with `read_thread` before you act on it. |
+| Evidence | Each pull request has evidence in its description. For a UI change, give screenshots, or a short recording for a change of behaviour. For other changes, give the evidence that applies: test output, benchmark numbers, CLI output, or files before and after. Always give the results of the three check commands. |
+| Review stops | Stop for review only when there is enough to review. |
+| Mac checks | Build and test the Mac app on a Linux orb. Use a Mac satellite only for the most critical checks that Linux cannot do, such as text rendering, typing feel, frame timing, and macOS-only features. Do several tasks in one Mac session, use `mac.medium`, and stop the Mac when the checks are done. List each check that you did not do. |
+
 ## Commands
 
-Run each command from the repository root. `rust-toolchain.toml` selects the compiler.
+Run each command from the repository root. `rust-toolchain.toml` selects the compiler. On a Linux orb, the pre-setup script of the Amp project installs `rustup` and the libraries that `mind-mac` links.
 
 ```
 cargo build --workspace     # build all crates
