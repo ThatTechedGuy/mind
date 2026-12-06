@@ -1,23 +1,5 @@
 //! The Mac app of Mind: the editor view, the input handlers, and the layout.
 
-mod agent;
-mod blocks;
-mod db;
-mod drag;
-mod editor;
-mod find;
-mod find_in_page;
-mod handle;
-mod help;
-mod links;
-mod marks;
-mod shell;
-mod slash;
-mod sync;
-mod theme;
-mod toolbar;
-mod window;
-
 use std::process;
 
 use gpui_kit::{AppContext as _, Context, Empty, IntoElement, Render, Window, WindowOptions};
