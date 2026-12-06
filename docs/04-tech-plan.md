@@ -214,6 +214,12 @@ cargo test --workspace
 | Release profile | Set `lto = "thin"` and `codegen-units = 1`. Measure before you change other settings. Put profiles only in the root `Cargo.toml`. | Cargo Book: Profiles |
 | Crate layout | Put the logic in `src/lib.rs`. `src/main.rs` only starts the program and reports an error. | Rust Book 12.3 |
 | Module files | Use `foo.rs` and `foo/bar.rs`. Do not use `foo/mod.rs` or `#[path]`. | Rust Book 7.5, Style Guide |
+| Files | Make a file only when it has code. Do not make a file with only a comment, an empty function, or a list of re-exports. | Project rule |
+| One purpose | A module has one purpose, and its first doc line names it. A function does one thing. When a file has two purposes, divide it. | Rust Book 7, 12.3 |
+| Closed and open sets | Use an enum when the crate knows each case, and `match` on it. Use a trait when other code adds cases. | Rust Book 6, 18.2 |
+| Small traits | A trait has a small number of methods that belong together. A function asks for the smallest trait or type that it uses. The doc comment of a trait gives the behaviour that each implementation must keep. | API Guidelines: Flexibility |
+| Outside world | Core logic gets the file system, the clock, the network, and the database as an argument: a small trait or a plain value. Thus a test can give a different one. | Rust Book 12.3, API Guidelines: Flexibility |
+| Readability | Write the code for the person who reads it. Use full words in names. Return early with `?`, and keep the nesting shallow. Use a plain function before a macro or a generic parameter. Do not make code shorter or faster at the cost of readability unless a measured value makes it necessary. | Project rule, Style Guide |
 | Unit tests | Put them in the file of the code, in `#[cfg(test)] mod tests`. | Rust Book 11.3 |
 | Integration tests | Put them in `tests/` of the crate. Put shared helpers in `tests/common/mod.rs`. | Rust Book 11.3 |
 | Speed tests | Put them in `benches/` of the crate. Use Criterion with `harness = false`, because `#[bench]` is not in stable Rust. | Cargo Book: `cargo bench` |

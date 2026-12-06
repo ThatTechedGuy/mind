@@ -19,11 +19,12 @@ This plan tells how to build Mind with Amp. It divides the work of `04-tech-plan
 |---|---|
 | 1 | A task changes only the files in its **Files** column. |
 | 2 | Phase 0 makes the contract: the types and the function signatures of each module. Thus a thread can build its module before the other modules are complete. Do not change the contract in a task. If the contract is wrong, stop and report. |
-| 3 | Only the merge thread changes the shared files: `lib.rs`, `main.rs`, each module declaration file, the contract, and `AGENTS.md`. A task changes `Cargo.toml` and `Cargo.lock` only to add a dependency (rule 7). |
+| 3 | Only the merge thread changes the contract and `AGENTS.md`. In the other shared files (`Cargo.toml`, `Cargo.lock`, `lib.rs`, `main.rs`, and each module declaration file), a task adds only the lines for its own modules and dependencies (rules 7 and 8). |
 | 4 | A task is complete when its acceptance criteria pass and the three check commands of tech plan section 8 pass. A UI task must also agree with the site contract and the design standard. A UI task or a ⚠ task must also have its evidence file (section 3). |
 | 5 | Put up one pull request for each complete task and merge it to `main` immediately. |
 | 6 | Before the merge of a ⚠ task, a second thread reads the diff and looks for data loss. It writes its findings in the evidence file. |
 | 7 | A task adds a dependency only when its code uses it. Use the line of tech plan section 1, "Dependency lines". Put it in `[workspace.dependencies]` and in the `Cargo.toml` of the crate that uses it. If two branches change `Cargo.lock`, the merge thread keeps the two sets of lines and runs `cargo check --workspace`. |
+| 8 | A task makes a file only when the file has code. Do not make a placeholder file, an empty module, or a stub function. The task adds the `mod` line of each file that it makes. A task makes a crate when it makes the first file of that crate. |
 
 When tasks are complete, start one merge thread. It merges each branch to `main`, runs all tests, and corrects conflicts. For each task, it adds one row to `docs/evidence/README.md`: the ID, PASS or FAIL, each measured value with its limit, and the date. Use a new thread for each group of merges.
 
@@ -72,7 +73,7 @@ For screenshots, use `screencapture` on the Mac and `xcrun simctl io booted scre
 
 Paths: `core/`, `mac/`, `cli/`, and `testkit/` are the `src/` folders of `crates/mind-core/`, `crates/mind-mac/`, `crates/mind-cli/`, and `crates/mind-testkit/`. `ffi/` is `crates/mind-ffi/`.
 
-- The declaration file of a folder `foo/` is `foo.rs`, not `foo/mod.rs`. Task 0.1 writes each declaration file.
+- The declaration file of a folder `foo/` is `foo.rs`, not `foo/mod.rs`. The task that makes the first file of a folder also makes its declaration file.
 - The files of a task include its files in `tests/` and `benches/` of its crate. Give each file the name of its module: `tests/markdown.rs`, `benches/ops.rs`.
 
 ### Phase 0 — Foundation
@@ -81,7 +82,7 @@ Do 0.1 first. Then do 0.2 and 0.3 at the same time.
 
 | ID | Description | Files | Depends on | Acceptance criteria | Model |
 |---|---|---|---|---|---|
-| 0.1 | **Workspace.** Run `git init`. Make a virtual Cargo workspace with the five crates and the settings of tech plan section 8. Add only the dependencies that the code uses. Make one empty file for each module below. Make an empty Mac window. Write the build and test commands in `AGENTS.md`. | All files | — | The three check commands of tech plan section 8 pass. The window opens. | Fable |
+| 0.1 | **Workspace.** Run `git init`. Make a virtual Cargo workspace with the settings of tech plan section 8. Add only the dependencies that the code uses. Make an empty Mac window. Write the build and test commands in `AGENTS.md`. | All files | — | The three check commands of tech plan section 8 pass. The window opens. | Fable |
 | 0.2 | **Contract.** Write the block types, the inline types, and the operation types. Write the function signatures of each core module. Write the tables of `state.db` and `index.db`. | `core/contract.rs` | 0.1 | It compiles. You approve it. | Fable |
 | 0.3 | **Test data.** Make a generator for a vault of 50,000 pages and for a page of 10,000 mixed blocks. Make one for a database of 10,000 rows and for the fuzzer files. | `testkit/` | 0.1 | The generator makes each data set. | Opus |
 
