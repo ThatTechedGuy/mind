@@ -24,7 +24,11 @@ fn writes_files_that_their_seed_makes_again() {
             .unwrap();
         let seed = u64::from_str_radix(seed, 16).unwrap();
         let text = fs::read_to_string(dir.path().join(file)).unwrap();
-        assert_eq!(text, fuzz::fuzz_file(Seed::new(seed)), "{name}");
+        assert_eq!(
+            text,
+            fuzz::random_fuzz_file_markdown(Seed::new(seed)),
+            "{name}"
+        );
     }
 }
 
@@ -36,7 +40,7 @@ fn same_seed_gives_same_files() {
     fuzz::write_fuzz_files(first.path(), FileCount::new(50), Seed::new(8)).unwrap();
     fuzz::write_fuzz_files(second.path(), FileCount::new(50), Seed::new(8)).unwrap();
     fuzz::write_fuzz_files(third.path(), FileCount::new(50), Seed::new(9)).unwrap();
-    let first = common::snapshot(first.path());
-    assert_eq!(first, common::snapshot(second.path()));
-    assert_ne!(first, common::snapshot(third.path()));
+    let first = common::read_all_files_sorted(first.path());
+    assert_eq!(first, common::read_all_files_sorted(second.path()));
+    assert_ne!(first, common::read_all_files_sorted(third.path()));
 }
