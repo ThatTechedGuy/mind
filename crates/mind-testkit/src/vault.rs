@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::assets;
-use crate::blocks::{self, LinkTargets};
+use crate::block_sequence::{self, LinkTargets};
 use crate::database;
 use crate::random::{RandomSource, Seed};
 use crate::words::{self, UniqueTitles};
@@ -173,19 +173,19 @@ fn write_page_files(
 /// Six pages in 10 start with YAML properties. Each page has 3–30 blocks.
 fn random_page_markdown(random: &mut RandomSource, targets: LinkTargets<'_>) -> String {
     let properties = if random.succeeds_in_percent(60) {
-        random_page_properties_yaml(random) + "\n"
+        random_vault_page_properties_yaml(random) + "\n"
     } else {
         String::new()
     };
     let count = random.number_in(3..=30);
-    let body = blocks::random_blocks_markdown(random, count, targets);
+    let body = block_sequence::random_blocks_markdown(random, count, targets);
     format!("{properties}{body}\n")
 }
 
-/// Returns the YAML properties between two `---` lines.
+/// Returns the YAML properties of one vault page between two `---` lines.
 ///
-/// Some pages have tags, aliases, or a YAML comment. The app must keep the comment.
-fn random_page_properties_yaml(random: &mut RandomSource) -> String {
+/// Each page has a `created` date. Some pages have tags, aliases, or a YAML comment. The app must keep the comment.
+fn random_vault_page_properties_yaml(random: &mut RandomSource) -> String {
     let mut lines = vec![
         String::from("---"),
         format!("created: {}", words::random_date(random)),
