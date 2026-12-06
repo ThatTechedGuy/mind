@@ -4,7 +4,8 @@
 //! its tests. The same [`Seed`] gives the same bytes. Thus speed tests can compare runs.
 
 mod assets;
-mod blocks;
+mod block_markdown;
+mod block_sequence;
 pub mod database;
 pub mod fuzz;
 mod inline;

@@ -4,7 +4,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::blocks::{self, LinkTargets};
+use crate::block_sequence::{self, LinkTargets};
 use crate::random::{RandomSource, Seed};
 use crate::words::{self, UniqueTitles};
 
@@ -187,7 +187,7 @@ fn random_row_markdown(
     let mut markdown = format!("---\n{properties}---\n");
     if random.succeeds_in_percent(40) {
         let count = random.number_in(1..=6);
-        let blocks = blocks::random_blocks_markdown(random, count, targets);
+        let blocks = block_sequence::random_blocks_markdown(random, count, targets);
         markdown.push_str(&format!("\n{blocks}\n"));
     }
     markdown

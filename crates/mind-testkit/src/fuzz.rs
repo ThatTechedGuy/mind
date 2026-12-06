@@ -4,7 +4,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::blocks::{self, LinkTargets};
+use crate::block_sequence::{self, LinkTargets};
 use crate::random::{RandomSource, Seed};
 use crate::words;
 
@@ -218,7 +218,9 @@ fn random_file_sections(random: &mut RandomSource) -> Vec<String> {
             sections.push(String::from(*random.pick_one(MARKDOWN_FORMS)));
         } else {
             let count = random.number_in(1..=4);
-            sections.push(blocks::random_blocks_markdown(random, count, targets));
+            sections.push(block_sequence::random_blocks_markdown(
+                random, count, targets,
+            ));
         }
     }
     sections

@@ -1,5 +1,6 @@
-//! Random blocks of each type of PRD E1, in the Markdown forms of tech plan section 2.
+//! The random selection of block kinds and the assembly of their Markdown into one sequence.
 
+use crate::block_markdown;
 use crate::inline;
 use crate::random::RandomSource;
 use crate::words;
@@ -48,22 +49,6 @@ const BLOCK_KIND_WEIGHTS: &[(BlockKind, usize)] = &[
 const MAX_TOGGLE_NESTING: usize = 2;
 /// The deepest list item has two parent items.
 const MAX_LIST_DEPTH: usize = 2;
-/// The empty name makes a code block with no language.
-const CODE_LANGUAGES: &[&str] = &[
-    "rust",
-    "python",
-    "typescript",
-    "swift",
-    "sql",
-    "bash",
-    "json",
-    "yaml",
-    "go",
-    "",
-];
-const CALLOUT_TYPES: &[&str] = &["note", "tip", "info", "warning", "important", "danger"];
-const TABLE_COLUMN_ALIGNMENTS: &[&str] = &["---", ":---", ":---:", "---:"];
-
 /// The page titles and the image files that blocks can refer to.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct LinkTargets<'a> {
@@ -81,6 +66,16 @@ impl<'a> LinkTargets<'a> {
             page_titles,
             image_files,
         }
+    }
+
+    /// Returns the titles for the `[[...]]` links.
+    pub(crate) fn page_titles(&self) -> &'a [String] {
+        self.page_titles
+    }
+
+    /// Returns the file names in `_assets/` for the images.
+    pub(crate) fn image_files(&self) -> &'a [String] {
+        self.image_files
     }
 }
 
@@ -132,18 +127,18 @@ impl<'r, 't> GeneratedBlocks<'r, 't> {
         let random = &mut *self.random;
         let targets = self.targets;
         let text = match kind {
-            BlockKind::Text => random_paragraph(random, targets),
-            BlockKind::Heading => random_heading(random),
-            BlockKind::Quote => random_quote(random, targets),
-            BlockKind::Callout => random_callout(random, targets),
+            BlockKind::Text => block_markdown::random_paragraph(random, targets),
+            BlockKind::Heading => block_markdown::random_heading(random),
+            BlockKind::Quote => block_markdown::random_quote(random, targets),
+            BlockKind::Callout => block_markdown::random_callout(random, targets),
             BlockKind::Divider => String::from("---"),
-            BlockKind::Code => random_code_block(random),
-            BlockKind::Image => random_image(random, targets),
-            BlockKind::Table => random_table(random),
+            BlockKind::Code => block_markdown::random_code_block(random),
+            BlockKind::Image => block_markdown::random_image(random, targets),
+            BlockKind::Table => block_markdown::random_table(random),
             BlockKind::Raw if blocks_left >= 2 && random.succeeds_in_percent(25) => {
                 return self.add_random_footnote();
             }
-            BlockKind::Raw => random_raw_block(random),
+            BlockKind::Raw => block_markdown::random_raw_block(random),
             BlockKind::BulletItem | BlockKind::NumberedItem | BlockKind::ToDoItem => {
                 return self.add_random_list(kind, blocks_left);
             }
@@ -189,7 +184,7 @@ impl<'r, 't> GeneratedBlocks<'r, 't> {
             }
             numbers[depth] += 1;
             numbers[depth + 1..].fill(0);
-            lines.push(random_list_item(
+            lines.push(block_markdown::random_list_item(
                 self.random,
                 self.targets,
                 kind,
@@ -202,14 +197,18 @@ impl<'r, 't> GeneratedBlocks<'r, 't> {
 
     /// Adds a toggle or a toggle heading with 1–4 child blocks in its callout body.
     fn add_random_toggle(&mut self, kind: BlockKind, blocks_left: usize) {
-        let first_line = random_toggle_first_line(self.random, kind);
+        let first_line = block_markdown::random_toggle_first_line(self.random, kind);
         let child_count = self.random.number_in(1..=(blocks_left - 1).min(4));
 
         let mut children = GeneratedBlocks::new(self.random, self.targets, self.toggle_nesting + 1);
         children.add_random_blocks_until(child_count);
         let mut lines = vec![first_line];
         let children_markdown = children.block_texts.join("\n\n");
-        lines.extend(children_markdown.lines().map(add_quote_marker));
+        lines.extend(
+            children_markdown
+                .lines()
+                .map(block_markdown::add_quote_marker),
+        );
         let mut kinds = vec![kind];
         kinds.append(&mut children.block_kinds);
         self.push_block(lines.join("\n"), &kinds);
@@ -220,170 +219,10 @@ impl<'r, 't> GeneratedBlocks<'r, 't> {
     /// The footnote is a raw block, because Mind has no footnote block.
     fn add_random_footnote(&mut self) {
         let label = words::random_block_id(self.random);
-        let line = inline::random_marked_line(self.random, self.targets.page_titles);
+        let line = inline::random_marked_line(self.random, self.targets.page_titles());
         let note = words::random_words(self.random, 2..=10);
         self.push_block(format!("{line}[^{label}]"), &[BlockKind::Text]);
         self.push_block(format!("[^{label}]: {note}"), &[BlockKind::Raw]);
-    }
-}
-
-/// Returns ` ^id` for one block in 10, and an empty text for the other blocks.
-fn random_block_id_suffix(random: &mut RandomSource) -> String {
-    if random.succeeds_in_percent(10) {
-        format!(" ^{}", words::random_block_id(random))
-    } else {
-        String::new()
-    }
-}
-
-fn random_paragraph(random: &mut RandomSource, targets: LinkTargets<'_>) -> String {
-    let line = inline::random_marked_line(random, targets.page_titles);
-    let suffix = random_block_id_suffix(random);
-    format!("{line}{suffix}")
-}
-
-/// Returns a heading of level 1–4.
-fn random_heading(random: &mut RandomSource) -> String {
-    let level = random.number_in(1..=4);
-    let title = words::random_title(random);
-    let suffix = random_block_id_suffix(random);
-    format!("{} {title}{suffix}", "#".repeat(level))
-}
-
-fn random_quote(random: &mut RandomSource, targets: LinkTargets<'_>) -> String {
-    format!(
-        "> {}",
-        inline::random_marked_line(random, targets.page_titles)
-    )
-}
-
-fn random_callout(random: &mut RandomSource, targets: LinkTargets<'_>) -> String {
-    let callout_type = random.pick_one(CALLOUT_TYPES);
-    let title = words::random_title(random);
-    let body = inline::random_marked_line(random, targets.page_titles);
-    format!("> [!{callout_type}] {title}\n> {body}")
-}
-
-/// Returns an image with its caption in the alt text.
-///
-/// One image in 5 has no caption.
-fn random_image(random: &mut RandomSource, targets: LinkTargets<'_>) -> String {
-    let caption = if random.succeeds_in_percent(20) {
-        String::new()
-    } else {
-        words::random_words(random, 1..=6)
-    };
-    let file = random.pick_one(targets.image_files);
-    format!("![{caption}](_assets/{file})")
-}
-
-/// Returns a fenced code block of 1–8 lines.
-fn random_code_block(random: &mut RandomSource) -> String {
-    let language = *random.pick_one(CODE_LANGUAGES);
-    let count = random.number_in(1..=8);
-    let lines: Vec<String> = (0..count)
-        .map(|_| random_code_line(random, language))
-        .collect();
-    format!("```{language}\n{}\n```", lines.join("\n"))
-}
-
-/// Returns one line of code in the syntax of `language`.
-fn random_code_line(random: &mut RandomSource, language: &str) -> String {
-    let name = words::random_block_id(random);
-    let value = random.number_in(0..=999);
-    match language {
-        "rust" => format!("let {name} = {value}; // {}", words::random_word(random)),
-        "python" => format!("{name} = {value}  # {}", words::random_word(random)),
-        "typescript" => format!("const {name}: number = {value};"),
-        "swift" => format!("let {name} = {value}"),
-        "sql" => format!("SELECT {name} FROM pages WHERE id = {value};"),
-        "bash" => format!("echo \"{name}\" > /tmp/{value}.txt"),
-        "json" => format!("{{\"{name}\": {value}}}"),
-        "yaml" => format!("{name}: {value}"),
-        "go" => format!("{name} := {value}"),
-        _ => words::random_words(random, 4..=4),
-    }
-}
-
-/// Returns a table of 2–4 columns and 1–6 rows, with a mix of column alignments.
-fn random_table(random: &mut RandomSource) -> String {
-    let columns = random.number_in(2..=4);
-    let header: Vec<String> = (0..columns)
-        .map(|_| words::capitalize_first_letter(words::random_word(random)))
-        .collect();
-    let alignments: Vec<String> = (0..columns)
-        .map(|_| String::from(*random.pick_one(TABLE_COLUMN_ALIGNMENTS)))
-        .collect();
-    let mut rows = vec![format_table_row(&header), format_table_row(&alignments)];
-    for _ in 0..random.number_in(1..=6) {
-        let cells: Vec<String> = (0..columns)
-            .map(|_| words::random_words(random, 1..=3))
-            .collect();
-        rows.push(format_table_row(&cells));
-    }
-    rows.join("\n")
-}
-
-fn format_table_row(cells: &[String]) -> String {
-    format!("| {} |", cells.join(" | "))
-}
-
-/// Returns a Heading 5, a Heading 6, or an HTML block.
-fn random_raw_block(random: &mut RandomSource) -> String {
-    match random.number_in(0..=2) {
-        0 => format!("##### {}", words::random_title(random)),
-        1 => format!("###### {}", words::random_title(random)),
-        _ => {
-            let note = words::random_word(random);
-            let text = words::random_words(random, 2..=8);
-            format!("<div data-note=\"{note}\">\n{text}\n</div>")
-        }
-    }
-}
-
-/// Returns one list item with the indent for its `depth`.
-///
-/// The item starts with a bullet, with `number`, or with a to-do box.
-fn random_list_item(
-    random: &mut RandomSource,
-    targets: LinkTargets<'_>,
-    kind: BlockKind,
-    depth: usize,
-    number: usize,
-) -> String {
-    let (indent, marker) = match kind {
-        BlockKind::NumberedItem => ("   ", format!("{number}.")),
-        BlockKind::ToDoItem if random.succeeds_in_percent(40) => ("  ", String::from("- [x]")),
-        BlockKind::ToDoItem => ("  ", String::from("- [ ]")),
-        _ => ("  ", String::from("-")),
-    };
-    let text = random_paragraph(random, targets);
-    format!("{}{marker} {text}", indent.repeat(depth))
-}
-
-/// Returns the first line of a toggle or of a toggle heading.
-///
-/// `-` shows a closed toggle and `+` shows an open toggle.
-fn random_toggle_first_line(random: &mut RandomSource, kind: BlockKind) -> String {
-    let callout_type = match kind {
-        BlockKind::ToggleHeading => format!("toggle-h{}", random.number_in(1..=4)),
-        _ => String::from("toggle"),
-    };
-    let state = if random.succeeds_in_percent(70) {
-        '-'
-    } else {
-        '+'
-    };
-    let title = words::random_title(random);
-    format!("> [!{callout_type}]{state} {title}")
-}
-
-/// Puts one line in a callout body.
-fn add_quote_marker(line: &str) -> String {
-    if line.is_empty() {
-        String::from(">")
-    } else {
-        format!("> {line}")
     }
 }
 

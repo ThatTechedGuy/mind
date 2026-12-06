@@ -1,6 +1,6 @@
 //! The long page of mixed blocks, for the speed tests of the editor and of the operations.
 
-use crate::blocks::{self, LinkTargets};
+use crate::block_sequence::{self, LinkTargets};
 use crate::random::{RandomSource, Seed};
 use crate::words;
 
@@ -35,14 +35,16 @@ pub fn random_mixed_page_markdown(blocks: BlockCount, seed: Seed) -> String {
     let image_files: Vec<String> = (0..16)
         .map(|_| format!("{:016x}.png", random.next_u64()))
         .collect();
-    let properties = random_page_properties_yaml(&mut random);
+    let properties = random_long_page_properties_yaml(&mut random);
     let targets = LinkTargets::new(&page_titles, &image_files);
-    let body = blocks::random_blocks_markdown(&mut random, blocks.get(), targets);
+    let body = block_sequence::random_blocks_markdown(&mut random, blocks.get(), targets);
     format!("{properties}\n{body}\n")
 }
 
-/// Returns the YAML properties between two `---` lines.
-fn random_page_properties_yaml(random: &mut RandomSource) -> String {
+/// Returns the YAML properties of the long page between two `---` lines.
+///
+/// The properties are always one tag and a `created` date.
+fn random_long_page_properties_yaml(random: &mut RandomSource) -> String {
     let tag = words::random_word(random);
     let created = words::random_date(random);
     format!("---\ntags:\n  - {tag}\ncreated: {created}\n---\n")
