@@ -207,8 +207,9 @@ mod tests {
     use super::*;
     use crate::contract::timestamp::Timestamp;
     use crate::contract::vault_index::VaultIndexWriter;
-    use crate::index::test_page_readers::{LinePageParser, PlainPropertiesEditor, TemporaryFolder};
+    use crate::index::test_page_readers::{LinePageParser, TemporaryFolder};
     use crate::index::writer::IndexWriter;
+    use crate::props::LosslessPropertiesEditor;
 
     /// Writes the pages into a new index and opens a reader for it.
     fn make_index(folder: &TemporaryFolder, pages: &[(&str, &str)]) -> (IndexWriter, IndexReader) {
@@ -217,7 +218,7 @@ mod tests {
             &index_database_file,
             folder.path().join("vault"),
             Box::new(LinePageParser),
-            Box::new(PlainPropertiesEditor),
+            Box::new(LosslessPropertiesEditor),
         )
         .unwrap();
         for (page_path, page_text) in pages {

@@ -330,14 +330,15 @@ fn insert_page_rows(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::index::test_page_readers::{LinePageParser, PlainPropertiesEditor, TemporaryFolder};
+    use crate::index::test_page_readers::{LinePageParser, TemporaryFolder};
+    use crate::props::LosslessPropertiesEditor;
 
     fn open_writer(folder: &TemporaryFolder) -> IndexWriter {
         IndexWriter::open(
             &folder.path().join("index.db"),
             folder.path().join("vault"),
             Box::new(LinePageParser),
-            Box::new(PlainPropertiesEditor),
+            Box::new(LosslessPropertiesEditor),
         )
         .unwrap()
     }

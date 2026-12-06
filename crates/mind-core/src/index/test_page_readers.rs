@@ -1,5 +1,5 @@
-//! Simple readers of page text for the tests of the index, until the Markdown module and the
-//! page properties module are on `main`.
+//! Test helpers of the index: a simple reader of page text, until the Markdown module is on
+//! `main`, and a temporary folder.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,9 +8,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::contract::blocks::{Block, BlockContent, BlockKeySource};
 use crate::contract::inlines::{InlineMark, InlineMarkRange, InlineText, PageLinkTarget};
 use crate::contract::page_markdown::{PageTextParser, ParsedPage};
-use crate::contract::page_properties::{
-    InvalidPropertiesYaml, PageProperty, PropertiesYamlEditor, PropertyName, PropertyValue,
-};
 use crate::contract::page_sources::{BlockSourceRange, PageSource};
 use crate::contract::pages::Page;
 
@@ -98,131 +95,6 @@ fn read_links(line: &str) -> InlineText {
     InlineText::new(text, mark_ranges).expect("each mark is on the text of its label")
 }
 
-/// Reads `key: value` lines. `[a, b]` is a list, and `true`, `false`, and numbers have their
-/// own kinds. A line with no `:` makes the YAML not valid.
-pub(super) struct PlainPropertiesEditor;
-
-impl PlainPropertiesEditor {
-    fn read_lines(properties_yaml: &str) -> Result<Vec<(&str, &str)>, InvalidPropertiesYaml> {
-        properties_yaml
-            .lines()
-            .filter(|line| !line.trim().is_empty())
-            .map(|line| {
-                let (name, value) = line
-                    .split_once(':')
-                    .ok_or_else(|| InvalidPropertiesYaml::new("a line has no colon"))?;
-                Ok((name.trim(), value.trim()))
-            })
-            .collect()
-    }
-
-    fn write_lines(lines: &[(&str, String)]) -> String {
-        lines
-            .iter()
-            .map(|(name, value)| format!("{name}: {value}\n"))
-            .collect()
-    }
-}
-
-fn read_property_value(value: &str) -> PropertyValue {
-    if value.is_empty() {
-        return PropertyValue::Empty;
-    }
-    if let Some(list) = value
-        .strip_prefix('[')
-        .and_then(|list| list.strip_suffix(']'))
-    {
-        let texts = list.split(',').map(|text| text.trim().to_owned());
-        return PropertyValue::TextList(texts.filter(|text| !text.is_empty()).collect());
-    }
-    match value {
-        "true" => PropertyValue::Checkbox(true),
-        "false" => PropertyValue::Checkbox(false),
-        _ => value.parse().map_or_else(
-            |_| PropertyValue::Text(value.to_owned()),
-            PropertyValue::Number,
-        ),
-    }
-}
-
-fn write_property_value(value: &PropertyValue) -> String {
-    match value {
-        PropertyValue::Empty => String::new(),
-        PropertyValue::Text(text) | PropertyValue::OtherYaml(text) => text.clone(),
-        PropertyValue::Number(number) => number.to_string(),
-        PropertyValue::Checkbox(checked) => checked.to_string(),
-        PropertyValue::TextList(texts) => format!("[{}]", texts.join(", ")),
-    }
-}
-
-impl PropertiesYamlEditor for PlainPropertiesEditor {
-    fn read_page_properties(
-        &self,
-        properties_yaml: &str,
-    ) -> Result<Vec<PageProperty>, InvalidPropertiesYaml> {
-        let lines = Self::read_lines(properties_yaml)?;
-        Ok(lines
-            .into_iter()
-            .map(|(name, value)| {
-                PageProperty::new(PropertyName::new(name), read_property_value(value))
-            })
-            .collect())
-    }
-
-    fn replace_page_property(
-        &self,
-        properties_yaml: &str,
-        property: &PageProperty,
-    ) -> Result<String, InvalidPropertiesYaml> {
-        let new_value = write_property_value(property.value());
-        let mut lines: Vec<(&str, String)> = Self::read_lines(properties_yaml)?
-            .into_iter()
-            .map(|(name, value)| (name, value.to_owned()))
-            .collect();
-        match lines
-            .iter_mut()
-            .find(|(name, _)| *name == property.name().as_str())
-        {
-            Some((_, value)) => *value = new_value,
-            None => lines.push((property.name().as_str(), new_value)),
-        }
-        Ok(Self::write_lines(&lines))
-    }
-
-    fn rename_page_property(
-        &self,
-        properties_yaml: &str,
-        name: &PropertyName,
-        new_name: &PropertyName,
-    ) -> Result<String, InvalidPropertiesYaml> {
-        let lines: Vec<(&str, String)> = Self::read_lines(properties_yaml)?
-            .into_iter()
-            .map(|(old_name, value)| {
-                let line_name = if old_name == name.as_str() {
-                    new_name.as_str()
-                } else {
-                    old_name
-                };
-                (line_name, value.to_owned())
-            })
-            .collect();
-        Ok(Self::write_lines(&lines))
-    }
-
-    fn remove_page_property(
-        &self,
-        properties_yaml: &str,
-        name: &PropertyName,
-    ) -> Result<String, InvalidPropertiesYaml> {
-        let lines: Vec<(&str, String)> = Self::read_lines(properties_yaml)?
-            .into_iter()
-            .filter(|(line_name, _)| *line_name != name.as_str())
-            .map(|(line_name, value)| (line_name, value.to_owned()))
-            .collect();
-        Ok(Self::write_lines(&lines))
-    }
-}
-
 /// A new empty folder in the temporary folder. The folder goes away at the end of the test.
 pub(super) struct TemporaryFolder {
     path: PathBuf,
@@ -282,28 +154,5 @@ mod tests {
         };
         assert_eq!(text.text(), "See the plan");
         assert_eq!(text.mark_ranges()[0].byte_range(), 4..12);
-    }
-
-    #[test]
-    fn editor_reads_each_kind_of_value() {
-        let properties = PlainPropertiesEditor
-            .read_page_properties("Tags: [a, b]\nPaid: true\nPrice: 2.5\nDue:\nName: Ana\n")
-            .unwrap();
-        let values: Vec<&PropertyValue> = properties.iter().map(PageProperty::value).collect();
-        assert_eq!(
-            values,
-            [
-                &PropertyValue::TextList(vec![String::from("a"), String::from("b")]),
-                &PropertyValue::Checkbox(true),
-                &PropertyValue::Number(2.5),
-                &PropertyValue::Empty,
-                &PropertyValue::Text(String::from("Ana")),
-            ]
-        );
-        assert!(
-            PlainPropertiesEditor
-                .read_page_properties("no colon")
-                .is_err()
-        );
     }
 }

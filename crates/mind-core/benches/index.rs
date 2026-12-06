@@ -11,14 +11,12 @@ use criterion::{Criterion, criterion_group, criterion_main};
 use mind_core::contract::blocks::{Block, BlockContent, BlockKeySource};
 use mind_core::contract::inlines::InlineText;
 use mind_core::contract::page_markdown::{PageTextParser, ParsedPage};
-use mind_core::contract::page_properties::{
-    InvalidPropertiesYaml, PageProperty, PropertiesYamlEditor, PropertyName,
-};
 use mind_core::contract::page_sources::{BlockSourceRange, PageSource};
 use mind_core::contract::pages::Page;
 use mind_core::contract::vault_index::{PageTextSearch, VaultIndexWriter};
 use mind_core::index::reader::IndexReader;
 use mind_core::index::writer::IndexWriter;
+use mind_core::props::LosslessPropertiesEditor;
 use mind_testkit::Seed;
 use mind_testkit::vault::{self, PageCount};
 
@@ -56,46 +54,12 @@ impl PageTextParser for WholePageParser {
     }
 }
 
-/// Gives no properties, until the page properties module of task 1.2 is on `main`.
-struct NoPropertiesEditor;
-
-impl PropertiesYamlEditor for NoPropertiesEditor {
-    fn read_page_properties(&self, _: &str) -> Result<Vec<PageProperty>, InvalidPropertiesYaml> {
-        Ok(Vec::new())
-    }
-
-    fn replace_page_property(
-        &self,
-        properties_yaml: &str,
-        _: &PageProperty,
-    ) -> Result<String, InvalidPropertiesYaml> {
-        Ok(properties_yaml.to_owned())
-    }
-
-    fn rename_page_property(
-        &self,
-        properties_yaml: &str,
-        _: &PropertyName,
-        _: &PropertyName,
-    ) -> Result<String, InvalidPropertiesYaml> {
-        Ok(properties_yaml.to_owned())
-    }
-
-    fn remove_page_property(
-        &self,
-        properties_yaml: &str,
-        _: &PropertyName,
-    ) -> Result<String, InvalidPropertiesYaml> {
-        Ok(properties_yaml.to_owned())
-    }
-}
-
 fn open_writer(index_database_file: &Path, vault_folder: PathBuf) -> IndexWriter {
     IndexWriter::open(
         index_database_file,
         vault_folder,
         Box::new(WholePageParser),
-        Box::new(NoPropertiesEditor),
+        Box::new(LosslessPropertiesEditor),
     )
     .expect("the bench can make the index in the temp folder")
 }
