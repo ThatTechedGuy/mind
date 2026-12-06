@@ -9,6 +9,7 @@ frizbee.workspace = true
 [dev-dependencies]
 criterion.workspace = true
 mind-testkit.workspace = true
+rusqlite.workspace = true
 
 [[bench]]
 name = "find"
