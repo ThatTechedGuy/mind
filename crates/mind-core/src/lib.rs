@@ -5,6 +5,7 @@
 pub mod contract;
 pub mod find;
 pub mod git;
+pub mod highlight;
 pub mod index;
 pub mod props;
 pub mod vault;
