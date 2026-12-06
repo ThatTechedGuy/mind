@@ -1,5 +1,6 @@
 //! The Mac app of Mind: the editor view, the input handlers, and the layout.
 
+pub mod editor;
 pub mod theme;
 
 use std::process;

@@ -12,6 +12,7 @@ frizbee = "0.13.0"
 notify = "9.0.0"
 yaml-edit = { version = "0.3.6", default-features = false }
 criterion = "0.8.2"
+mind-core = { path = "crates/mind-core" }
 mind-testkit = { path = "crates/mind-testkit" }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 tree-sitter = "0.27.2"
