@@ -4092,15 +4092,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "mind-cli"
-version = "0.0.0"
-
-[[package]]
 name = "mind-core"
-version = "0.0.0"
-
-[[package]]
-name = "mind-ffi"
 version = "0.0.0"
 
 [[package]]
