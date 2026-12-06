@@ -4,12 +4,14 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::blocks::{self, Names};
-use crate::random::{Random, Seed};
+use crate::blocks::{self, LinkTargets};
+use crate::random::{RandomSource, Seed};
 use crate::words;
 
-/// Front matter forms. Each one starts on the first line of a file.
-const FRONT_MATTER: &[&str] = &[
+/// The front matter forms.
+///
+/// Each form must start on the first line of a file.
+const FRONT_MATTER_FORMS: &[&str] = &[
     "---\n---",
     "---\ntitle: Example\n---",
     "---\n# A comment before the first key\nz: 1\na: 2\nm: 3 # a comment after a value\n---",
@@ -19,8 +21,8 @@ const FRONT_MATTER: &[&str] = &[
     "---\nunicode: café 日記 😀\ntrailing: value   \n---",
 ];
 
-/// Markdown forms that a round trip can change by mistake.
-const FRAGMENTS: &[&str] = &[
+/// The Markdown forms that a round trip can change by mistake.
+const MARKDOWN_FORMS: &[&str] = &[
     // The forms of tech plan section 2.
     "> [!toggle]- Closed toggle\n> Child text\n>\n> - child item",
     "> [!toggle]+ Open toggle\n> > [!toggle]- Nested toggle\n> > Deep child",
@@ -128,145 +130,165 @@ impl FileCount {
     }
 }
 
-/// The line ending of a file.
+/// The line ending of a fuzzer file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LineEnding {
     Lf,
     Crlf,
-    /// LF and CRLF at random.
+    /// Each line gets LF or CRLF at random.
     Mixed,
 }
 
-/// Where a file has spaces at the end of a line.
+/// The lines of a fuzzer file that have spaces at the end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TrailingSpaces {
-    /// Only where a form has them.
-    InForms,
-    /// Also after some other lines.
-    Added,
+    /// Only the forms that have trailing spaces have them.
+    OnlyInForms,
+    /// The generator also adds trailing spaces to some other lines.
+    AddedAtRandom,
 }
 
-/// Returns one fuzzer file.
+/// Returns the text of one fuzzer file.
 ///
-/// A file joins random forms: front matter, the forms of tech plan section 2, callouts, block
-/// IDs, raw blocks, tables, code, lists, links, marks, and generated blocks. It varies the blank
-/// lines between blocks, the line endings (LF, CRLF, or mixed), the final new line, trailing
-/// spaces, and a byte order mark. One file in 100 is empty.
-pub fn fuzz_file(seed: Seed) -> String {
-    let mut random = Random::new(seed);
-    if random.chance(1) {
+/// The file joins random Markdown forms and random blocks.
+/// The file has random blank lines, line endings, final new lines, and trailing spaces.
+/// Some files start with a byte order mark. One file in 100 is empty.
+pub fn random_fuzz_file_markdown(seed: Seed) -> String {
+    let mut random = RandomSource::new(seed);
+    if random.succeeds_in_percent(1) {
         return String::new();
     }
-    let parts = parts(&mut random);
-    let body = join_parts(&mut random, &parts) + final_new_lines(&mut random);
-    let trailing = if random.chance(10) {
-        TrailingSpaces::Added
+    let sections = random_file_sections(&mut random);
+    let body =
+        join_with_random_blank_lines(&mut random, &sections) + random_final_new_lines(&mut random);
+    let trailing_spaces = if random.succeeds_in_percent(10) {
+        TrailingSpaces::AddedAtRandom
     } else {
-        TrailingSpaces::InForms
+        TrailingSpaces::OnlyInForms
     };
-    let ending = match random.between(1..=20) {
+    let line_ending = match random.number_in(1..=20) {
         1 | 2 => LineEnding::Crlf,
         3 => LineEnding::Mixed,
         _ => LineEnding::Lf,
     };
-    let byte_order_mark = if random.chance(3) { "\u{feff}" } else { "" };
-    byte_order_mark.to_owned() + &rewrite_lines(&mut random, &body, trailing, ending)
+    let byte_order_mark = if random.succeeds_in_percent(3) {
+        "\u{feff}"
+    } else {
+        ""
+    };
+    byte_order_mark.to_owned()
+        + &rewrite_line_ends_at_random(&mut random, &body, trailing_spaces, line_ending)
 }
 
 /// Writes `count` fuzzer files to the folder `dir` and returns their paths, relative to `dir`.
 ///
-/// The name of each file contains the seed of its text in hexadecimal, thus
-/// `fuzz_file(Seed::new(seed))` makes a failed file again: `fuzz-00042-<seed>.md`.
+/// Each file name contains the seed of the file in hexadecimal: `fuzz-00042-<seed>.md`.
+/// Give this seed to `random_fuzz_file_markdown` to make a failed file again.
 ///
 /// # Errors
 ///
-/// Returns an error if the folder or a file cannot be written.
+/// Returns an error if the function cannot write the folder or a file.
 pub fn write_fuzz_files(dir: &Path, count: FileCount, seed: Seed) -> io::Result<Vec<PathBuf>> {
     fs::create_dir_all(dir)?;
-    let mut random = Random::new(seed);
+    let mut random = RandomSource::new(seed);
     let mut files = Vec::with_capacity(count.get());
     for index in 0..count.get() {
         let file_seed = random.next_seed();
         let file = PathBuf::from(format!("fuzz-{index:05}-{:016x}.md", file_seed.get()));
-        fs::write(dir.join(&file), fuzz_file(file_seed))?;
+        fs::write(dir.join(&file), random_fuzz_file_markdown(file_seed))?;
         files.push(file);
     }
     Ok(files)
 }
 
-/// Returns front matter for 4 files in 10, then 1–30 forms or groups of generated blocks.
-fn parts(random: &mut Random) -> Vec<String> {
-    let mut parts = Vec::new();
-    if random.chance(40) {
-        parts.push(String::from(*random.pick(FRONT_MATTER)));
+/// Returns the sections of one file, in their order.
+///
+/// Four files in 10 start with front matter. Then 1–30 sections follow.
+/// Each section is one Markdown form or 1–4 random blocks.
+fn random_file_sections(random: &mut RandomSource) -> Vec<String> {
+    let mut sections = Vec::new();
+    if random.succeeds_in_percent(40) {
+        sections.push(String::from(*random.pick_one(FRONT_MATTER_FORMS)));
     }
-    let pages: Vec<String> = (0..8).map(|_| words::title(random)).collect();
-    let images = [String::from("0123456789abcdef.png")];
-    let names = Names::new(&pages, &images);
-    for _ in 0..random.between(1..=30) {
-        if random.chance(70) {
-            parts.push(String::from(*random.pick(FRAGMENTS)));
+    let page_titles: Vec<String> = (0..8).map(|_| words::random_title(random)).collect();
+    let image_files = [String::from("0123456789abcdef.png")];
+    let targets = LinkTargets::new(&page_titles, &image_files);
+    for _ in 0..random.number_in(1..=30) {
+        if random.succeeds_in_percent(70) {
+            sections.push(String::from(*random.pick_one(MARKDOWN_FORMS)));
         } else {
-            let count = random.between(1..=4);
-            parts.push(blocks::markdown(random, count, names));
+            let count = random.number_in(1..=4);
+            sections.push(blocks::random_blocks_markdown(random, count, targets));
         }
     }
-    parts
+    sections
 }
 
-/// Joins the parts with one blank line, and sometimes with no blank line or with 2 or 3.
-fn join_parts(random: &mut Random, parts: &[String]) -> String {
+/// Joins the sections with one blank line, or sometimes with 0, 2, or 3 blank lines.
+fn join_with_random_blank_lines(random: &mut RandomSource, sections: &[String]) -> String {
     let mut body = String::new();
-    for (index, part) in parts.iter().enumerate() {
+    for (index, section) in sections.iter().enumerate() {
         if index > 0 {
-            body.push_str(match random.between(1..=10) {
+            body.push_str(match random.number_in(1..=10) {
                 1 => "\n",
                 2 => "\n\n\n",
                 3 => "\n\n\n\n",
                 _ => "\n\n",
             });
         }
-        body.push_str(part);
+        body.push_str(section);
     }
     body
 }
 
-/// Returns no final new line for 1 file in 10, two for 1 file in 10, and one for the others.
-fn final_new_lines(random: &mut Random) -> &'static str {
-    match random.between(1..=10) {
+/// Returns the new lines at the end of a file.
+///
+/// One file in 10 has no final new line, and one file in 10 has two.
+fn random_final_new_lines(random: &mut RandomSource) -> &'static str {
+    match random.number_in(1..=10) {
         1 => "",
         2 => "\n\n",
         _ => "\n",
     }
 }
 
-/// Returns the body with its line endings, and trailing spaces added to 1 line in 5.
-fn rewrite_lines(
-    random: &mut Random,
+/// Returns the body with new trailing spaces and line endings.
+///
+/// The function changes the two ends of the line in one pass.
+/// Two passes use the random numbers in a different order, and thus change the data of each seed.
+fn rewrite_line_ends_at_random(
+    random: &mut RandomSource,
     body: &str,
-    trailing: TrailingSpaces,
-    ending: LineEnding,
+    trailing_spaces: TrailingSpaces,
+    line_ending: LineEnding,
 ) -> String {
-    let mut out = String::with_capacity(body.len() + 64);
+    let mut text = String::with_capacity(body.len() + 64);
     for line in body.split_inclusive('\n') {
         let (content, has_new_line) = match line.strip_suffix('\n') {
             Some(content) => (content, true),
             None => (line, false),
         };
-        out.push_str(content);
-        if trailing == TrailingSpaces::Added && !content.is_empty() && random.chance(20) {
-            out.push_str(if random.chance(50) { " " } else { "\t " });
+        text.push_str(content);
+        if trailing_spaces == TrailingSpaces::AddedAtRandom
+            && !content.is_empty()
+            && random.succeeds_in_percent(20)
+        {
+            text.push_str(if random.succeeds_in_percent(50) {
+                " "
+            } else {
+                "\t "
+            });
         }
         if has_new_line {
-            let crlf = match ending {
+            let use_crlf = match line_ending {
                 LineEnding::Lf => false,
                 LineEnding::Crlf => true,
-                LineEnding::Mixed => random.chance(50),
+                LineEnding::Mixed => random.succeeds_in_percent(50),
             };
-            out.push_str(if crlf { "\r\n" } else { "\n" });
+            text.push_str(if use_crlf { "\r\n" } else { "\n" });
         }
     }
-    out
+    text
 }
 
 #[cfg(test)]
@@ -275,23 +297,27 @@ mod tests {
 
     #[test]
     fn files_have_each_variation() {
-        let files: Vec<String> = (0..2000).map(|seed| fuzz_file(Seed::new(seed))).collect();
-        let has = |check: &dyn Fn(&String) -> bool| files.iter().any(check);
-        assert!(has(&|file| file.is_empty()));
-        assert!(has(&|file| file.starts_with('\u{feff}')));
-        assert!(has(&|file| file.contains("\r\n")));
-        assert!(has(
+        let files: Vec<String> = (0..2000)
+            .map(|seed| random_fuzz_file_markdown(Seed::new(seed)))
+            .collect();
+        let any_file = |check: &dyn Fn(&String) -> bool| files.iter().any(check);
+        assert!(any_file(&|file| file.is_empty()));
+        assert!(any_file(&|file| file.starts_with('\u{feff}')));
+        assert!(any_file(&|file| file.contains("\r\n")));
+        assert!(any_file(
             &|file| file.contains("\r\n") && file.replace("\r\n", "").contains('\n')
         ));
-        assert!(has(&|file| file.contains(" \n") || file.contains(" \r\n")));
-        assert!(has(&|file| !file.is_empty() && !file.ends_with('\n')));
-        assert!(has(&|file| file.ends_with("\n\n")));
-        assert!(has(&|file| file.starts_with("---")));
-        for fragment in FRAGMENTS {
-            let first = fragment.lines().next().unwrap_or_default();
+        assert!(any_file(
+            &|file| file.contains(" \n") || file.contains(" \r\n")
+        ));
+        assert!(any_file(&|file| !file.is_empty() && !file.ends_with('\n')));
+        assert!(any_file(&|file| file.ends_with("\n\n")));
+        assert!(any_file(&|file| file.starts_with("---")));
+        for form in MARKDOWN_FORMS {
+            let first_line = form.lines().next().unwrap_or_default();
             assert!(
-                has(&|file| file.contains(first)),
-                "no file has {fragment:?}"
+                any_file(&|file| file.contains(first_line)),
+                "no file has {form:?}"
             );
         }
     }

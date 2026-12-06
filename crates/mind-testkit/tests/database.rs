@@ -89,7 +89,7 @@ fn same_seed_gives_same_files() {
     let first = TempDir::new("database-first");
     let second = TempDir::new("database-second");
     let third = TempDir::new("database-third");
-    // The schema has the name of the folder, thus each database has the same folder name.
+    // The schema contains the name of the folder. Thus each database needs the same folder name.
     database::write_database(
         &first.path().join("Tasks"),
         RowCount::new(200),
@@ -108,7 +108,7 @@ fn same_seed_gives_same_files() {
         Seed::new(5),
     )
     .unwrap();
-    let first = common::snapshot(first.path());
-    assert_eq!(first, common::snapshot(second.path()));
-    assert_ne!(first, common::snapshot(third.path()));
+    let first = common::read_all_files_sorted(first.path());
+    assert_eq!(first, common::read_all_files_sorted(second.path()));
+    assert_ne!(first, common::read_all_files_sorted(third.path()));
 }

@@ -1,11 +1,13 @@
-//! Random words, and the titles, block IDs, and dates that are made from them.
+//! Random words, and the titles, block IDs, and dates that the generators make from them.
 
 use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
-use crate::random::Random;
+use crate::random::RandomSource;
 
-/// Some words have letters outside ASCII, for the tests of file names and search.
+/// The words of all generated text.
+///
+/// Some words have letters outside ASCII. The tests of file names and of search need them.
 const WORDS: &[&str] = &[
     "plan",
     "project",
@@ -160,49 +162,53 @@ const WORDS: &[&str] = &[
 ];
 
 /// Returns one word.
-pub(crate) fn word(random: &mut Random) -> &'static str {
-    random.pick(WORDS)
+pub(crate) fn random_word(random: &mut RandomSource) -> &'static str {
+    random.pick_one(WORDS)
 }
 
-/// Returns a number of words in `count`, separated by spaces.
-pub(crate) fn words(random: &mut Random, count: RangeInclusive<usize>) -> String {
-    let count = random.between(count);
-    let list: Vec<&str> = (0..count).map(|_| word(random)).collect();
-    list.join(" ")
+/// Returns words with one space between them, with a word count in `count`.
+pub(crate) fn random_words(random: &mut RandomSource, count: RangeInclusive<usize>) -> String {
+    let count = random.number_in(count);
+    let words: Vec<&str> = (0..count).map(|_| random_word(random)).collect();
+    words.join(" ")
 }
 
 /// Returns the text with an upper-case first letter.
-pub(crate) fn capitalize(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
+pub(crate) fn capitalize_first_letter(text: &str) -> String {
+    let mut characters = text.chars();
+    match characters.next() {
+        Some(first) => first.to_uppercase().chain(characters).collect(),
         None => String::new(),
     }
 }
 
 /// Returns 1–4 words with an upper-case first letter.
-pub(crate) fn title(random: &mut Random) -> String {
-    capitalize(&words(random, 1..=4))
+pub(crate) fn random_title(random: &mut RandomSource) -> String {
+    capitalize_first_letter(&random_words(random, 1..=4))
 }
 
 /// Gives titles that are unique when the file system ignores case.
 #[derive(Debug, Default)]
-pub(crate) struct Titles {
-    taken: HashSet<String>,
+pub(crate) struct UniqueTitles {
+    lower_case_titles: HashSet<String>,
 }
 
-impl Titles {
-    /// Prevents a title, for example the name of a folder that is not a page.
-    pub(crate) fn reserve(&mut self, name: &str) {
-        self.taken.insert(name.to_lowercase());
+impl UniqueTitles {
+    /// Prevents a title.
+    ///
+    /// Use it for the name of a folder that is not a page.
+    pub(crate) fn reserve_title(&mut self, title: &str) {
+        self.lower_case_titles.insert(title.to_lowercase());
     }
 
-    /// Returns a title that is not taken. If the words are taken, it adds a number: "Plan 2".
-    pub(crate) fn next(&mut self, random: &mut Random) -> String {
-        let base = title(random);
+    /// Returns a random title that no earlier call returned.
+    ///
+    /// If the words are taken, the title gets a number: "Plan 2".
+    pub(crate) fn random_unique_title(&mut self, random: &mut RandomSource) -> String {
+        let base = random_title(random);
         let mut candidate = base.clone();
         let mut number = 2;
-        while !self.taken.insert(candidate.to_lowercase()) {
+        while !self.lower_case_titles.insert(candidate.to_lowercase()) {
             candidate = format!("{base} {number}");
             number += 1;
         }
@@ -210,17 +216,23 @@ impl Titles {
     }
 }
 
-/// Returns 6 lower-case letters and digits, for a block ID (`^id`) or a footnote label.
-pub(crate) fn block_id(random: &mut Random) -> String {
-    const CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
-    (0..6).map(|_| char::from(*random.pick(CHARS))).collect()
+/// Returns 6 lower-case letters and digits.
+///
+/// The generators use the value for a block ID (`^id`) and for a footnote label.
+pub(crate) fn random_block_id(random: &mut RandomSource) -> String {
+    const BLOCK_ID_CHARACTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+    (0..6)
+        .map(|_| char::from(*random.pick_one(BLOCK_ID_CHARACTERS)))
+        .collect()
 }
 
-/// Returns a date from 2024 to 2027 as `YYYY-MM-DD`.
-pub(crate) fn date(random: &mut Random) -> String {
-    let year = random.between(2024..=2027);
-    let month = random.between(1..=12);
-    let day = random.between(1..=28);
+/// Returns a date from 2024 to 2027 in the form `YYYY-MM-DD`.
+///
+/// The day is 28 or less, thus each date is valid.
+pub(crate) fn random_date(random: &mut RandomSource) -> String {
+    let year = random.number_in(2024..=2027);
+    let month = random.number_in(1..=12);
+    let day = random.number_in(1..=28);
     format!("{year}-{month:02}-{day:02}")
 }
 
@@ -231,12 +243,12 @@ mod tests {
 
     #[test]
     fn titles_are_unique_without_case() {
-        let mut random = Random::new(Seed::new(3));
-        let mut titles = Titles::default();
-        titles.reserve("Tasks");
+        let mut random = RandomSource::new(Seed::new(3));
+        let mut titles = UniqueTitles::default();
+        titles.reserve_title("Tasks");
         let mut seen = HashSet::new();
         for _ in 0..5000 {
-            let title = titles.next(&mut random);
+            let title = titles.random_unique_title(&mut random);
             assert!(seen.insert(title.to_lowercase()), "{title} is not unique");
             assert_ne!(title.to_lowercase(), "tasks");
         }
