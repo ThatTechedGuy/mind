@@ -20,7 +20,8 @@ use crate::contract::paths::VaultPath;
 /// The time with no file system event after which the watcher gives its events.
 ///
 /// A save of an editor is complete in a few milliseconds. A longer time makes external edits
-/// show late.
+/// show late. Two saves with a longer gap between them give two events. Under disk load, the
+/// file system can stop one save for approximately 100 ms.
 const QUIET_PERIOD: Duration = Duration::from_millis(100);
 
 /// The maximum time that the watcher collects events before it gives them.
@@ -75,12 +76,17 @@ impl NotifyVaultFileWatcher {
         let config = Config::default().with_event_kinds(EventKindMask::CORE);
         let mut watcher = RecommendedWatcher::new(sender, config)?;
         watcher.watch(&vault_folder, RecursiveMode::Recursive)?;
-        let file_watcher = Self {
+        let file_watcher = Self::new(vault_folder, raw_events);
+        Ok((file_watcher, VaultWatchStop { watcher }))
+    }
+
+    /// Makes a watcher that reads the raw events of `vault_folder` from `raw_events`.
+    fn new(vault_folder: PathBuf, raw_events: RawEventReceiver) -> Self {
+        Self {
             vault_folder,
             raw_events,
             ready_events: VecDeque::new(),
-        };
-        Ok((file_watcher, VaultWatchStop { watcher }))
+        }
     }
 
     /// Collects the paths of the events until the folder is quiet, in the order of their first
@@ -197,6 +203,8 @@ fn vault_path_from_file_system_path(vault_folder: &Path, path: &Path) -> Option<
 mod tests {
     use std::thread;
 
+    use notify::event::{CreateKind, DataChange, ModifyKind, RenameMode};
+
     use super::*;
 
     /// The time that a test waits for an event before it fails.
@@ -261,28 +269,99 @@ mod tests {
         VaultFileEvent::FileRemoved(VaultPath::new(path).unwrap())
     }
 
+    /// The sender of the raw events that a test gives to a watcher.
+    type RawEventSender = mpsc::Sender<notify::Result<Event>>;
+
+    /// Makes a watcher that reads the raw events of the test, not of `notify`.
+    ///
+    /// The test sends all raw events before it waits. Thus the speed of the disk has no effect.
+    fn watcher_with_test_events(vault: &TestVault) -> (NotifyVaultFileWatcher, RawEventSender) {
+        let (sender, raw_events) = mpsc::channel();
+        let watcher = NotifyVaultFileWatcher::new(vault.folder.clone(), raw_events);
+        (watcher, sender)
+    }
+
+    fn send_raw_event(sender: &RawEventSender, kind: EventKind, vault: &TestVault, path: &str) {
+        let event = Event::new(kind).add_path(vault.folder.join(path));
+        sender.send(Ok(event)).unwrap();
+    }
+
+    const DATA_CHANGE: EventKind = EventKind::Modify(ModifyKind::Data(DataChange::Any));
+
     #[test]
-    fn many_writes_to_one_file_give_one_event() {
-        let vault = TestVault::new("many-writes");
-        let (events, _stop) = start_watch(&vault);
-        let page = vault.folder.join("Plan.md");
-        fs::write(&page, "# Plan\n").unwrap();
-        for line in 0..20 {
-            let text = fs::read_to_string(&page).unwrap();
-            fs::write(&page, format!("{text}- step {line}\n")).unwrap();
+    fn many_reports_of_one_file_in_the_quiet_period_give_one_event() {
+        let vault = TestVault::new("many-reports");
+        fs::write(vault.folder.join("Plan.md"), "# Plan\n").unwrap();
+        let (mut watcher, sender) = watcher_with_test_events(&vault);
+        send_raw_event(
+            &sender,
+            EventKind::Create(CreateKind::File),
+            &vault,
+            "Plan.md",
+        );
+        for _ in 0..40 {
+            send_raw_event(&sender, DATA_CHANGE, &vault, "Plan.md");
         }
-        assert_eq!(receive_events(&events), [changed("Plan.md")]);
+        assert_eq!(watcher.wait_for_file_event(), Some(changed("Plan.md")));
+        drop(sender);
+        assert_eq!(watcher.wait_for_file_event(), None);
     }
 
     #[test]
     fn save_through_a_temporary_file_gives_one_event_for_the_page() {
-        let vault = TestVault::new("atomic-save");
+        let vault = TestVault::new("temporary-file-save");
+        fs::write(vault.folder.join("Plan.md"), "# Plan\n\nNew text.\n").unwrap();
+        let (mut watcher, sender) = watcher_with_test_events(&vault);
+        // These are the reports of inotify when an editor writes a temporary file and renames
+        // it over the old file.
+        let renamed_from = EventKind::Modify(ModifyKind::Name(RenameMode::From));
+        let renamed_to = EventKind::Modify(ModifyKind::Name(RenameMode::To));
+        send_raw_event(
+            &sender,
+            EventKind::Create(CreateKind::File),
+            &vault,
+            ".Plan.md.tmp",
+        );
+        send_raw_event(&sender, DATA_CHANGE, &vault, ".Plan.md.tmp");
+        send_raw_event(&sender, DATA_CHANGE, &vault, ".Plan.md.tmp");
+        send_raw_event(&sender, renamed_from, &vault, ".Plan.md.tmp");
+        send_raw_event(&sender, renamed_to, &vault, "Plan.md");
+        assert_eq!(watcher.wait_for_file_event(), Some(removed(".Plan.md.tmp")));
+        assert_eq!(watcher.wait_for_file_event(), Some(changed("Plan.md")));
+        drop(sender);
+        assert_eq!(watcher.wait_for_file_event(), None);
+    }
+
+    #[test]
+    fn report_after_the_quiet_period_gives_a_new_event() {
+        let vault = TestVault::new("two-quiet-periods");
+        fs::write(vault.folder.join("Plan.md"), "# Plan\n").unwrap();
+        let (mut watcher, sender) = watcher_with_test_events(&vault);
+        send_raw_event(&sender, DATA_CHANGE, &vault, "Plan.md");
+        assert_eq!(watcher.wait_for_file_event(), Some(changed("Plan.md")));
+        send_raw_event(&sender, DATA_CHANGE, &vault, "Plan.md");
+        assert_eq!(watcher.wait_for_file_event(), Some(changed("Plan.md")));
+    }
+
+    #[test]
+    fn one_save_gives_one_event() {
+        let vault = TestVault::new("one-save");
+        let (events, _stop) = start_watch(&vault);
+        // inotify reports a create and one or more data changes for this write.
+        fs::write(vault.folder.join("Plan.md"), "# Plan\n\nNew text.\n").unwrap();
+        assert_eq!(receive_events(&events), [changed("Plan.md")]);
+    }
+
+    #[test]
+    fn rename_of_a_temporary_file_over_a_page_gives_one_event_for_each_path() {
+        let vault = TestVault::new("rename-over");
         let page = vault.folder.join("Plan.md");
         fs::write(&page, "# Plan\n").unwrap();
-        let (events, _stop) = start_watch(&vault);
-        // Many editors write a temporary file and rename it over the old file.
         let temporary_file = vault.folder.join(".Plan.md.tmp");
         fs::write(&temporary_file, "# Plan\n\nNew text.\n").unwrap();
+        let (events, _stop) = start_watch(&vault);
+        // The rename is one operation. The disk can stop an editor between its write and its
+        // rename, thus a test of the two steps cannot expect one batch.
         fs::rename(&temporary_file, &page).unwrap();
         assert_eq!(
             receive_events(&events),
