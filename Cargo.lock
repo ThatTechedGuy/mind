@@ -4256,6 +4256,7 @@ dependencies = [
  "criterion",
  "frizbee",
  "mind-testkit",
+ "notify",
  "rusqlite",
 ]
 

@@ -6,6 +6,10 @@ rust-version.workspace = true
 [dependencies]
 frizbee.workspace = true
 
+# The iPhone has no file watch, because only Mind writes to its vault.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+notify.workspace = true
+
 [dev-dependencies]
 criterion.workspace = true
 mind-testkit.workspace = true
