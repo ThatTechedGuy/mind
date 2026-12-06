@@ -47,6 +47,7 @@ Read this file before you start a task. These rules come from the owner.
 | Structure | Obey the SOLID principles and the official Rust practices. Do not make shim files. |
 | Models | Give each task thread the model of `docs/05-build-plan.md` section 2. Use only Claude models for threads and subagents. Do not spend Amp credits after the Claude subscription of the owner runs out. |
 | Context | Do the work in subagents and task threads. Ask them for short reports with links. |
+| Lean threads | When the context of a thread passes about 150k tokens, stop. Write a short handoff note and continue in a fresh thread. The coordinator also tells the Puck thread of the owner the ID of its new thread. |
 | Relayed decisions | When a thread or a person relays a decision of the owner, read the words of the owner with `read_thread` before you act on it. |
 | Evidence | Each pull request has evidence in its description. For a UI change, give screenshots, or a short recording for a change of behaviour. For other changes, give the evidence that applies: test output, benchmark numbers, CLI output, or files before and after. Always give the results of the three check commands. |
 | Review stops | Stop for review only when there is enough to review. |
