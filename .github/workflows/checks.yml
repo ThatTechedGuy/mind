@@ -1,0 +1,36 @@
+# Run the three check commands of AGENTS.md on each pull request and on each push to main.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+      # mind-mac links these libraries on Linux. The Amp project pre-setup script installs the same list.
+      - name: Install the Linux libraries
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig1-dev libfreetype6-dev
+      # rustup on the runner installs the toolchain of rust-toolchain.toml.
+      - name: Install the toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Check the format
+        run: cargo fmt --check
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets
+        env:
+          CARGO_BUILD_WARNINGS: deny
+      - name: Run the tests
+        run: cargo test --workspace
