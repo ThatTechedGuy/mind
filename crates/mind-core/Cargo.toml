@@ -4,6 +4,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+diffy.workspace = true
 frizbee.workspace = true
 rusqlite.workspace = true
 yaml-edit.workspace = true

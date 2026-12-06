@@ -7,6 +7,7 @@ pub mod find;
 pub mod git;
 pub mod highlight;
 pub mod index;
+pub mod merge;
 pub mod ops;
 pub mod props;
 pub mod vault;
