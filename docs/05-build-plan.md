@@ -41,13 +41,13 @@ In Amp, a subagent uses the model of its thread. Thus you set the model for each
 
 ## 3. Thread prompt and evidence
 
-Amp reads `AGENTS.md` automatically. Task 0.1 adds the build and test commands to it.
+`AGENTS.md` has the rules of the project and the build and test commands. Each prompt for a thread or for a subagent tells it to read `AGENTS.md` first.
 
 Start each task with this prompt:
 
 ```
 Do task <ID> of docs/05-build-plan.md.
-First read section 1 of that plan, docs/04-tech-plan.md, and crates/mind-core/src/contract.rs.
+First read AGENTS.md, section 1 of that plan, docs/04-tech-plan.md, and crates/mind-core/src/contract.rs.
 For a UI task, also read docs/02-site-contract.md and docs/03-design-standard.md. Compare your result with them.
 Obey the code rules of docs/04-tech-plan.md section 8.
 Change only the files of the task.

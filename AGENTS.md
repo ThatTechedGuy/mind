@@ -12,12 +12,29 @@ Mind is one app that replaces Notion and Obsidian for one person, on the Mac and
 - Do no file, parse, index, highlight, or sync work on the UI thread.
 - No server, no telemetry, and no network call unless sync is on.
 - Use the libraries that the tech plan names. Do not add a library and do not replace one without approval.
-- Make a file only when it has code. Do not add a placeholder file, an empty module, or a stub function.
-- Readability comes first. A reader must know what a function does from its name. The rules for structure, for names, and for comments are in `docs/04-tech-plan.md` section 8.
+
+## Code rules
+
+These are the rules in short form. The full rules, with their sources in the official Rust documents, are in `docs/04-tech-plan.md` section 8. Read that section before you write code.
+
+- Readability comes first. Do not make code shorter or faster at the cost of readability unless a measured value makes it necessary.
+- The structure follows the SOLID principles, in these forms:
+  - A file has one purpose, and its first doc line names it. A function does one thing. When a file has two purposes, divide it.
+  - Use an enum for a closed set of cases. Use a trait for a set that other code extends.
+  - Keep each trait small. A function asks for the smallest trait or type that it uses.
+  - The doc comment of a trait gives the behaviour that each implementation must keep.
+  - Core logic gets the file system, the clock, the network, and the database as an argument. Thus a test can give a different one.
+- Make a file only when it has code. Do not add a placeholder file, an empty module, a stub function, or a file of re-exports.
+- A name tells what the item is or does, without its comment. A function that does work starts with a verb and names its object. Do not use an abbreviation, or a word with no meaning of its own.
+- Write each comment and each doc comment in Simplified Technical English (ASD-STE100). A comment tells why, or what the caller must know. It does not say the name again.
+- Do not turn off a lint: write no `allow` and no `expect` attribute, in `Cargo.toml` or in the code. Correct the cause of the warning.
 - Add a dependency only when your code uses it. Copy its line from `docs/04-tech-plan.md` section 1, "Dependency lines".
-- Do not turn off a lint: write no `allow` in `Cargo.toml` or in the code. Correct the cause of the warning.
+- Read the documentation of a library before you use it.
+
+## Delivery
+
 - Deliver each change as a pull request to `main`, and merge it when its checks pass.
-- Code follows the official Rust rules in `docs/04-tech-plan.md` section 8. Read the documentation of a library before you use it.
+- When you start a thread or a subagent, tell it in its prompt to read this file first.
 
 ## Commands
 
@@ -55,6 +72,6 @@ Read a document only when the task needs it. Do not copy its content into this f
 | `docs/04-tech-plan.md` | Stack, file format, write path, sync, speed rules, risks, code rules. | You write code or select a library. |
 | `docs/05-build-plan.md` | Tasks, their phases and dependencies, and the rules for threads. | You start or complete a task. |
 
-Write each document, each code comment, and each doc comment in Simplified Technical English (ASD-STE100): short sentences, active voice, simple present tense. In a document, use a table before prose.
+Write each document in Simplified Technical English (ASD-STE100): short sentences, active voice, simple present tense. Use a table before prose.
 
 On the Mac, after you change a file in `docs/` or this file, run `~/Dev/plans/mind/sync.sh`. It copies the documents to the `plans` repository.
