@@ -130,7 +130,18 @@ Each device keeps this state in its app support folder. Sync does not move it.
 | File | Contents | If you delete it |
 |---|---|---|
 | `index.db` | Search data, links, and the page properties for database queries | You lose nothing. Mind builds it again. |
-| `state.db` | The merge base of each file, the undo history, and the author marks (A6) | You lose the undo history and the change marks. At the next conflict, Mind keeps the two files. |
+| `state.db` | The agent changes, the approval of agent writes, and the sync state. The tables are in `contract/state_database.rs`. | You lose the change marks and the undo of agent changes. At the next sync conflict, Mind keeps the two files. |
+
+`state.db` keeps these texts:
+
+| Text | Where | Use |
+|---|---|---|
+| Merge base of a local write | None. The writer gives `text_before` to the write path (section 3). | Merge of two local writers |
+| Merge base of sync | `synced_files.synced_text`. It is `NULL` for a file that is not a page. | Merge of a local change and a remote change (section 4) |
+| Undo of the keys that the user types | Memory of the app. It is not in `state.db`. | Undo and redo in the editor |
+| Text before and after an agent write | `agent_changes.text_before` and `agent_changes.text_after`. `text_before` is `NULL` when the agent made the page. | The marks on changed blocks (A6), and the undo of an agent change after a restart |
+
+Reason: block keys are only in memory, thus a merge base by block cannot stay in `state.db`. The two texts of an agent change give the A6 marks and the undo of that change, also after a restart.
 
 On the Mac, the agent permissions (A4) are also in this folder. `mind mcp` writes only in the vault, thus an agent cannot change them.
 
@@ -138,8 +149,23 @@ On the Mac, the agent permissions (A4) are also in this folder. `mind mcp` write
 
 ![Write path](diagrams/3-write.svg)
 
+The app, `mind mcp`, the `mind` CLI, and sync use this one path. The trait is `VaultWriter` in `contract/vault_writes.rs`.
+
+| Step | Page file (`write_page_text`) | File that is not a page (`write_vault_file`) |
+|---|---|---|
+| 1 | The writer gives `text_before`, the text that it read, and `text_after`. `text_before` is `None` for a new page. | The writer gives `content_before` and `content_after`. |
+| 2 | The write path starts a write transaction of `state.db`. | Same |
+| 3 | In the transaction, it compares the file bytes with `text_before`. | In the transaction, it compares the file bytes with `content_before`. |
+| 4 | Equal: it writes `text_after`. The result is `Written`. | Equal: it writes `content_after`. |
+| 5 | Not equal: it merges. `text_before` is the base. The file and `text_after` are the two sides. The file gets the merged text. The result is `Merged`. | Not equal: it does not merge. The error is `ChangedByOtherWriter`. The caller reads the file and makes its change again. |
+| 6 | The merge fails: the file on disk does not change. The write path writes the text of the writer to a second file in the folder of the page. The result is `ConflictCopyWritten`. | — |
+| 7 | It writes a temporary file and gives it the name of the file. | Same |
+| 8 | For an agent, it adds one row to `agent_changes`. Then it commits the transaction. | It commits the transaction. |
+
 - The SQLite transaction is the lock. There is no socket and no lock file, thus no lock stays after a crash.
-- An external editor does not use this path. The hash check finds its changes, and the merge keeps them.
+- An external editor does not use this path. The byte comparison finds its changes, and the merge keeps them.
+- The write path does not examine the agent permissions (A4). The caller does that before the call.
+- Reason: with a merge base in `state.db`, the app can save after an agent and remove the agent change. The `text_before` of each writer prevents this. A byte comparison needs no hash library.
 
 ## 4. Sync
 

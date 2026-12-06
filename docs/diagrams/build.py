@@ -170,12 +170,13 @@ d.save("1-system")
 seq("3-write", ["Writer", "state.db", "Page file", "Open app"], [
     ("note", "Writer", "Page file", "The writer is the app or mind mcp. Both use this one path."),
     ("m", "Writer", "state.db", "begin write transaction"),
-    ("m", "Writer", "Page file", "read the file hash"),
-    ("self", "Writer", "hash is not the merge base? merge"),
+    ("m", "Writer", "Page file", "read the file bytes"),
+    ("self", "Writer", "bytes differ? merge on text_before"),
+    ("self", "Writer", "merge fails? second file"),
     ("m", "Writer", "Page file", "write a temp file, rename it"),
-    ("m", "Writer", "state.db", "merge base + author, commit"),
+    ("m", "Writer", "state.db", "agent_changes row, commit"),
     ("m", "Page file", "Open app", "file watcher event", True),
-    ("self", "Open app", "show, mark, add to undo"),
+    ("self", "Open app", "show, mark"),
 ])
 
 # Section 4. Sync
