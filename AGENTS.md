@@ -13,7 +13,7 @@ Mind is one app that replaces Notion and Obsidian for one person, on the Mac and
 - No server, no telemetry, and no network call unless sync is on.
 - Use the libraries that the tech plan names. Do not add a library and do not replace one without approval.
 - Make a file only when it has code. Do not add a placeholder file, an empty module, or a stub function.
-- Readability comes first. The structure rules (one purpose for each file, small traits, enums for closed sets) are in `docs/04-tech-plan.md` section 8.
+- Readability comes first. A reader must know what a function does from its name. The rules for structure, for names, and for comments are in `docs/04-tech-plan.md` section 8.
 - Add a dependency only when your code uses it. Copy its line from `docs/04-tech-plan.md` section 1, "Dependency lines".
 - Do not turn off a lint: write no `allow` in `Cargo.toml` or in the code. Correct the cause of the warning.
 - Deliver each change as a pull request to `main`, and merge it when its checks pass.
@@ -55,6 +55,6 @@ Read a document only when the task needs it. Do not copy its content into this f
 | `docs/04-tech-plan.md` | Stack, file format, write path, sync, speed rules, risks, code rules. | You write code or select a library. |
 | `docs/05-build-plan.md` | Tasks, their phases and dependencies, and the rules for threads. | You start or complete a task. |
 
-Write each document in Simplified Technical English (ASD-STE100): short sentences, active voice, tables before prose.
+Write each document, each code comment, and each doc comment in Simplified Technical English (ASD-STE100): short sentences, active voice, simple present tense. In a document, use a table before prose.
 
 On the Mac, after you change a file in `docs/` or this file, run `~/Dev/plans/mind/sync.sh`. It copies the documents to the `plans` repository.
