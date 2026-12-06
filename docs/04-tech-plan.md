@@ -62,6 +62,7 @@ We read the documentation of each library on 2026-12-06. Each version is the new
 | tokio | `tokio = { version = "1.54.1", features = ["rt", "sync", "time"] }` | `mind-core`, `mind-cli` | `mind-cli` adds `macros`, `rt-multi-thread`, and `io-std`. |
 | rmcp | `rmcp = { version = "3.12.1", default-features = false, features = ["server", "macros", "transport-io"] }` | `mind-cli` | A server on stdio. |
 | Criterion | `criterion = "0.8.2"` | dev only | |
+| proptest | `proptest = "1.12.0"` | `mind-core`, dev only | The fuzzer of task 1.1. The owner approved it in place of `cargo-fuzz`. |
 
 Grammar crates for `mind-core`. Each one loads in `tree-sitter` 0.27.2 and its highlight query compiles.
 
