@@ -19,10 +19,11 @@ This plan tells how to build Mind with Amp. It divides the work of `04-tech-plan
 |---|---|
 | 1 | A task changes only the files in its **Files** column. |
 | 2 | Phase 0 makes the contract: the types and the function signatures of each module. Thus a thread can build its module before the other modules are complete. Do not change the contract in a task. If the contract is wrong, stop and report. |
-| 3 | Only the merge thread changes the shared files: `Cargo.toml`, `Cargo.lock`, `lib.rs`, `main.rs`, each module declaration file, the contract, and `AGENTS.md`. |
+| 3 | Only the merge thread changes the shared files: `lib.rs`, `main.rs`, each module declaration file, the contract, and `AGENTS.md`. A task changes `Cargo.toml` and `Cargo.lock` only to add a dependency (rule 7). |
 | 4 | A task is complete when its acceptance criteria pass and the three check commands of tech plan section 8 pass. A UI task must also agree with the site contract and the design standard. A UI task or a ⚠ task must also have its evidence file (section 3). |
-| 5 | Merge each complete task to `main` immediately. |
+| 5 | Put up one pull request for each complete task and merge it to `main` immediately. |
 | 6 | Before the merge of a ⚠ task, a second thread reads the diff and looks for data loss. It writes its findings in the evidence file. |
+| 7 | A task adds a dependency only when its code uses it. Use the line of tech plan section 1, "Dependency lines". Put it in `[workspace.dependencies]` and in the `Cargo.toml` of the crate that uses it. If two branches change `Cargo.lock`, the merge thread keeps the two sets of lines and runs `cargo check --workspace`. |
 
 When tasks are complete, start one merge thread. It merges each branch to `main`, runs all tests, and corrects conflicts. For each task, it adds one row to `docs/evidence/README.md`: the ID, PASS or FAIL, each measured value with its limit, and the date. Use a new thread for each group of merges.
 
@@ -80,7 +81,7 @@ Do 0.1 first. Then do 0.2 and 0.3 at the same time.
 
 | ID | Description | Files | Depends on | Acceptance criteria | Model |
 |---|---|---|---|---|---|
-| 0.1 | **Workspace.** Run `git init`. Make a virtual Cargo workspace with the five crates and the settings of tech plan section 8. Add each dependency of tech plan section 1. Make one empty file for each module below. Make an empty Mac window. Write the build and test commands in `AGENTS.md`. | All files | — | The three check commands of tech plan section 8 pass. The window opens. | Fable |
+| 0.1 | **Workspace.** Run `git init`. Make a virtual Cargo workspace with the five crates and the settings of tech plan section 8. Add only the dependencies that the code uses. Make one empty file for each module below. Make an empty Mac window. Write the build and test commands in `AGENTS.md`. | All files | — | The three check commands of tech plan section 8 pass. The window opens. | Fable |
 | 0.2 | **Contract.** Write the block types, the inline types, and the operation types. Write the function signatures of each core module. Write the tables of `state.db` and `index.db`. | `core/contract.rs` | 0.1 | It compiles. You approve it. | Fable |
 | 0.3 | **Test data.** Make a generator for a vault of 50,000 pages and for a page of 10,000 mixed blocks. Make one for a database of 10,000 rows and for the fuzzer files. | `testkit/` | 0.1 | The generator makes each data set. | Opus |
 

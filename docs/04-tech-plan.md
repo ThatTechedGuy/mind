@@ -41,6 +41,57 @@ Details:
 - **Async.** tokio runs only sync and `mind mcp`. The editor path has no async runtime.
 - **iPhone selection.** When a text selection goes out of a block, it becomes a block selection.
 
+### Dependency lines
+
+We read the documentation of each library on 2026-12-06. Each version is the newest on crates.io at that date. The full set builds together for the Mac and for `aarch64-apple-ios`. A task adds a line only when its code uses the library.
+
+| Library | Line in `[workspace.dependencies]` | Crate | Notes |
+|---|---|---|---|
+| gpui-kit | `gpui-kit = { version = "0.12.0", features = ["gpui-fast"] }` | `mind-mac` | It is in the workspace now. |
+| BoltFFI | `boltffi = "0.32.1"` | `mind-ffi` | The crate needs `[lib] crate-type = ["staticlib", "cdylib"]` and `boltffi::scaffolding!();` in `lib.rs`. The CLI is `boltffi_cli`. |
+| comrak | `comrak = { version = "1.3.0", default-features = false }` | `mind-core` | The default features add the CLI and `syntect`. Each option of the details above is a field of `options.extension`. |
+| yaml-edit | `yaml-edit = { version = "0.3.6", default-features = false }` | `mind-core` | |
+| diffy | `diffy = "0.5.2"` | `mind-core` | |
+| notify | `notify = "9.0.0"` | `mind-core` | Put it below `[target.'cfg(target_os = "macos")'.dependencies]`. |
+| rusqlite | `rusqlite = { version = "0.43.0", features = ["bundled"] }` | `mind-core` | The bundled SQLite includes FTS5. |
+| frizbee | `frizbee = "0.13.0"` | `mind-core` | |
+| nucleo-matcher | `nucleo-matcher = "0.3.1"` | `mind-core`, dev only | Only for the comparison of task 1.8. |
+| tree-sitter | `tree-sitter = "0.27.2"` and `tree-sitter-highlight = "0.27.2"` | `mind-core` | |
+| object_store | `object_store = { version = "0.14.2", default-features = false, features = ["aws"] }` | `mind-core` | S3 only. It uses `aws-lc-rs` for TLS. |
+| age | `age = "0.13.0"` | `mind-core` | An item encrypted for the post-quantum key type is approximately 1.8 KB larger. Measure this before you select the key type for log entries. |
+| tokio | `tokio = { version = "1.54.1", features = ["rt", "sync", "time"] }` | `mind-core`, `mind-cli` | `mind-cli` adds `macros`, `rt-multi-thread`, and `io-std`. |
+| rmcp | `rmcp = { version = "3.12.1", default-features = false, features = ["server", "macros", "transport-io"] }` | `mind-cli` | A server on stdio. |
+| Criterion | `criterion = "0.8.2"` | dev only | |
+
+Grammar crates for `mind-core`. Each one loads in `tree-sitter` 0.27.2 and its highlight query compiles.
+
+| Language | Line |
+|---|---|
+| TypeScript, TSX | `tree-sitter-typescript = "0.23.2"`. Join its query with the JavaScript query. |
+| JavaScript, JSX | `tree-sitter-javascript = "0.25.0"` |
+| HTML | `tree-sitter-html = "0.23.2"` |
+| CSS | `tree-sitter-css = "0.25.0"` |
+| Rust | `tree-sitter-rust = "0.24.2"` |
+| C | `tree-sitter-c = "0.24.2"` |
+| C++ | `tree-sitter-cpp = "0.23.4"`. Join its query with the C query. |
+| Java | `tree-sitter-java = "0.23.5"` |
+| Kotlin | `tree-sitter-kotlin-sg = "0.4.1"`. The official crate, `tree-sitter-kotlin-ng`, has no highlight query. |
+| YAML | `tree-sitter-yaml = "0.7.2"` |
+| JSON | `tree-sitter-json = "0.24.8"` |
+| Bash, zsh | `tree-sitter-bash = "0.25.1"` |
+| Python | `tree-sitter-python = "0.25.0"` |
+| Go | `tree-sitter-go = "0.25.0"` |
+| Swift | `tree-sitter-swift = "0.7.4"` |
+| SQL | `tree-sitter-sequel = "0.3.13"` |
+| TOML | `tree-sitter-toml-ng = "0.7.0"` |
+| Markdown | `tree-sitter-md = "0.5.4"`. It has a block grammar and an inline grammar. |
+| Ruby | `tree-sitter-ruby = "0.23.1"` |
+| PHP | `tree-sitter-php = "0.25.2"` |
+| C# | `tree-sitter-c-sharp = "0.24.0"` |
+| Dockerfile | `tree-sitter-containerfile = "0.9.2"` |
+| diff | `tree-sitter-diff = "0.1.0"` |
+| XML | `tree-sitter-xml = "0.7.0"` |
+
 ## 2. File format and state
 
 The vault folder is the only source of truth. Notion behaviour has priority, and Markdown is only the storage format. Another Markdown editor shows all text and all links.
@@ -159,7 +210,7 @@ cargo test --workspace
 | Workspace | Use one virtual workspace with `members = ["crates/*"]` and `resolver = "3"`. | Cargo Book: Workspaces |
 | Shared settings | Put `edition = "2024"` and `rust-version` in `[workspace.package]`. Put each dependency in `[workspace.dependencies]`. Put the lints in `[workspace.lints]`. Add `[lints] workspace = true` to each crate, because Cargo does not inherit lints automatically. | Cargo Book: Workspaces, Lints |
 | Toolchain | Use the latest stable Rust. Put its version in `rust-toolchain.toml`, thus each thread uses the same compiler. Do not use nightly features. | Cargo Book: Rust version |
-| Versions | Write each dependency version with three parts, for example `"1.3.0"`. Do not use `=` or `*`. Commit `Cargo.lock`. Update one dependency at a time. | Cargo Book: Resolver, FAQ |
+| Versions | Write each dependency version with three parts, for example `"1.3.0"`. Do not use `=` or `*`. Commit `Cargo.lock`. Update one dependency at a time. Add a dependency only when the code uses it, because Cargo warns about each dependency with no use. | Cargo Book: Resolver, FAQ |
 | Release profile | Set `lto = "thin"` and `codegen-units = 1`. Measure before you change other settings. Put profiles only in the root `Cargo.toml`. | Cargo Book: Profiles |
 | Crate layout | Put the logic in `src/lib.rs`. `src/main.rs` only starts the program and reports an error. | Rust Book 12.3 |
 | Module files | Use `foo.rs` and `foo/bar.rs`. Do not use `foo/mod.rs` or `#[path]`. | Rust Book 7.5, Style Guide |
@@ -168,7 +219,7 @@ cargo test --workspace
 | Speed tests | Put them in `benches/` of the crate. Use Criterion with `harness = false`, because `#[bench]` is not in stable Rust. | Cargo Book: `cargo bench` |
 | File names | Use `snake_case` for modules. Use `kebab-case` for files in `tests/`, `benches/`, and `src/bin/`. | Cargo Book: Package layout |
 | Format | Use `rustfmt` with its default settings. Do not add a `rustfmt.toml`. | Style Guide |
-| Lints | Use the default Clippy groups and remove all warnings. Do not set the `restriction` group or the `nursery` group to on. Add a `pedantic` lint only by its name. To stop a lint, put `#[expect(lint, reason = "...")]` on the one item. | Clippy book, rustc book: Lint levels |
+| Lints | Use the default Clippy groups and remove all warnings. Do not set the `restriction` group or the `nursery` group to on. Add a `pedantic` lint only by its name. Keep each default lint of rustc, Clippy, and Cargo on. Do not set a lint to `allow`, in `Cargo.toml` or in the code. Correct the cause of each warning. If a lint is wrong for one item, stop and report. | Clippy book, rustc book: Lint levels |
 | Names | Use `UpperCamelCase` for types, traits, and enum variants. Write an acronym as one word: `McpServer`, `Uuid`. Use `snake_case` for functions, methods, modules, and variables. Use `SCREAMING_SNAKE_CASE` for constants and statics. | API Guidelines: Naming |
 | Method names | Name constructors `new`, `with_…`, or `from_…`. Name conversions `as_` (no cost), `to_` (a cost), or `into_` (it takes the value). Do not use a `get_` prefix. Name iterators `iter`, `iter_mut`, and `into_iter`. Keep one word order in all names. | API Guidelines: Naming |
 | Types | Implement `Debug` for each public type. Implement `Clone`, `PartialEq`, `Eq`, `Hash`, and `Default` where they apply. For an argument with a meaning, use an enum or a new type, not a `bool`. Make struct fields private. | API Guidelines: Interoperability, Type safety, Future proofing |
