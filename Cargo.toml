@@ -11,6 +11,7 @@ gpui-kit = { version = "0.12.0", features = ["gpui-fast"] }
 frizbee = "0.13.0"
 criterion = "0.8.2"
 mind-testkit = { path = "crates/mind-testkit" }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 
 [workspace.lints.rust]
 missing_docs = "warn"
