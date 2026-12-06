@@ -47,6 +47,10 @@ name = "find"
 harness = false
 
 [[bench]]
+name = "ops"
+harness = false
+
+[[bench]]
 name = "index"
 harness = false
 
