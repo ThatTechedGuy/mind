@@ -1,5 +1,3 @@
 [toolchain]
 channel = "1.100.1"
 components = ["rustfmt", "clippy"]
-# The iPhone targets: `mind-core` must build for them.
-targets = ["aarch64-apple-ios", "aarch64-apple-ios-sim"]

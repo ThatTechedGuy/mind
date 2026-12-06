@@ -12,6 +12,9 @@ Mind is one app that replaces Notion and Obsidian for one person, on the Mac and
 - Do no file, parse, index, highlight, or sync work on the UI thread.
 - No server, no telemetry, and no network call unless sync is on.
 - Use the libraries that the tech plan names. Do not add a library and do not replace one without approval.
+- Add a dependency only when your code uses it. Copy its line from `docs/04-tech-plan.md` section 1, "Dependency lines".
+- Do not turn off a lint: write no `allow` in `Cargo.toml` or in the code. Correct the cause of the warning.
+- Deliver each change as a pull request to `main`, and merge it when its checks pass.
 - Code follows the official Rust rules in `docs/04-tech-plan.md` section 8. Read the documentation of a library before you use it.
 
 ## Commands
