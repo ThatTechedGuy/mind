@@ -114,14 +114,14 @@ impl Sidebar {
             move |bounds, (), window, _| {
                 // `Some(false)` means the rows do not fit and the last row is not on the screen.
                 if scroll.is_scrolled_to_end() == Some(false) {
-                    // The fade has the sidebar color in its lower third and is clear at the
-                    // top. GPUI cannot blur what is behind an element, thus a fade is the
-                    // nearest effect.
+                    // The fade has the sidebar color at the bottom and is clear at the top.
+                    // GPUI cannot blur what is behind an element, thus a fade is the nearest
+                    // effect.
                     window.paint_quad(fill(
                         bounds,
                         linear_gradient(
                             0.,
-                            linear_color_stop(palette.bg_chrome, 0.3),
+                            linear_color_stop(palette.bg_chrome, 0.),
                             linear_color_stop(palette.bg_chrome.alpha(0.), 1.),
                         ),
                     ));
@@ -138,7 +138,7 @@ impl Sidebar {
         .bottom_0()
         .left(-GUTTER)
         .right_0()
-        .h(px(56.))
+        .h(px(32.))
     }
 }
 
