@@ -1,0 +1,188 @@
+# Mind — Design Standard
+
+The visual rules of Mind. Values come from the Notion macOS app 7.46.1, so that Mind looks and feels like Notion. Where the app gave no value, the value follows the rules of this document.
+
+## 1. Colour
+
+### 1.1 Surfaces
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `bg-base` | `#FFFFFF` | `#191919` | Page body. |
+| `bg-chrome` | `#FBFBFA` | `#191919` | Sidebar. |
+| `bg-elevated` | `#FFFFFF` | `#252525` | Menus, popovers, modals. |
+| `bg-hover` | `rgba(33,27,23,0.05)` | `rgba(255,255,255,0.055)` | Hover on rows, buttons, menu items. |
+| `bg-pressed` | `bg-hover` + 0.045 alpha | `bg-hover` + 0.045 alpha | Pressed controls. |
+| Sidebar selected | `rgba(0,0,0,0.03)` | `rgba(255,255,255,0.05)` | Current page in the sidebar. |
+| Text selection | `rgba(35,131,226,0.28)` | `rgba(35,131,226,0.4)` | Selected text and blocks. |
+| Modal backdrop | `rgba(15,15,15,0.6)` | `rgba(15,15,15,0.8)` | Area behind a modal. |
+
+Rules:
+- Hover and pressed fills are translucent, so they work on all surfaces.
+- All greys are warm: they have a small brown tint.
+- In dark mode, the page and the sidebar have the same colour. Elevated surfaces are lighter than the page.
+
+### 1.2 Text
+| Token | Light | Dark | Contrast on page (light / dark) | Use |
+|---|---|---|---|---|
+| `content-primary` | `#2C2C2B` | `#F0EFED` | 14.0:1 / 15.3:1 | Body text, titles. |
+| `content-secondary` | `#7D7A75` | `#ADA9A3` | 4.3:1 / 7.5:1 | Labels, sidebar text, icons. |
+| `content-tertiary` | `rgba(55,53,47,0.4)` | `#7D7A75` | ≈2.2:1 / 4.1:1 | Placeholders, disabled text. |
+| Divider | `rgba(55,53,47,0.09)` | `rgba(255,255,255,0.094)` | | Lines between items, table lines. |
+| `border-primary` | `#E6E5E3` | `#383836` | | Input and card borders. |
+
+### 1.3 Accent
+| Token | Value | Use |
+|---|---|---|
+| Blue | `#2383E2` | Primary buttons, links, checkboxes. |
+| Blue hover | `#0077D4` | Primary button on hover. |
+| Blue pressed | `#006BC7` | Primary button when pressed. |
+| `blue-80` | ≈ `#2783DE` | Focus ring. |
+
+Blue is the only accent colour in the app frame. All other colours are content colours.
+
+### 1.4 Content colours
+These colours apply to text, highlights, and tags. Highlights use the translucent value, so they work on all surfaces. Select and tag fills use the solid value.
+
+| Option | Text (both modes) | Light, solid | Light, translucent | Dark, solid | Dark, translucent |
+|---|---|---|---|---|---|
+| default | inherit | none | none | none | none |
+| gray | `#7D7A75` | `#F0EFED` | `rgba(42,28,0,.07)` | `#383836` | `rgba(255,255,235,.1)` |
+| brown | `#9F765A` | `#F5EDE9` | `rgba(139,46,0,.086)` | `#45362D` | `rgba(255,177,129,.191)` |
+| orange | `#D27B2D` | `#FBEBDE` | `rgba(224,101,1,.129)` | `#53361F` | `rgba(255,147,75,.278)` |
+| yellow | `#CB9434` | `#F9F3DC` | `rgba(211,168,0,.137)` | `#504425` | `rgba(255,205,75,.239)` |
+| green | `#50946E` | `#E8F1EC` | `rgba(0,100,45,.09)` | `#263D30` | `rgba(108,255,172,.156)` |
+| blue | `#387DC9` | `#E5F2FC` | `rgba(0,124,215,.094)` | `#233850` | `rgba(67,155,255,.239)` |
+| purple | `#9A6BB4` | `#F3EBF9` | `rgba(102,0,178,.078)` | `#3C2D47` | `rgba(200,125,255,.2)` |
+| pink | `#C14C8A` | `#FAE9F1` | `rgba(197,0,93,.086)` | `#4E2B3C` | `rgba(255,103,177,.23)` |
+| red | `#CF5148` | `#FCE9E7` | `rgba(223,22,0,.094)` | `#502C29` | `rgba(255,104,92,.239)` |
+
+## 2. Typography
+
+### 2.1 Font families
+| Token | Stack | Use |
+|---|---|---|
+| `font-sans` | `system-ui, -apple-system, "Segoe UI", Helvetica, "Apple Color Emoji", Arial, sans-serif` | UI and page text. |
+| `font-mono` | `Menlo, Courier, monospace` | Code. |
+
+### 2.2 Weights
+| Regular | Medium | Semibold | Bold |
+|---|---|---|---|
+| 450 | 550 | 650 | 750 |
+
+### 2.3 Scale
+| Token | Size / line height | Weight | Ratio to body |
+|---|---|---|---|
+| Page title | 40 / 48 px | 750 | 2.5× |
+| Heading 1 | 30 / 39 px | 650 | 1.875× |
+| Heading 2 | 24 / 31.2 px | 650 | 1.5× |
+| Heading 3 | 20 / 26 px | 650 | 1.25× |
+| Heading 4 | 18 / 23.4 px | 650 | 1.125× |
+| Page body | 16 / 24 px | 450 | 1× |
+| UI body | 14 / 20 px | 450 | |
+| UI small | 12 / 16 px | 450 | |
+
+Rules:
+- Line height is 1.5 for body text and 1.3 for headings.
+- Sidebar rows use 14 px medium. Sidebar section labels use 12 px.
+- iPhone text inputs use 16 px.
+- Titles, headings, and body text have no letter spacing.
+- Space above a heading block: Heading 1 32 px, Heading 2 22 px, Heading 3 and 4 16 px. Space below: Heading 1 4 px, others 1 px.
+
+## 3. Spacing and layout
+
+### 3.1 Spacing
+The base unit is 1 px. The steps are 0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 28, 30, 32, 36, 40, 44, 48, 52, 56, 64, 72, 80, and 96 px. Most values are multiples of 4.
+
+### 3.2 Containers
+| Item | Value |
+|---|---|
+| Page content width | 900 px maximum, padding included. In a narrow window, side padding is `max((width − 900) / 2, 20)`. |
+| Page side padding | Mac 96 px. iPhone 24 px. |
+| Sidebar width | 240 px default, 240–480 px range. iPhone: 87% of the screen width, 320 px maximum in landscape. |
+| Topbar height | 44 px. |
+| Nested block indent | 1.5em (24 px at body size). |
+| Modal | Compact layout in a window narrower than 900 px. |
+| Space above the page header | 102 px. |
+| Title top padding | 20 px. |
+
+### 3.3 Components
+| Component | Value |
+|---|---|
+| Sidebar row | 30 px high, 8 px side padding, 6 px radius, 14 px medium text. |
+| Menu | 200 px minimum width. Items: 8 px side padding, 4 px vertical padding (12 px on the iPhone), 6 px radius. |
+| Text input | 28 px high, 3 × 6 px padding. |
+| Button | Small 28 px, medium 32 px, large 36 px high. Side padding 8, 12, and 14 px. 6 px radius. |
+| Block | 3 px vertical padding, 2 px side padding, 2 px gap between blocks. |
+| Block handle | Drag handle 18 × 24 px, add button 24 × 24 px, 14 px icons, 4 px radius. They sit left of the block, in the side padding. |
+| Slash menu | 320 px wide, 400 px maximum height, then scroll. Items 28 px high with a 20 px icon. Section labels: UI small, `content-secondary`. |
+| Format toolbar | 32 px high, 28 px buttons, 2 px padding. It sits 8 px above the selection. |
+| Callout | 16 px padding (12 px on the icon side), 24 px icon, 8 px gap, 6 px radius. Default fill: gray, translucent. |
+| Code block | 16 px padding, 36 px top padding for the language button. 14 px `font-mono`, line height 1.5, 6 px radius. Fill: gray, translucent. |
+| Table block | Cells 8 × 8 px padding, 120 px minimum width, 1 px divider lines. Header row fill: gray, translucent. |
+| Table view | Rows and header 32 px high. Header text: UI body, `content-secondary`. Columns 200 px by default, 100 px minimum. |
+| Board view | Columns 260 px wide, 16 px apart, 32 px header. Cards: 10 px padding, 8 px apart, 10 px radius, `bg-elevated`, `shadow-sm` with outline. |
+
+### 3.4 Radius
+The steps are 0, 2, 4, 6, 8, 10, 12, 14, 16, 20, and 24 px, plus full (9999 px). Rows, menu items, buttons, and blocks use 6 px. Menus, popovers, and cards use 10 px.
+
+## 4. Depth
+
+Mind is flat. It has no grain and no page gradient.
+
+| Effect | Value | Use |
+|---|---|---|
+| `shadow-sm` | `0 4px 12px #42230308, 0 1px 2px #42230308` | Small floating items. |
+| `shadow-md` | `0 8px 12px #42230308, 0 2px 6px #42230308` | Menus, popovers. |
+| `shadow-lg` | `0 20px 24px #2a1c0012, 0 5px 8px #42230308` | Large floating panels. |
+| `shadow-xl` | `0 24px 72px -24px #1b150030, 0 8px 32px #2a1c0012` | Modals. |
+| Outline shadow | Each shadow plus a 1 px translucent ring, inset in dark mode. | Edges of floating layers. |
+| Backdrop blur | `blur(48px)` | One overlay only. |
+| Fade mask | `blur(6px)`, gradient from transparent to black at 40% | End of a clipped preview. |
+| Disabled opacity | 0.4 | Disabled controls. |
+| z-index | Overlay 200, modal backdrop 999, system overlay 10000. | Stacking. |
+
+Rules:
+- Shadows are warm brown, with 3% to 19% alpha.
+- Colour, not a shadow, separates the page from the sidebar.
+- The content gives the colour. The app frame stays grey.
+
+## 5. Motion
+
+### 5.1 Tokens
+| Token | Value |
+|---|---|
+| `ease-default` | `cubic-bezier(.45, 0, .55, 1)` |
+| `ease-enter` | `cubic-bezier(.33, 1, .68, 1)` |
+| `ease-exit` | `cubic-bezier(.55, 0, .45, 1)` |
+| `duration-default` | 200 ms |
+
+### 5.2 Transitions
+| Transition | Use |
+|---|---|
+| `background 100ms ease-out` | Hover fills. The most frequent transition. |
+| `background 150ms ease` | Sidebar row hover. |
+| `opacity 100ms ease-out` | Small controls that show and hide. |
+| `transform 200ms ease-out` | Small moves. |
+| 200 ms `ease` | Sidebar slide, block-handle fade-in. |
+| `transform 0.25s cubic-bezier(.34,1.56,.64,1)` | Spring with overshoot, on a few components only. |
+| 35 ms stagger | Breadcrumb items that expand from the centre. |
+
+Motion is short and plain: 100–150 ms for hover fills, 200 ms for panels.
+
+### 5.3 Reduced motion
+When the OS "reduce motion" setting is on:
+- All transitions and animations take 0.01 ms and play one time only.
+- Scroll jumps are instant.
+
+## 6. Accessibility
+
+| Area | Rule |
+|---|---|
+| Focus | A 2 px solid `blue-80` outline, on keyboard focus only. |
+| Primary text | 14.0:1 light, 15.3:1 dark. Passes WCAG AA and AAA. |
+| Secondary text | 4.3:1 light. Near the AA limit of 4.5:1. |
+| Tertiary text | ≈2.2:1 light. Below AA, so use it only for placeholders and disabled text. |
+| Accent | Blue on white is 3.9:1. Passes the 3:1 limit for controls. Fails the 4.5:1 limit for small text. |
+| Content colours | On white, all text colours except pink are below 4.5:1. Yellow is the lowest, at 2.7:1. |
+| Text size | UI text 12 px minimum. Page body text 16 px. |
+| Motion | Full reduced-motion support (5.3). |
