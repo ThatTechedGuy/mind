@@ -8,7 +8,7 @@ The visual rules of Mind. Values come from the Notion macOS app 7.46.1, so that 
 | Token | Light | Dark | Use |
 |---|---|---|---|
 | `bg-base` | `#FFFFFF` | `#191919` | Page body. |
-| `bg-chrome` | `#FBFBFA` | `#191919` | Sidebar. |
+| `bg-chrome` | `#FBFBFA` | `#202020` | Sidebar. |
 | `bg-elevated` | `#FFFFFF` | `#252525` | Menus, popovers, modals. |
 | `bg-hover` | `rgba(33,27,23,0.05)` | `rgba(255,255,255,0.055)` | Hover on rows, buttons, menu items. |
 | `bg-pressed` | `bg-hover` + 0.045 alpha | `bg-hover` + 0.045 alpha | Pressed controls. |
@@ -19,7 +19,7 @@ The visual rules of Mind. Values come from the Notion macOS app 7.46.1, so that 
 Rules:
 - Hover and pressed fills are translucent, so they work on all surfaces.
 - All greys are warm: they have a small brown tint.
-- In dark mode, the page and the sidebar have the same colour. Elevated surfaces are lighter than the page.
+- In dark mode, the sidebar is a little lighter than the page, so that its edge shows. Elevated surfaces are lighter than the page.
 
 ### 1.2 Text
 | Token | Light | Dark | Contrast on page (light / dark) | Use |
