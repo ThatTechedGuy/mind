@@ -10,6 +10,18 @@ pub fn list(store: &Store) -> impl Future<Output = Result<Vec<Page>>> + use<> {
     store.list_pages()
 }
 
+/// Makes a new empty page with no title, in one transaction, and returns it. Its id is the
+/// newest, thus it comes last in `list`.
+pub fn create(store: &Store) -> impl Future<Output = Result<Page>> + use<> {
+    let id = store.add_page(String::new(), Vec::new());
+    async move {
+        Ok(Page {
+            id: id.await?,
+            title: String::new(),
+        })
+    }
+}
+
 /// Adds a page with this title and one paragraph for each string, in one transaction.
 /// An empty list gives one empty paragraph, because each page has at least one paragraph.
 /// Returns the id of the new page.
