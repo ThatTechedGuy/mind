@@ -3,6 +3,7 @@
 //! How: `run` starts the app; `init` and `open_main_window` do the work, and the tests call them.
 
 pub mod actions;
+mod assets;
 mod main_window;
 
 pub use main_window::MainWindow;
@@ -42,8 +43,8 @@ impl Paths {
 
 /// Starts the app and opens the main window. It returns when the user quits.
 pub fn run() {
-    // `Assets` holds the icons of GPUI Kit, inside the program file.
-    let application = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+    // `Assets` holds the icons, inside the program file.
+    let application = gpui_kit::application().with_assets(assets::Assets);
     // `|cx| { ... }` is a closure: a function with no name. GPUI calls it when the app starts.
     application.run(|cx| {
         init(cx);
