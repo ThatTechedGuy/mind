@@ -8,5 +8,6 @@ mod empty_window;
 // The app has the frame meter only in a build with the `frame-meter` feature.
 #[cfg(feature = "frame-meter")]
 mod frame_meter;
+mod new_page;
 mod settings;
 mod sidebar;

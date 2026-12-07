@@ -1,6 +1,9 @@
-//! What: the sidebar on the left of the window: the list of notes and the settings row.
-//! Why: as in Notion, the sidebar is where the user finds the pages and the settings.
-//! How: a view that asks the store for the notes, then shows one row for each note. The list
+//! What: the sidebar on the left of the window: the list of notes, the button that makes a
+//! note, and the settings row.
+//! Why: as in Notion, the sidebar is where the user finds and makes the pages, and opens the
+//! settings.
+//! How: a view that asks the store for the notes, then shows one row for each note. The `+`
+//! button asks the store for a new note and adds its row when the store answers. The list
 //! draws only the rows on the screen, thus a list of many notes stays fast. When the rows do not
 //! fit, a scrollbar shows while the pointer is on the list. A line separates the list from the
 //! settings row, and the rows fade out above it while more rows are below.
@@ -8,7 +11,8 @@
 use std::ops::Range;
 
 use gpui_kit::{
-    AnyElement, Bounds, Context, Pixels, TestSupportExt as _, UniformListScrollHandle, Window,
+    AnyElement, Bounds, Context, Pixels, ScrollStrategy, TestSupportExt as _,
+    UniformListScrollHandle, Window,
     assets::IconName,
     canvas,
     component::scroll::{Scrollbar, ScrollbarMode},
@@ -31,6 +35,8 @@ const GUTTER: Pixels = px(8.);
 
 /// The sidebar.
 pub struct Sidebar {
+    /// The store, to make new notes.
+    store: Store,
     /// The notes, oldest first. It is empty until the store answers.
     pages: Vec<Page>,
     /// The scroll position of the list. The list and its scrollbar share it.
@@ -56,9 +62,32 @@ impl Sidebar {
         // `detach` lets the task run to its end without a handle to keep it.
         .detach();
         Self {
+            store: store.clone(),
             pages: Vec::new(),
             scroll: UniformListScrollHandle::new(),
         }
+    }
+
+    /// Makes a new note, then adds its row and scrolls the list to it.
+    fn create_page(&mut self, cx: &mut Context<Self>) {
+        let page = notes::create(&self.store);
+        cx.spawn(async move |this, cx| match page.await {
+            Ok(page) => {
+                let _ = this.update(cx, |sidebar, cx| {
+                    // The list is in the order of the ids. A new note has the newest id, thus
+                    // it goes at the end, also when two clicks answer in the other order.
+                    let index = sidebar.pages.partition_point(|row| row.id() < page.id());
+                    sidebar.pages.insert(index, page);
+                    // The list moves only when the new row is not on the screen.
+                    sidebar
+                        .scroll
+                        .scroll_to_item(index, ScrollStrategy::Nearest);
+                    cx.notify();
+                });
+            }
+            Err(error) => eprintln!("mind: the note was not made: {error}"),
+        })
+        .detach();
     }
 
     /// Makes the rows in `range`. The list calls it only for the rows on the screen.
@@ -158,14 +187,44 @@ impl Render for Sidebar {
             .pb(px(8.))
             .child(
                 div()
+                    // As in Notion, the `+` button shows only while the pointer is on this row.
+                    .group("pages-header")
                     .h(ROW_HEIGHT)
-                    .px(px(8.))
+                    .pl(px(8.))
+                    .pr(px(4.))
                     .flex()
                     .items_center()
+                    .justify_between()
                     .text_size(TEXT_SMALL)
                     .font_weight(WEIGHT_MEDIUM)
                     .text_color(palette.content_secondary)
-                    .child("Pages"),
+                    .child("Pages")
+                    .child(
+                        div()
+                            .id("new-page")
+                            .size(px(22.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(RADIUS_SMALL)
+                            .text_size(TEXT_BODY)
+                            // A clear colour, not `invisible`, keeps the button in its place
+                            // and lets it get the click.
+                            .text_color(palette.content_secondary.alpha(0.))
+                            .cursor_pointer()
+                            .group_hover("pages-header", |style| {
+                                style.text_color(palette.content_secondary)
+                            })
+                            .hover(|style| {
+                                style
+                                    .bg(palette.bg_hover)
+                                    .text_color(palette.content_primary)
+                            })
+                            .active(|style| style.bg(palette.bg_pressed))
+                            .on_click(cx.listener(|sidebar, _, _, cx| sidebar.create_page(cx)))
+                            .child(IconName::Plus)
+                            .test_support(),
+                    ),
             )
             .child(
                 // The box takes all the free height. `min_h_0` lets it be shorter than its rows.
