@@ -1,0 +1,99 @@
+//! What: the store, the one owner of the database file.
+//! Why: each SQLite call can wait for the disk. One thread makes all the calls, thus the UI
+//! thread never waits, and the database has one writer.
+//! How: `Store` is a handle that sends jobs through a channel to the store thread. Each job
+//! returns its result through a one-shot channel, which the caller awaits as a future. The
+//! thread stops when the last handle is dropped.
+
+mod queries;
+mod schema;
+
+use std::{fs, path::Path, sync::mpsc, thread};
+
+use futures_channel::oneshot;
+use rusqlite::Connection;
+
+use crate::{Error, Result};
+
+/// A job for the store thread. It gets the one connection to the database.
+type Job = Box<dyn FnOnce(&mut Connection) + Send>;
+
+/// A handle to the store thread. A clone is cheap and sends to the same thread.
+#[derive(Debug, Clone)]
+pub struct Store {
+    jobs: mpsc::Sender<Job>,
+}
+
+impl Store {
+    /// Opens the database at `path`. It makes the file and its folder if they are not there,
+    /// and brings an older schema up to date.
+    ///
+    /// This call waits until the file is open, thus an app calls it one time, before its first
+    /// window. All the other calls return a future at once.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref().to_owned();
+        let (jobs, inbox) = mpsc::channel::<Job>();
+        let (opened_tx, opened_rx) = mpsc::channel();
+        thread::Builder::new()
+            .name("mind-store".into())
+            .spawn(move || {
+                let mut db = match connect(&path) {
+                    Ok(db) => db,
+                    Err(error) => {
+                        let _ = opened_tx.send(Err(error));
+                        return;
+                    }
+                };
+                let _ = opened_tx.send(Ok(()));
+                // The loop ends when all the handles are dropped. Then the connection closes.
+                for job in inbox {
+                    job(&mut db);
+                }
+            })?;
+        // A closed channel with no message means that the thread stopped before it replied.
+        opened_rx.recv().map_err(|_| Error::StoreStopped)??;
+        Ok(Self { jobs })
+    }
+
+    /// Sends `job` to the store thread, and returns a future with its result.
+    /// The future does not borrow `self`.
+    pub(crate) fn call<T, F>(&self, job: F) -> impl Future<Output = Result<T>> + use<T, F>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Connection) -> Result<T> + Send + 'static,
+    {
+        let (reply, answer) = oneshot::channel();
+        let sent = self
+            .jobs
+            .send(Box::new(move |db: &mut Connection| {
+                // When the caller dropped the future, no one wants the result.
+                let _ = reply.send(job(db));
+            }))
+            .is_ok();
+        async move {
+            if !sent {
+                return Err(Error::StoreStopped);
+            }
+            // The answer is cancelled when the thread stopped before the job ran.
+            answer.await.map_err(|_| Error::StoreStopped)?
+        }
+    }
+}
+
+/// Opens the file on the store thread and makes it ready for the queries.
+fn connect(path: &Path) -> Result<Connection> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let mut db = Connection::open(path)?;
+    // SQLite checks the `REFERENCES` rules only when this is on, and only for this connection.
+    db.pragma_update(None, "foreign_keys", true)?;
+    schema::migrate(&mut db)?;
+    Ok(db)
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Database(Box::new(error))
+    }
+}
