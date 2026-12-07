@@ -24,12 +24,12 @@ Not in v1: a public website for your notes, plugins, Android, Windows, Linux, an
 All features work on the Mac and the iPhone, except the ones marked "Mac only". On the iPhone, you tap instead of hover, and there are no keyboard shortcuts.
 
 **Your notes**
-- You own your notes. Other note apps, such as Obsidian, can open them.
-- When another app changes a note, Mind shows the change immediately.
+- You own your notes. They stay on your devices, in one database.
 - Each page has a history, like Google Docs. You can see and restore any old version.
 
 **Editor**
-- A page is made of blocks: text, headings in 4 sizes, lists, to-dos, quotes, highlighted boxes, dividers, code, images, and sections that open and close.
+- A page is made of blocks: text, headings in 4 sizes, lists, to-dos, quotes, highlighted boxes, dividers, code, images, tabs, and sections that open and close.
+- Add HTML artifacts to a page. They show live on the page, you can edit their code in Mind, and they can load content from the internet.
 - Headings can also open and close.
 - Type `/` to add a block from a menu.
 - Type shortcuts, such as `#` for a heading or `-` for a list, to change a block as you type.
@@ -55,7 +55,7 @@ A database is a list of pages that have the same fields, like a spreadsheet wher
 
 **Finding your way**
 - A sidebar shows all pages as a tree. Drag a page to move it or to put it inside another page.
-- When you delete a page, you also delete the pages inside it. You can get them back on the Mac.
+- "Move to Trash" moves a page and the pages inside it to the Trash. The Trash keeps them for 30 days, and you can restore them.
 - Quick find (`⌘P`) searches page titles and all text, and finds near matches.
 - Pin your favourite pages to the sidebar.
 - Back and forward.
@@ -74,7 +74,7 @@ A database is a list of pages that have the same fields, like a spreadsheet wher
 - An icon shows the sync state: synced, syncing, offline, or error.
 
 **AI assistants** (Mac only)
-- Assistants can search, read, list, create, add to, change, and move pages. They can also set page fields, filter databases, find the pages that link to a page, and open today's daily note.
+- Assistants can search, read, list, create, add to, change, and move pages. They can also set page fields, filter databases, and find the pages that link to a page.
 - When Mind is open, it shows each assistant change immediately, and you can undo it.
 - Mind records which assistant made each change, and marks the changed blocks on the page.
 - For each notes folder, choose what assistants can do: only read, ask you before each change, or change freely. You can also let them write only in some folders. In "ask you" mode, a change fails when Mind is closed.
@@ -82,7 +82,6 @@ A database is a list of pages that have the same fields, like a spreadsheet wher
 ### Should-have (first after v1)
 
 **Your notes**
-- Deleted pages stay in a Mind trash for 30 days
 - Save a page as a PDF or a web page
 
 **Editor**
@@ -109,7 +108,6 @@ A database is a list of pages that have the same fields, like a spreadsheet wher
 - Calendar view
 
 **Tasks**
-- A daily note from a template (`⌘⇧D`)
 - Due dates and priorities on to-dos
 - One view of the to-dos from all pages
 - Move unfinished to-dos to the next day
@@ -235,9 +233,9 @@ A database is a list of pages that have the same fields, like a spreadsheet wher
 ## Rules
 
 - **Notion first.** Where Notion and Obsidian work differently, Mind works like Notion.
-- **Your notes stay yours.** If you stop using Mind, you keep all your notes, and other apps can open them.
-- **Offline.** All features except AI work with no internet.
-- **Private.** Mind sends no usage data. It goes online only when you turn on sync or AI.
+- **Your notes stay yours.** They are on your devices, not on a Mind server.
+- **Offline first.** Each device has a full copy of your notes. All features except AI work with no internet. Sync runs in the background when there is a connection. HTML artifacts that load web content need the internet.
+- **Private.** Mind sends no usage data. It goes online only for sync, AI, or an HTML artifact that loads web content.
 - **Setup code.** Only the setup code can unlock your synced notes. Keep a copy in your password manager.
 - **No data loss.** Mind saves each edit within 1 second. A crash never damages a note.
 - **Safe assistants.** An assistant cannot delete notes or write outside the folders you allow. You can undo each assistant change.
