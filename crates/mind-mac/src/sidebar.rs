@@ -1,9 +1,10 @@
-//! What: the sidebar on the left of the window: the list of notes, the button that makes a
-//! note, and the settings row.
+//! What: the sidebar on the left of the window: the "Create page" row, the list of notes, and
+//! the settings row.
 //! Why: as in Notion, the sidebar is where the user finds and makes the pages, and opens the
 //! settings.
-//! How: a view that asks the store for the notes, then shows one row for each note. The `+`
-//! button asks the store for a new note and adds its row when the store answers. The list
+//! How: a view that asks the store for the notes, then shows one row for each note. The
+//! "Create page" row and the `+` button ask the store for a new note, and the view adds its
+//! row when the store answers. The list
 //! draws only the rows on the screen, thus a list of many notes stays fast. When the rows do not
 //! fit, a scrollbar shows while the pointer is on the list. A line separates the list from the
 //! settings row, and the rows fade out above it while more rows are below.
@@ -110,6 +111,7 @@ impl Sidebar {
                     .px(px(8.))
                     .flex()
                     .items_center()
+                    .gap(px(8.))
                     .rounded(RADIUS_SMALL)
                     .font_weight(WEIGHT_MEDIUM)
                     .text_color(palette.content_secondary)
@@ -121,6 +123,13 @@ impl Sidebar {
                     .test_support()
                     // The tests read the title of a row from its label.
                     .aria_label(title.clone())
+                    // As in Notion, a page with no icon of its own shows the page icon.
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(TEXT_BODY)
+                            .child(IconName::FileText),
+                    )
                     // `truncate` cuts a long title with "…" and keeps it on one line.
                     .child(div().flex_1().min_w_0().truncate().child(title))
                     .into_any_element()
@@ -187,8 +196,33 @@ impl Render for Sidebar {
             .pb(px(8.))
             .child(
                 div()
+                    .id("create-page")
+                    // Space between this row and the "Private" header.
+                    .mb(px(8.))
+                    .h(ROW_HEIGHT)
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .rounded(RADIUS_SMALL)
+                    .font_weight(WEIGHT_MEDIUM)
+                    .text_color(palette.content_secondary)
+                    .cursor_pointer()
+                    .hover(|style| {
+                        style
+                            .bg(palette.bg_hover)
+                            .text_color(palette.content_primary)
+                    })
+                    .active(|style| style.bg(palette.bg_pressed))
+                    .on_click(cx.listener(|sidebar, _, _, cx| sidebar.create_page(cx)))
+                    .child(div().text_size(TEXT_BODY).child(IconName::SquarePen))
+                    .child("Create page")
+                    .test_support(),
+            )
+            .child(
+                div()
                     // As in Notion, the `+` button shows only while the pointer is on this row.
-                    .group("pages-header")
+                    .group("private-header")
                     .h(ROW_HEIGHT)
                     .pl(px(8.))
                     .pr(px(4.))
@@ -198,7 +232,7 @@ impl Render for Sidebar {
                     .text_size(TEXT_SMALL)
                     .font_weight(WEIGHT_MEDIUM)
                     .text_color(palette.content_secondary)
-                    .child("Pages")
+                    .child("Private")
                     .child(
                         div()
                             .id("new-page")
@@ -212,7 +246,7 @@ impl Render for Sidebar {
                             // and lets it get the click.
                             .text_color(palette.content_secondary.alpha(0.))
                             .cursor_pointer()
-                            .group_hover("pages-header", |style| {
+                            .group_hover("private-header", |style| {
                                 style.text_color(palette.content_secondary)
                             })
                             .hover(|style| {
