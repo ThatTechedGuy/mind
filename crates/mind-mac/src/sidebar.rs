@@ -1,5 +1,5 @@
 //! What: the sidebar on the left of the window: the "Create page" row, the list of notes, and
-//! the settings row.
+//! the settings row. A click on a note opens it.
 //! Why: as in Notion, the sidebar is where the user finds and makes the pages, and opens the
 //! settings.
 //! How: a view that asks the store for the notes, then shows one row for each note. The
@@ -12,7 +12,7 @@
 use std::ops::Range;
 
 use gpui_kit::{
-    AnyElement, Bounds, Context, Pixels, ScrollStrategy, TestSupportExt as _,
+    AnyElement, Bounds, Context, EventEmitter, Pixels, ScrollStrategy, TestSupportExt as _,
     UniformListScrollHandle, Window,
     assets::IconName,
     canvas,
@@ -21,7 +21,7 @@ use gpui_kit::{
     prelude::*,
     px, size, uniform_list,
 };
-use mind_core::{Page, Store, notes};
+use mind_core::{Page, PageId, Store, notes};
 
 use crate::{
     app::actions::OpenSettings,
@@ -34,12 +34,18 @@ use crate::{
 /// The space at each side of the sidebar. The scrollbar is in the space on the right.
 const GUTTER: Pixels = px(8.);
 
+/// The event of a click on a note in the list: the main window opens that note.
+#[derive(Debug, Clone)]
+pub struct OpenPage(pub Page);
+
 /// The sidebar.
 pub struct Sidebar {
     /// The store, to make new notes.
     store: Store,
     /// The notes, oldest first. It is empty until the store answers.
     pages: Vec<Page>,
+    /// The note of the active tab. Its row has the selected colour.
+    open: Option<PageId>,
     /// The scroll position of the list. The list and its scrollbar share it.
     scroll: UniformListScrollHandle,
 }
@@ -65,8 +71,24 @@ impl Sidebar {
         Self {
             store: store.clone(),
             pages: Vec::new(),
+            open: None,
             scroll: UniformListScrollHandle::new(),
         }
+    }
+
+    /// Gives the row of the note `id` the selected colour, and takes it from the other rows.
+    pub fn select(&mut self, id: Option<PageId>, cx: &mut Context<Self>) {
+        self.open = id;
+        cx.notify();
+    }
+
+    /// Takes the row of the note `id` out of the list, such as when the note went to the Trash.
+    pub fn remove(&mut self, id: PageId, cx: &mut Context<Self>) {
+        self.pages.retain(|page| page.id() != id);
+        if self.open == Some(id) {
+            self.open = None;
+        }
+        cx.notify();
     }
 
     /// Makes a new note, then adds its row and scrolls the list to it.
@@ -103,6 +125,8 @@ impl Sidebar {
                     "" => "Untitled".to_owned(),
                     title => title.to_owned(),
                 };
+                let selected = self.open == Some(page.id());
+                let page = page.clone();
                 div()
                     .id(("page-row", index as u64))
                     // The list does not limit the width of a row, thus the row sets it.
@@ -114,12 +138,21 @@ impl Sidebar {
                     .gap(px(8.))
                     .rounded(RADIUS_SMALL)
                     .font_weight(WEIGHT_MEDIUM)
-                    .text_color(palette.content_secondary)
+                    .text_color(if selected {
+                        palette.content_primary
+                    } else {
+                        palette.content_secondary
+                    })
+                    .when(selected, |this| this.bg(palette.sidebar_selected))
+                    .cursor_pointer()
                     .hover(|style| {
                         style
                             .bg(palette.bg_hover)
                             .text_color(palette.content_primary)
                     })
+                    .active(|style| style.bg(palette.bg_pressed))
+                    // The main window opens the note, then selects its row.
+                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(OpenPage(page.clone()))))
                     .test_support()
                     // The tests read the title of a row from its label.
                     .aria_label(title.clone())
@@ -179,6 +212,9 @@ impl Sidebar {
         .h(px(32.))
     }
 }
+
+// Lets the main window listen for `OpenPage`.
+impl EventEmitter<OpenPage> for Sidebar {}
 
 impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

@@ -32,6 +32,11 @@ const STEPS: &[&str] = &[
         UNIQUE (page_id, order_key)
     ) STRICT;
     ",
+    // Version 2: the Trash. `trashed_at` is the time, in milliseconds since 1970, that the page
+    // went to the Trash. NULL means that the page is not in the Trash.
+    "
+    ALTER TABLE page ADD COLUMN trashed_at INTEGER;
+    ",
 ];
 
 /// The schema version that this build writes.

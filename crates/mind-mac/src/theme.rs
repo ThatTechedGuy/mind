@@ -90,6 +90,10 @@ pub const DARK: Palette = Palette {
     focus_ring: FOCUS_RING,
 };
 
+/// The red of the content colours, the same in both appearances. Commands that delete, such
+/// as "Move to trash", and warnings use it.
+pub const RED: Rgba = hex(0xCF5148);
+
 /// The default width of the sidebar.
 pub const SIDEBAR_WIDTH: Pixels = px(240.);
 
@@ -114,8 +118,42 @@ pub const TEXT_UI: Pixels = px(14.);
 /// The text of a page.
 pub const TEXT_BODY: Pixels = px(16.);
 
+/// The line height of the text of a page.
+pub const LINE_BODY: Pixels = px(24.);
+
+/// The title of a page.
+pub const TEXT_TITLE: Pixels = px(40.);
+
+/// The line height of the title of a page.
+pub const LINE_TITLE: Pixels = px(48.);
+
+/// The weight of the text of a page.
+pub const WEIGHT_REGULAR: FontWeight = FontWeight(450.);
+
 /// The weight of labels and row text.
 pub const WEIGHT_MEDIUM: FontWeight = FontWeight(550.);
+
+/// The weight of the title of a page.
+pub const WEIGHT_BOLD: FontWeight = FontWeight(750.);
+
+/// The widest that the text of a page gets: 900 px less 96 px of padding at each side.
+pub const PAGE_TEXT_WIDTH: Pixels = px(708.);
+
+/// The smallest space at each side of the text of a page, in a narrow window.
+pub const PAGE_MIN_SIDE_PADDING: Pixels = px(20.);
+
+/// The space between the top bar and the title of a page: the space above the page header,
+/// and the top padding of the title.
+pub const PAGE_TITLE_TOP: Pixels = px(102. + 20.);
+
+/// The space above and below the text of a block.
+pub const BLOCK_PADDING_Y: Pixels = px(3.);
+
+/// The space at each side of the text of a block.
+pub const BLOCK_PADDING_X: Pixels = px(2.);
+
+/// The space between two blocks.
+pub const BLOCK_GAP: Pixels = px(2.);
 
 /// The shadow of a small floating item, such as the frame meter.
 // A `fn`, not a `const`, because a list (`Vec`) cannot be made at compile time.
@@ -221,6 +259,17 @@ impl Theme {
             gpui_kit::component::ThemeMode::Light
         };
         gpui_kit::component::Theme::change(kit_mode, None, cx);
+        // GPUI Kit menus and buttons use these colours. Ours replace them, thus a menu has the
+        // colours of the rest of the app: an elevated fill, our text, and our hover fill.
+        let kit = gpui_kit::component::Theme::global_mut(cx);
+        kit.popover = palette.bg_elevated.into();
+        kit.popover_foreground = palette.content_primary.into();
+        kit.foreground = palette.content_primary.into();
+        kit.accent = palette.bg_hover.into();
+        kit.accent_foreground = palette.content_primary.into();
+        kit.danger = RED.into();
+        // The kit reads some colours from tokens that it makes from the colours above.
+        kit.tokens = (**kit).into();
         cx.refresh_windows();
     }
 

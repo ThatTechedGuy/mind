@@ -4308,8 +4308,16 @@ version = "0.0.0"
 dependencies = [
  "futures-channel",
  "futures-executor",
+ "mind-editor",
  "rusqlite",
  "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
+name = "mind-editor"
+version = "0.0.0"
+dependencies = [
  "uuid",
 ]
 
@@ -4319,7 +4327,9 @@ version = "0.0.0"
 dependencies = [
  "futures-executor",
  "gpui-kit",
+ "jiff",
  "mind-core",
+ "mind-editor",
 ]
 
 [[package]]

@@ -1,6 +1,7 @@
 //! What: the icons inside the program file.
-//! Why: the default icons of GPUI Kit do not have the pen icon of the "Create page" row. The
-//! full icon set has it, but it adds 7 MB to the program.
+//! Why: the default icons of GPUI Kit do not have some icons of the app, such as the pen of the
+//! "Create page" row and the lock of a private note. The full icon set has them, but it adds
+//! 7 MB to the program.
 //! How: `icon_assets!` puts only the icons in its list into the program. `Assets` looks there
 //! first, and then in the default icons of GPUI Kit.
 
@@ -9,7 +10,7 @@ use std::borrow::Cow;
 use gpui_kit::{AssetSource, Result, SharedString};
 
 // Add the name of an icon here when the app uses one that is not in the default set.
-gpui_kit::assets::icon_assets!(ExtraIcons, [SquarePen]);
+gpui_kit::assets::icon_assets!(ExtraIcons, [SquarePen, Lock, Trash]);
 
 /// The icons of the app: the extra icons and the default icons of GPUI Kit.
 pub struct Assets;

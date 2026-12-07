@@ -9,7 +9,8 @@ publish.workspace = true
 [dependencies]
 # `bundled` builds SQLite into the program, thus each Mac has the same SQLite version.
 rusqlite = { version = "0.43.0", features = ["bundled", "uuid"] }
-uuid = { version = "1.29.3", features = ["v7"] }
+uuid = { workspace = true, features = ["v7"] }
+mind-editor.workspace = true
 thiserror = "2.0.21"
 # The one-shot channel that gives each result of the store thread back as a future.
 futures-channel = "0.3.34"

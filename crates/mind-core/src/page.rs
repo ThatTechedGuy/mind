@@ -4,7 +4,10 @@
 //! How: `PageId` holds a UUIDv7. These ids sort in the order that they were made, and two devices
 //! do not make the same id, thus a later sync needs no change of ids.
 
-use std::fmt;
+use std::{
+    fmt,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use uuid::Uuid;
 
@@ -34,5 +37,14 @@ impl Page {
     /// The title of the page. It can be empty.
     pub fn title(&self) -> &str {
         &self.title
+    }
+
+    /// The time that the page was made. A UUIDv7 holds the time that it was made, thus the
+    /// database needs no column for it.
+    pub fn created(&self) -> SystemTime {
+        self.id.0.get_timestamp().map_or(UNIX_EPOCH, |time| {
+            let (seconds, nanoseconds) = time.to_unix();
+            UNIX_EPOCH + Duration::new(seconds, nanoseconds)
+        })
     }
 }

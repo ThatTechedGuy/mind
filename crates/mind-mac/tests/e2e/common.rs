@@ -1,15 +1,21 @@
 //! What: the shared setup of the end-to-end tests.
 //! Why: each test must open the app as the user does, with files that no other test uses.
-//! How: a temporary folder for the files, and a function that opens the main window.
+//! How: a temporary folder for the files, a function that opens the main window, and small
+//! steps that the tests share: click, read a label, and wait for the store.
 
 use std::{
     env, fs,
     path::PathBuf,
     process,
     sync::atomic::{AtomicU32, Ordering},
+    thread,
+    time::Duration,
 };
 
-use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, Window,
+    test::TestWindowExt as _,
+};
 use mind_mac::app::{self, MainWindow, Paths};
 
 /// A folder of temporary files for one test. It is deleted when the test ends.
@@ -54,4 +60,40 @@ pub fn open_app(paths: Paths, cx: &mut TestAppContext) -> (AnyWindowHandle, Enti
         app::init(cx);
         app::open_main_window(paths, cx).expect("open the main window")
     })
+}
+
+/// Clicks an element. A click sends a command, which GPUI runs after the update.
+pub fn click(id: impl Into<ElementId>, window: AnyWindowHandle, cx: &mut TestAppContext) {
+    cx.update_window(window, |_, window, cx| window.click(id, cx))
+        .unwrap();
+}
+
+/// Returns the label of an element, or `None` when it is not on the screen.
+pub fn label(window: &Window, id: impl Into<ElementId>) -> Option<String> {
+    let element = window.try_find(id)?;
+    element.label().map(str::to_owned)
+}
+
+/// Draws frames until `done` is true. The store answers on its own thread, in real time,
+/// thus the test waits in real time, up to 2 seconds. A test that calls this must let the
+/// scheduler wait for real threads: `cx.executor().allow_parking()`.
+pub fn wait_until(
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+    done: impl Fn(&Window) -> bool,
+) {
+    for _ in 0..200 {
+        cx.run_until_parked();
+        let ready = cx
+            .update_window(window, |_, window, cx| {
+                window.render_frame(cx);
+                done(window)
+            })
+            .unwrap();
+        if ready {
+            return;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the window did not get to the expected state in 2 seconds");
 }

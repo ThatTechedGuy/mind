@@ -3,11 +3,23 @@
 //! How: each function sends one job to the store thread and returns a future at once. The
 //! future does not borrow the store, thus a view can keep it in a background task.
 
+use mind_editor::Document;
+
 use crate::{Page, PageId, Result, Store};
 
-/// Returns all the pages, oldest first: the order of the sidebar.
+/// Returns all the pages that are not in the Trash, oldest first: the order of the sidebar.
 pub fn list(store: &Store) -> impl Future<Output = Result<Vec<Page>>> + use<> {
     store.list_pages()
+}
+
+/// Returns the page with this id, with its current title, and its text.
+pub fn open(store: &Store, id: PageId) -> impl Future<Output = Result<(Page, Document)>> + use<> {
+    store.load_page(id)
+}
+
+/// Moves the page to the Trash. `list` does not return it after this.
+pub fn trash(store: &Store, id: PageId) -> impl Future<Output = Result<()>> + use<> {
+    store.trash_page(id)
 }
 
 /// Makes a new empty page with no title, in one transaction, and returns it. Its id is the
