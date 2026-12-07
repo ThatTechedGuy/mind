@@ -34,6 +34,7 @@ impl TempFolder {
     /// Returns the app paths in this folder.
     pub fn paths(&self) -> Paths {
         Paths {
+            database: self.0.join("mind.db"),
             #[cfg(feature = "frame-meter")]
             frame_log: self.0.join("frames.log"),
         }

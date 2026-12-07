@@ -4317,7 +4317,9 @@ dependencies = [
 name = "mind-mac"
 version = "0.0.0"
 dependencies = [
+ "futures-executor",
  "gpui-kit",
+ "mind-core",
 ]
 
 [[package]]
