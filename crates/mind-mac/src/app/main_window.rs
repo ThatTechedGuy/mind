@@ -1,7 +1,8 @@
 //! What: the root view of the main window, with the sidebar on the left and the page on the right.
-//! Why: the commands that apply to the whole window, such as the settings, need one owner.
+//! Why: the commands that apply to the whole window, such as the settings, need one owner, and
+//! the sidebar and the page need one view that joins them.
 //! How: the view handles those commands, draws its two parts in a row, and the settings and the
-//! frame meter over them.
+//! frame meter over them. When the sidebar tells it to open a note, it tells the page.
 
 #[cfg(feature = "frame-meter")]
 use std::path::PathBuf;
@@ -16,9 +17,9 @@ use crate::{
         Paths,
         actions::{CloseSettings, OpenSettings},
     },
-    page::Page,
+    page::{PageEvent, PageView},
     settings::Settings,
-    sidebar::Sidebar,
+    sidebar::{OpenPage, Sidebar},
     theme::{TEXT_UI, Theme, ThemeChoice},
 };
 
@@ -27,6 +28,7 @@ pub struct MainWindow {
     /// Commands go to the focused view. With no other view to focus, the window focuses this one.
     focus: FocusHandle,
     sidebar: Entity<Sidebar>,
+    page: Entity<PageView>,
     /// The settings while they are open. When they are closed, they do not exist.
     settings: Option<Entity<Settings>>,
     /// The log of the frame meter.
@@ -40,6 +42,10 @@ pub struct MainWindow {
     _appearance: Subscription,
     /// The listener that gives focus back to the window when the focused element goes away.
     _focus_lost: Subscription,
+    /// The listener for clicks on the notes in the sidebar.
+    _open_page: Subscription,
+    /// The listener for changes of the active note, and for notes that go to the Trash.
+    _page_events: Subscription,
 }
 
 impl MainWindow {
@@ -64,9 +70,22 @@ impl MainWindow {
         let focus_lost = cx.on_focus_lost(window, |this, window, cx| {
             window.focus(&this.focus, cx);
         });
+        let sidebar = cx.new(|cx| Sidebar::new(store, cx));
+        let page = cx.new(|cx| PageView::new(store, cx));
+        let open_page = cx.subscribe(&sidebar, |this, _, OpenPage(page), cx| {
+            let page = page.clone();
+            this.page.update(cx, |view, cx| view.open(page, cx));
+        });
+        let page_events = cx.subscribe(&page, |this, _, &event, cx| {
+            this.sidebar.update(cx, |sidebar, cx| match event {
+                PageEvent::Selected(id) => sidebar.select(id, cx),
+                PageEvent::Trashed(id) => sidebar.remove(id, cx),
+            });
+        });
         Self {
             focus,
-            sidebar: cx.new(|cx| Sidebar::new(store, cx)),
+            sidebar,
+            page,
             settings: None,
             // `cx.new` makes a view that GPUI owns. The window keeps a handle to it.
             #[cfg(feature = "frame-meter")]
@@ -75,6 +94,8 @@ impl MainWindow {
             frame_log: paths.frame_log,
             _appearance: appearance,
             _focus_lost: focus_lost,
+            _open_page: open_page,
+            _page_events: page_events,
         }
     }
 
@@ -135,7 +156,7 @@ impl Render for MainWindow {
             .text_color(palette.content_primary)
             .bg(palette.bg_base)
             .child(self.sidebar.clone())
-            .child(Page);
+            .child(self.page.clone());
         // `children` of an `Option` adds the meter only when it exists. It comes before the
         // settings, thus the settings draw over it.
         #[cfg(feature = "frame-meter")]

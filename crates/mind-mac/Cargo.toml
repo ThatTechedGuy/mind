@@ -15,7 +15,9 @@ frame-meter = ["gpui-kit/profiler"]
 
 [dependencies]
 gpui-kit.workspace = true
+jiff = "1.1.0"
 mind-core.workspace = true
+mind-editor.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }

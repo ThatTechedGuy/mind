@@ -4,6 +4,9 @@
 //! thus a crash leaves all of the change or none of it. `prepare_cached` parses each SQL text
 //! one time for the life of the connection.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use mind_editor::{Block, BlockId, Document};
 use rusqlite::Connection;
 use uuid::Uuid;
 
@@ -11,11 +14,13 @@ use super::Store;
 use crate::{Page, PageId, Result};
 
 impl Store {
-    /// Returns all the pages, in the order that they were made.
+    /// Returns all the pages that are not in the Trash, in the order that they were made.
     pub(crate) fn list_pages(&self) -> impl Future<Output = Result<Vec<Page>>> + use<> {
         self.call(|db: &mut Connection| {
             // UUIDv7 ids sort in the order that they were made.
-            let mut query = db.prepare_cached("SELECT id, title FROM page ORDER BY id")?;
+            let mut query = db.prepare_cached(
+                "SELECT id, title FROM page WHERE trashed_at IS NULL ORDER BY id",
+            )?;
             let pages = query
                 .query_map([], |row| {
                     Ok(Page {
@@ -25,6 +30,42 @@ impl Store {
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(pages)
+        })
+    }
+
+    /// Returns the page with this id and its blocks, in their order on the page.
+    pub(crate) fn load_page(
+        &self,
+        id: PageId,
+    ) -> impl Future<Output = Result<(Page, Document)>> + use<> {
+        self.call(move |db: &mut Connection| {
+            // The jobs run one after the other on one connection, thus no write comes between
+            // the two reads, and they need no transaction.
+            let title = db
+                .prepare_cached("SELECT title FROM page WHERE id = ?1")?
+                .query_row([id.0], |row| row.get(0))?;
+            // The `UNIQUE (page_id, order_key)` index gives the rows in order, with no sort.
+            let blocks = db
+                .prepare_cached("SELECT id, text FROM block WHERE page_id = ?1 ORDER BY order_key")?
+                .query_map([id.0], |row| {
+                    Ok(Block::new(BlockId::from_uuid(row.get(0)?), row.get(1)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok((Page { id, title }, Document::new(blocks)))
+        })
+    }
+
+    /// Moves the page to the Trash. A page that is already there keeps its first time.
+    pub(crate) fn trash_page(&self, id: PageId) -> impl Future<Output = Result<()>> + use<> {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis() as i64);
+        self.call(move |db: &mut Connection| {
+            db.prepare_cached(
+                "UPDATE page SET trashed_at = ?2 WHERE id = ?1 AND trashed_at IS NULL",
+            )?
+            .execute((id.0, now))?;
+            Ok(())
         })
     }
 

@@ -11,10 +11,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use gpui_kit::{Context, FontFeatures, Task, TestSupportExt as _, Window, div, prelude::*, px};
 
-use crate::theme::{TEXT_SMALL, Theme, WEIGHT_MEDIUM, small_shadow};
-
-/// The red of the content colours. The meter uses it when frames are too slow.
-const WARNING: u32 = 0xCF5148;
+use crate::theme::{RED, TEXT_SMALL, Theme, WEIGHT_MEDIUM, small_shadow};
 
 /// What the meter shows for one second.
 #[derive(Clone, Copy, PartialEq)]
@@ -91,11 +88,7 @@ impl Render for FrameMeter {
             // `tnum` gives all digits the same width, thus the label does not move when the
             // numbers change.
             .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
-            .text_color(if slow {
-                gpui_kit::rgb(WARNING)
-            } else {
-                palette.content_secondary
-            })
+            .text_color(if slow { RED } else { palette.content_secondary })
             .child(text.clone())
             .test_support()
             // VoiceOver reads the label, and the tests read the text from it.

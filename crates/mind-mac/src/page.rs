@@ -1,18 +1,198 @@
-//! What: the page area on the right of the window.
-//! Why: the open note shows here. With no open note, a short message tells the user.
-//! How: a column with the top bar, and below it the content.
+//! What: the page area on the right of the window: the tabs, the bar of the open note, and the
+//! note.
+//! Why: as in a browser, the user keeps several notes open in tabs and goes from one to
+//! another. Each tab keeps its note where the user left it.
+//! How: a view with a list of tabs. A click on a note in the sidebar shows it in the active tab,
+//! or goes to the tab that already shows it. Thus each note has at most one editor view. The
+//! store loads a note on its own thread, thus the window does not wait for the disk. The view
+//! tells the main window which note is active and which note went to the Trash, and the main
+//! window tells the sidebar.
 
-use gpui_kit::{App, TestSupportExt as _, Window, div, prelude::*};
+mod header;
+mod tab_bar;
 
-use crate::theme::{TEXT_BODY, TOP_BAR_HEIGHT, Theme};
+use std::time::Duration;
+
+use gpui_kit::{Context, Entity, EventEmitter, Task, TestSupportExt as _, Window, div, prelude::*};
+use mind_core::{Page, PageId, Store, notes};
+
+use crate::{
+    editor_view::EditorView,
+    theme::{TEXT_BODY, Theme},
+};
+
+/// What the page area tells the main window.
+#[derive(Debug, Clone, Copy)]
+pub enum PageEvent {
+    /// The active tab changed, or its note changed. `None` is a tab with no note.
+    Selected(Option<PageId>),
+    /// The note went to the Trash, and its tab closed.
+    Trashed(PageId),
+}
+
+/// One tab.
+#[derive(Default)]
+struct Tab {
+    /// The note of the tab. A new tab has none.
+    page: Option<Page>,
+    /// The view of the note, when the store has loaded it.
+    editor: Option<Entity<EditorView>>,
+    /// The load of the note. To drop it cancels the load.
+    _loading: Option<Task<()>>,
+}
 
 /// The page area.
-#[derive(IntoElement)]
-pub struct Page;
+pub struct PageView {
+    /// The store, to load the notes.
+    store: Store,
+    /// The tabs, from left to right. There is always at least one.
+    tabs: Vec<Tab>,
+    /// The index of the active tab.
+    active: usize,
+    /// Draws the bar again each 30 seconds, thus a time such as "5m ago" stays correct.
+    _clock: Task<()>,
+}
 
-impl RenderOnce for Page {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+impl PageView {
+    /// Makes the page area with one empty tab.
+    pub fn new(store: &Store, cx: &mut Context<Self>) -> Self {
+        let clock = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_secs(30))
+                    .await;
+                let updated = this.update(cx, |this, cx| {
+                    if this.tabs[this.active].page.is_some() {
+                        cx.notify();
+                    }
+                });
+                if updated.is_err() {
+                    return;
+                }
+            }
+        });
+        Self {
+            store: store.clone(),
+            tabs: vec![Tab::default()],
+            active: 0,
+            _clock: clock,
+        }
+    }
+
+    /// Shows `page` in the active tab. When a tab already shows it, that tab becomes active, and
+    /// the note stays where the user left it.
+    pub fn open(&mut self, page: Page, cx: &mut Context<Self>) {
+        let id = page.id();
+        if let Some(index) = self.tab_of(id) {
+            self.activate(index, cx);
+            return;
+        }
+        let note = notes::open(&self.store, id);
+        let loading = cx.spawn(async move |this, cx| match note.await {
+            Ok((page, document)) => {
+                // `update` fails only when the page area is gone. Then there is nothing to show.
+                let _ = this.update(cx, |this, cx| {
+                    // The tab can have closed, or can show another note now.
+                    if let Some(index) = this.tab_of(page.id()) {
+                        let tab = &mut this.tabs[index];
+                        tab.page = Some(page.clone());
+                        tab.editor = Some(cx.new(|_| EditorView::new(page, document)));
+                        cx.notify();
+                    }
+                });
+            }
+            Err(error) => eprintln!("mind: the note did not open: {error}"),
+        });
+        // The new tab value drops the earlier load of this tab, which stops.
+        self.tabs[self.active] = Tab {
+            page: Some(page),
+            editor: None,
+            _loading: Some(loading),
+        };
+        self.selected(cx);
+    }
+
+    /// Adds an empty tab at the end and makes it active.
+    fn new_tab(&mut self, cx: &mut Context<Self>) {
+        self.tabs.push(Tab::default());
+        self.activate(self.tabs.len() - 1, cx);
+    }
+
+    /// Makes tab `index` active.
+    fn activate(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.active = index;
+        self.selected(cx);
+    }
+
+    /// Closes tab `index`. As in a browser, the tab on its right takes its place, or the tab on
+    /// its left when it was the last. When no tab is left, an empty tab opens.
+    fn close(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.tabs.remove(index);
+        if self.tabs.is_empty() {
+            self.tabs.push(Tab::default());
+        }
+        if index < self.active || self.active == self.tabs.len() {
+            self.active -= 1;
+        }
+        self.selected(cx);
+    }
+
+    /// Moves the note of the active tab to the Trash. When the store has done it, the tab
+    /// closes.
+    fn trash_active(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.tabs[self.active].page.as_ref().map(Page::id) else {
+            return;
+        };
+        let trashed = notes::trash(&self.store, id);
+        cx.spawn(async move |this, cx| match trashed.await {
+            Ok(()) => {
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(index) = this.tab_of(id) {
+                        this.close(index, cx);
+                    }
+                    cx.emit(PageEvent::Trashed(id));
+                });
+            }
+            Err(error) => eprintln!("mind: the note did not go to the Trash: {error}"),
+        })
+        .detach();
+    }
+
+    /// Returns the index of the tab that shows the note `id`.
+    fn tab_of(&self, id: PageId) -> Option<usize> {
+        self.tabs
+            .iter()
+            .position(|tab| tab.page.as_ref().is_some_and(|page| page.id() == id))
+    }
+
+    /// Tells the main window the note of the active tab, and draws again.
+    fn selected(&self, cx: &mut Context<Self>) {
+        let id = self.tabs[self.active].page.as_ref().map(Page::id);
+        cx.emit(PageEvent::Selected(id));
+        cx.notify();
+    }
+}
+
+// Lets the main window listen for `PageEvent`.
+impl EventEmitter<PageEvent> for PageView {}
+
+impl Render for PageView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
+        let tab = &self.tabs[self.active];
+        let content = div().flex_1().min_h_0();
+        let content = match (&tab.page, &tab.editor) {
+            (_, Some(editor)) => content.child(editor.clone()),
+            // The store answers in about a millisecond, thus a loading note shows nothing.
+            (Some(_), None) => content,
+            (None, None) => content
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(TEXT_BODY)
+                .text_color(palette.content_tertiary)
+                .child("No page is open"),
+        };
         div()
             .id("page")
             .flex_1()
@@ -22,17 +202,9 @@ impl RenderOnce for Page {
             .flex()
             .flex_col()
             .bg(palette.bg_base)
-            .child(div().flex_none().h(TOP_BAR_HEIGHT))
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(TEXT_BODY)
-                    .text_color(palette.content_tertiary)
-                    .child("No page is open"),
-            )
+            .child(self.tab_bar(cx))
+            .child(self.header(cx))
+            .child(content)
             .test_support()
     }
 }

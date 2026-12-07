@@ -6,6 +6,7 @@
 extern crate gpui_kit as gpui;
 
 pub mod app;
+pub mod editor_view;
 #[cfg(feature = "frame-meter")]
 pub mod frame_meter;
 pub mod page;
