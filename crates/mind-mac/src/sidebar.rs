@@ -2,17 +2,19 @@
 //! Why: as in Notion, the sidebar is where the user finds the pages and the settings.
 //! How: a view that asks the store for the notes, then shows one row for each note. The list
 //! draws only the rows on the screen, thus a list of many notes stays fast. When the rows do not
-//! fit, a scrollbar shows while the pointer is on the list.
+//! fit, a scrollbar shows while the pointer is on the list. While rows are hidden below the list,
+//! the rows fade out and a line separates them from the settings row.
 
 use std::ops::Range;
 
 use gpui_kit::{
-    AnyElement, Context, Pixels, TestSupportExt as _, UniformListScrollHandle, Window,
+    AnyElement, Bounds, Context, Pixels, TestSupportExt as _, UniformListScrollHandle, Window,
     assets::IconName,
+    canvas,
     component::scroll::{Scrollbar, ScrollbarMode},
-    div,
+    div, fill, linear_color_stop, linear_gradient, point,
     prelude::*,
-    px, uniform_list,
+    px, size, uniform_list,
 };
 use mind_core::{Page, Store, notes};
 
@@ -98,6 +100,48 @@ impl Sidebar {
     }
 }
 
+impl Sidebar {
+    /// The fade and the line at the bottom of the list. They show only while rows are hidden
+    /// below the list.
+    fn bottom_edge(scroll: &UniformListScrollHandle, cx: &Context<Self>) -> impl IntoElement {
+        let palette = Theme::global(cx).palette();
+        // `clone` gives a second handle to the same scroll position, not a copy of the list.
+        let scroll = scroll.clone();
+        // A canvas draws at each frame with no new render. Thus the check below uses the
+        // scroll position of this frame, also while the user scrolls.
+        canvas(
+            |_, _, _| {},
+            move |bounds, (), window, _| {
+                // `None` means the rows fit, thus nothing is hidden.
+                if scroll.is_scrolled_to_end() != Some(false) {
+                    return;
+                }
+                // The fade has the sidebar color at the bottom and is clear at the top. GPUI
+                // cannot blur what is behind an element, thus a fade is the nearest effect.
+                window.paint_quad(fill(
+                    bounds,
+                    linear_gradient(
+                        0.,
+                        linear_color_stop(palette.bg_chrome, 0.),
+                        linear_color_stop(palette.bg_chrome.alpha(0.), 1.),
+                    ),
+                ));
+                let line = Bounds::new(
+                    point(bounds.left(), bounds.bottom() - px(1.)),
+                    size(bounds.size.width, px(1.)),
+                );
+                window.paint_quad(fill(line, palette.divider));
+            },
+        )
+        // The edge goes across the full sidebar, also into its padding on the left.
+        .absolute()
+        .bottom_0()
+        .left(-GUTTER)
+        .right_0()
+        .h(px(32.))
+    }
+}
+
 impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
@@ -145,6 +189,7 @@ impl Render for Sidebar {
                         // Keeps the rows where they were before the box moved right.
                         .pr(GUTTER),
                     )
+                    .child(Self::bottom_edge(&self.scroll, cx))
                     // As in Notion, the scrollbar shows only while the pointer is on the list,
                     // and only when the rows do not fit.
                     .child(
@@ -164,6 +209,8 @@ impl Render for Sidebar {
             .child(
                 div()
                     .id("open-settings")
+                    // Space between the line at the bottom of the list and this row.
+                    .mt(px(4.))
                     .h(ROW_HEIGHT)
                     .px(px(8.))
                     .flex()
