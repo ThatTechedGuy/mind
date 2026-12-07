@@ -2,8 +2,8 @@
 //! Why: as in Notion, the sidebar is where the user finds the pages and the settings.
 //! How: a view that asks the store for the notes, then shows one row for each note. The list
 //! draws only the rows on the screen, thus a list of many notes stays fast. When the rows do not
-//! fit, a scrollbar shows while the pointer is on the list. While rows are hidden below the list,
-//! the rows fade out and a line separates them from the settings row.
+//! fit, a scrollbar shows while the pointer is on the list. Then a line also separates the list
+//! from the settings row, and the rows fade out while more rows are below.
 
 use std::ops::Range;
 
@@ -101,8 +101,8 @@ impl Sidebar {
 }
 
 impl Sidebar {
-    /// The fade and the line at the bottom of the list. They show only while rows are hidden
-    /// below the list.
+    /// The line and the fade at the bottom of the list. The line shows when the rows do not fit.
+    /// The fade shows only while more rows are below.
     fn bottom_edge(scroll: &UniformListScrollHandle, cx: &Context<Self>) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
         // `clone` gives a second handle to the same scroll position, not a copy of the list.
@@ -112,20 +112,23 @@ impl Sidebar {
         canvas(
             |_, _, _| {},
             move |bounds, (), window, _| {
-                // `None` means the rows fit, thus nothing is hidden.
-                if scroll.is_scrolled_to_end() != Some(false) {
+                // `None` means the rows fit. `Some(true)` means the last row is on the screen.
+                let Some(at_end) = scroll.is_scrolled_to_end() else {
                     return;
+                };
+                if !at_end {
+                    // The fade has the sidebar color in its lower third and is clear at the
+                    // top. GPUI cannot blur what is behind an element, thus a fade is the
+                    // nearest effect.
+                    window.paint_quad(fill(
+                        bounds,
+                        linear_gradient(
+                            0.,
+                            linear_color_stop(palette.bg_chrome, 0.3),
+                            linear_color_stop(palette.bg_chrome.alpha(0.), 1.),
+                        ),
+                    ));
                 }
-                // The fade has the sidebar color at the bottom and is clear at the top. GPUI
-                // cannot blur what is behind an element, thus a fade is the nearest effect.
-                window.paint_quad(fill(
-                    bounds,
-                    linear_gradient(
-                        0.,
-                        linear_color_stop(palette.bg_chrome, 0.),
-                        linear_color_stop(palette.bg_chrome.alpha(0.), 1.),
-                    ),
-                ));
                 let line = Bounds::new(
                     point(bounds.left(), bounds.bottom() - px(1.)),
                     size(bounds.size.width, px(1.)),
@@ -138,7 +141,7 @@ impl Sidebar {
         .bottom_0()
         .left(-GUTTER)
         .right_0()
-        .h(px(32.))
+        .h(px(56.))
     }
 }
 
