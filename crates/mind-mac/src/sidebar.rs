@@ -1,13 +1,18 @@
 //! What: the sidebar on the left of the window: the list of notes and the settings row.
 //! Why: as in Notion, the sidebar is where the user finds the pages and the settings.
 //! How: a view that asks the store for the notes, then shows one row for each note. The list
-//! draws only the rows on the screen, thus a list of many notes stays fast.
+//! draws only the rows on the screen, thus a list of many notes stays fast. When the rows do not
+//! fit, a scrollbar shows while the pointer is on the list.
 
 use std::ops::Range;
 
 use gpui_kit::{
-    AnyElement, Context, TestSupportExt as _, Window, assets::IconName, div, prelude::*, px,
-    uniform_list,
+    AnyElement, Context, Pixels, TestSupportExt as _, UniformListScrollHandle, Window,
+    assets::IconName,
+    component::scroll::{Scrollbar, ScrollbarMode},
+    div,
+    prelude::*,
+    px, uniform_list,
 };
 use mind_core::{Page, Store, notes};
 
@@ -19,10 +24,15 @@ use crate::{
     },
 };
 
+/// The space at each side of the sidebar. The scrollbar is in the space on the right.
+const GUTTER: Pixels = px(8.);
+
 /// The sidebar.
 pub struct Sidebar {
     /// The notes, oldest first. It is empty until the store answers.
     pages: Vec<Page>,
+    /// The scroll position of the list. The list and its scrollbar share it.
+    scroll: UniformListScrollHandle,
 }
 
 impl Sidebar {
@@ -43,7 +53,10 @@ impl Sidebar {
         })
         // `detach` lets the task run to its end without a handle to keep it.
         .detach();
-        Self { pages: Vec::new() }
+        Self {
+            pages: Vec::new(),
+            scroll: UniformListScrollHandle::new(),
+        }
     }
 
     /// Makes the rows in `range`. The list calls it only for the rows on the screen.
@@ -97,7 +110,7 @@ impl Render for Sidebar {
             .flex_col()
             .bg(palette.bg_chrome)
             .pt(TOP_BAR_HEIGHT)
-            .px(px(8.))
+            .px(GUTTER)
             .pb(px(8.))
             .child(
                 div()
@@ -111,16 +124,42 @@ impl Render for Sidebar {
                     .child("Pages"),
             )
             .child(
-                // `processor` lets the list call `rows` on this view when it draws.
-                uniform_list(
-                    "pages",
-                    self.pages.len(),
-                    cx.processor(|this, range: Range<usize>, _, cx| this.rows(range, cx)),
-                )
-                // The list takes all the free height and scrolls. `min_h_0` lets it be
-                // shorter than its rows.
-                .flex_1()
-                .min_h_0(),
+                // The box takes all the free height. `min_h_0` lets it be shorter than its rows.
+                // `relative` lets the scrollbar sit on top of the list. The box goes into the
+                // right padding of the sidebar, thus the scrollbar is at the edge of the
+                // sidebar and not on the rows.
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .mr(-GUTTER)
+                    .relative()
+                    .child(
+                        // `processor` lets the list call `rows` on this view when it draws.
+                        uniform_list(
+                            "pages",
+                            self.pages.len(),
+                            cx.processor(|this, range: Range<usize>, _, cx| this.rows(range, cx)),
+                        )
+                        .track_scroll(&self.scroll)
+                        .size_full()
+                        // Keeps the rows where they were before the box moved right.
+                        .pr(GUTTER),
+                    )
+                    // As in Notion, the scrollbar shows only while the pointer is on the list,
+                    // and only when the rows do not fit.
+                    .child(
+                        Scrollbar::vertical(&self.scroll)
+                            .mode(ScrollbarMode::Hover)
+                            // The track fills the gutter. The thumb gets wider on hover, but
+                            // stays in the gutter.
+                            .styles(|styles| {
+                                styles
+                                    .track(|track| track.width(GUTTER))
+                                    .thumb(|thumb| thumb.width(px(4.)).inset(px(2.)))
+                                    .thumb_hover(|thumb| thumb.width(px(6.)).inset(px(1.)))
+                                    .thumb_active(|thumb| thumb.width(px(6.)).inset(px(1.)))
+                            }),
+                    ),
             )
             .child(
                 div()
