@@ -15,9 +15,12 @@ frame-meter = ["gpui-kit/profiler"]
 
 [dependencies]
 gpui-kit.workspace = true
+mind-core.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
+# `block_on` lets a test put notes in the database before the window opens.
+futures-executor = "0.3.34"
 
 [lints]
 workspace = true

@@ -13,10 +13,13 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Entity, Result, TitlebarOptions, WindowBounds,
     WindowOptions, point, px, size,
 };
+use mind_core::Store;
 
-/// The files that the app writes. The tests give temporary paths.
+/// The files that the app reads and writes. The tests give temporary paths.
 #[derive(Debug, Clone)]
 pub struct Paths {
+    /// The database of the notes.
+    pub database: PathBuf,
     /// The log of the frame meter.
     #[cfg(feature = "frame-meter")]
     pub frame_log: PathBuf,
@@ -27,10 +30,9 @@ impl Paths {
     pub fn for_user() -> Self {
         // `map_or_else` uses the temporary folder if `HOME` is not set.
         let home = env::var_os("HOME").map_or_else(env::temp_dir, PathBuf::from);
-        // Only the frame meter uses a path yet.
-        #[cfg(not(feature = "frame-meter"))]
-        let _ = home;
         Self {
+            // macOS keeps the data of apps in this folder.
+            database: home.join("Library/Application Support/Mind/mind.db"),
             // macOS keeps the logs of apps in this folder.
             #[cfg(feature = "frame-meter")]
             frame_log: home.join("Library/Logs/Mind/frames.log"),
@@ -69,11 +71,13 @@ pub fn init(cx: &mut App) {
     actions::init(cx);
 }
 
-/// Opens the main window: the sidebar and the page.
+/// Opens the notes database and the main window: the sidebar and the page.
 pub fn open_main_window(
     paths: Paths,
     cx: &mut App,
 ) -> Result<(AnyWindowHandle, Entity<MainWindow>)> {
+    // This waits only for SQLite to open the file. The notes load later, on the store thread.
+    let store = Store::open(&paths.database)?;
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -93,6 +97,6 @@ pub fn open_main_window(
         ..WindowOptions::default()
     };
     gpui_kit::open_window(options, cx, |window, cx| {
-        cx.new(|cx| MainWindow::new(paths, window, cx))
+        cx.new(|cx| MainWindow::new(paths, &store, window, cx))
     })
 }

@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::{Entity, FocusHandle, Subscription, Window, div, prelude::*};
+use mind_core::Store;
 
 #[cfg(feature = "frame-meter")]
 use crate::{app::actions::ToggleFrameMeter, frame_meter::FrameMeter};
@@ -25,6 +26,7 @@ use crate::{
 pub struct MainWindow {
     /// Commands go to the focused view. With no other view to focus, the window focuses this one.
     focus: FocusHandle,
+    sidebar: Entity<Sidebar>,
     /// The settings while they are open. When they are closed, they do not exist.
     settings: Option<Entity<Settings>>,
     /// The log of the frame meter.
@@ -41,8 +43,9 @@ pub struct MainWindow {
 }
 
 impl MainWindow {
-    /// Makes the view, applies the theme, turns on the frame meter, and focuses the window.
-    pub fn new(paths: Paths, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// Makes the view, applies the theme, loads the notes from `store`, turns on the frame
+    /// meter, and focuses the window.
+    pub fn new(paths: Paths, store: &Store, window: &mut Window, cx: &mut Context<Self>) -> Self {
         // Only the frame meter uses a path yet.
         #[cfg(not(feature = "frame-meter"))]
         let _ = paths;
@@ -63,6 +66,7 @@ impl MainWindow {
         });
         Self {
             focus,
+            sidebar: cx.new(|cx| Sidebar::new(store, cx)),
             settings: None,
             // `cx.new` makes a view that GPUI owns. The window keeps a handle to it.
             #[cfg(feature = "frame-meter")]
@@ -130,7 +134,7 @@ impl Render for MainWindow {
             .text_size(TEXT_UI)
             .text_color(palette.content_primary)
             .bg(palette.bg_base)
-            .child(Sidebar)
+            .child(self.sidebar.clone())
             .child(Page);
         // `children` of an `Option` adds the meter only when it exists. It comes before the
         // settings, thus the settings draw over it.

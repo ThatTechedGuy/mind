@@ -9,3 +9,4 @@ mod empty_window;
 #[cfg(feature = "frame-meter")]
 mod frame_meter;
 mod settings;
+mod sidebar;
