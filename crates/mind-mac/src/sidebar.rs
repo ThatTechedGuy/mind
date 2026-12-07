@@ -2,8 +2,8 @@
 //! Why: as in Notion, the sidebar is where the user finds the pages and the settings.
 //! How: a view that asks the store for the notes, then shows one row for each note. The list
 //! draws only the rows on the screen, thus a list of many notes stays fast. When the rows do not
-//! fit, a scrollbar shows while the pointer is on the list. Then a line also separates the list
-//! from the settings row, and the rows fade out while more rows are below.
+//! fit, a scrollbar shows while the pointer is on the list. A line separates the list from the
+//! settings row, and the rows fade out above it while more rows are below.
 
 use std::ops::Range;
 
@@ -101,8 +101,8 @@ impl Sidebar {
 }
 
 impl Sidebar {
-    /// The line and the fade at the bottom of the list. The line shows when the rows do not fit.
-    /// The fade shows only while more rows are below.
+    /// The line and the fade at the bottom of the list. The line always shows. The fade shows
+    /// only while more rows are below.
     fn bottom_edge(scroll: &UniformListScrollHandle, cx: &Context<Self>) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
         // `clone` gives a second handle to the same scroll position, not a copy of the list.
@@ -112,11 +112,8 @@ impl Sidebar {
         canvas(
             |_, _, _| {},
             move |bounds, (), window, _| {
-                // `None` means the rows fit. `Some(true)` means the last row is on the screen.
-                let Some(at_end) = scroll.is_scrolled_to_end() else {
-                    return;
-                };
-                if !at_end {
+                // `Some(false)` means the rows do not fit and the last row is not on the screen.
+                if scroll.is_scrolled_to_end() == Some(false) {
                     // The fade has the sidebar color in its lower third and is clear at the
                     // top. GPUI cannot blur what is behind an element, thus a fade is the
                     // nearest effect.
