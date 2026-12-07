@@ -187,7 +187,9 @@ impl Render for Sidebar {
                         .track_scroll(&self.scroll)
                         .size_full()
                         // Keeps the rows where they were before the box moved right.
-                        .pr(GUTTER),
+                        .pr(GUTTER)
+                        // Space after the last row, thus it does not touch the line.
+                        .pb(GUTTER),
                     )
                     .child(Self::bottom_edge(&self.scroll, cx))
                     // As in Notion, the scrollbar shows only while the pointer is on the list,
