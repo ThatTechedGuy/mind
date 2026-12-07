@@ -1,0 +1,98 @@
+//! What: the start of the app, the main window, and the paths of the files that the app writes.
+//! Why: the app and the tests must open the window in the same way.
+//! How: `run` starts the app; `init` and `open_main_window` do the work, and the tests call them.
+
+pub mod actions;
+mod main_window;
+
+pub use main_window::MainWindow;
+
+use std::{env, path::PathBuf, process};
+
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Result, TitlebarOptions, WindowBounds,
+    WindowOptions, point, px, size,
+};
+
+/// The files that the app writes. The tests give temporary paths.
+#[derive(Debug, Clone)]
+pub struct Paths {
+    /// The log of the frame meter.
+    #[cfg(feature = "frame-meter")]
+    pub frame_log: PathBuf,
+}
+
+impl Paths {
+    /// Returns the paths for the user who runs the app.
+    pub fn for_user() -> Self {
+        // `map_or_else` uses the temporary folder if `HOME` is not set.
+        let home = env::var_os("HOME").map_or_else(env::temp_dir, PathBuf::from);
+        // Only the frame meter uses a path yet.
+        #[cfg(not(feature = "frame-meter"))]
+        let _ = home;
+        Self {
+            // macOS keeps the logs of apps in this folder.
+            #[cfg(feature = "frame-meter")]
+            frame_log: home.join("Library/Logs/Mind/frames.log"),
+        }
+    }
+}
+
+/// Starts the app and opens the main window. It returns when the user quits.
+pub fn run() {
+    // `Assets` holds the icons of GPUI Kit, inside the program file.
+    let application = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+    // `|cx| { ... }` is a closure: a function with no name. GPUI calls it when the app starts.
+    application.run(|cx| {
+        init(cx);
+        // `if let Err(error) = ...` runs the block only when the call failed.
+        if let Err(error) = open_main_window(Paths::for_user(), cx) {
+            eprintln!("mind: the window did not open: {error:#}");
+            process::exit(1);
+        }
+        // With no window, the user has no way to open one, thus the app quits.
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        // `detach` keeps the listener for the life of the app.
+        .detach();
+        cx.activate(true);
+    });
+}
+
+/// Sets up GPUI Kit, the key bindings, and the menus. Call it one time, before
+/// `open_main_window`.
+pub fn init(cx: &mut App) {
+    gpui_kit::init(cx);
+    actions::init(cx);
+}
+
+/// Opens the main window: the sidebar and the page.
+pub fn open_main_window(
+    paths: Paths,
+    cx: &mut App,
+) -> Result<(AnyWindowHandle, Entity<MainWindow>)> {
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1280.), px(800.)),
+            cx,
+        ))),
+        // As in Notion, the window has a minimum size. Below it, the sidebar and the page do
+        // not both fit.
+        window_min_size: Some(size(px(720.), px(480.))),
+        // As in Notion, the sidebar goes up to the top edge and the window buttons sit on it.
+        titlebar: Some(TitlebarOptions {
+            title: Some("Mind".into()),
+            appears_transparent: true,
+            traffic_light_position: Some(point(px(14.), px(15.))),
+        }),
+        // `..` takes all the other fields from the default options.
+        ..WindowOptions::default()
+    };
+    gpui_kit::open_window(options, cx, |window, cx| {
+        cx.new(|cx| MainWindow::new(paths, window, cx))
+    })
+}

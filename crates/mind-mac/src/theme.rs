@@ -1,0 +1,246 @@
+//! What: the colours and sizes of the app, and the theme that the user selects.
+//! Why: one copy of each value keeps all the views the same and makes a change easy.
+//! How: two palettes, light and dark, as constants. A global `Theme` points to the active one.
+
+use gpui_kit::{
+    App, BoxShadow, FontWeight, Global, Pixels, Rgba, Window, WindowAppearance, point, px,
+};
+
+/// The colours of one appearance, light or dark.
+// `derive` makes the compiler write common code for us: `Debug` prints the value,
+// `Clone` and `Copy` let us copy it, and `PartialEq` lets us compare it with `==`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Palette {
+    /// The page body.
+    pub bg_base: Rgba,
+    /// The sidebar.
+    pub bg_chrome: Rgba,
+    /// Menus, popovers, and modals.
+    pub bg_elevated: Rgba,
+    /// Hover on rows, buttons, and menu items.
+    pub bg_hover: Rgba,
+    /// Pressed controls.
+    pub bg_pressed: Rgba,
+    /// The current page in the sidebar.
+    pub sidebar_selected: Rgba,
+    /// Selected text and blocks.
+    pub text_selection: Rgba,
+    /// The area behind a modal.
+    pub modal_backdrop: Rgba,
+    /// Body text and titles.
+    pub content_primary: Rgba,
+    /// Labels, sidebar text, and icons.
+    pub content_secondary: Rgba,
+    /// Placeholders and disabled text.
+    pub content_tertiary: Rgba,
+    /// Lines between items.
+    pub divider: Rgba,
+    /// Input and card borders.
+    pub border_primary: Rgba,
+    /// Primary buttons, links, and checkboxes. The same in both appearances.
+    pub accent: Rgba,
+    /// The accent on hover.
+    pub accent_hover: Rgba,
+    /// The accent when pressed.
+    pub accent_pressed: Rgba,
+    /// The focus ring.
+    pub focus_ring: Rgba,
+}
+
+/// The light palette.
+pub const LIGHT: Palette = Palette {
+    bg_base: hex(0xFFFFFF),
+    bg_chrome: hex(0xFBFBFA),
+    bg_elevated: hex(0xFFFFFF),
+    bg_hover: rgba(33, 27, 23, 0.05),
+    bg_pressed: rgba(33, 27, 23, 0.05 + PRESSED_ALPHA),
+    sidebar_selected: rgba(0, 0, 0, 0.03),
+    text_selection: rgba(35, 131, 226, 0.28),
+    modal_backdrop: rgba(15, 15, 15, 0.6),
+    content_primary: hex(0x2C2C2B),
+    content_secondary: hex(0x7D7A75),
+    content_tertiary: rgba(55, 53, 47, 0.4),
+    divider: rgba(55, 53, 47, 0.09),
+    border_primary: hex(0xE6E5E3),
+    accent: ACCENT,
+    accent_hover: ACCENT_HOVER,
+    accent_pressed: ACCENT_PRESSED,
+    focus_ring: FOCUS_RING,
+};
+
+/// The dark palette. The sidebar is a little lighter than the page, as in the Notion app, thus
+/// the user sees where it ends.
+pub const DARK: Palette = Palette {
+    bg_base: hex(0x191919),
+    bg_chrome: hex(0x202020),
+    bg_elevated: hex(0x252525),
+    bg_hover: rgba(255, 255, 255, 0.055),
+    bg_pressed: rgba(255, 255, 255, 0.055 + PRESSED_ALPHA),
+    sidebar_selected: rgba(255, 255, 255, 0.05),
+    text_selection: rgba(35, 131, 226, 0.4),
+    modal_backdrop: rgba(15, 15, 15, 0.8),
+    content_primary: hex(0xF0EFED),
+    content_secondary: hex(0xADA9A3),
+    content_tertiary: hex(0x7D7A75),
+    divider: rgba(255, 255, 255, 0.094),
+    border_primary: hex(0x383836),
+    accent: ACCENT,
+    accent_hover: ACCENT_HOVER,
+    accent_pressed: ACCENT_PRESSED,
+    focus_ring: FOCUS_RING,
+};
+
+/// The default width of the sidebar.
+pub const SIDEBAR_WIDTH: Pixels = px(240.);
+
+/// The height of the bar at the top of the window. The window buttons sit in it.
+pub const TOP_BAR_HEIGHT: Pixels = px(44.);
+
+/// The height of a row in a list, such as the sidebar or the settings tabs.
+pub const ROW_HEIGHT: Pixels = px(30.);
+
+/// The corner radius of rows, buttons, and other small controls.
+pub const RADIUS_SMALL: Pixels = px(6.);
+
+/// The corner radius of modals, menus, and cards.
+pub const RADIUS_LARGE: Pixels = px(10.);
+
+/// Small text: section labels and hints.
+pub const TEXT_SMALL: Pixels = px(12.);
+
+/// The text of the app frame: the sidebar, menus, and settings.
+pub const TEXT_UI: Pixels = px(14.);
+
+/// The text of a page.
+pub const TEXT_BODY: Pixels = px(16.);
+
+/// The weight of labels and row text.
+pub const WEIGHT_MEDIUM: FontWeight = FontWeight(550.);
+
+/// The shadow of a small floating item, such as the frame meter.
+// A `fn`, not a `const`, because a list (`Vec`) cannot be made at compile time.
+pub fn small_shadow() -> Vec<BoxShadow> {
+    vec![
+        shadow(0x42230308, 4., 12., 0.),
+        shadow(0x42230308, 1., 2., 0.),
+    ]
+}
+
+/// The shadow of a modal: a wide soft shadow and a near one.
+pub fn modal_shadow() -> Vec<BoxShadow> {
+    vec![
+        shadow(0x1b150030, 24., 72., -24.),
+        shadow(0x2a1c0012, 8., 32., 0.),
+    ]
+}
+
+/// Makes one warm-brown shadow below an element, as CSS `box-shadow: 0 <down> <blur> <spread>`.
+fn shadow(colour: u32, down: f32, blur: f32, spread: f32) -> BoxShadow {
+    BoxShadow {
+        color: gpui_kit::rgba(colour).into(),
+        offset: point(px(0.), px(down)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset: false,
+    }
+}
+
+/// A pressed fill is the hover fill with this much more alpha.
+const PRESSED_ALPHA: f32 = 0.045;
+const ACCENT: Rgba = hex(0x2383E2);
+const ACCENT_HOVER: Rgba = hex(0x0077D4);
+const ACCENT_PRESSED: Rgba = hex(0x006BC7);
+const FOCUS_RING: Rgba = hex(0x2783DE);
+
+/// Makes an opaque colour from a `0xRRGGBB` value.
+// A `const fn` can run at compile time, thus the palettes above cost nothing at run time.
+const fn hex(value: u32) -> Rgba {
+    // `>>` moves the bits right and `& 0xFF` keeps the last 8 bits: one colour channel.
+    rgba(
+        ((value >> 16) & 0xFF) as u8,
+        ((value >> 8) & 0xFF) as u8,
+        (value & 0xFF) as u8,
+        1.,
+    )
+}
+
+/// Makes a colour from CSS `rgba()` values.
+const fn rgba(red: u8, green: u8, blue: u8, alpha: f32) -> Rgba {
+    Rgba {
+        r: red as f32 / 255.,
+        g: green as f32 / 255.,
+        b: blue as f32 / 255.,
+        a: alpha,
+    }
+}
+
+/// The appearance that the user selects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ThemeChoice {
+    /// Always light.
+    Light,
+    /// Always dark.
+    Dark,
+    /// The same as macOS. It changes when macOS changes.
+    // `#[default]` makes this the value of `ThemeChoice::default()`.
+    #[default]
+    System,
+}
+
+/// The active theme: the choice of the user and the palette that it gives.
+#[derive(Debug, Clone, Copy)]
+pub struct Theme {
+    choice: ThemeChoice,
+    // `&'static` is a reference to a value that lives as long as the program: one of the
+    // two constants above. Thus a theme copies a pointer, not all the colours.
+    palette: &'static Palette,
+}
+
+// A GPUI global is one value for the whole app. All windows use the same theme.
+impl Global for Theme {}
+
+impl Theme {
+    /// Sets the global theme from the choice of the user and the appearance of `window`.
+    ///
+    /// Call it again when macOS changes its appearance, because the system choice follows it.
+    pub fn apply(choice: ThemeChoice, window: &Window, cx: &mut App) {
+        // `match` must name every case, thus a new choice cannot be forgotten here.
+        let palette = match choice {
+            ThemeChoice::Light => &LIGHT,
+            ThemeChoice::Dark => &DARK,
+            ThemeChoice::System => match window.appearance() {
+                WindowAppearance::Light | WindowAppearance::VibrantLight => &LIGHT,
+                WindowAppearance::Dark | WindowAppearance::VibrantDark => &DARK,
+            },
+        };
+        cx.set_global(Theme { choice, palette });
+        // GPUI Kit parts, such as scroll bars, have their own theme. Keep it the same as ours.
+        let kit_mode = if *palette == DARK {
+            gpui_kit::component::ThemeMode::Dark
+        } else {
+            gpui_kit::component::ThemeMode::Light
+        };
+        gpui_kit::component::Theme::change(kit_mode, None, cx);
+        cx.refresh_windows();
+    }
+
+    /// Returns the global theme. `Theme::apply` must run first.
+    pub fn global(cx: &App) -> &Theme {
+        cx.global::<Theme>()
+    }
+
+    /// Returns the choice of the user.
+    pub fn choice(&self) -> ThemeChoice {
+        self.choice
+    }
+
+    /// Returns the colours to draw with.
+    pub fn palette(&self) -> &'static Palette {
+        self.palette
+    }
+
+    /// Returns `true` when the palette is the dark palette.
+    pub fn is_dark(&self) -> bool {
+        *self.palette == DARK
+    }
+}
