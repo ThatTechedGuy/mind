@@ -1,9 +1,9 @@
-//! What: the frame meter. A small label at the bottom right of the window shows the frame times
-//! of the last busy second, and a log keeps them.
+//! What: the frame meter. A small label at the bottom right of the window shows the refresh
+//! rate of the screen and the frames per second of the app, and a log keeps the frame times.
 //! Why: the app must stay at 120 fps. The meter shows when it does not.
-//! How: once a second, the recorder reads the frame times from GPUI Fast. It gives them to
-//! this view and writes them to the log. The app has this module only in a build with the
-//! `frame-meter` feature.
+//! How: once a second, the recorder reads the frame times from GPUI Fast. It gives this view
+//! the refresh rate and the frame count of that second, and writes the frame times to the log.
+//! The app has this module only in a build with the `frame-meter` feature.
 
 mod recorder;
 
@@ -13,10 +13,21 @@ use gpui_kit::{Context, FontFeatures, Task, TestSupportExt as _, Window, div, pr
 
 use crate::theme::{TEXT_SMALL, Theme, WEIGHT_MEDIUM, small_shadow};
 
-pub use recorder::Sample;
-
 /// The red of the content colours. The meter uses it when frames are too slow.
 const WARNING: u32 = 0xCF5148;
+
+/// What the meter shows for one second.
+#[derive(Clone, Copy, PartialEq)]
+struct Reading {
+    /// The refresh rate of the screen in hertz, or `None` when macOS does not give it.
+    hertz: Option<u32>,
+    /// The frames that the window drew in the last second. It is 0 when the window is idle,
+    /// because the app draws a frame only when something changes.
+    fps: u32,
+    /// `true` when fewer than 95% of the frames took less than 8.3 ms, the time of one frame
+    /// on a 120 Hz screen. Then the text is red.
+    slow: bool,
+}
 
 /// The frame meter of one window. It exists only while the meter is on. To drop it stops the
 /// recorder and frees its memory.
@@ -24,9 +35,8 @@ const WARNING: u32 = 0xCF5148;
 /// It is a view of its own, thus its update once a second draws only the meter again, not
 /// the whole window.
 pub struct FrameMeter {
-    /// The frame times of the last busy second, or `None` before the first one.
-    // `Option` is a value or nothing: `Some(sample)` or `None`.
-    sample: Option<Sample>,
+    /// What the meter shows now.
+    reading: Reading,
     /// The recorder runs while this task exists. No code reads it, thus the `_`.
     _recording: Task<()>,
 }
@@ -35,33 +45,32 @@ impl FrameMeter {
     /// Makes the frame meter of `window` and starts the recorder, which writes to `log`.
     pub fn new(log: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self {
-            sample: None,
+            // The refresh rate is known at once. The first frame count comes after one second.
+            reading: Reading {
+                hertz: recorder::hertz(window, cx),
+                fps: 0,
+                slow: false,
+            },
             _recording: recorder::record(log, window, cx),
         }
     }
 
-    /// The recorder calls this with the frame times of each busy second.
-    fn show(&mut self, sample: Sample, cx: &mut Context<Self>) {
-        self.sample = Some(sample);
-        cx.notify();
+    /// The recorder calls this once a second. The meter draws again only when its text or
+    /// colour changes, thus an idle window stays idle.
+    fn show(&mut self, reading: Reading, cx: &mut Context<Self>) {
+        if reading != self.reading {
+            self.reading = reading;
+            cx.notify();
+        }
     }
 }
 
 impl Render for FrameMeter {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
-        let text = match &self.sample {
-            Some(sample) => format!(
-                "{:.0}% under 8.3 ms · p95 {:.1} ms · max {:.1} ms · {}",
-                sample.under_budget_percent, sample.p95_ms, sample.max_ms, sample.display
-            ),
-            None => "Waiting for frames".to_owned(),
-        };
-        // The goal is 95% of frames under 8.3 ms. Under that, the text is red.
-        let slow = self
-            .sample
-            .as_ref()
-            .is_some_and(|sample| sample.under_budget_percent < 95.);
+        let Reading { hertz, fps, slow } = self.reading;
+        let hertz = hertz.map_or_else(|| "?".to_owned(), |hertz| hertz.to_string());
+        let text = format!("{hertz} Hz · {fps} fps");
         div()
             .id("frame-meter")
             .absolute()
@@ -87,7 +96,9 @@ impl Render for FrameMeter {
             } else {
                 palette.content_secondary
             })
-            .child(text)
+            .child(text.clone())
             .test_support()
+            // VoiceOver reads the label, and the tests read the text from it.
+            .aria_label(text)
     }
 }

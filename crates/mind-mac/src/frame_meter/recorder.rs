@@ -1,4 +1,5 @@
-//! What: reads the frame times of a window once a second, and writes them to a log file.
+//! What: reads the frame times of a window once a second. It gives the meter the refresh
+//! rate and the frames per second, and writes the frame times to a log file.
 //! Why: the label on the screen changes each second. A log keeps the numbers, with the Mac
 //! that made them.
 //! How: one header line with the Mac model, then one line for each busy second.
@@ -14,9 +15,11 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use gpui_kit::{AppContext as _, AsyncWindowContext, Context, FrameDurationSnapshot, Task, Window};
+use gpui_kit::{
+    App, AppContext as _, AsyncWindowContext, Context, FrameDurationSnapshot, Task, Window,
+};
 
-use super::FrameMeter;
+use super::{FrameMeter, Reading};
 
 /// The time between two readings.
 const INTERVAL: Duration = Duration::from_secs(1);
@@ -24,25 +27,24 @@ const INTERVAL: Duration = Duration::from_secs(1);
 /// The time of one frame on a 120 Hz screen, in nanoseconds.
 const BUDGET_NANOS: u64 = 8_333_333;
 
-/// The frame times of one second.
-#[derive(Debug, Clone)]
-pub struct Sample {
+/// The frame times of one busy second, for the log.
+struct Sample {
     /// The number of frames that the window drew.
-    pub frames: u64,
+    frames: u64,
     /// The share of frames that took less than 8.3 ms, from 0 to 100.
-    pub under_budget_percent: f64,
+    under_budget_percent: f64,
     /// Half of the frames took less time than this.
-    pub p50_ms: f64,
+    p50_ms: f64,
     /// 95% of the frames took less time than this.
-    pub p95_ms: f64,
+    p95_ms: f64,
     /// 99% of the frames took less time than this.
-    pub p99_ms: f64,
+    p99_ms: f64,
     /// The slowest frame.
-    pub max_ms: f64,
+    max_ms: f64,
     /// Frames that missed the refresh of the screen.
-    pub late: u64,
+    late: u64,
     /// The refresh rate of the screen, such as "120 Hz", or "unknown Hz".
-    pub display: String,
+    display: String,
 }
 
 /// Starts to record the frames of `window`. It stops when the task is dropped or the
@@ -54,29 +56,55 @@ pub(super) fn record(log: PathBuf, window: &Window, cx: &mut Context<FrameMeter>
         let header = cx.background_spawn(async { header_line() }).await;
         append(&log, header, cx).await;
 
+        // The clock of the executor, not of the system, thus tests can move it forward.
+        let clock = cx.background_executor().clone();
         // `let Ok(x) = ... else { return }` stops the recorder when the window is closed.
         let Ok(mut previous) = cx.update(|window, _| window.frame_duration_snapshot()) else {
             return;
         };
+        let mut previous_time = clock.now();
         loop {
-            cx.background_executor().timer(INTERVAL).await;
-            let Ok(current) = cx.update(|window, _| window.frame_duration_snapshot()) else {
+            clock.timer(INTERVAL).await;
+            let Ok((current, hertz)) =
+                cx.update(|window, cx| (window.frame_duration_snapshot(), hertz(window, cx)))
+            else {
                 return;
             };
-            // Skip a second with one frame or none. When the window is idle, that one frame
-            // is the meter's own update, and to show it would draw one more frame each second.
-            if let Some(sample) = sample(&previous, &current).filter(|sample| sample.frames > 1) {
-                append(&log, log_line(&sample), cx).await;
-                if meter
-                    .update(cx, |meter, cx| meter.show(sample, cx))
-                    .is_err()
-                {
-                    return;
-                }
+            let now = clock.now();
+            // A second with one frame or none counts as idle. When the window is idle, that
+            // one frame is the meter's own update, and to count it would draw one more frame
+            // each second.
+            let busy = sample(&previous, &current, hertz).filter(|sample| sample.frames > 1);
+            let reading = Reading {
+                hertz,
+                // The timer can fire a little late, thus divide by the real time.
+                fps: busy.as_ref().map_or(0, |sample| {
+                    (sample.frames as f64 / (now - previous_time).as_secs_f64()).round() as u32
+                }),
+                slow: busy
+                    .as_ref()
+                    .is_some_and(|sample| sample.under_budget_percent < 95.),
+            };
+            if let Some(sample) = &busy {
+                append(&log, log_line(sample), cx).await;
+            }
+            if meter
+                .update(cx, |meter, cx| meter.show(reading, cx))
+                .is_err()
+            {
+                return;
             }
             previous = current;
+            previous_time = now;
         }
     })
+}
+
+/// Returns the refresh rate of the screen that shows `window`, in whole hertz.
+pub(super) fn hertz(window: &Window, cx: &App) -> Option<u32> {
+    window
+        .refresh_interval(cx)
+        .map(|interval| (1. / interval.as_secs_f64()).round() as u32)
 }
 
 /// Adds one line to the end of the log, on a background thread.
@@ -123,7 +151,11 @@ fn system_value(program: &str, arguments: &[&str]) -> String {
 }
 
 /// Returns the frame times between two snapshots, or `None` when the window drew no frames.
-fn sample(previous: &FrameDurationSnapshot, current: &FrameDurationSnapshot) -> Option<Sample> {
+fn sample(
+    previous: &FrameDurationSnapshot,
+    current: &FrameDurationSnapshot,
+    hertz: Option<u32>,
+) -> Option<Sample> {
     // The snapshots count from the start of the window. The difference gives this second only.
     let mut draws = current.draw_duration_histogram.clone();
     draws.subtract(&previous.draw_duration_histogram).ok()?;
@@ -139,15 +171,7 @@ fn sample(previous: &FrameDurationSnapshot, current: &FrameDurationSnapshot) -> 
             .map(|frames| frames.frames_late)
             .sum()
     };
-    let display = current
-        .by_refresh_interval
-        .iter()
-        .rev()
-        .find_map(|frames| frames.refresh_interval)
-        .map_or_else(
-            || "unknown Hz".to_owned(),
-            |interval| format!("{:.0} Hz", 1. / interval.as_secs_f64()),
-        );
+    let display = hertz.map_or_else(|| "unknown Hz".to_owned(), |hertz| format!("{hertz} Hz"));
     Some(Sample {
         frames,
         under_budget_percent: draws.count_between(0, BUDGET_NANOS) as f64 / frames as f64 * 100.,
