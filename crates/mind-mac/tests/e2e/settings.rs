@@ -10,9 +10,12 @@ use gpui_kit::{
     AppContext as _, ScrollDelta, TestAppContext, point, px, rgb, test::TestWindowExt as _,
 };
 use mind_core::{Database, PeopleService};
-use mind_mac::theme::{Texture, Theme, ThemeMode};
+use mind_mac::theme::{PAPER_FONTS, Texture, Theme, ThemeMode};
 
 use crate::support::{TempFolder, label, open_app, wait_until};
+
+/// The place of "Didot" in the menu of a font.
+const DIDOT: usize = 8;
 
 #[gpui_kit::test]
 fn changes_the_theme_in_the_settings(cx: &mut TestAppContext, restart: &mut TestAppContext) {
@@ -80,8 +83,24 @@ fn changes_the_theme_in_the_settings(cx: &mut TestAppContext, restart: &mut Test
         assert_eq!(theme.fonts().heading, "Baskerville");
         assert_eq!(theme.texture(), Some(Texture::PaperGrain));
     });
-    cx.update_window(window, |_, window, cx| window.render_frame(cx))
-        .unwrap();
+
+    // The user can change the fonts of the paper themes, use the system font in the sidebar,
+    // and reset all of them. The sidebar has the typewriter font at the start.
+    let fonts = |cx: &mut TestAppContext| cx.update(|cx| Theme::global(cx).fonts());
+    assert_eq!(fonts(cx).sidebar(), "American Typewriter");
+    click("paper-system-sidebar", cx);
+    assert_eq!(fonts(cx).sidebar(), ".SystemUIFont");
+    click("paper-font-body", cx);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.within("popup-menu").click(DIDOT, cx);
+    })
+    .unwrap();
+    assert_eq!(fonts(cx).body, "Didot");
+    click("paper-fonts-reset", cx);
+    assert_eq!(fonts(cx), PAPER_FONTS);
+    // This change stays for the restart at the end.
+    click("paper-system-sidebar", cx);
 
     // A dark theme in dark mode shows at once.
     click("theme-gruvbox-dark", cx);
@@ -152,6 +171,7 @@ fn changes_the_theme_in_the_settings(cx: &mut TestAppContext, restart: &mut Test
         assert_eq!(settings.mode, ThemeMode::Light);
         assert!(settings.random);
         assert!(!settings.side_peek_tinted);
+        assert!(settings.paper_fonts.system_sidebar);
         assert_ne!(settings.light.id, before.light.id);
         assert_ne!(settings.dark.id, before.dark.id);
     });

@@ -1,15 +1,16 @@
 //! What: the preferences of the user that stay after a restart: the theme mode, the light and
-//! dark themes, the random theme, and the background of the side peek.
+//! dark themes, the random theme, the background of the side peek, and the fonts of the
+//! Typewriter Paper themes.
 //! Why: the user sets them one time, not at each start.
 //! How: a small text file of `key = value` lines, next to the database. The app reads it one
 //! time at the start, and writes it again after each change. A missing or broken file, an
-//! unknown key, or an unknown theme gives the default for that value.
+//! unknown key, an unknown theme, or an unknown font gives the default for that value.
 
 use std::{fs, io, path::PathBuf};
 
 use gpui_kit::{App, Global};
 
-use crate::theme::{Appearance, Theme, ThemeMode, ThemeSettings, find};
+use crate::theme::{Appearance, Theme, ThemeMode, ThemeSettings, find, font_choice};
 
 /// The preferences file. A global, thus each window saves to the same file.
 pub struct Preferences {
@@ -73,10 +74,21 @@ fn parse(text: &str) -> ThemeSettings {
             }
             "side_peek_tinted" => settings.side_peek_tinted = value != "false",
             "random_theme" => settings.random = value == "true",
+            "paper_ui_font" => font(value, &mut settings.paper_fonts.ui),
+            "paper_body_font" => font(value, &mut settings.paper_fonts.body),
+            "paper_heading_font" => font(value, &mut settings.paper_fonts.heading),
+            "paper_system_sidebar" => settings.paper_fonts.system_sidebar = value == "true",
             _ => {}
         }
     }
     settings
+}
+
+/// Puts the font with the name `value` in `slot`, or keeps the default for an unknown font.
+fn font(value: &str, slot: &mut &'static str) {
+    if let Some(choice) = font_choice(value) {
+        *slot = choice;
+    }
 }
 
 /// Writes the settings as the lines of the file.
@@ -86,9 +98,18 @@ fn format(settings: ThemeSettings) -> String {
         ThemeMode::Dark => "dark",
         ThemeMode::System => "system",
     };
+    let fonts = settings.paper_fonts;
     format!(
         "theme_mode = {mode}\nlight_theme = {}\ndark_theme = {}\nside_peek_tinted = {}\n\
-         random_theme = {}\n",
-        settings.light.id, settings.dark.id, settings.side_peek_tinted, settings.random
+         random_theme = {}\npaper_ui_font = {}\npaper_body_font = {}\n\
+         paper_heading_font = {}\npaper_system_sidebar = {}\n",
+        settings.light.id,
+        settings.dark.id,
+        settings.side_peek_tinted,
+        settings.random,
+        fonts.ui,
+        fonts.body,
+        fonts.heading,
+        fonts.system_sidebar,
     )
 }
