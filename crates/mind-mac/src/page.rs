@@ -30,6 +30,8 @@ use crate::{
 pub enum PageEvent {
     /// The active tab changed, or its note changed. `None` is a tab with no note.
     Selected(Option<PageId>),
+    /// The user added an empty tab with `+`. The main window opens the search window for it.
+    NewTab,
 }
 
 /// One tab.
@@ -165,10 +167,11 @@ impl PageView {
         cx.notify();
     }
 
-    /// Adds an empty tab at the end and makes it active.
+    /// Adds an empty tab at the end, makes it active, and asks for the search window.
     fn new_tab(&mut self, cx: &mut Context<Self>) {
         self.tabs.push(Tab::default());
         self.activate(self.tabs.len() - 1, cx);
+        cx.emit(PageEvent::NewTab);
     }
 
     /// Makes tab `index` active.

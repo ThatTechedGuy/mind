@@ -5,14 +5,35 @@
 
 use mind_editor::Document;
 
-use crate::{Page, PageId, PageStats, Result, Store};
+use crate::{Page, PageBatch, PageCursor, PageId, PageQuery, PageStats, Result, Store};
 
 /// Returns all the pages that are not in the Trash, oldest first: the order of the sidebar.
 pub fn list(store: &Store) -> impl Future<Output = Result<Vec<Page>>> + use<> {
     store.list_pages()
 }
 
-/// Returns the page with this id, with its current title, and its text.
+/// Returns one batch of the pages that match `query`, from the start or from `after`. Give
+/// the `next` cursor of a batch back, with the same query, to get the batch after it.
+pub fn find(
+    store: &Store,
+    query: PageQuery,
+    after: Option<PageCursor>,
+) -> impl Future<Output = Result<PageBatch>> + use<> {
+    store.find_pages(query, after)
+}
+
+/// Returns the text of the first `count` paragraphs of the page, for a preview. It does not
+/// count as an open.
+pub fn preview(
+    store: &Store,
+    id: PageId,
+    count: usize,
+) -> impl Future<Output = Result<Vec<String>>> + use<> {
+    store.preview_page(id, count)
+}
+
+/// Returns the page with this id, with its current title, and its text. The page counts as
+/// opened now, thus it goes to the top of the recent pages.
 pub fn open(store: &Store, id: PageId) -> impl Future<Output = Result<(Page, Document)>> + use<> {
     store.load_page(id)
 }

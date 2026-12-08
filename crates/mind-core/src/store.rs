@@ -7,11 +7,13 @@
 
 mod queries;
 mod schema;
+mod search;
 
 use std::{fs, path::Path, sync::mpsc, thread};
 
 use futures_channel::oneshot;
-use rusqlite::Connection;
+use rusqlite::{Connection, functions::FunctionFlags};
+use uuid::Uuid;
 
 use crate::{Error, Result};
 
@@ -88,6 +90,20 @@ fn connect(path: &Path) -> Result<Connection> {
     let mut db = Connection::open(path)?;
     // SQLite checks the `REFERENCES` rules only when this is on, and only for this connection.
     db.pragma_update(None, "foreign_keys", true)?;
+    // `uuid7_ms(id)` gives the time, in milliseconds since 1970, in the first 6 bytes of a
+    // UUIDv7: the time that the page was made. The schema scripts use it.
+    db.create_scalar_function(
+        "uuid7_ms",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |context| {
+            let id: Uuid = context.get(0)?;
+            Ok(id.get_timestamp().map_or(0, |time| {
+                let (seconds, nanoseconds) = time.to_unix();
+                seconds as i64 * 1000 + i64::from(nanoseconds / 1_000_000)
+            }))
+        },
+    )?;
     schema::migrate(&mut db)?;
     Ok(db)
 }

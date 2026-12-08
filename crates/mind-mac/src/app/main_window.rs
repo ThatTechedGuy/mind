@@ -3,13 +3,14 @@
 //! the sidebar and the page need one view that joins them.
 //! How: the view handles those commands, draws its two parts in a row, and the settings and the
 //! frame meter over them. When the sidebar tells it to open a note, it tells the page, or opens
-//! a new window with the same library.
+//! a new window with the same library. When the page adds a tab, the view opens the search
+//! window over the app, and shows the page that the user picks in that tab.
 
 #[cfg(feature = "frame-meter")]
 use std::path::PathBuf;
 
-use gpui_kit::{Entity, FocusHandle, Subscription, Window, div, prelude::*};
-use mind_core::Page;
+use gpui_kit::{App, Entity, FocusHandle, Subscription, Window, div, prelude::*};
+use mind_core::{Page, Store, notes};
 
 #[cfg(feature = "frame-meter")]
 use crate::{app::actions::ToggleFrameMeter, frame_meter::FrameMeter};
@@ -20,6 +21,7 @@ use crate::{
     },
     library::Library,
     page::{PageEvent, PageView},
+    search_window::{SearchEvent, SearchWindow},
     settings::Settings,
     sidebar::{Sidebar, SidebarEvent},
     theme::{TEXT_UI, Theme, ThemeChoice},
@@ -37,6 +39,8 @@ pub struct MainWindow {
     page: Entity<PageView>,
     /// The settings while they are open. When they are closed, they do not exist.
     settings: Option<Entity<Settings>>,
+    /// The search window of a new tab while it is open, and the listener for its events.
+    search: Option<(Entity<SearchWindow>, Subscription)>,
     /// The log of the frame meter.
     #[cfg(feature = "frame-meter")]
     frame_log: PathBuf,
@@ -103,10 +107,18 @@ impl MainWindow {
                 }
             }
         });
-        let page_events = cx.subscribe(&page_view, |this, _, PageEvent::Selected(id), cx| {
-            this.sidebar
-                .update(cx, |sidebar, cx| sidebar.select(*id, cx));
-        });
+        let page_events =
+            cx.subscribe_in(
+                &page_view,
+                window,
+                |this, _, event, window, cx| match event {
+                    PageEvent::Selected(id) => {
+                        this.sidebar
+                            .update(cx, |sidebar, cx| sidebar.select(*id, cx));
+                    }
+                    PageEvent::NewTab => this.open_search(window, cx),
+                },
+            );
         if let Some(note) = page {
             page_view.update(cx, |view, cx| view.open(note, window, cx));
         }
@@ -117,6 +129,7 @@ impl MainWindow {
             sidebar,
             page: page_view,
             settings: None,
+            search: None,
             // `cx.new` makes a view that GPUI owns. The window keeps a handle to it.
             #[cfg(feature = "frame-meter")]
             frame_meter: Some(cx.new(|cx| FrameMeter::new(paths.frame_log.clone(), window, cx))),
@@ -129,16 +142,63 @@ impl MainWindow {
         }
     }
 
+    /// The store of the notes that this window shows.
+    pub(crate) fn store<'a>(&self, cx: &'a App) -> &'a Store {
+        self.library.read(cx).store()
+    }
+
+    /// Opens the search window for the new tab.
+    fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let store = self.library.read(cx).store().clone();
+        let search = cx.new(|cx| SearchWindow::new(&store, window, cx));
+        let events = cx.subscribe_in(&search, window, |this, _, event, window, cx| {
+            match event.clone() {
+                SearchEvent::Open(page) => {
+                    this.page.update(cx, |view, cx| view.open(page, window, cx));
+                }
+                SearchEvent::CreatePage => this.create_page_in_tab(window, cx),
+                SearchEvent::Close => {}
+            }
+            this.search = None;
+            window.focus(&this.focus, cx);
+            cx.notify();
+        });
+        self.search = Some((search, events));
+        cx.notify();
+    }
+
+    /// Makes a new note, adds it to the sidebar, and shows it in the active tab.
+    fn create_page_in_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let page = notes::create(self.library.read(cx).store());
+        // `spawn_in` gives the task the window, which the title input of the page needs.
+        cx.spawn_in(window, async move |this, cx| match page.await {
+            Ok(page) => {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.library
+                        .update(cx, |library, cx| library.add(page.clone(), cx));
+                    this.page.update(cx, |view, cx| view.open(page, window, cx));
+                });
+            }
+            Err(error) => eprintln!("mind: the note was not made: {error}"),
+        })
+        .detach();
+    }
+
     fn rename_note(&mut self, _: &RenameNote, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.rename_open_note(window, cx));
     }
 
-    fn open_settings(&mut self, _: &OpenSettings, _: &mut Window, cx: &mut Context<Self>) {
-        let settings = Settings::default();
+    fn open_settings(&mut self, _: &OpenSettings, window: &mut Window, cx: &mut Context<Self>) {
+        let store = self.library.read(cx).store().clone();
         #[cfg(feature = "frame-meter")]
-        let settings = settings.with_frame_meter_on(self.frame_meter.is_some());
-        self.settings = Some(cx.new(|_| settings));
+        let meter_on = self.frame_meter.is_some();
+        self.settings = Some(cx.new(|cx| {
+            let settings = Settings::new(&store, window, cx);
+            #[cfg(feature = "frame-meter")]
+            let settings = settings.with_frame_meter_on(meter_on);
+            settings
+        }));
         // `notify` tells GPUI that this view changed and must draw again.
         cx.notify();
     }
@@ -199,6 +259,7 @@ impl Render for MainWindow {
         let root = root
             .on_action(cx.listener(Self::toggle_frame_meter))
             .children(self.frame_meter.clone());
-        root.children(self.settings.clone())
+        root.children(self.search.as_ref().map(|(search, _)| search.clone()))
+            .children(self.settings.clone())
     }
 }

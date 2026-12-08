@@ -7,11 +7,18 @@
 mod appearance;
 #[cfg(feature = "frame-meter")]
 mod diagnostics;
+mod profile;
 
 use gpui_kit::{
-    AnyElement, Context, Div, MouseButton, Stateful, TestSupportExt as _, Window, assets::IconName,
-    div, prelude::*, px, relative,
+    AnyElement, Context, Div, Entity, MouseButton, Stateful, Subscription, TestSupportExt as _,
+    Window,
+    assets::IconName,
+    base::input::{InputEvent, InputState},
+    div,
+    prelude::*,
+    px, relative,
 };
+use mind_core::{Store, people};
 
 use crate::{
     app::actions::CloseSettings,
@@ -21,16 +28,62 @@ use crate::{
     },
 };
 
-/// The settings screen. `Settings::default()` opens on the first tab.
-#[derive(Default)]
+/// The settings screen. It opens on the first tab.
 pub struct Settings {
     open_tab: Tab,
+    /// The name of the user, as the Profile tab edits it.
+    name: Entity<InputState>,
     /// Whether the frame meter is on. The main window keeps it up to date.
     #[cfg(feature = "frame-meter")]
     frame_meter_on: bool,
+    /// The listener that saves each change of the name.
+    _name_edits: Subscription,
 }
 
 impl Settings {
+    /// Makes the settings, and loads the name of the user from `store` into the Profile tab.
+    pub fn new(store: &Store, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Your name"));
+        let me = people::me(store);
+        // `spawn_in` gives the task the window, which the input needs to show the name.
+        cx.spawn_in(window, async move |this, cx| match me.await {
+            Ok(me) => {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    // The user can type before the store answers. Then the typed name stays.
+                    this.name.update(cx, |input, cx| {
+                        if input.value().is_empty() && !me.name().is_empty() {
+                            input.set_value(me.name().to_owned(), window, cx);
+                        }
+                    });
+                });
+            }
+            Err(error) => eprintln!("mind: the profile did not load: {error}"),
+        })
+        .detach();
+        let store = store.clone();
+        // The store does the writes in the order that they come, thus the last name stays.
+        let name_edits = cx.subscribe(&name, move |_, input, event, cx| {
+            if let InputEvent::Change = event {
+                // The label of the field shows the new name.
+                cx.notify();
+                let saved = people::set_my_name(&store, &input.read(cx).value());
+                cx.background_spawn(async move {
+                    if let Err(error) = saved.await {
+                        eprintln!("mind: the name was not saved: {error}");
+                    }
+                })
+                .detach();
+            }
+        });
+        Self {
+            open_tab: Tab::default(),
+            name,
+            #[cfg(feature = "frame-meter")]
+            frame_meter_on: false,
+            _name_edits: name_edits,
+        }
+    }
+
     /// Returns the settings with the switch of the frame meter in the state `on`.
     #[cfg(feature = "frame-meter")]
     pub fn with_frame_meter_on(mut self, on: bool) -> Self {
@@ -50,6 +103,7 @@ impl Settings {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Tab {
     #[default]
+    Profile,
     Appearance,
     #[cfg(feature = "frame-meter")]
     Diagnostics,
@@ -57,6 +111,7 @@ enum Tab {
 
 /// The tabs, in the order that they show: the tab, the element id, the label, and the icon.
 const TABS: &[(Tab, &str, &str, IconName)] = &[
+    (Tab::Profile, "tab-profile", "Profile", IconName::CircleUser),
     (
         Tab::Appearance,
         "tab-appearance",
@@ -76,6 +131,10 @@ impl Render for Settings {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
         let content: AnyElement = match self.open_tab {
+            Tab::Profile => profile::Profile {
+                name: self.name.clone(),
+            }
+            .into_any_element(),
             Tab::Appearance => appearance::Appearance.into_any_element(),
             #[cfg(feature = "frame-meter")]
             Tab::Diagnostics => diagnostics::Diagnostics {

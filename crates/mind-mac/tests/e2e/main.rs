@@ -9,6 +9,7 @@ mod empty_window;
 #[cfg(feature = "frame-meter")]
 mod frame_meter;
 mod new_page;
+mod new_tab_search;
 mod open_page;
 mod rename;
 mod row_menu;
