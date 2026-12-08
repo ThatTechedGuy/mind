@@ -8,19 +8,14 @@
 //! `library_row` makes one row: a checkbox, the icon and the title, the times, and the `…`
 //! button of the menu of the note. As in Notion, the checkbox and the `…` button show while the
 //! pointer is on the row, and all the checkboxes show while rows are selected. A right-click
-//! opens the same menu as the `…` button. A click on a header sorts by its column, and a click
+//! asks the container to open the same menu as the `…` button, at the pointer. A click on a header sorts by its column, and a click
 //! on a row opens its note.
 
-use std::{rc::Rc, time::SystemTime};
+use std::time::SystemTime;
 
 use gpui_kit::{
-    AnyElement, App, Context, Div, ElementId, Pixels, Rgba, Role, SharedString,
-    TestSupportExt as _, Toggled, Window,
-    assets::IconName,
-    component::menu::{ContextMenuExt as _, PopupMenu},
-    div,
-    prelude::*,
-    px,
+    AnyElement, App, Div, ElementId, MouseButton, Pixels, Rgba, Role, SharedString,
+    TestSupportExt as _, Toggled, Window, assets::IconName, div, prelude::*, px,
 };
 use mind_core::{Direction, PageOrder, PageRow};
 
@@ -39,9 +34,6 @@ const DATE_WIDTH: Pixels = px(140.);
 
 /// The group of the header, thus its checkbox shows while the pointer is on it.
 const HEADER_GROUP: &str = "library-header";
-
-/// Builds the menu of a row when the user right-clicks it.
-pub type MenuBuilder = Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>;
 
 /// A column of the table. A click on its header sorts the table by it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -205,8 +197,8 @@ pub struct LibraryRow<'a> {
     pub menu_open: bool,
     /// The `…` button, which the container makes with the group `row_group(index)`.
     pub menu_button: AnyElement,
-    /// Builds the menu of the note on a right-click.
-    pub menu: MenuBuilder,
+    /// Opens the menu of the note at the pointer. A right-click calls it.
+    pub on_context_menu: OnClick,
     /// Opens the note.
     pub on_open: OnClick,
     /// Selects the row, or takes it out of the selection.
@@ -230,7 +222,7 @@ pub fn library_row(row: LibraryRow) -> AnyElement {
         selecting,
         menu_open,
         menu_button,
-        menu,
+        on_context_menu,
         on_open,
         on_check,
     } = row;
@@ -290,7 +282,10 @@ pub fn library_row(row: LibraryRow) -> AnyElement {
         .child(menu_button)
         .test_support()
         .aria_label(label)
-        .context_menu(move |popup, window, cx| menu(popup, window, cx))
+        .on_mouse_down(MouseButton::Right, move |_, window, cx| {
+            cx.stop_propagation();
+            on_context_menu(window, cx);
+        })
         .into_any_element()
 }
 
