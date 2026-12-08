@@ -14,7 +14,7 @@ use gpui_kit::{
     component::{
         Sizable as _,
         button::{Button, ButtonRounded, ButtonVariants as _},
-        menu::{DropdownMenu as _, PopupMenu},
+        menu::PopupMenu,
     },
     div,
     prelude::*,
@@ -26,6 +26,7 @@ use crate::{
     components::{
         OnClick, OnPick,
         page_filters::{self, DateChoice},
+        popup_side::{Align, dropdown},
     },
     theme::{
         LINE_UI, Palette, RADIUS_FULL, RADIUS_SMALL, ROW_HEIGHT, SPACE, SPACE_L, SPACE_XL,
@@ -130,14 +131,17 @@ impl RenderOnce for SearchFilters {
             .flex()
             .items_center()
             .gap(SPACE)
-            .child(
+            .child(dropdown(
+                "filter-sort",
                 filter("filter-sort", IconName::ArrowUpDown, sort_label, palette)
                     .when(order != PageOrder::BestMatch, |button| {
                         button.text_color(palette.accent)
-                    })
-                    .dropdown_menu(sort_menu),
-            )
-            .child(
+                    }),
+                Align::Left,
+                sort_menu,
+            ))
+            .child(dropdown(
+                "filter-created-by",
                 filter(
                     "filter-created-by",
                     IconName::CircleUser,
@@ -146,14 +150,17 @@ impl RenderOnce for SearchFilters {
                 )
                 .when(current.is_some(), |button| {
                     button.text_color(palette.accent)
-                })
-                .dropdown_menu(person_menu),
-            )
-            .child(
+                }),
+                Align::Left,
+                person_menu,
+            ))
+            .child(dropdown(
+                "filter-date",
                 filter("filter-date", IconName::Calendar, date_label, palette)
-                    .when(date.is_some(), |button| button.text_color(palette.accent))
-                    .dropdown_menu(date_menu),
-            )
+                    .when(date.is_some(), |button| button.text_color(palette.accent)),
+                Align::Left,
+                date_menu,
+            ))
     }
 }
 

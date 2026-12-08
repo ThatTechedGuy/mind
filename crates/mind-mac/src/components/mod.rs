@@ -15,6 +15,7 @@ pub mod note_icon;
 pub mod page_bar;
 pub mod page_filters;
 pub mod page_row;
+pub mod popup_side;
 pub mod profile_form;
 pub mod resize_edge;
 pub mod scroll_fades;

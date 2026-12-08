@@ -18,14 +18,16 @@ mod side_peek;
 use std::{ops::Range, rc::Rc, time::Duration};
 
 use gpui_kit::{
-    Context, DismissEvent, Entity, EventEmitter, Focusable as _, Pixels, Rgba, Subscription, Task,
-    TestSupportExt as _, Window, component::menu::PopupMenu, div, prelude::*,
+    Bounds, Context, DismissEvent, Entity, EventEmitter, Focusable as _, Pixels, Rgba,
+    Subscription, Task, TestSupportExt as _, Window, component::menu::PopupMenu, div, point,
+    prelude::*, px, size,
 };
 use mind_core::{Page, PageId};
 
 use crate::{
     components::{
         page_bar::{PageBar, PageBarContent},
+        popup_side::{Align, MENU_HEIGHT, PopupSide},
         tab_bar::{OnTabCommand, TabBar, TabCommand, TabItem, tab_menu},
     },
     containers::{
@@ -33,7 +35,7 @@ use crate::{
         library_screen::{LibraryScreen, LibraryScreenEvent},
     },
     services::library::{Library, LibraryEvent},
-    theme::{TEXT_BODY, Theme},
+    theme::{TAB_BAR_HEIGHT, TEXT_BODY, Theme},
 };
 
 /// What the tabs area tells the main window.
@@ -372,8 +374,11 @@ impl TabsView {
         let on_command: OnTabCommand = Rc::new(move |index, command, window, cx| {
             let _ = view.update(cx, |this, cx| this.command(index, command, window, cx));
         });
+        // The menu opens under the tab bar, and is never taller than the space there.
+        let tab_bar = Bounds::new(point(px(0.), px(0.)), size(px(0.), TAB_BAR_HEIGHT));
+        let side = PopupSide::of(tab_bar, Align::Left, MENU_HEIGHT, window);
         let menu = PopupMenu::build(window, cx, move |menu, _, _| {
-            tab_menu(menu, index, count, note, &on_command)
+            side.fit(tab_menu(menu, index, count, note, &on_command))
         });
         menu.focus_handle(cx).focus(window, cx);
         let dismiss = cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
