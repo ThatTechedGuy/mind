@@ -150,5 +150,9 @@ jobs:
           printf '%s' "$SPARKLE_PRIVATE_KEY" | "$SPARKLE_PRODUCTS/generate_appcast" --ed-key-file - \
             --download-url-prefix "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/" \
             -o dist/release/appcast.xml dist/release
+          # When the key does not match SUPublicEDKey, generate_appcast only gives a warning and
+          # writes no signature. Sparkle refuses an update with no signature, thus stop here.
+          grep -q 'sparkle:edSignature=' dist/release/appcast.xml ||
+            { echo "::error::appcast.xml has no signature: SPARKLE_PRIVATE_KEY does not match SUPublicEDKey."; exit 1; }
           gh release create "$GITHUB_REF_NAME" dist/release/*.dmg dist/release/appcast.xml \
             --title "Mind ${GITHUB_REF_NAME#v}" --generate-notes --draft
