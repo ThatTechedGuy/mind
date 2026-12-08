@@ -56,6 +56,11 @@ fn view_all_opens_the_library_and_it_creates_a_page(cx: &mut TestAppContext) {
             && label(window, ("library-row", 0u32)).as_deref() == Some("Note 30")
             && label(window, ("library-row", 1u32)).as_deref() == Some("Note 29")
     });
+    // The Library tab shows the Library icon. A note tab shows no icon.
+    cx.update_window(window, |_, window, _| {
+        assert!(window.try_find(("tab-icon", 0u32)).is_some());
+    })
+    .unwrap();
 
     // No note is a favourite, thus the Favorites tab has no rows.
     click("library-tab-favorites", window, cx);
@@ -74,6 +79,10 @@ fn view_all_opens_the_library_and_it_creates_a_page(cx: &mut TestAppContext) {
         label(window, ("tab", 0u32)).as_deref() == Some("Note 29")
             && label(window, "page-title").as_deref() == Some("Note 29")
     });
+    cx.update_window(window, |_, window, _| {
+        assert!(window.try_find(("tab-icon", 0u32)).is_none());
+    })
+    .unwrap();
 
     // The "Library" row under "Create page" also shows the Library in the same tab. Recents
     // has the note that opened.
