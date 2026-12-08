@@ -9,7 +9,7 @@
 //! its fonts, a switch for the sidebar font, and a reset button show.
 
 use gpui_kit::{
-    AnyElement, App, Context, Div, Pixels, SharedString, TestSupportExt as _, Window,
+    AnyElement, App, Context, DismissEvent, Div, Pixels, SharedString, TestSupportExt as _, Window,
     component::{
         Sizable as _,
         button::Button,
@@ -66,7 +66,8 @@ impl RenderOnce for ThemeCards {
         let theme = Theme::global(cx);
         let palette = theme.palette();
         let settings = theme.settings();
-        let paper_fonts = theme.has_paper_fonts().then(|| theme.fonts());
+        // The saved fonts, not a preview: a label that changes width would move the open menu.
+        let paper_fonts = theme.has_paper_fonts().then_some(settings.paper_fonts);
         settings_tab("Appearance", palette)
             .child(section(
                 "Mode",
@@ -316,23 +317,40 @@ fn row(label: &'static str) -> Div {
         .child(label)
 }
 
-/// A row with a menu of `FONT_CHOICES`. A pick puts the font in the paper fonts with `set`.
+/// A row with a menu of `FONT_CHOICES`, each in its own font. The pointer on a font shows it in
+/// the app at once, and a pick saves it in the paper fonts with `set`. A menu that closes with
+/// no pick shows the saved fonts again.
 fn font_row(
     id: &'static str,
     label: &'static str,
     current: &'static str,
     set: fn(&mut ThemeFonts, &'static str),
 ) -> Div {
-    let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
+    let menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
+        cx.subscribe_self(|_, _: &DismissEvent, cx| Theme::preview_fonts(None, cx))
+            .detach();
         FONT_CHOICES
             .into_iter()
             .fold(page_filters::menu(menu), |menu, font| {
                 menu.item(
-                    PopupMenuItem::new(font_label(font))
-                        .checked(font == current)
-                        .on_click(move |_, window, cx| {
-                            change(window, cx, |edited| set(&mut edited.paper_fonts, font));
-                        }),
+                    PopupMenuItem::element(move |_, _| {
+                        div()
+                            .id(font)
+                            .flex_1()
+                            .font_family(font)
+                            .on_hover(move |hovered, _, cx| {
+                                if *hovered {
+                                    let mut fonts = Theme::global(cx).settings().paper_fonts;
+                                    set(&mut fonts, font);
+                                    Theme::preview_fonts(Some(fonts), cx);
+                                }
+                            })
+                            .child(font_label(font))
+                    })
+                    .checked(font == current)
+                    .on_click(move |_, window, cx| {
+                        change(window, cx, |edited| set(&mut edited.paper_fonts, font));
+                    }),
                 )
             })
     };
