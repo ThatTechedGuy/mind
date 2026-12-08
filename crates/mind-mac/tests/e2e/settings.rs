@@ -115,6 +115,29 @@ fn changes_the_theme_in_the_settings(cx: &mut TestAppContext, restart: &mut Test
         assert_eq!(theme.side_peek_background(), rgb(0xFCFCFC));
     });
 
+    // Pink and the strong red are themes as all the others.
+    click("theme-dark", cx);
+    click("theme-crimson-dark", cx);
+    assert_theme(cx, ThemeMode::Dark, "Crimson Dark", 0x161212, true);
+    cx.update(|cx| assert_eq!(Theme::global(cx).palette().accent, rgb(0xDA1710)));
+    click("theme-pink-light", cx);
+    assert_theme(cx, ThemeMode::Light, "Pink Light", 0xFFF7FB, false);
+
+    // "Shuffle now" picks a different theme of each appearance, and keeps the mode.
+    click("theme-shuffle", cx);
+    cx.update(|cx| {
+        let theme = Theme::global(cx);
+        assert_eq!(theme.settings().mode, ThemeMode::Light);
+        assert!(!theme.is_dark());
+        assert_ne!(theme.settings().light.name, "Pink Light");
+        assert_ne!(theme.settings().dark.name, "Crimson Dark");
+    });
+
+    // With the random theme on, each start picks other themes, and saves them.
+    click("random-theme-switch", cx);
+    let before = cx.update(|cx| Theme::global(cx).settings());
+    assert!(before.random);
+
     // A click in the panel keeps it open. The close button closes it.
     click("settings", cx);
     assert!(settings_visible(cx));
@@ -122,12 +145,21 @@ fn changes_the_theme_in_the_settings(cx: &mut TestAppContext, restart: &mut Test
     assert!(!settings_visible(cx));
 
     // The settings are in the preferences file, thus the next start shows the same theme.
+    // With the random theme on, they are other themes than before the restart.
     open_app(folder.paths(), restart);
-    assert_theme(restart, ThemeMode::System, "Ayu Light", 0xFCFCFC, false);
     restart.update(|cx| {
         let settings = Theme::global(cx).settings();
-        assert_eq!(settings.dark.name, "Gruvbox Dark");
+        assert_eq!(settings.mode, ThemeMode::Light);
+        assert!(settings.random);
         assert!(!settings.side_peek_tinted);
+        assert_ne!(settings.light.id, before.light.id);
+        assert_ne!(settings.dark.id, before.dark.id);
+    });
+    let saved = std::fs::read_to_string(folder.paths().preferences).unwrap();
+    restart.update(|cx| {
+        let settings = Theme::global(cx).settings();
+        assert!(saved.contains(&format!("light_theme = {}", settings.light.id)));
+        assert!(saved.contains("random_theme = true"));
     });
 }
 

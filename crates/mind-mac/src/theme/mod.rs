@@ -48,6 +48,33 @@ pub struct ThemeSettings {
     pub dark: &'static ThemeVariant,
     /// Whether the side peek has a background a little different from the page.
     pub side_peek_tinted: bool,
+    /// Whether Mind picks a new light theme and a new dark theme at each start.
+    pub random: bool,
+}
+
+impl ThemeSettings {
+    /// Returns the settings with a different light theme and a different dark theme, each
+    /// picked at random. The mode stays, thus light or dark follows it as before.
+    pub fn shuffled(self) -> Self {
+        Self {
+            light: random_other(self.light),
+            dark: random_other(self.dark),
+            ..self
+        }
+    }
+}
+
+/// Returns a random theme with the appearance of `current`, but not `current`.
+fn random_other(current: &'static ThemeVariant) -> &'static ThemeVariant {
+    // The standard library has no random numbers, but each `RandomState` has random keys
+    // from the OS. A hash with them is a random number, good enough to pick a theme.
+    use std::hash::{BuildHasher as _, RandomState};
+    let others: Vec<_> = THEMES
+        .into_iter()
+        .filter(|theme| theme.appearance == current.appearance && theme.id != current.id)
+        .collect();
+    let index = RandomState::new().hash_one(current.id) as usize % others.len();
+    others[index]
 }
 
 impl Default for ThemeSettings {
@@ -58,6 +85,7 @@ impl Default for ThemeSettings {
             light: &MIND_LIGHT,
             dark: &MIND_DARK,
             side_peek_tinted: true,
+            random: false,
         }
     }
 }

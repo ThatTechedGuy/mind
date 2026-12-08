@@ -1,9 +1,10 @@
 //! What: the Appearance tab of the settings: the mode (light, dark, or the same as macOS), the
-//! theme of each mode, and the background of the side peek.
+//! theme of each mode, the random theme, and the background of the side peek.
 //! Why: the user selects how the app looks here.
 //! How: cards, each a small picture of the app in a theme. A click changes the theme settings,
-//! applies them, and saves them in the preferences file. A switch gives the side peek a
-//! background a little different from the page, or not.
+//! applies them, and saves them in the preferences file. A switch picks random themes at each
+//! start, and a button picks them now. A switch gives the side peek a background a little
+//! different from the page, or not.
 
 use gpui_kit::{
     AnyElement, App, Div, Pixels, SharedString, TestSupportExt as _, Window,
@@ -72,6 +73,55 @@ impl RenderOnce for ThemeCards {
             ))
             .child(themes_section(Appearance::Light, settings, palette))
             .child(themes_section(Appearance::Dark, settings, palette))
+            .child(
+                div()
+                    .pt(SPACE_XL)
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(SPACE_L)
+                    .child(
+                        div().child("Random theme").child(
+                            div()
+                                .text_size(TEXT_SMALL)
+                                .text_color(palette.content_secondary)
+                                .child("Pick a new light theme and dark theme each time Mind starts."),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(SPACE_L)
+                            .child(
+                                div()
+                                    .id("theme-shuffle")
+                                    .px(SPACE)
+                                    .py(SPACE_XS)
+                                    .rounded(RADIUS_LARGE)
+                                    .border_1()
+                                    .border_color(palette.border_primary)
+                                    .text_size(TEXT_SMALL)
+                                    .cursor_pointer()
+                                    .hover(|style| style.bg(palette.bg_hover))
+                                    .active(|style| style.bg(palette.bg_pressed))
+                                    .on_click(|_, window, cx| {
+                                        change(window, cx, |edited| *edited = edited.shuffled());
+                                    })
+                                    .child("Shuffle now")
+                                    .test_support(),
+                            )
+                            .child(
+                                Switch::new("random-theme-switch")
+                                    .checked(settings.random)
+                                    .color(palette.accent)
+                                    .on_click(|checked, window, cx| {
+                                        let random = *checked;
+                                        change(window, cx, |edited| edited.random = random);
+                                    }),
+                            ),
+                    ),
+            )
             .child(
                 div()
                     .pt(SPACE_XL)

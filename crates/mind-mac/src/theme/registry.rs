@@ -37,7 +37,7 @@ pub struct ThemeVariant {
 }
 
 /// All the themes, in the order of the settings.
-pub static THEMES: [&ThemeVariant; 12] = [
+pub static THEMES: [&ThemeVariant; 16] = [
     &MIND_LIGHT,
     &MIND_DARK,
     &NOTION_LIGHT,
@@ -50,6 +50,10 @@ pub static THEMES: [&ThemeVariant; 12] = [
     &AMP_DARK,
     &TYPEWRITER_PAPER_LIGHT,
     &TYPEWRITER_PAPER_DARK,
+    &PINK_LIGHT,
+    &PINK_DARK,
+    &CRIMSON_LIGHT,
+    &CRIMSON_DARK,
 ];
 
 /// Returns the theme with this id and appearance, or `None` when no theme has them, such as
@@ -412,6 +416,127 @@ pub static TYPEWRITER_PAPER_DARK: ThemeVariant = ThemeVariant {
     fonts: PAPER_FONTS,
     texture: Some(Texture::PaperGrain),
 };
+
+/// Bubblegum: soft blush paper, plum text, and a bright pink accent.
+pub static PINK_LIGHT: ThemeVariant = ThemeVariant {
+    id: "pink-light",
+    name: "Pink Light",
+    appearance: Appearance::Light,
+    palette: Palette {
+        bg_base: hex(0xFFF7FB),
+        bg_chrome: hex(0xFFEEF6),
+        bg_elevated: hex(0xFFFFFF),
+        bg_hover: rgba(190, 24, 93, 0.06),
+        bg_pressed: rgba(190, 24, 93, 0.06 + PRESSED_ALPHA),
+        sidebar_selected: rgba(190, 24, 93, 0.05),
+        text_selection: rgba(236, 72, 153, 0.22),
+        modal_backdrop: rgba(61, 34, 48, 0.45),
+        content_primary: hex(0x3D2230),
+        content_secondary: hex(0x8A6476),
+        content_tertiary: rgba(61, 34, 48, 0.4),
+        divider: rgba(190, 24, 93, 0.1),
+        border_primary: hex(0xF7D6E6),
+        accent: hex(0xEC4899),
+        on_accent: hex(0xFFFFFF),
+        accent_hover: hex(0xDB2777),
+        accent_pressed: hex(0xBE185D),
+        focus_ring: hex(0xF472B6),
+    },
+    fonts: SYSTEM_FONTS,
+    texture: None,
+};
+
+/// Bubblegum at night: deep plum, pale pink text, and a candy pink accent.
+pub static PINK_DARK: ThemeVariant = ThemeVariant {
+    id: "pink-dark",
+    name: "Pink Dark",
+    appearance: Appearance::Dark,
+    palette: Palette {
+        bg_base: hex(0x1E1219),
+        bg_chrome: hex(0x26161F),
+        bg_elevated: hex(0x2E1B26),
+        bg_hover: rgba(251, 231, 241, 0.06),
+        bg_pressed: rgba(251, 231, 241, 0.06 + PRESSED_ALPHA),
+        sidebar_selected: rgba(251, 231, 241, 0.05),
+        text_selection: rgba(244, 114, 182, 0.3),
+        modal_backdrop: rgba(10, 4, 8, 0.75),
+        content_primary: hex(0xFBE7F1),
+        content_secondary: hex(0xC9A3B6),
+        content_tertiary: hex(0x8C6A7B),
+        divider: rgba(251, 231, 241, 0.09),
+        border_primary: hex(0x3E2633),
+        accent: hex(0xF9A8D4),
+        on_accent: hex(0x3D0F26),
+        accent_hover: hex(0xFBC4E1),
+        accent_pressed: hex(0xF472B6),
+        focus_ring: hex(0xF9A8D4),
+    },
+    fonts: SYSTEM_FONTS,
+    texture: None,
+};
+
+/// Neutral greys with one strong red, #DA1710, as the accent.
+pub static CRIMSON_LIGHT: ThemeVariant = ThemeVariant {
+    id: "crimson-light",
+    name: "Crimson Light",
+    appearance: Appearance::Light,
+    palette: Palette {
+        bg_base: hex(0xFFFFFF),
+        bg_chrome: hex(0xFAF8F8),
+        bg_elevated: hex(0xFFFFFF),
+        bg_hover: rgba(31, 26, 26, 0.05),
+        bg_pressed: rgba(31, 26, 26, 0.05 + PRESSED_ALPHA),
+        sidebar_selected: rgba(31, 26, 26, 0.04),
+        text_selection: rgba(218, 23, 16, 0.18),
+        modal_backdrop: rgba(20, 12, 12, 0.5),
+        content_primary: hex(0x1F1A1A),
+        content_secondary: hex(0x6E6464),
+        content_tertiary: rgba(31, 26, 26, 0.4),
+        divider: rgba(31, 26, 26, 0.09),
+        border_primary: hex(0xE8E2E2),
+        accent: CRIMSON,
+        on_accent: hex(0xFFFFFF),
+        accent_hover: CRIMSON_HOVER,
+        accent_pressed: CRIMSON_PRESSED,
+        focus_ring: CRIMSON,
+    },
+    fonts: SYSTEM_FONTS,
+    texture: None,
+};
+
+/// Warm near-black with the same strong red as the accent.
+pub static CRIMSON_DARK: ThemeVariant = ThemeVariant {
+    id: "crimson-dark",
+    name: "Crimson Dark",
+    appearance: Appearance::Dark,
+    palette: Palette {
+        bg_base: hex(0x161212),
+        bg_chrome: hex(0x1D1717),
+        bg_elevated: hex(0x241D1D),
+        bg_hover: rgba(244, 236, 235, 0.06),
+        bg_pressed: rgba(244, 236, 235, 0.06 + PRESSED_ALPHA),
+        sidebar_selected: rgba(244, 236, 235, 0.05),
+        text_selection: rgba(218, 23, 16, 0.35),
+        modal_backdrop: rgba(6, 3, 3, 0.8),
+        content_primary: hex(0xF4ECEB),
+        content_secondary: hex(0xB3A6A5),
+        content_tertiary: hex(0x7D7170),
+        divider: rgba(244, 236, 235, 0.09),
+        border_primary: hex(0x3A2E2E),
+        accent: CRIMSON,
+        on_accent: hex(0xFFFFFF),
+        accent_hover: hex(0xE8352E),
+        accent_pressed: CRIMSON_PRESSED,
+        focus_ring: CRIMSON,
+    },
+    fonts: SYSTEM_FONTS,
+    texture: None,
+};
+
+// The red of both Crimson themes: the brand red of Westpac, RGB 218 23 16.
+const CRIMSON: gpui_kit::Rgba = hex(0xDA1710);
+const CRIMSON_HOVER: gpui_kit::Rgba = hex(0xC01410);
+const CRIMSON_PRESSED: gpui_kit::Rgba = hex(0x990000);
 
 // The blue of Notion, the same in both Notion themes.
 const NOTION_BLUE: gpui_kit::Rgba = hex(0x2383E2);
