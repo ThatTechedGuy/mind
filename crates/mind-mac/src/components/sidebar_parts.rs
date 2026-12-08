@@ -15,7 +15,10 @@ use gpui_kit::{
 };
 
 use crate::{
-    components::OnClick,
+    components::{
+        OnClick,
+        controls::{ControlStates as _, icon_button},
+    },
     theme::{
         BORDER, ICON_BUTTON, Palette, RADIUS_SMALL, ROW_HEIGHT, SPACE, SPACE_IN_BORDER, SPACE_XS,
         TEXT_BODY, TEXT_SMALL, Theme, WEIGHT_MEDIUM, WEIGHT_REGULAR,
@@ -79,13 +82,7 @@ pub fn nav_row(
         .rounded(RADIUS_SMALL)
         .font_weight(WEIGHT_MEDIUM)
         .text_color(palette.content_secondary)
-        .cursor_pointer()
-        .hover(|style| {
-            style
-                .bg(palette.bg_hover)
-                .text_color(palette.content_primary)
-        })
-        .active(|style| style.bg(palette.bg_pressed))
+        .control_states(palette)
         .on_click(on_click)
         // An icon takes the text size of its parent as its size.
         .child(div().text_size(TEXT_BODY).child(icon))
@@ -126,29 +123,14 @@ pub fn private_header(
         .text_color(palette.content_secondary)
         .child("Private")
         .child(
-            div()
-                .id("new-page")
-                .size(ICON_BUTTON)
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(RADIUS_SMALL)
-                .text_size(TEXT_BODY)
+            icon_button("new-page", IconName::Plus, ICON_BUTTON, palette)
                 // A clear colour, not `invisible`, keeps the button in its place and lets it
                 // get the click.
                 .text_color(palette.content_secondary.alpha(0.))
-                .cursor_pointer()
                 .group_hover("private-header", |style| {
                     style.text_color(palette.content_secondary)
                 })
-                .hover(|style| {
-                    style
-                        .bg(palette.bg_hover)
-                        .text_color(palette.content_primary)
-                })
-                .active(|style| style.bg(palette.bg_pressed))
                 .on_click(on_create)
-                .child(IconName::Plus)
                 .test_support(),
         )
 }
@@ -169,13 +151,7 @@ pub fn view_all_row(
         .rounded(RADIUS_SMALL)
         .font_weight(WEIGHT_REGULAR)
         .text_color(palette.content_secondary)
-        .cursor_pointer()
-        .hover(|style| {
-            style
-                .bg(palette.bg_hover)
-                .text_color(palette.content_primary)
-        })
-        .active(|style| style.bg(palette.bg_pressed))
+        .control_states(palette)
         .on_click(on_click)
         .child(
             div()
@@ -241,13 +217,7 @@ impl RenderOnce for NoteRow {
                 palette.content_secondary
             })
             .when(self.selected, |this| this.bg(palette.sidebar_selected))
-            .cursor_pointer()
-            .hover(|style| {
-                style
-                    .bg(palette.bg_hover)
-                    .text_color(palette.content_primary)
-            })
-            .active(|style| style.bg(palette.bg_pressed))
+            .control_states(palette)
             .when(self.open_above, |this| this.bg(palette.bg_hover))
             // A click opens the note. The second click of a double-click renames it. While the
             // row has the input, its clicks move the caret and do nothing more.

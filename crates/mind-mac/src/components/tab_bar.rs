@@ -32,11 +32,11 @@ use gpui_kit::{
 
 use crate::{
     app::assets::LIBRARY_ICON,
-    components::OnClick,
+    components::{OnClick, controls::icon_button},
     theme::{
-        BORDER, ICON_BUTTON, ICON_SIZE, LINE_UI, MENU_WIDTH, Palette, RADIUS_SMALL, SPACE, SPACE_L,
-        SPACE_XS, TAB_BAR_BUTTON, TAB_BAR_HEIGHT, TAB_CLOSE_MIN_WIDTH, TAB_MAX_WIDTH,
-        TAB_MIN_WIDTH, TEXT_TAB, Theme, WEIGHT_REGULAR, WINDOW_CONTROLS_WIDTH,
+        BORDER, ICON_BUTTON, ICON_SIZE, LINE_UI, MENU_WIDTH, Palette, SPACE, SPACE_L, SPACE_XS,
+        TAB_BAR_BUTTON, TAB_BAR_HEIGHT, TAB_CLOSE_MIN_WIDTH, TAB_MAX_WIDTH, TAB_MIN_WIDTH,
+        TEXT_TAB, Theme, WEIGHT_REGULAR, WINDOW_CONTROLS_WIDTH,
     },
 };
 
@@ -148,23 +148,11 @@ impl RenderOnce for TabBar {
                     .border_b_1()
                     .border_color(palette.divider)
                     .child(
-                        div()
-                            .id("new-tab")
-                            .size(TAB_BAR_BUTTON)
-                            .rounded(RADIUS_SMALL)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(ICON_SIZE)
-                            .text_color(palette.content_secondary)
-                            .cursor_pointer()
-                            .hover(|style| style.bg(palette.bg_hover))
-                            .active(|style| style.bg(palette.bg_pressed))
+                        icon_button("new-tab", IconName::Plus, TAB_BAR_BUTTON, palette)
                             .on_click({
                                 let on_new_tab = self.on_new_tab.clone();
                                 move |_, window, cx| on_new_tab(window, cx)
                             })
-                            .child(IconName::Plus)
                             .test_support(),
                     ),
             )
@@ -319,27 +307,23 @@ impl TabBar {
                         .opacity(0.)
                         .group_hover(group, |style| style.opacity(1.))
                         .child(
-                            div()
-                                .id(("close-tab", index as u64))
-                                .size(ICON_BUTTON)
-                                .rounded(RADIUS_SMALL)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_size(ICON_SIZE)
-                                .text_color(palette.content_tertiary)
-                                .hover(|style| style.bg(palette.bg_hover))
-                                .on_click({
-                                    let on_close = self.on_close.clone();
-                                    move |_, window, cx| {
-                                        // The click must not also reach the tab, which would
-                                        // make it active.
-                                        cx.stop_propagation();
-                                        on_close(index, window, cx);
-                                    }
-                                })
-                                .child(IconName::Close)
-                                .test_support(),
+                            icon_button(
+                                ("close-tab", index as u64),
+                                IconName::Close,
+                                ICON_BUTTON,
+                                palette,
+                            )
+                            .text_color(palette.content_tertiary)
+                            .on_click({
+                                let on_close = self.on_close.clone();
+                                move |_, window, cx| {
+                                    // The click must not also reach the tab, which would
+                                    // make it active.
+                                    cx.stop_propagation();
+                                    on_close(index, window, cx);
+                                }
+                            })
+                            .test_support(),
                         ),
                 )
             })

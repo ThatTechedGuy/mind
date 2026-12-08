@@ -13,6 +13,7 @@ use gpui_kit::{
 use crate::{
     components::{
         OnPick,
+        controls::ControlStates as _,
         note_icon::{LINE_ICONS, line_icon_value},
         scroll_fades::scroll_fades,
     },
@@ -104,13 +105,7 @@ impl RenderOnce for IconPicker {
                 .rounded(RADIUS_SMALL)
                 .text_size(TEXT_BODY)
                 .text_color(palette.content_secondary)
-                .cursor_pointer()
-                .hover(|style| {
-                    style
-                        .bg(palette.bg_hover)
-                        .text_color(palette.content_primary)
-                })
-                .active(|style| style.bg(palette.bg_pressed))
+                .control_states(palette)
                 .test_support()
                 .aria_label(value.clone())
                 .on_click(move |_, window, cx| on_pick(Some(value.clone()), window, cx))
@@ -202,13 +197,7 @@ impl RenderOnce for IconPicker {
                             .rounded(RADIUS_SMALL)
                             .text_size(TEXT_SMALL)
                             .text_color(palette.content_secondary)
-                            .cursor_pointer()
-                            .hover(|style| {
-                                style
-                                    .bg(palette.bg_hover)
-                                    .text_color(palette.content_primary)
-                            })
-                            .active(|style| style.bg(palette.bg_pressed))
+                            .control_states(palette)
                             .on_click(move |_, window, cx| on_pick(None, window, cx))
                             .child("Remove")
                             .test_support(),

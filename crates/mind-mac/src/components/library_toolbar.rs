@@ -6,7 +6,7 @@
 //! How: four components. Each click calls a callback of the container. Sort and Filter show
 //! their value in blue when it is set, as in Notion. The bar of the selected rows shows "N
 //! selected" and the commands for all of them: Open in tabs, Add to favourites, Edit icon, and
-//! Move to trash. Edit icon opens the icon picker in a popover under its button.
+//! Move to trash, which is red. Edit icon opens the icon picker in a popover under its button.
 
 use gpui_kit::{
     App, Context, Div, Entity, SharedString, Stateful, TestSupportExt as _, Window,
@@ -25,6 +25,7 @@ use mind_core::{PageOrder, PersonId};
 use crate::{
     components::{
         OnClick, OnPick,
+        controls::{bar_button, destructive},
         icon_picker::{IconPicker, PICKER_POPOVER_HEIGHT},
         page_filters::{self, DateChoice},
         popup_side::{Align, beside, dropdown},
@@ -284,17 +285,8 @@ pub struct SelectionBar {
 impl RenderOnce for SelectionBar {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
-        let action = |id: &'static str, icon: IconName, label: &'static str| {
-            Button::new(id)
-                .ghost()
-                .rounded(ButtonRounded::Size(RADIUS_SMALL))
-                .icon(icon)
-                .label(label)
-                .h(CONTROL_HEIGHT)
-                .px(SPACE)
-                .gap(SPACE_XS)
-                .text_color(palette.content_secondary)
-        };
+        let action =
+            |id: &'static str, icon: IconName, label: &'static str| bar_button(id, icon, label, cx);
         let on_click = |callback: OnClick| {
             move |_: &_, window: &mut Window, cx: &mut App| callback(window, cx)
         };
@@ -371,7 +363,9 @@ impl RenderOnce for SelectionBar {
             )
             .child(edit_icon)
             .child(
+                // Red, as each command that deletes.
                 action("library-trash", IconName::Trash, "Move to trash")
+                    .custom(destructive(cx))
                     .on_click(on_click(self.on_trash)),
             )
             .test_support()
