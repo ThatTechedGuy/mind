@@ -8,6 +8,8 @@ pub mod editor;
 pub mod frame_meter;
 pub mod library_screen;
 pub mod main_window;
+pub mod page_menu;
+pub mod rename_popover;
 pub mod search_window;
 pub mod settings;
 pub mod sidebar;

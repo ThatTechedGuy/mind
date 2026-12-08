@@ -1,9 +1,12 @@
 //! What: the top of the Library screen: the title with the blue "Create page" button, the tabs
-//! Recents, Favorites, and Private, and the search field with Sort and Filter.
+//! Recents, Favorites, and Private, the search field with Sort and Filter, and, in place of the
+//! tabs while rows are selected, the bar of the selected rows.
 //! Why: these parts only draw what the Library container gives, thus they stay out of it and
 //! the container keeps only the query and the rows.
-//! How: three components. Each click calls a callback of the container. Sort and Filter show
-//! their value in blue when it is set, as in Notion.
+//! How: four components. Each click calls a callback of the container. Sort and Filter show
+//! their value in blue when it is set, as in Notion. The bar of the selected rows shows "N
+//! selected" and the commands for all of them: Open in tabs, Add to favourites, Edit icon, and
+//! Move to trash. Edit icon opens the icon picker in a popover under its button.
 
 use gpui_kit::{
     Anchor, App, Context, Div, Entity, SharedString, Stateful, TestSupportExt as _, Window,
@@ -12,6 +15,7 @@ use gpui_kit::{
     component::{
         button::{Button, ButtonRounded, ButtonVariants as _},
         menu::{DropdownMenu as _, PopupMenu},
+        popover::Popover,
     },
     div,
     prelude::*,
@@ -21,6 +25,7 @@ use mind_core::{PageOrder, PersonId};
 use crate::{
     components::{
         OnClick, OnPick,
+        icon_picker::IconPicker,
         page_filters::{self, DateChoice},
     },
     theme::{
@@ -244,6 +249,112 @@ impl RenderOnce for LibraryToolbar {
                 // The menu ends at the right edge of the column, as the button does.
                 .dropdown_menu_with_anchor(Anchor::TopRight, filter_menu),
             )
+    }
+}
+
+/// The bar of the selected rows: "N selected" and the commands for all of them.
+#[derive(IntoElement)]
+pub struct SelectionBar {
+    /// The count of the selected rows.
+    pub count: usize,
+    /// `true` when all the selected notes are favourites: the button removes them.
+    pub favourites: bool,
+    /// The icon picker, while it is open.
+    pub icon_picker: Option<IconPicker>,
+    /// Opens the selected notes in tabs.
+    pub on_open_in_tabs: OnClick,
+    /// Adds the selected notes to the favourites, or removes them.
+    pub on_favourite: OnClick,
+    /// Opens the icon picker.
+    pub on_edit_icon: OnClick,
+    /// Closes the icon picker.
+    pub on_close_icon_picker: OnClick,
+    /// Moves the selected notes to the Trash.
+    pub on_trash: OnClick,
+}
+
+impl RenderOnce for SelectionBar {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let palette = Theme::global(cx).palette();
+        let action = |id: &'static str, icon: IconName, label: &'static str| {
+            Button::new(id)
+                .ghost()
+                .rounded(ButtonRounded::Size(RADIUS_SMALL))
+                .icon(icon)
+                .label(label)
+                .h(CONTROL_HEIGHT)
+                .px(SPACE)
+                .gap(SPACE_XS)
+                .text_color(palette.content_secondary)
+        };
+        let on_click = |callback: OnClick| {
+            move |_: &_, window: &mut Window, cx: &mut App| callback(window, cx)
+        };
+        let (favourite_icon, favourite_label) = match self.favourites {
+            true => (IconName::StarOff, "Remove from favourites"),
+            false => (IconName::Star, "Add to favourites"),
+        };
+        let edit_icon = action(
+            "library-edit-icon",
+            IconName::FaceSlightlySmiling,
+            "Edit icon",
+        );
+        let edit_icon = match self.icon_picker {
+            Some(picker) => {
+                let close = self.on_close_icon_picker;
+                // A click outside, or on the button, closes the picker.
+                Popover::new("library-icon-popover")
+                    .anchor(Anchor::TopLeft)
+                    .open(true)
+                    .on_open_change(move |open, window, cx| {
+                        if !open {
+                            close(window, cx);
+                        }
+                    })
+                    .trigger(edit_icon)
+                    .child(picker)
+                    .into_any_element()
+            }
+            None => edit_icon
+                .on_click(on_click(self.on_edit_icon))
+                .into_any_element(),
+        };
+        let count = format!("{} selected", self.count);
+        div()
+            .id("library-selection")
+            .flex_none()
+            .h(CONTROL_HEIGHT)
+            .flex()
+            .items_center()
+            .gap(SPACE_XS)
+            .child(
+                div()
+                    .id("library-selection-count")
+                    .px(SPACE)
+                    .text_color(palette.accent)
+                    .font_weight(WEIGHT_MEDIUM)
+                    .child(count.clone())
+                    .test_support()
+                    .aria_label(count),
+            )
+            .child(
+                action(
+                    "library-open-in-tabs",
+                    IconName::SquareArrowOutUpRight,
+                    "Open in tabs",
+                )
+                .on_click(on_click(self.on_open_in_tabs)),
+            )
+            .child(
+                action("library-favourite", favourite_icon, favourite_label)
+                    .on_click(on_click(self.on_favourite)),
+            )
+            .child(edit_icon)
+            .child(
+                action("library-trash", IconName::Trash, "Move to trash")
+                    .on_click(on_click(self.on_trash)),
+            )
+            .test_support()
     }
 }
 

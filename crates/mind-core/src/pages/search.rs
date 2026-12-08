@@ -110,6 +110,12 @@ fn select(
             format!(" ORDER BY edited_at {order}, id {order}")
         }
         PageOrder::Created(order) => format!(" ORDER BY id {}", direction(order)),
+        // SQLite puts NULL first in ascending order, thus a page that no tab showed is the
+        // oldest. The `page_opened` index gives the rows in this order.
+        PageOrder::Visited(order) => {
+            let order = direction(order);
+            format!(" ORDER BY opened_at {order}, id {order}")
+        }
         PageOrder::RecentlyOpened => {
             " AND opened_at IS NOT NULL ORDER BY opened_at DESC, id DESC".to_owned()
         }

@@ -82,13 +82,16 @@ impl Library {
         &self.pages
     }
 
+    /// The note `id`, when it is in the list.
+    pub fn page(&self, id: PageId) -> Option<&Page> {
+        // The list of notes is in the order of the ids, thus a binary search finds it.
+        let index = self.pages.binary_search_by_key(&id, Page::id).ok()?;
+        Some(&self.pages[index])
+    }
+
     /// The favourite notes, in the order that the user added them.
     pub fn favourites(&self) -> impl Iterator<Item = &Page> {
-        // The list of notes is in the order of the ids, thus a binary search finds each one.
-        self.favourites.iter().filter_map(|id| {
-            let index = self.pages.binary_search_by_key(id, Page::id).ok()?;
-            Some(&self.pages[index])
-        })
+        self.favourites.iter().filter_map(|id| self.page(*id))
     }
 
     /// Adds a note that the database made, and returns its index in the list.
@@ -105,6 +108,22 @@ impl Library {
     /// `then` gets it, such as to open it or to scroll to its row.
     pub fn create(&mut self, cx: &mut Context<Self>, then: impl FnOnce(Page, &mut App) + 'static) {
         let page = self.pages_service.create();
+        Self::add_when_made(page, cx, then);
+    }
+
+    /// Makes a copy of the note `id`. When the database has made it, the copy goes into the
+    /// list.
+    pub fn duplicate(&mut self, id: PageId, cx: &mut Context<Self>) {
+        let page = self.pages_service.duplicate(id);
+        Self::add_when_made(page, cx, |_, _| {});
+    }
+
+    /// Waits for the database to make `page`, then adds it to the list and gives it to `then`.
+    fn add_when_made(
+        page: impl Future<Output = mind_core::Result<Page>> + 'static,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(Page, &mut App) + 'static,
+    ) {
         cx.spawn(async move |this, cx| match page.await {
             Ok(page) => {
                 let _ = this.update(cx, |library, cx| library.add(page.clone(), cx));

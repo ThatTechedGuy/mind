@@ -135,16 +135,7 @@ impl MainWindow {
                     this.tabs
                         .update(cx, |view, cx| view.open_library(window, cx));
                 }
-                SidebarEvent::OpenInNewWindow(page) => {
-                    let (paths, library) = (this.paths.clone(), this.library.clone());
-                    // The new window opens after this update, because GPUI updates one window
-                    // at a time.
-                    cx.defer(move |cx| {
-                        if let Err(error) = app::new_window(paths, library, Some(page), cx) {
-                            eprintln!("mind: the window did not open: {error:#}");
-                        }
-                    });
-                }
+                SidebarEvent::OpenInNewWindow(page) => this.open_in_new_window(page, cx),
             }
         });
         let tabs_events =
@@ -154,6 +145,7 @@ impl MainWindow {
                         .update(cx, |sidebar, cx| sidebar.select(*id, cx));
                 }
                 TabsEvent::NewTab => this.open_search("Open in new tab…", window, cx),
+                TabsEvent::OpenInNewWindow(page) => this.open_in_new_window(page.clone(), cx),
             });
         if let Some(note) = page {
             tabs.update(cx, |view, cx| view.open(note, window, cx));
@@ -178,6 +170,17 @@ impl MainWindow {
             _sidebar_events: sidebar_events,
             _tabs_events: tabs_events,
         }
+    }
+
+    /// Opens a new window with the same library that shows `page`.
+    fn open_in_new_window(&self, page: Page, cx: &mut Context<Self>) {
+        let (paths, library) = (self.paths.clone(), self.library.clone());
+        // The new window opens after this update, because GPUI updates one window at a time.
+        cx.defer(move |cx| {
+            if let Err(error) = app::new_window(paths, library, Some(page), cx) {
+                eprintln!("mind: the window did not open: {error:#}");
+            }
+        });
     }
 
     /// The people service of the notes that this window shows.
