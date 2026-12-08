@@ -10,6 +10,8 @@ use std::{env, path::PathBuf};
 pub struct Paths {
     /// The database of the notes.
     pub database: PathBuf,
+    /// The preferences of the user, such as the theme.
+    pub preferences: PathBuf,
     /// The log of the frame meter.
     #[cfg(feature = "frame-meter")]
     pub frame_log: PathBuf,
@@ -23,6 +25,7 @@ impl Paths {
         Self {
             // macOS keeps the data of apps in this folder.
             database: home.join("Library/Application Support/Mind/mind.db"),
+            preferences: home.join("Library/Application Support/Mind/preferences"),
             // macOS keeps the logs of apps in this folder.
             #[cfg(feature = "frame-meter")]
             frame_log: home.join("Library/Logs/Mind/frames.log"),

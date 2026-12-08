@@ -44,6 +44,7 @@ impl TempFolder {
     pub fn paths(&self) -> Paths {
         Paths {
             database: self.0.join("mind.db"),
+            preferences: self.0.join("preferences"),
             #[cfg(feature = "frame-meter")]
             frame_log: self.0.join("frames.log"),
         }

@@ -1,24 +1,41 @@
 //! What: the tests of the settings: change the name in the Profile tab, change the theme, and
 //! close them.
 //! Why: the settings are the only way to change the name and the theme.
-//! How: it clicks the sidebar row, the name field, each theme card, and the close button, and
-//! types a name, as the user does.
+//! How: it clicks the sidebar row, the name field, each kind of theme card, and the close
+//! button, and types a name, as the user does. Then a second app on the same files must show
+//! the same theme.
 
 use futures_executor::block_on;
-use gpui_kit::{AppContext as _, TestAppContext, rgb, test::TestWindowExt as _};
+use gpui_kit::{
+    AppContext as _, ScrollDelta, TestAppContext, point, px, rgb, test::TestWindowExt as _,
+};
 use mind_core::{Database, PeopleService};
-use mind_mac::theme::{Theme, ThemeChoice};
+use mind_mac::theme::{Theme, ThemeMode};
 
 use crate::support::{TempFolder, label, open_app, wait_until};
 
 #[gpui_kit::test]
-fn changes_the_theme_in_the_settings(cx: &mut TestAppContext) {
+fn changes_the_theme_in_the_settings(cx: &mut TestAppContext, restart: &mut TestAppContext) {
     let folder = TempFolder::new();
     let (window, _) = open_app(folder.paths(), cx);
 
     // A click sends a command. GPUI runs it after the update, thus each click is its own update.
-    let click = |id: &'static str, cx: &mut TestAppContext| {
-        cx.update_window(window, |_, window, cx| window.click(id, cx))
+    // As the user does, the click first scrolls the settings until the element shows. The
+    // centre of the panel is on its scroll area.
+    let click = |id: &str, cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            let panel = window.try_find("settings");
+            if let (Some(target), Some(panel)) = (window.try_find(id.to_owned()), panel)
+                && !target.visible()
+            {
+                let delta = panel.bounds().center().y - target.bounds().center().y;
+                window.scroll("settings", ScrollDelta::Pixels(point(px(0.), delta)), cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| window.click(id.to_owned(), cx))
             .unwrap();
     };
     let settings_visible = |cx: &mut TestAppContext| {
@@ -30,41 +47,41 @@ fn changes_the_theme_in_the_settings(cx: &mut TestAppContext) {
         })
         .unwrap()
     };
+    // The expected colours are written here again, not read from the app, thus a wrong
+    // colour in the app fails the test.
+    let assert_theme = |cx: &mut TestAppContext, mode, name, bg_base, dark| {
+        cx.update(|cx| {
+            let theme = Theme::global(cx);
+            assert_eq!(theme.settings().mode, mode);
+            assert_eq!(theme.variant().name, name);
+            assert_eq!(theme.palette().bg_base, rgb(bg_base));
+            assert_eq!(gpui_kit::component::Theme::global(cx).is_dark(), dark);
+        });
+    };
+
+    // With no preferences file, the app follows macOS with the Mind themes. The test window
+    // has a light appearance, thus the light theme shows.
+    assert_theme(cx, ThemeMode::System, "Mind Light", 0xFFFDF8, false);
 
     assert!(!settings_visible(cx));
     click("open-settings", cx);
     assert!(settings_visible(cx));
     click("tab-appearance", cx);
 
-    // The expected colours are written here again, not read from the app, thus a wrong
-    // colour in the app fails the test.
     click("theme-dark", cx);
-    cx.update(|cx| {
-        let theme = Theme::global(cx);
-        assert_eq!(theme.choice(), ThemeChoice::Dark);
-        assert_eq!(theme.palette().bg_base, rgb(0x191919));
-        assert_eq!(theme.palette().bg_chrome, rgb(0x202020));
-        assert_eq!(theme.palette().content_primary, rgb(0xF0EFED));
-        assert!(gpui_kit::component::Theme::global(cx).is_dark());
-    });
+    assert_theme(cx, ThemeMode::Dark, "Mind Dark", 0x0F1318, true);
 
-    click("theme-light", cx);
-    cx.update(|cx| {
-        let theme = Theme::global(cx);
-        assert_eq!(theme.choice(), ThemeChoice::Light);
-        assert_eq!(theme.palette().bg_base, rgb(0xFFFFFF));
-        assert_eq!(theme.palette().bg_chrome, rgb(0xFBFBFA));
-        assert_eq!(theme.palette().content_primary, rgb(0x2C2C2B));
-        assert!(!gpui_kit::component::Theme::global(cx).is_dark());
-    });
+    // A dark theme in dark mode shows at once.
+    click("theme-gruvbox-dark", cx);
+    assert_theme(cx, ThemeMode::Dark, "Gruvbox Dark", 0x282828, true);
 
-    // The test window has a light appearance, thus the system theme is light here.
+    // A light theme in dark mode changes the mode to light, thus the user sees the theme.
+    click("theme-notion-light", cx);
+    assert_theme(cx, ThemeMode::Light, "Notion Light", 0xFFFFFF, false);
+
+    // System mode keeps the selected light theme.
     click("theme-system", cx);
-    cx.update(|cx| {
-        let theme = Theme::global(cx);
-        assert_eq!(theme.choice(), ThemeChoice::System);
-        assert!(!theme.is_dark());
-    });
+    assert_theme(cx, ThemeMode::System, "Notion Light", 0xFFFFFF, false);
 
     // The side peek has a background a little different from the page, until the switch
     // turns that off. A change of the theme keeps the choice.
@@ -74,20 +91,27 @@ fn changes_the_theme_in_the_settings(cx: &mut TestAppContext) {
         assert_eq!(theme.side_peek_background(), rgb(0xFBFBFA));
     });
     click("side-peek-tint-switch", cx);
-    click("theme-light", cx);
+    click("theme-ayu-light", cx);
     cx.update(|cx| {
         let theme = Theme::global(cx);
         assert!(!theme.side_peek_tinted());
-        assert_eq!(theme.side_peek_background(), rgb(0xFFFFFF));
+        assert_eq!(theme.side_peek_background(), rgb(0xFCFCFC));
     });
-    click("side-peek-tint-switch", cx);
-    cx.update(|cx| assert!(Theme::global(cx).side_peek_tinted()));
 
     // A click in the panel keeps it open. The close button closes it.
     click("settings", cx);
     assert!(settings_visible(cx));
     click("settings-close", cx);
     assert!(!settings_visible(cx));
+
+    // The settings are in the preferences file, thus the next start shows the same theme.
+    open_app(folder.paths(), restart);
+    assert_theme(restart, ThemeMode::System, "Ayu Light", 0xFCFCFC, false);
+    restart.update(|cx| {
+        let settings = Theme::global(cx).settings();
+        assert_eq!(settings.dark.name, "Gruvbox Dark");
+        assert!(!settings.side_peek_tinted);
+    });
 }
 
 #[gpui_kit::test]

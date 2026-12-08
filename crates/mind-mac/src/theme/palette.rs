@@ -1,12 +1,12 @@
-//! What: the colours of the app: the light and dark palettes, the red of commands that delete,
-//! and the shadows.
-//! Why: one copy of each colour keeps all the views the same and makes a change easy.
-//! How: two palettes as constants, made at compile time from hex values. The active theme
-//! points to one of them.
+//! What: the colour roles of a theme, the red of commands that delete, and the shadows.
+//! Why: the views draw with roles, such as "the page body", not with colours. Thus each theme
+//! is only a new set of values, and no view changes.
+//! How: `Palette` names the roles. Each theme in `registry` gives one `Palette` constant, made
+//! at compile time from hex values.
 
 use gpui_kit::{BoxShadow, Rgba, base::input::InputEditorStyle, point, px};
 
-/// The colours of one appearance, light or dark.
+/// The colours of one theme.
 // `derive` makes the compiler write common code for us: `Debug` prints the value,
 // `Clone` and `Copy` let us copy it, and `PartialEq` lets us compare it with `==`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -37,8 +37,10 @@ pub struct Palette {
     pub divider: Rgba,
     /// Input and card borders.
     pub border_primary: Rgba,
-    /// Primary buttons, links, and checkboxes. The same in both appearances.
+    /// Primary buttons, links, and checkboxes.
     pub accent: Rgba,
+    /// Text on an accent fill, such as the label of a primary button.
+    pub on_accent: Rgba,
     /// The accent on hover.
     pub accent_hover: Rgba,
     /// The accent when pressed.
@@ -61,50 +63,7 @@ impl Palette {
     }
 }
 
-/// The light palette.
-pub const LIGHT: Palette = Palette {
-    bg_base: hex(0xFFFFFF),
-    bg_chrome: hex(0xFBFBFA),
-    bg_elevated: hex(0xFFFFFF),
-    bg_hover: rgba(33, 27, 23, 0.05),
-    bg_pressed: rgba(33, 27, 23, 0.05 + PRESSED_ALPHA),
-    sidebar_selected: rgba(0, 0, 0, 0.03),
-    text_selection: rgba(35, 131, 226, 0.28),
-    modal_backdrop: rgba(15, 15, 15, 0.6),
-    content_primary: hex(0x2C2C2B),
-    content_secondary: hex(0x7D7A75),
-    content_tertiary: rgba(55, 53, 47, 0.4),
-    divider: rgba(55, 53, 47, 0.09),
-    border_primary: hex(0xE6E5E3),
-    accent: ACCENT,
-    accent_hover: ACCENT_HOVER,
-    accent_pressed: ACCENT_PRESSED,
-    focus_ring: FOCUS_RING,
-};
-
-/// The dark palette. The sidebar is a little lighter than the page, as in the Notion app, thus
-/// the user sees where it ends.
-pub const DARK: Palette = Palette {
-    bg_base: hex(0x191919),
-    bg_chrome: hex(0x202020),
-    bg_elevated: hex(0x252525),
-    bg_hover: rgba(255, 255, 255, 0.055),
-    bg_pressed: rgba(255, 255, 255, 0.055 + PRESSED_ALPHA),
-    sidebar_selected: rgba(255, 255, 255, 0.05),
-    text_selection: rgba(35, 131, 226, 0.4),
-    modal_backdrop: rgba(15, 15, 15, 0.8),
-    content_primary: hex(0xF0EFED),
-    content_secondary: hex(0xADA9A3),
-    content_tertiary: hex(0x7D7A75),
-    divider: rgba(255, 255, 255, 0.094),
-    border_primary: hex(0x383836),
-    accent: ACCENT,
-    accent_hover: ACCENT_HOVER,
-    accent_pressed: ACCENT_PRESSED,
-    focus_ring: FOCUS_RING,
-};
-
-/// The red of the content colours, the same in both appearances. Commands that delete, such
+/// The red of the content colours, the same in all the themes. Commands that delete, such
 /// as "Move to trash", and warnings use it.
 pub const RED: Rgba = hex(0xCF5148);
 
@@ -137,15 +96,11 @@ fn shadow(colour: u32, down: f32, blur: f32, spread: f32) -> BoxShadow {
 }
 
 /// A pressed fill is the hover fill with this much more alpha.
-const PRESSED_ALPHA: f32 = 0.045;
-const ACCENT: Rgba = hex(0x2383E2);
-const ACCENT_HOVER: Rgba = hex(0x0077D4);
-const ACCENT_PRESSED: Rgba = hex(0x006BC7);
-const FOCUS_RING: Rgba = hex(0x2783DE);
+pub(super) const PRESSED_ALPHA: f32 = 0.045;
 
 /// Makes an opaque colour from a `0xRRGGBB` value.
-// A `const fn` can run at compile time, thus the palettes above cost nothing at run time.
-const fn hex(value: u32) -> Rgba {
+// A `const fn` can run at compile time, thus the palettes cost nothing at run time.
+pub(super) const fn hex(value: u32) -> Rgba {
     // `>>` moves the bits right and `& 0xFF` keeps the last 8 bits: one colour channel.
     rgba(
         ((value >> 16) & 0xFF) as u8,
@@ -156,7 +111,7 @@ const fn hex(value: u32) -> Rgba {
 }
 
 /// Makes a colour from CSS `rgba()` values.
-const fn rgba(red: u8, green: u8, blue: u8, alpha: f32) -> Rgba {
+pub(super) const fn rgba(red: u8, green: u8, blue: u8, alpha: f32) -> Rgba {
     Rgba {
         r: red as f32 / 255.,
         g: green as f32 / 255.,

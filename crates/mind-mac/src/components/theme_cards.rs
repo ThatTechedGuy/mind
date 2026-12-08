@@ -1,19 +1,21 @@
-//! What: the Appearance tab of the settings: light, dark, or the same as macOS, and the
-//! background of the side peek.
+//! What: the Appearance tab of the settings: the mode (light, dark, or the same as macOS), the
+//! theme of each mode, and the background of the side peek.
 //! Why: the user selects how the app looks here.
-//! How: three cards, each a small picture of the app in a theme. A click applies the theme.
-//! A switch gives the side peek a background a little different from the page, or not.
+//! How: cards, each a small picture of the app in a theme. A click changes the theme settings,
+//! applies them, and saves them in the preferences file. A switch gives the side peek a
+//! background a little different from the page, or not.
 
 use gpui_kit::{
-    AnyElement, App, Div, Pixels, TestSupportExt as _, Window, component::switch::Switch, div,
-    prelude::*, px, relative,
+    AnyElement, App, Div, Pixels, SharedString, TestSupportExt as _, Window,
+    component::switch::Switch, div, prelude::*, px, relative,
 };
 
 use crate::{
     components::settings_tab::settings_tab,
+    services::preferences::Preferences,
     theme::{
-        DARK, LIGHT, Palette, RADIUS_LARGE, SPACE, SPACE_L, SPACE_M, SPACE_XL, SPACE_XS,
-        TEXT_SMALL, TEXT_UI, Theme, ThemeChoice, WEIGHT_MEDIUM,
+        Appearance, Palette, RADIUS_LARGE, SPACE, SPACE_L, SPACE_M, SPACE_XL, SPACE_XS, TEXT_SMALL,
+        TEXT_UI, THEMES, Theme, ThemeMode, ThemeSettings, ThemeVariant, WEIGHT_MEDIUM,
     },
 };
 
@@ -36,11 +38,11 @@ const SMALL_SIDEBAR_WIDTH: Pixels = px(44.);
 const SMALL_TEXT: Pixels = px(3.);
 const SMALL_TITLE: Pixels = px(6.);
 
-/// The cards, in the order that they show: the choice, the element id, and the label.
-const CARDS: [(ThemeChoice, &str, &str); 3] = [
-    (ThemeChoice::Light, "theme-light", "Light"),
-    (ThemeChoice::Dark, "theme-dark", "Dark"),
-    (ThemeChoice::System, "theme-system", "System"),
+/// The mode cards, in the order that they show: the mode, the element id, and the label.
+const MODES: [(ThemeMode, &str, &str); 3] = [
+    (ThemeMode::Light, "theme-light", "Light"),
+    (ThemeMode::Dark, "theme-dark", "Dark"),
+    (ThemeMode::System, "theme-system", "System"),
 ];
 
 /// The Appearance tab.
@@ -51,27 +53,25 @@ impl RenderOnce for ThemeCards {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::global(cx);
         let palette = theme.palette();
-        let current = theme.choice();
-        let tinted = theme.side_peek_tinted();
+        let settings = theme.settings();
         settings_tab("Appearance", palette)
-            .child(div().pt(SPACE_XL).child("Theme"))
-            .child(
-                div()
-                    .text_size(TEXT_SMALL)
-                    .text_color(palette.content_secondary)
-                    .child("Choose how Mind looks on this Mac."),
-            )
-            .child(
-                div()
-                    .pt(SPACE_L)
-                    .flex()
-                    // `flex_wrap` moves a card to the next row when the panel is too narrow.
-                    .flex_wrap()
-                    .gap(SPACE_L)
-                    .children(CARDS.map(|(choice, id, label)| {
-                        card(choice, id, label, choice == current, palette)
-                    })),
-            )
+            .child(section(
+                "Mode",
+                "Choose how Mind looks on this Mac.",
+                palette,
+                MODES.map(|(mode, id, label)| {
+                    card(
+                        id.into(),
+                        label,
+                        mode_picture(mode, settings),
+                        mode == settings.mode,
+                        palette,
+                        move |edited| edited.mode = mode,
+                    )
+                }),
+            ))
+            .child(themes_section(Appearance::Light, settings, palette))
+            .child(themes_section(Appearance::Dark, settings, palette))
             .child(
                 div()
                     .pt(SPACE_XL)
@@ -89,21 +89,114 @@ impl RenderOnce for ThemeCards {
                     )
                     .child(
                         Switch::new("side-peek-tint-switch")
-                            .checked(tinted)
+                            .checked(settings.side_peek_tinted)
                             .color(palette.accent)
-                            .on_click(|checked, _, cx| Theme::set_side_peek_tinted(*checked, cx)),
+                            .on_click(|checked, window, cx| {
+                                let tinted = *checked;
+                                change(window, cx, |edited| edited.side_peek_tinted = tinted);
+                            }),
                     ),
             )
     }
 }
 
-/// One card: the picture of a theme and its label. A selected card has a blue border.
+/// A titled row of cards, with a hint below the title.
+fn section(
+    title: &'static str,
+    hint: &'static str,
+    palette: &Palette,
+    cards: impl IntoIterator<Item = impl IntoElement>,
+) -> Div {
+    div()
+        .pt(SPACE_XL)
+        .child(title)
+        .child(
+            div()
+                .text_size(TEXT_SMALL)
+                .text_color(palette.content_secondary)
+                .child(hint),
+        )
+        .child(
+            div()
+                .pt(SPACE_L)
+                .flex()
+                // `flex_wrap` moves a card to the next row when the panel is too narrow.
+                .flex_wrap()
+                .gap(SPACE_L)
+                .children(cards),
+        )
+}
+
+/// The cards of all the themes of one appearance. A click selects the theme for its mode.
+fn themes_section(
+    appearance: Appearance,
+    settings: ThemeSettings,
+    palette: &'static Palette,
+) -> Div {
+    let (title, hint, selected) = match appearance {
+        Appearance::Light => (
+            "Light theme",
+            "Mind uses it in light mode, and when macOS is light.",
+            settings.light,
+        ),
+        Appearance::Dark => (
+            "Dark theme",
+            "Mind uses it in dark mode, and when macOS is dark.",
+            settings.dark,
+        ),
+    };
+    let cards = THEMES
+        .into_iter()
+        .filter(|theme| theme.appearance == appearance)
+        .map(|theme| {
+            card(
+                format!("theme-{}", theme.id).into(),
+                theme.name,
+                small_app(&theme.palette).into_any_element(),
+                theme.id == selected.id,
+                palette,
+                move |edited| select(edited, theme),
+            )
+        });
+    section(title, hint, palette, cards)
+}
+
+/// Makes `theme` the theme of its mode. When the other mode shows, the mode of the theme
+/// shows in its place, thus the user sees the theme at once. System mode stays.
+fn select(settings: &mut ThemeSettings, theme: &'static ThemeVariant) {
+    match theme.appearance {
+        Appearance::Light => {
+            settings.light = theme;
+            if settings.mode == ThemeMode::Dark {
+                settings.mode = ThemeMode::Light;
+            }
+        }
+        Appearance::Dark => {
+            settings.dark = theme;
+            if settings.mode == ThemeMode::Light {
+                settings.mode = ThemeMode::Dark;
+            }
+        }
+    }
+}
+
+/// Changes the theme settings, applies them, and saves them.
+fn change(window: &Window, cx: &mut App, edit: impl FnOnce(&mut ThemeSettings)) {
+    let mut settings = Theme::global(cx).settings();
+    edit(&mut settings);
+    Theme::apply(settings, window.appearance(), cx);
+    Preferences::save(cx);
+}
+
+/// One card: a picture and its label. A selected card has a border in the accent colour.
 fn card(
-    choice: ThemeChoice,
-    id: &'static str,
+    id: SharedString,
     label: &'static str,
+    picture: AnyElement,
     selected: bool,
     palette: &'static Palette,
+    // `'static` because the click handler runs after this function returns.
+    edit: impl Fn(&mut ThemeSettings) + 'static,
 ) -> impl IntoElement {
     let border = if selected {
         palette.accent
@@ -111,15 +204,14 @@ fn card(
         palette.border_primary
     };
     div()
-        .id(id)
+        .id(id.clone())
         // A group lets the picture and the label change when the pointer is anywhere on the card.
-        .group(id)
+        .group(id.clone())
         .flex()
         .flex_col()
         .gap(SPACE)
         .cursor_pointer()
-        // `move` copies `choice` into the closure, because the closure runs after this function.
-        .on_click(move |_, window, cx| Theme::apply(choice, window, cx))
+        .on_click(move |_, window, cx| change(window, cx, &edit))
         .child(
             div()
                 // A pressed state needs an id, as each element that keeps state does.
@@ -133,17 +225,19 @@ fn card(
                 .border_color(border)
                 // On every card, also the selected one, as on the settings tabs: GPUI tracks
                 // hover only on an element with a hover style.
-                .group_hover(id, |style| {
+                .group_hover(id.clone(), |style| {
                     style.border_color(if selected {
                         palette.accent
                     } else {
                         palette.content_tertiary
                     })
                 })
-                // While the mouse button is down, the border turns blue: the card is about
-                // to be selected.
-                .group_active(id, |style| style.border_color(palette.accent_pressed))
-                .child(picture(choice)),
+                // While the mouse button is down, the border takes the accent colour: the card
+                // is about to be selected.
+                .group_active(id.clone(), |style| {
+                    style.border_color(palette.accent_pressed)
+                })
+                .child(picture),
         )
         .child(
             div()
@@ -160,13 +254,14 @@ fn card(
         .test_support()
 }
 
-/// The picture of a theme. The system picture is the light picture on the left half and the
-/// dark picture on the right half.
-fn picture(choice: ThemeChoice) -> AnyElement {
-    match choice {
-        ThemeChoice::Light => small_app(&LIGHT).into_any_element(),
-        ThemeChoice::Dark => small_app(&DARK).into_any_element(),
-        ThemeChoice::System => div()
+/// The picture of a mode: its theme. The system picture is the light theme on the left half
+/// and the dark theme on the right half.
+fn mode_picture(mode: ThemeMode, settings: ThemeSettings) -> AnyElement {
+    let (light, dark) = (&settings.light.palette, &settings.dark.palette);
+    match mode {
+        ThemeMode::Light => small_app(light).into_any_element(),
+        ThemeMode::Dark => small_app(dark).into_any_element(),
+        ThemeMode::System => div()
             .size_full()
             .flex()
             .child(
@@ -174,7 +269,7 @@ fn picture(choice: ThemeChoice) -> AnyElement {
                     .w_1_2()
                     .h_full()
                     .overflow_hidden()
-                    .child(small_app(&LIGHT)),
+                    .child(small_app(light)),
             )
             .child(
                 div()
@@ -182,7 +277,7 @@ fn picture(choice: ThemeChoice) -> AnyElement {
                     .h_full()
                     .overflow_hidden()
                     // Moves the dark picture left by one half, thus this half shows its right half.
-                    .child(small_app(&DARK).ml(-PICTURE_WIDTH / 2.)),
+                    .child(small_app(dark).ml(-PICTURE_WIDTH / 2.)),
             )
             .into_any_element(),
     }

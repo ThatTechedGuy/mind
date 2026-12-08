@@ -320,8 +320,8 @@ fn checkbox(
         .rounded(px(3.))
         .cursor_pointer()
         .map(|this| match mark {
-            // As in Notion, a checked box is blue, with a white mark.
-            Some(_) => this.bg(palette.accent).text_color(gpui_kit::white()),
+            // As in Notion, a checked box has the accent fill, with a mark in the colour for text on it.
+            Some(_) => this.bg(palette.accent).text_color(palette.on_accent),
             None => this
                 .border_1()
                 .border_color(palette.content_tertiary)
