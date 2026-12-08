@@ -1,8 +1,8 @@
-//! What: the search window that opens over the app when the user adds a tab with `+`: a search
-//! field, the Sort, Created by, and Date filters, a "New page" row, the recent pages, and a
-//! preview of the selected page on the right.
+//! What: the search window that opens over the app when the user adds a tab with `+`, or clicks
+//! "Search" in the sidebar: a search field, the Sort, Created by, and Date filters, a "New page"
+//! row, the recent pages, and a preview of the selected page on the right.
 //! Why: as in the Notion app, a new tab starts with a quick way to open a page, or to make one,
-//! in that tab.
+//! in that tab, and the sidebar has the same way to find a page for the current tab.
 //! How: each change of the text or of a filter sends one query to the store, which answers on
 //! its own thread. The list draws only the rows on the screen and asks the store for the next
 //! 50 rows before it gets to its end. With no search text, the rows are in groups by the day
@@ -159,9 +159,15 @@ pub struct SearchWindow {
 }
 
 impl SearchWindow {
-    /// Makes the window, focuses its search field, and asks the store for the recent pages.
-    pub fn new(store: &Store, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Open in new tab…"));
+    /// Makes the window with `hint` in its empty field, focuses the field, and asks the store
+    /// for the recent pages.
+    pub fn new(
+        store: &Store,
+        hint: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
         input.update(cx, |input, cx| input.focus(window, cx));
         let input_events = cx.subscribe(&input, |this, input, event, cx| {
             if let InputEvent::Change = event {

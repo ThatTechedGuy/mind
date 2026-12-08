@@ -1,4 +1,5 @@
-//! What: the tests of the search window that `+` opens for a new tab.
+//! What: the tests of the search window that `+` opens for a new tab, and that "Search" in the
+//! sidebar opens for the current tab.
 //! Why: the user opens a page in a new tab from this window: from the recent pages, by a fuzzy
 //! search of the titles, or by a word in the text of a page. ↑, ↓, Enter, and Esc work in it, and
 //! "New page" makes a page in the tab.
@@ -160,4 +161,46 @@ fn new_page_makes_a_page_in_the_new_tab(cx: &mut TestAppContext) {
     // The note is in the file, and the store counts it as opened.
     let store = Store::open(&paths.database).unwrap();
     assert_eq!(block_on(notes::list(&store)).unwrap().len(), 1);
+}
+
+#[gpui_kit::test]
+fn the_sidebar_search_opens_a_page_in_the_current_tab(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let store = Store::open(&paths.database).unwrap();
+    for title in ["Alpha", "Beta"] {
+        block_on(notes::add(&store, title, Vec::new())).unwrap();
+    }
+    drop(store);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 1u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        label(window, "page-title").as_deref() == Some("Alpha")
+    });
+
+    // "Search" opens the same window and adds no tab. The page goes into the current tab.
+    click("search", window, cx);
+    // Item 1 is the name of the group "Today", and item 2 is the first page.
+    wait_until(window, cx, |window| {
+        window.try_find(("search-item", 2u32)).is_some()
+    });
+    type_text("bet", window, cx);
+    wait_until(window, cx, |window| {
+        label(window, ("search-item", 1u32)).as_deref() == Some("Beta")
+            && label(window, ("search-item", 2u32)).is_none()
+    });
+    press("enter", window, cx);
+    wait_until(window, cx, |window| {
+        label(window, "page-title").as_deref() == Some("Beta")
+            && window.try_find("search-window").is_none()
+    });
+    cx.update_window(window, |_, window, _| {
+        assert_eq!(label(window, ("tab", 0u32)).as_deref(), Some("Beta"));
+        assert!(window.try_find(("tab", 1u32)).is_none());
+    })
+    .unwrap();
 }

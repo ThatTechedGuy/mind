@@ -1,10 +1,11 @@
-//! What: the sidebar on the left of the window: the "Create page" row, the list of notes, and
-//! the settings row. A click on a note opens it. A double-click on a note, or a click on its
+//! What: the sidebar on the left of the window: the "Search" and "Create page" rows, the list of
+//! notes, and the settings row. A click on a note opens it. A double-click on a note, or a click on its
 //! `…` button, opens the menu of the note.
 //! Why: as in Notion, the sidebar is where the user finds and makes the pages, and opens the
 //! settings.
 //! How: a view that shows one row for each note in the library, and draws again when the
-//! library changes. The "Create page" row and the `+` button ask the store for a new note, and
+//! library changes. The "Search" row asks the main window for the search window. The "Create
+//! page" row and the `+` button ask the store for a new note, and
 //! the view adds it to the library when the store answers. The list draws only the rows on the
 //! screen, thus a list of many notes stays fast. When the rows do not fit, a scrollbar shows
 //! while the pointer is on the list. A line separates the list from the settings row, and the
@@ -21,8 +22,8 @@ mod row_menu;
 use std::ops::Range;
 
 use gpui_kit::{
-    AnyElement, Bounds, ClickEvent, Context, Entity, EventEmitter, Pixels, ScrollStrategy,
-    SharedString, Subscription, TestSupportExt as _, UniformListScrollHandle, Window,
+    AnyElement, Bounds, ClickEvent, Context, Div, Entity, EventEmitter, Pixels, ScrollStrategy,
+    SharedString, Stateful, Subscription, TestSupportExt as _, UniformListScrollHandle, Window,
     assets::IconName,
     base::input::{Escape, InputEvent, InputState},
     canvas,
@@ -37,17 +38,19 @@ use crate::{
     app::actions::OpenSettings,
     library::Library,
     theme::{
-        RADIUS_SMALL, ROW_HEIGHT, SIDEBAR_WIDTH, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT, Theme,
-        WEIGHT_MEDIUM, WEIGHT_REGULAR,
+        Palette, RADIUS_SMALL, ROW_HEIGHT, SIDEBAR_WIDTH, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT,
+        Theme, WEIGHT_MEDIUM, WEIGHT_REGULAR,
     },
 };
 
 /// The space at each side of the sidebar. The scrollbar is in the space on the right.
 const GUTTER: Pixels = px(8.);
 
-/// What the sidebar asks the main window to do with a note.
+/// What the sidebar asks the main window to do.
 #[derive(Debug, Clone)]
 pub enum SidebarEvent {
+    /// Open the search window, after a click on the "Search" row.
+    Search,
     /// Show the note in the active tab, after a click on its row.
     Open(Page),
     /// Show the note in a new tab, from the menu of its row.
@@ -340,6 +343,35 @@ impl Sidebar {
     }
 }
 
+/// A row at the top of the sidebar, such as "Search": an icon and a label. The caller adds
+/// what a click does, then `test_support`.
+fn top_row(
+    id: &'static str,
+    icon: IconName,
+    label: &'static str,
+    palette: &'static Palette,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(ROW_HEIGHT)
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .rounded(RADIUS_SMALL)
+        .font_weight(WEIGHT_MEDIUM)
+        .text_color(palette.content_secondary)
+        .cursor_pointer()
+        .hover(|style| {
+            style
+                .bg(palette.bg_hover)
+                .text_color(palette.content_primary)
+        })
+        .active(|style| style.bg(palette.bg_pressed))
+        .child(div().text_size(TEXT_BODY).child(icon))
+        .child(label)
+}
+
 // Lets the main window listen for `SidebarEvent`.
 impl EventEmitter<SidebarEvent> for Sidebar {}
 
@@ -364,28 +396,15 @@ impl Render for Sidebar {
             .px(GUTTER)
             .pb(px(8.))
             .child(
-                div()
-                    .id("create-page")
+                top_row("search", IconName::Search, "Search", palette)
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::Search)))
+                    .test_support(),
+            )
+            .child(
+                top_row("create-page", IconName::SquarePen, "Create page", palette)
                     // Space between this row and the "Private" header.
                     .mb(px(8.))
-                    .h(ROW_HEIGHT)
-                    .px(px(8.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .rounded(RADIUS_SMALL)
-                    .font_weight(WEIGHT_MEDIUM)
-                    .text_color(palette.content_secondary)
-                    .cursor_pointer()
-                    .hover(|style| {
-                        style
-                            .bg(palette.bg_hover)
-                            .text_color(palette.content_primary)
-                    })
-                    .active(|style| style.bg(palette.bg_pressed))
                     .on_click(cx.listener(|sidebar, _, _, cx| sidebar.create_page(cx)))
-                    .child(div().text_size(TEXT_BODY).child(IconName::SquarePen))
-                    .child("Create page")
                     .test_support(),
             )
             .child(

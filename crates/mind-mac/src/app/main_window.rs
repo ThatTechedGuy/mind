@@ -3,8 +3,9 @@
 //! the sidebar and the page need one view that joins them.
 //! How: the view handles those commands, draws its two parts in a row, and the settings and the
 //! frame meter over them. When the sidebar tells it to open a note, it tells the page, or opens
-//! a new window with the same library. When the page adds a tab, the view opens the search
-//! window over the app, and shows the page that the user picks in that tab.
+//! a new window with the same library. When the page adds a tab, or the user clicks "Search"
+//! in the sidebar, the view opens the search window over the app, and shows the page that the
+//! user picks in the active tab.
 
 #[cfg(feature = "frame-meter")]
 use std::path::PathBuf;
@@ -88,6 +89,7 @@ impl MainWindow {
         // `subscribe_in` gives the listener the window, which the page and its title input need.
         let sidebar_events = cx.subscribe_in(&sidebar, window, |this, _, event, window, cx| {
             match event.clone() {
+                SidebarEvent::Search => this.open_search("Search…", window, cx),
                 SidebarEvent::Open(page) => {
                     this.page.update(cx, |view, cx| view.open(page, window, cx));
                 }
@@ -116,7 +118,7 @@ impl MainWindow {
                         this.sidebar
                             .update(cx, |sidebar, cx| sidebar.select(*id, cx));
                     }
-                    PageEvent::NewTab => this.open_search(window, cx),
+                    PageEvent::NewTab => this.open_search("Open in new tab…", window, cx),
                 },
             );
         if let Some(note) = page {
@@ -147,10 +149,12 @@ impl MainWindow {
         self.library.read(cx).store()
     }
 
-    /// Opens the search window for the new tab.
-    fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the search window with `hint` in its empty field. The page that the user picks
+    /// shows in the active tab: the new tab after `+`, or the current tab after "Search" in
+    /// the sidebar.
+    fn open_search(&mut self, hint: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.library.read(cx).store().clone();
-        let search = cx.new(|cx| SearchWindow::new(&store, window, cx));
+        let search = cx.new(|cx| SearchWindow::new(&store, hint, window, cx));
         let events = cx.subscribe_in(&search, window, |this, _, event, window, cx| {
             match event.clone() {
                 SearchEvent::Open(page) => {
