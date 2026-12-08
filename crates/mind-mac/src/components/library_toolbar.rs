@@ -1,0 +1,277 @@
+//! What: the top of the Library screen: the title with the blue "Create page" button, the tabs
+//! Recents, Favorites, and Private, and the search field with Sort and Filter.
+//! Why: these parts only draw what the Library container gives, thus they stay out of it and
+//! the container keeps only the query and the rows.
+//! How: three components. Each click calls a callback of the container. Sort and Filter show
+//! their value in blue when it is set, as in Notion.
+
+use gpui_kit::{
+    Anchor, App, Context, Div, Entity, SharedString, Stateful, TestSupportExt as _, Window,
+    assets::IconName,
+    base::input::InputState,
+    component::{
+        button::{Button, ButtonRounded, ButtonVariants as _},
+        menu::{DropdownMenu as _, PopupMenu},
+    },
+    div,
+    prelude::*,
+};
+use mind_core::{PageOrder, PersonId};
+
+use crate::{
+    components::{
+        OnClick, OnPick,
+        page_filters::{self, DateChoice},
+    },
+    theme::{
+        CONTROL_HEIGHT, LINE_HEADING, MENU_WIDTH, Palette, RADIUS_FULL, RADIUS_SMALL, SPACE,
+        SPACE_IN_BORDER, SPACE_XS, TEXT_BODY, TEXT_HEADING, Theme, WEIGHT_BOLD, WEIGHT_MEDIUM,
+    },
+};
+
+/// The title "Library" and the "Create page" button.
+#[derive(IntoElement)]
+pub struct LibraryTitle {
+    /// Makes a new note.
+    pub on_create_page: OnClick,
+}
+
+impl RenderOnce for LibraryTitle {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let palette = Theme::global(cx).palette();
+        let on_create_page = self.on_create_page;
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .px(SPACE)
+                    .text_size(TEXT_HEADING)
+                    .line_height(LINE_HEADING)
+                    .font_weight(WEIGHT_BOLD)
+                    .text_color(palette.content_primary)
+                    .child("Library"),
+            )
+            .child(
+                // As in Notion, the main command of the screen is a blue button.
+                control("library-create-page")
+                    .px(SPACE)
+                    .bg(palette.accent)
+                    .text_color(gpui_kit::white())
+                    .font_weight(WEIGHT_MEDIUM)
+                    .hover(|style| style.bg(palette.accent_hover))
+                    .active(|style| style.bg(palette.accent_pressed))
+                    .on_click(move |_, window, cx| on_create_page(window, cx))
+                    .child("Create page")
+                    .test_support(),
+            )
+    }
+}
+
+/// One tab of the Library, as the row shows it.
+pub struct SectionTab {
+    /// The label, such as "Recents". The element id is `library-tab-` and the label in small
+    /// letters.
+    pub label: &'static str,
+    /// The icon in front of the label.
+    pub icon: IconName,
+    /// `true` for the selected tab.
+    pub selected: bool,
+    /// Selects the tab.
+    pub on_select: OnClick,
+}
+
+/// The tabs Recents, Favorites, and Private, each with an icon. As in Notion, the selected
+/// tab is a round pill with a fill, and a tab under the pointer gets a paler fill.
+#[derive(IntoElement)]
+pub struct SectionTabs {
+    /// The tabs, from left to right.
+    pub tabs: Vec<SectionTab>,
+}
+
+impl RenderOnce for SectionTabs {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let palette = Theme::global(cx).palette();
+        div()
+            .flex_none()
+            .flex()
+            .gap(SPACE_XS)
+            .children(self.tabs.into_iter().map(|tab| {
+                let on_select = tab.on_select;
+                div()
+                    .id(SharedString::from(format!(
+                        "library-tab-{}",
+                        tab.label.to_lowercase()
+                    )))
+                    .h(CONTROL_HEIGHT)
+                    .px(SPACE)
+                    .flex()
+                    .items_center()
+                    .gap(SPACE_XS)
+                    .rounded(RADIUS_FULL)
+                    .font_weight(WEIGHT_MEDIUM)
+                    .cursor_pointer()
+                    .map(|this| {
+                        if tab.selected {
+                            this.bg(palette.bg_pressed)
+                                .text_color(palette.content_primary)
+                        } else {
+                            this.text_color(palette.content_secondary).hover(|style| {
+                                style
+                                    .bg(palette.bg_hover)
+                                    .text_color(palette.content_primary)
+                            })
+                        }
+                    })
+                    .active(|style| style.bg(palette.bg_pressed))
+                    .on_click(move |_, window, cx| on_select(window, cx))
+                    // An icon takes the text size of its parent as its size.
+                    .child(div().text_size(TEXT_BODY).child(tab.icon))
+                    .child(tab.label)
+                    .test_support()
+            }))
+    }
+}
+
+/// The search field, Sort, and Filter.
+#[derive(IntoElement)]
+pub struct LibraryToolbar {
+    /// The text of the search field.
+    pub search: Entity<InputState>,
+    /// The order of the table now.
+    pub order: PageOrder,
+    /// The order that the user picked in Sort, or `None` for the default order.
+    pub picked_order: Option<PageOrder>,
+    /// `true` in Recents, which always shows the last open first. Then Sort is pale and opens
+    /// no menu.
+    pub recents: bool,
+    /// The choice of the Date filter.
+    pub date: Option<DateChoice>,
+    /// The choice of the Created by filter.
+    pub created_by: Option<PersonId>,
+    /// The people of the Created by filter, with the names that the menu shows.
+    pub people: Vec<(PersonId, String)>,
+    /// Picks an order in Sort.
+    pub on_sort: OnPick<PageOrder>,
+    /// Picks or clears a choice of the Date filter.
+    pub on_date: OnPick<Option<DateChoice>>,
+    /// Picks or clears a person of the Created by filter.
+    pub on_created_by: OnPick<Option<PersonId>>,
+}
+
+impl RenderOnce for LibraryToolbar {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let palette = Theme::global(cx).palette();
+        let sort_label = match self.picked_order {
+            _ if self.recents => "Sort: Last opened".to_owned(),
+            None => "Sort".to_owned(),
+            Some(order) => page_filters::sort_label(order)
+                .map_or("Sort".to_owned(), |label| format!("Sort: {label}")),
+        };
+        let filters = usize::from(self.date.is_some()) + usize::from(self.created_by.is_some());
+        let filter_label = match filters {
+            0 => "Filter".to_owned(),
+            count => format!("Filter: {count}"),
+        };
+        let (order, on_sort) = (self.order, self.on_sort);
+        let sort_menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
+            page_filters::sort_items(page_filters::menu(menu), order, &on_sort)
+        };
+        let (date, created_by, people) = (self.date, self.created_by, self.people);
+        let (on_date, on_created_by) = (self.on_date, self.on_created_by);
+        let filter_menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
+            let menu = page_filters::date_items(
+                menu.min_w(MENU_WIDTH).label("Last edited"),
+                date,
+                &on_date,
+            );
+            page_filters::person_items(
+                menu.separator().label("Created by"),
+                &people,
+                created_by,
+                &on_created_by,
+            )
+        };
+        let sort_button = tool_button("library-sort", IconName::ArrowUpDown, sort_label, palette);
+        div()
+            .flex_none()
+            .flex()
+            .gap(SPACE)
+            .child(
+                div()
+                    .id("library-search")
+                    .flex_1()
+                    .min_w_0()
+                    .h(CONTROL_HEIGHT)
+                    .px(SPACE_IN_BORDER)
+                    .flex()
+                    .items_center()
+                    .gap(SPACE)
+                    .rounded(RADIUS_SMALL)
+                    .border_1()
+                    .border_color(palette.border_primary)
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(TEXT_BODY)
+                            .text_color(palette.content_tertiary)
+                            .child(IconName::Search),
+                    )
+                    .child(div().flex_1().min_w_0().child(self.search))
+                    .test_support(),
+            )
+            .child(match self.recents {
+                true => sort_button
+                    .text_color(palette.content_tertiary)
+                    .into_any_element(),
+                false => sort_button
+                    .when(self.picked_order.is_some(), |button| {
+                        button.text_color(palette.accent)
+                    })
+                    .dropdown_menu(sort_menu)
+                    .into_any_element(),
+            })
+            .child(
+                tool_button(
+                    "library-filter",
+                    IconName::ListFilter,
+                    filter_label,
+                    palette,
+                )
+                .when(filters > 0, |button| button.text_color(palette.accent))
+                // The menu ends at the right edge of the column, as the button does.
+                .dropdown_menu_with_anchor(Anchor::TopRight, filter_menu),
+            )
+    }
+}
+
+/// A button of the screen: as high as the tabs, with its corners round.
+fn control(id: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .h(CONTROL_HEIGHT)
+        .flex()
+        .items_center()
+        .rounded(RADIUS_SMALL)
+        .cursor_pointer()
+}
+
+/// Sort or Filter: a button with a border, an icon, and a label, which opens a menu. It is a
+/// GPUI Kit button, because only a button can open a menu. Its size and colours are set here,
+/// thus it is the same as the other boxes of the screen.
+fn tool_button(id: &'static str, icon: IconName, label: String, palette: &Palette) -> Button {
+    Button::new(id)
+        .ghost()
+        .rounded(ButtonRounded::Size(RADIUS_SMALL))
+        .icon(icon)
+        .label(label)
+        .h(CONTROL_HEIGHT)
+        .px(SPACE_IN_BORDER)
+        .gap(SPACE)
+        .border_1()
+        .border_color(palette.border_primary)
+        .text_color(palette.content_secondary)
+}

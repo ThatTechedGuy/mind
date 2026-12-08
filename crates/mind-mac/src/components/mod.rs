@@ -2,15 +2,22 @@
 //! Why: a component has no state and calls no service, thus it is easy to read and to change.
 //! A container gives it the data and the callbacks.
 //! How: each one is a `RenderOnce` type, or a function that returns elements. A component
-//! calls back into its container with an `OnClick`, or an `OnTab` for one tab of a row.
+//! calls back into its container with an `OnClick`, an `OnTab` for one tab of a row, an
+//! `OnPick` that gives a value, such as the pick in a menu, or a plain closure that the
+//! container makes with `cx.listener`.
 
 #[cfg(feature = "frame-meter")]
 pub mod frame_meter_switch;
+pub mod library_table;
+pub mod library_toolbar;
 pub mod note_icon;
 pub mod page_bar;
+pub mod page_filters;
 pub mod page_row;
 pub mod profile_form;
+pub mod search_parts;
 pub mod settings_tab;
+pub mod sidebar_parts;
 pub mod tab_bar;
 pub mod theme_cards;
 
@@ -21,3 +28,6 @@ use gpui_kit::{App, Window};
 /// A callback for a click in a component. The container makes it from a weak handle to itself,
 /// thus the component does not keep the container alive.
 pub type OnClick = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// A callback that gives a value to the container, such as the pick in a menu.
+pub type OnPick<T> = Rc<dyn Fn(T, &mut Window, &mut App)>;

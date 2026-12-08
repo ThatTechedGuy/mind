@@ -10,41 +10,34 @@
 //! they are the keys of the search field, which this window catches before the field gets
 //! them. Esc, or a click outside the panel, closes the window.
 
-use std::{
-    ops::Range,
-    time::{Duration, SystemTime},
-};
+use std::{ops::Range, rc::Rc, time::SystemTime};
 
 use gpui_kit::{
-    AnyElement, App, Context, Entity, EventEmitter, HighlightStyle, MouseButton, Pixels,
-    ScrollStrategy, SharedString, StyledText, Subscription, Task, TestSupportExt as _,
-    UniformListScrollHandle, WeakEntity, Window,
+    AnyElement, App, Context, Entity, EventEmitter, MouseButton, ScrollStrategy, Subscription,
+    Task, TestSupportExt as _, UniformListScrollHandle, WeakEntity, Window,
     assets::IconName,
     base::input::{Enter, Escape, InputEvent, InputState, MoveDown, MoveUp},
-    component::{
-        Sizable as _,
-        button::{Button, ButtonRounded, ButtonVariants as _},
-        menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
-    },
     div,
     prelude::*,
-    px, relative, uniform_list,
+    relative, uniform_list,
 };
-use jiff::{Timestamp, tz::TimeZone};
 use mind_core::{
-    DateField, DateRange, Direction, Page, PageCursor, PageId, PageOrder, PageQuery, PageRow,
-    PagesService, PeopleService, Person, PersonId,
+    DateField, DateRange, Page, PageCursor, PageId, PageOrder, PageQuery, PageRow, PagesService,
+    PeopleService, Person,
 };
 
-use crate::theme::{
-    LINE_UI, MENU_WIDTH, MODAL_HEIGHT, MODAL_WIDTH, Palette, RADIUS_FULL, RADIUS_LARGE,
-    RADIUS_SMALL, ROW_HEIGHT, SPACE, SPACE_2XL, SPACE_L, SPACE_XL, SPACE_XS, TEXT_BODY,
-    TEXT_PREVIEW_TITLE, TEXT_SMALL, TOP_BAR_HEIGHT, Theme, WEIGHT_BOLD, WEIGHT_MEDIUM,
-    modal_shadow,
+use crate::{
+    components::{
+        page_filters::{DAY, DateChoice, name_of, people_choices, start_of_today, title_text},
+        search_parts::{
+            SearchField, SearchFilters, SearchItem, SearchPreview, group_header, search_item,
+        },
+    },
+    theme::{
+        MODAL_HEIGHT, MODAL_WIDTH, RADIUS_LARGE, SPACE, SPACE_2XL, SPACE_XL, SPACE_XS,
+        TOP_BAR_HEIGHT, Theme, modal_shadow,
+    },
 };
-
-/// The height of the search field at the top of the panel.
-const FIELD_HEIGHT: Pixels = px(52.);
 
 /// The number of paragraphs that the preview shows. More do not fit in the panel.
 const PREVIEW_PARAGRAPHS: usize = 30;
@@ -74,63 +67,6 @@ enum Item {
     Row(usize),
 }
 
-/// A choice of the Date filter: pages changed since this time. The Library uses it too.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DateChoice {
-    Today,
-    LastWeek,
-    LastMonth,
-}
-
-impl DateChoice {
-    pub(crate) const ALL: [DateChoice; 3] = [Self::Today, Self::LastWeek, Self::LastMonth];
-
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Today => "Today",
-            Self::LastWeek => "Last 7 days",
-            Self::LastMonth => "Last 30 days",
-        }
-    }
-
-    /// The start of the range, from the start of today in the time zone of the Mac.
-    pub(crate) fn since(self, today: SystemTime) -> SystemTime {
-        let days = match self {
-            Self::Today => 0,
-            Self::LastWeek => 6,
-            Self::LastMonth => 29,
-        };
-        today - DAY * days
-    }
-}
-
-/// The choices of the Sort filter, in the order of its menu, with their labels.
-const SORTS: [(PageOrder, &str); 7] = [
-    (PageOrder::BestMatch, "Best match"),
-    (PageOrder::Title(Direction::Ascending), "Title: A to Z"),
-    (PageOrder::Title(Direction::Descending), "Title: Z to A"),
-    (
-        PageOrder::Edited(Direction::Descending),
-        "Last edited: Newest first",
-    ),
-    (
-        PageOrder::Edited(Direction::Ascending),
-        "Last edited: Oldest first",
-    ),
-    (
-        PageOrder::Created(Direction::Descending),
-        "Created: Newest first",
-    ),
-    (
-        PageOrder::Created(Direction::Ascending),
-        "Created: Oldest first",
-    ),
-];
-
-/// One day. A day with a change of daylight saving time is an hour longer or shorter, thus a
-/// page near midnight on that day can go into the group next to its own.
-const DAY: Duration = Duration::from_secs(24 * 60 * 60);
-
 /// The search window.
 pub struct SearchWindow {
     /// The pages service, to find the pages and to read the previews.
@@ -158,7 +94,7 @@ pub struct SearchWindow {
     /// The people, for the Created by filter.
     people: Vec<Person>,
     /// The page of the preview and its first paragraphs.
-    preview: Option<(PageId, Vec<String>)>,
+    preview: Option<(PageId, Rc<[String]>)>,
     /// The load of the preview. To drop it cancels it.
     _preview_loading: Option<Task<()>>,
     /// The listener for changes of the search text.
@@ -307,7 +243,7 @@ impl SearchWindow {
                 self._preview_loading = Some(cx.spawn(async move |this, cx| {
                     if let Ok(lines) = lines.await {
                         let _ = this.update(cx, |this, cx| {
-                            this.preview = Some((id, lines));
+                            this.preview = Some((id, lines.into()));
                             cx.notify();
                         });
                     }
@@ -366,16 +302,6 @@ fn group_of(time: SystemTime, today: SystemTime) -> &'static str {
         time if time >= today - DAY * 30 => "Past 30 days",
         _ => "Older",
     }
-}
-
-/// The start of today in the time zone of the Mac.
-pub(crate) fn start_of_today() -> SystemTime {
-    Timestamp::now()
-        .to_zoned_datetime(TimeZone::system())
-        .start_of_day()
-        .ok()
-        .and_then(|start| SystemTime::try_from(start.timestamp()).ok())
-        .unwrap_or_else(SystemTime::now)
 }
 
 // Lets the main window listen for `SearchEvent`.
@@ -438,8 +364,10 @@ impl Render for SearchWindow {
                     }))
                     // A click in the panel must not reach the backdrop, which closes it.
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(self.field(palette))
-                    .child(self.filters(palette, cx))
+                    .child(SearchField {
+                        input: self.input.clone(),
+                    })
+                    .child(self.filters(cx))
                     .child(
                         div()
                             .flex_1()
@@ -448,7 +376,7 @@ impl Render for SearchWindow {
                             .border_t_1()
                             .border_color(palette.divider)
                             .child(self.list(cx))
-                            .child(self.preview(palette)),
+                            .child(self.preview()),
                     )
                     .test_support(),
             )
@@ -456,152 +384,36 @@ impl Render for SearchWindow {
 }
 
 impl SearchWindow {
-    /// The search field with its icon.
-    fn field(&self, palette: &Palette) -> impl IntoElement {
-        div()
-            .flex_none()
-            .h(FIELD_HEIGHT)
-            .px(SPACE_L)
-            .flex()
-            .items_center()
-            .gap(SPACE)
-            .text_size(TEXT_BODY)
-            .child(
-                div()
-                    .flex_none()
-                    .text_color(palette.content_tertiary)
-                    .child(IconName::Search),
-            )
-            .child(
-                div()
-                    .id("search-field")
-                    .flex_1()
-                    .min_w_0()
-                    .child(self.input.clone())
-                    .test_support(),
-            )
-    }
-
-    /// The row of filters under the field: Sort, Created by, and Date. A filter that is set
-    /// shows its value in blue, as in Notion.
-    fn filters(&self, palette: &'static Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The row of filters under the field. Each pick changes the query and sends it again.
+    fn filters(&self, cx: &mut Context<Self>) -> SearchFilters {
         let view = cx.entity().downgrade();
-        let sort = SORTS
-            .iter()
-            .find(|(order, _)| *order == self.query.order)
-            .map_or("Best match", |(_, label)| label);
-        let sort_label = match self.query.order {
-            PageOrder::BestMatch => "Sort".to_owned(),
-            _ => format!("Sort: {sort}"),
-        };
-        let person = self
-            .query
-            .created_by
-            .and_then(|id| self.people.iter().find(|person| person.id() == id));
-        let person_label = person.map_or("Created by".to_owned(), |person| {
-            format!("Created by: {}", name_of(person))
-        });
-        let date_label = self
-            .date
-            .map_or("Date".to_owned(), |date| format!("Date: {}", date.label()));
-
-        let sort_menu = {
-            let view = view.clone();
-            let current = self.query.order;
-            move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-                SORTS
-                    .iter()
-                    .fold(menu.min_w(MENU_WIDTH), |menu, &(order, label)| {
-                        let view = view.clone();
-                        menu.item(
-                            PopupMenuItem::new(label)
-                                .checked(order == current)
-                                .on_click(move |_, window, cx| {
-                                    Self::refine(&view, window, cx, |this| {
-                                        this.query.order = order
-                                    });
-                                }),
-                        )
-                    })
-            }
-        };
-        let person_menu = {
-            let view = view.clone();
-            let current = self.query.created_by;
-            let everyone: Vec<(PersonId, String)> = self
-                .people
+        let created_by = self.query.created_by.and_then(|id| {
+            self.people
                 .iter()
-                .map(|person| (person.id(), name_of(person)))
-                .collect();
-            move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-                everyone
-                    .iter()
-                    .fold(menu.min_w(MENU_WIDTH), |menu, (id, name)| {
-                        let (view, id) = (view.clone(), *id);
-                        let checked = current == Some(id);
-                        menu.item(PopupMenuItem::new(name.clone()).checked(checked).on_click(
-                            // A click on the selected person clears the filter.
-                            move |_, window, cx| {
-                                Self::refine(&view, window, cx, |this| {
-                                    this.query.created_by = (!checked).then_some(id);
-                                });
-                            },
-                        ))
-                    })
-            }
-        };
-        let date_menu = {
-            let current = self.date;
-            move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-                DateChoice::ALL
-                    .iter()
-                    .fold(menu.min_w(MENU_WIDTH), |menu, &choice| {
-                        let view = view.clone();
-                        let checked = current == Some(choice);
-                        menu.item(
-                            PopupMenuItem::new(choice.label())
-                                .checked(checked)
-                                .on_click(move |_, window, cx| {
-                                    Self::refine(&view, window, cx, |this| {
-                                        this.date = (!checked).then_some(choice);
-                                    });
-                                }),
-                        )
-                    })
-            }
-        };
-        div()
-            .flex_none()
-            // The filters are boxes, thus their edges line up with the edges of the rows below.
-            .px(SPACE)
-            .pb(SPACE)
-            .flex()
-            .items_center()
-            .gap(SPACE)
-            .child(
-                filter("filter-sort", IconName::ArrowUpDown, sort_label, palette)
-                    .when(self.query.order != PageOrder::BestMatch, |button| {
-                        button.text_color(palette.accent)
-                    })
-                    .dropdown_menu(sort_menu),
-            )
-            .child(
-                filter(
-                    "filter-created-by",
-                    IconName::CircleUser,
-                    person_label,
-                    palette,
-                )
-                .when(person.is_some(), |button| button.text_color(palette.accent))
-                .dropdown_menu(person_menu),
-            )
-            .child(
-                filter("filter-date", IconName::Calendar, date_label, palette)
-                    .when(self.date.is_some(), |button| {
-                        button.text_color(palette.accent)
-                    })
-                    .dropdown_menu(date_menu),
-            )
+                .find(|person| person.id() == id)
+                .map(|person| (id, name_of(person)))
+        });
+        SearchFilters {
+            order: self.query.order,
+            created_by,
+            date: self.date,
+            people: people_choices(&self.people),
+            on_sort: Rc::new({
+                let view = view.clone();
+                move |order, window, cx| {
+                    Self::refine(&view, window, cx, |this| this.query.order = order)
+                }
+            }),
+            on_created_by: Rc::new({
+                let view = view.clone();
+                move |person, window, cx| {
+                    Self::refine(&view, window, cx, |this| this.query.created_by = person)
+                }
+            }),
+            on_date: Rc::new(move |date, window, cx| {
+                Self::refine(&view, window, cx, |this| this.date = date)
+            }),
+        }
     }
 
     /// The list on the left: "New page", then the pages.
@@ -652,23 +464,11 @@ impl SearchWindow {
     /// Makes the items in `range`. The list calls it only for the items on the screen.
     fn item_elements(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let palette = Theme::global(cx).palette();
+        let view = cx.entity().downgrade();
         range
             .map(|index| {
-                let item = self.items[index];
-                if let Item::Header(name) = item {
-                    return div()
-                        .h(ROW_HEIGHT)
-                        .px(SPACE)
-                        .pt(SPACE)
-                        .flex()
-                        .items_center()
-                        .text_size(TEXT_SMALL)
-                        .font_weight(WEIGHT_MEDIUM)
-                        .text_color(palette.content_secondary)
-                        .child(name)
-                        .into_any_element();
-                }
-                let (icon, title, label): (IconName, AnyElement, String) = match item {
+                let (icon, title, label): (IconName, AnyElement, String) = match self.items[index] {
+                    Item::Header(name) => return group_header(name, palette),
                     Item::Row(row) => {
                         let row = &self.rows[row];
                         let label = match row.page().title() {
@@ -677,141 +477,50 @@ impl SearchWindow {
                         };
                         (IconName::FileText, title_text(row, palette), label)
                     }
-                    _ => (
+                    Item::NewPage => (
                         IconName::Plus,
                         "New page".into_any_element(),
                         "New page".to_owned(),
                     ),
                 };
-                div()
-                    .id(("search-item", index as u64))
-                    .w_full()
-                    .h(ROW_HEIGHT)
-                    .px(SPACE)
-                    .flex()
-                    .items_center()
-                    .gap(SPACE)
-                    .rounded(RADIUS_SMALL)
-                    .cursor_pointer()
-                    .when(index == self.selected, |this| this.bg(palette.bg_hover))
-                    // A move of the pointer selects the row. A scroll under a still pointer
-                    // does not, thus the keys keep their selection.
-                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                        if this.selected != index {
-                            this.select(index, cx);
-                        }
-                    }))
-                    .on_click(cx.listener(move |this, _, _, cx| this.confirm(index, cx)))
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(TEXT_BODY)
-                            .text_color(palette.content_secondary)
-                            .child(icon),
-                    )
-                    .child(div().flex_1().min_w_0().truncate().child(title))
-                    .test_support()
-                    // The tests read the title of a row from its label.
-                    .aria_label(label)
-                    .into_any_element()
+                let (hover, open) = (view.clone(), view.clone());
+                search_item(
+                    SearchItem {
+                        index,
+                        icon,
+                        title,
+                        label,
+                        selected: index == self.selected,
+                        on_hover: Rc::new(move |_, cx| {
+                            let _ = hover.update(cx, |this, cx| {
+                                if this.selected != index {
+                                    this.select(index, cx);
+                                }
+                            });
+                        }),
+                        on_open: Rc::new(move |_, cx| {
+                            let _ = open.update(cx, |this, cx| this.confirm(index, cx));
+                        }),
+                    },
+                    palette,
+                )
             })
             .collect()
     }
 
-    /// The preview of the selected page on the right: its title and its first paragraphs.
-    fn preview(&self, palette: &Palette) -> AnyElement {
-        let pane = div()
-            .id("search-preview")
-            .flex_none()
-            .w(relative(0.45))
-            .h_full()
-            .overflow_hidden()
-            .px(SPACE_XL)
-            .pt(SPACE_XL)
-            .flex()
-            .flex_col()
-            .gap(SPACE)
-            .bg(palette.bg_chrome)
-            .border_l_1()
-            .border_color(palette.divider);
-        let Some(Item::Row(row)) = self.items.get(self.selected) else {
-            return pane.into_any_element();
+    /// The preview of the selected page: its title, and its first paragraphs once they load.
+    fn preview(&self) -> SearchPreview {
+        let page = match self.items.get(self.selected) {
+            Some(Item::Row(row)) => {
+                let page = self.rows[*row].page();
+                let lines = match &self.preview {
+                    Some((id, lines)) if *id == page.id() => lines.clone(),
+                    _ => Rc::from([]),
+                };
+                Some((page.title().to_owned(), lines))
+            }
+            _ => None,
         };
-        let page = self.rows[*row].page();
-        let lines = match &self.preview {
-            Some((id, lines)) if *id == page.id() => lines.as_slice(),
-            _ => &[],
-        };
-        let title = match page.title() {
-            "" => "Untitled",
-            title => title,
-        };
-        pane.child(
-            div()
-                .pb(SPACE)
-                .text_size(TEXT_PREVIEW_TITLE)
-                .font_weight(WEIGHT_BOLD)
-                .text_color(if page.title().is_empty() {
-                    palette.content_tertiary
-                } else {
-                    palette.content_primary
-                })
-                .child(title.to_owned()),
-        )
-        .children(lines.iter().map(|line| {
-            div()
-                // A line keeps the height of its wrapped text. Without `flex_none`, the column
-                // makes the lines shorter to fit, and they draw over each other.
-                .flex_none()
-                .min_h(LINE_UI)
-                .text_size(TEXT_SMALL)
-                .line_height(LINE_UI)
-                .text_color(palette.content_secondary)
-                .child(line.clone())
-        }))
-        .test_support()
-        .aria_label(title.to_owned())
-        .into_any_element()
-    }
-}
-
-/// A filter button: an icon, the label, and a ▾.
-fn filter(id: &'static str, icon: IconName, label: String, palette: &Palette) -> Button {
-    Button::new(id)
-        .ghost()
-        .small()
-        .rounded(ButtonRounded::Size(RADIUS_FULL))
-        .border_1()
-        .border_color(palette.border_primary)
-        .icon(icon)
-        .label(label)
-        .dropdown_caret(true)
-}
-
-/// The title of a row, with the letters that match the search text in bold.
-pub(crate) fn title_text(row: &PageRow, palette: &Palette) -> AnyElement {
-    let title = row.page().title();
-    if title.is_empty() {
-        return div()
-            .text_color(palette.content_tertiary)
-            .child("Untitled")
-            .into_any_element();
-    }
-    let bold = HighlightStyle {
-        font_weight: Some(WEIGHT_BOLD),
-        color: Some(palette.content_primary.into()),
-        ..HighlightStyle::default()
-    };
-    StyledText::new(SharedString::from(title.to_owned()))
-        .with_highlights(row.highlights().iter().map(|range| (range.clone(), bold)))
-        .into_any_element()
-}
-
-/// The name that the menus show for a person. A person with no name yet is "You", because
-/// Mind has one user.
-pub(crate) fn name_of(person: &Person) -> String {
-    match person.name() {
-        "" => "You".to_owned(),
-        name => name.to_owned(),
+        SearchPreview { page }
     }
 }
