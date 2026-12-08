@@ -19,13 +19,14 @@ impl Store {
         self.call(|db: &mut Connection| {
             // UUIDv7 ids sort in the order that they were made.
             let mut query = db.prepare_cached(
-                "SELECT id, title FROM page WHERE trashed_at IS NULL ORDER BY id",
+                "SELECT id, title, favourite_at FROM page WHERE trashed_at IS NULL ORDER BY id",
             )?;
             let pages = query
                 .query_map([], |row| {
                     Ok(Page {
                         id: PageId(row.get(0)?),
                         title: row.get(1)?,
+                        favourite: time(row.get(2)?),
                     })
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -45,9 +46,9 @@ impl Store {
                 .execute((id.0, now))?;
             // The jobs run one after the other on one connection, thus no write comes between
             // the two reads, and they need no transaction.
-            let title = db
-                .prepare_cached("SELECT title FROM page WHERE id = ?1")?
-                .query_row([id.0], |row| row.get(0))?;
+            let (title, favourite) = db
+                .prepare_cached("SELECT title, favourite_at FROM page WHERE id = ?1")?
+                .query_row([id.0], |row| Ok((row.get(0)?, time(row.get(1)?))))?;
             // The `UNIQUE (page_id, order_key)` index gives the rows in order, with no sort.
             let blocks = db
                 .prepare_cached("SELECT id, text FROM block WHERE page_id = ?1 ORDER BY order_key")?
@@ -55,7 +56,14 @@ impl Store {
                     Ok(Block::new(BlockId::from_uuid(row.get(0)?), row.get(1)?))
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
-            Ok((Page { id, title }, Document::new(blocks)))
+            Ok((
+                Page {
+                    id,
+                    title,
+                    favourite,
+                },
+                Document::new(blocks),
+            ))
         })
     }
 
@@ -85,6 +93,7 @@ impl Store {
                 None => Page {
                     id,
                     title: String::new(),
+                    favourite: None,
                 }
                 .created(),
             };
@@ -113,6 +122,28 @@ impl Store {
                 "UPDATE page SET trashed_at = ?2 WHERE id = ?1 AND trashed_at IS NULL",
             )?
             .execute((id.0, now))?;
+            Ok(())
+        })
+    }
+
+    /// Adds the page to the favourites, or removes it from them. A page that is already a
+    /// favourite keeps its first time.
+    pub(crate) fn set_favourite(
+        &self,
+        id: PageId,
+        favourite: bool,
+    ) -> impl Future<Output = Result<()>> + use<> {
+        let now = now();
+        self.call(move |db: &mut Connection| {
+            if favourite {
+                db.prepare_cached(
+                    "UPDATE page SET favourite_at = ?2 WHERE id = ?1 AND favourite_at IS NULL",
+                )?
+                .execute((id.0, now))?;
+            } else {
+                db.prepare_cached("UPDATE page SET favourite_at = NULL WHERE id = ?1")?
+                    .execute([id.0])?;
+            }
             Ok(())
         })
     }
@@ -221,4 +252,9 @@ fn now() -> i64 {
 /// between two keys is longer: "00000001" < "000000018" < "00000002".
 fn order_key(index: usize) -> String {
     format!("{:08x}", index + 1)
+}
+
+/// The time in a column of milliseconds since 1970, such as `favourite_at`. NULL gives `None`.
+fn time(millis: Option<i64>) -> Option<SystemTime> {
+    millis.map(|millis| UNIX_EPOCH + Duration::from_millis(millis as u64))
 }

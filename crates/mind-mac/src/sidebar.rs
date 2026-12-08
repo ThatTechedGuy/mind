@@ -1,11 +1,13 @@
-//! What: the sidebar on the left of the window: the "Search" and "Create page" rows, the list of
-//! notes, and the settings row. A click on a note opens it. A double-click on a note, or a click
-//! on its `…` button, opens the menu of the note.
+//! What: the sidebar on the left of the window: the "Search" and "Create page" rows, the
+//! favourites, the list of notes, and the settings row. A click on a note opens it. A
+//! double-click on a note, or a click on its `…` button, opens the menu of the note.
 //! Why: as in Notion, the sidebar is where the user finds and makes the pages, and opens the
 //! settings.
 //! How: a view that shows one row for each note in the library, and draws again when the
-//! library changes. The "Search" row asks the main window for the search window. The "Create
-//! page" row and the `+` button ask the store for a new note, and
+//! library changes. When there are favourites, a "Favourites" section above the "Private"
+//! header shows one more row for each of them. These rows look and act as the rows of the
+//! list. The "Search" row asks the main window for the search window. The "Create page" row
+//! and the `+` button ask the store for a new note, and
 //! the view adds it to the library when the store answers. The list draws only the rows on the
 //! screen, thus a list of many notes stays fast. When the rows do not fit, a scrollbar shows
 //! while the pointer is on the list. A line separates the list from the settings row, and the
@@ -59,11 +61,32 @@ pub enum SidebarEvent {
     OpenInNewWindow(Page),
 }
 
-/// The rename of one row: the note, the input in its row, and the listener for the input.
+/// A list of rows in the sidebar. A favourite note has a row in each list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Section {
+    /// The rows under the "Favourites" header.
+    Favourites,
+    /// The rows under the "Private" header: all the notes.
+    Private,
+}
+
+impl Section {
+    /// The element ids of a row and of its `…` button. The tests find the rows by them.
+    fn ids(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Favourites => ("favourite-row", "favourite-row-menu"),
+            Self::Private => ("page-row", "row-menu"),
+        }
+    }
+}
+
+/// The rename of one row: the note, its section, the input in its row, and the listener for
+/// the input.
 struct Rename {
     id: PageId,
     /// The title from before the rename, which Esc puts back.
     original: String,
+    section: Section,
     input: Entity<InputState>,
     _events: Subscription,
 }
@@ -88,17 +111,25 @@ impl Sidebar {
     /// Makes the sidebar of the notes in `library`.
     pub fn new(library: Entity<Library>, cx: &mut Context<Self>) -> Self {
         let observer = cx.observe(&library, |sidebar, library, cx| {
-            // The note of the open menu or the rename can have gone to the Trash.
-            let pages = library.read(cx).pages();
-            let exists = |id: PageId| pages.iter().any(|page| page.id() == id);
+            // The row of the open menu or the rename can have gone: its note went to the
+            // Trash, or out of the favourites.
+            let library = library.read(cx);
+            let exists = |id: PageId, section: Section| match section {
+                Section::Favourites => library.favourites().any(|page| page.id() == id),
+                Section::Private => library.pages().iter().any(|page| page.id() == id),
+            };
             if sidebar
                 .rename
                 .as_ref()
-                .is_some_and(|rename| !exists(rename.id))
+                .is_some_and(|rename| !exists(rename.id, rename.section))
             {
                 sidebar.rename = None;
             }
-            if sidebar.menu.as_ref().is_some_and(|menu| !exists(menu.id)) {
+            if sidebar
+                .menu
+                .as_ref()
+                .is_some_and(|menu| !exists(menu.id, menu.section))
+            {
                 sidebar.menu = None;
             }
             cx.notify();
@@ -129,11 +160,18 @@ impl Sidebar {
         if let Some(index) = pages.iter().position(|page| page.id() == id) {
             self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
         }
-        self.start_rename(id, window, cx);
+        self.start_rename(id, Section::Private, window, cx);
     }
 
-    /// Puts a text input with the title of the note `id` in its row, and focuses it.
-    fn start_rename(&mut self, id: PageId, window: &mut Window, cx: &mut Context<Self>) {
+    /// Puts a text input with the title of the note `id` in its row in `section`, and focuses
+    /// it.
+    fn start_rename(
+        &mut self,
+        id: PageId,
+        section: Section,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let library = self.library.read(cx);
         let Some(page) = library.pages().iter().find(|page| page.id() == id) else {
             return;
@@ -166,6 +204,7 @@ impl Sidebar {
         self.rename = Some(Rename {
             id,
             original: title,
+            section,
             input,
             _events: events,
         });
@@ -208,96 +247,142 @@ impl Sidebar {
 
     /// Makes the rows in `range`. The list calls it only for the rows on the screen.
     fn rows(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let palette = Theme::global(cx).palette();
         // A clone of the visible rows only, thus the rows below can borrow `cx`.
         let pages = self.library.read(cx).pages()[range.clone()].to_vec();
         pages
-            .iter()
+            .into_iter()
             .zip(range)
-            .map(|(page, index)| {
-                // As in Notion, a note with no title shows "Untitled".
-                let title = match page.title() {
-                    "" => "Untitled".to_owned(),
-                    title => title.to_owned(),
-                };
-                let selected = self.open == Some(page.id());
-                let rename = self
-                    .rename
-                    .as_ref()
-                    .filter(|rename| rename.id == page.id())
-                    .map(|rename| rename.input.clone());
-                let menu_open = self.menu.as_ref().is_some_and(|menu| menu.id == page.id());
-                // Each row is its own group, thus its `…` button shows while the pointer is on
-                // this row.
-                let group = SharedString::from(format!("page-row-{index}"));
-                let menu_button = self.menu_button(index, page, &group, cx);
-                let page = page.clone();
+            .map(|(page, index)| self.row(page, Section::Private, index, cx))
+            .collect()
+    }
+
+    /// The "Favourites" header and one row for each favourite, in the order that the user
+    /// added them.
+    // shortcut: these rows are not in a virtual list, thus all of them draw and they can push
+    // the list down out of view; move them into the list if users keep many favourites.
+    fn favourites(&self, favourites: Vec<Page>, cx: &mut Context<Self>) -> AnyElement {
+        let palette = Theme::global(cx).palette();
+        div()
+            .id("favourites")
+            .flex_none()
+            // Space between the last favourite and the "Private" header.
+            .mb(px(8.))
+            .child(
+                // The same style as the "Private" header.
                 div()
-                    .id(("page-row", index as u64))
-                    .group(group)
-                    // The list does not limit the width of a row, thus the row sets it.
-                    .w_full()
                     .h(ROW_HEIGHT)
                     .px(px(8.))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .rounded(RADIUS_SMALL)
-                    // The note titles are not bold, thus the rows above and below the list
-                    // stand out from them.
-                    .font_weight(WEIGHT_REGULAR)
-                    .text_color(if selected {
-                        palette.content_primary
-                    } else {
-                        palette.content_secondary
-                    })
-                    .when(selected, |this| this.bg(palette.sidebar_selected))
-                    .cursor_pointer()
-                    .hover(|style| {
-                        style
-                            .bg(palette.bg_hover)
-                            .text_color(palette.content_primary)
-                    })
-                    .active(|style| style.bg(palette.bg_pressed))
-                    .when(menu_open, |this| this.bg(palette.bg_hover))
-                    // A click opens the note: the main window opens it, then selects its row.
-                    // The second click of a double-click opens the menu. While the row has the
-                    // input, its clicks move the caret and do nothing more.
-                    .when(rename.is_none(), |row| {
-                        row.on_click(cx.listener(move |sidebar, event: &ClickEvent, window, cx| {
-                            if event.click_count() == 2 {
-                                sidebar.open_menu(page.id(), window, cx);
-                            } else {
-                                cx.emit(SidebarEvent::Open(page.clone()));
-                            }
-                        }))
-                    })
-                    .test_support()
-                    // The tests read the title of a row from its label.
-                    .aria_label(title.clone())
-                    // As in Notion, a page with no icon of its own shows the page icon.
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(TEXT_BODY)
-                            .child(IconName::FileText),
-                    )
-                    .child(match rename {
-                        // The input does not use Esc, and sends it up to this element.
-                        Some(input) => div()
-                            .flex_1()
-                            .min_w_0()
-                            .on_action(cx.listener(|sidebar, _: &Escape, _, cx| {
-                                sidebar.cancel_rename(cx);
-                            }))
-                            .child(input),
-                        // `truncate` cuts a long title with "…" and keeps it on one line.
-                        None => div().flex_1().min_w_0().truncate().child(title),
-                    })
-                    .child(menu_button)
-                    .into_any_element()
+                    .text_size(TEXT_SMALL)
+                    .font_weight(WEIGHT_MEDIUM)
+                    .text_color(palette.content_secondary)
+                    .child("Favourites"),
+            )
+            .children(
+                favourites
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, page)| self.row(page, Section::Favourites, index, cx)),
+            )
+            // Lets the tests find the section.
+            .test_support()
+            .into_any_element()
+    }
+
+    /// Makes the row of `page` at `index` in `section`.
+    fn row(
+        &self,
+        page: Page,
+        section: Section,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let palette = Theme::global(cx).palette();
+        let (row_id, _) = section.ids();
+        let id = page.id();
+        // As in Notion, a note with no title shows "Untitled".
+        let title = match page.title() {
+            "" => "Untitled".to_owned(),
+            title => title.to_owned(),
+        };
+        let selected = self.open == Some(id);
+        let rename = self
+            .rename
+            .as_ref()
+            .filter(|rename| rename.id == id && rename.section == section)
+            .map(|rename| rename.input.clone());
+        let menu_open = self
+            .menu
+            .as_ref()
+            .is_some_and(|menu| menu.id == id && menu.section == section);
+        // Each row is its own group, thus its `…` button shows while the pointer is on this row.
+        let group = SharedString::from(format!("{row_id}-{index}"));
+        let menu_button = self.menu_button(index, id, section, &group, cx);
+        div()
+            .id((row_id, index as u64))
+            .group(group)
+            // The list does not limit the width of a row, thus the row sets it.
+            .w_full()
+            .h(ROW_HEIGHT)
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(RADIUS_SMALL)
+            // The note titles are not bold, thus the rows above and below the list stand out
+            // from them.
+            .font_weight(WEIGHT_REGULAR)
+            .text_color(if selected {
+                palette.content_primary
+            } else {
+                palette.content_secondary
             })
-            .collect()
+            .when(selected, |this| this.bg(palette.sidebar_selected))
+            .cursor_pointer()
+            .hover(|style| {
+                style
+                    .bg(palette.bg_hover)
+                    .text_color(palette.content_primary)
+            })
+            .active(|style| style.bg(palette.bg_pressed))
+            .when(menu_open, |this| this.bg(palette.bg_hover))
+            // A click opens the note: the main window opens it, then selects its row. The
+            // second click of a double-click opens the menu. While the row has the input, its
+            // clicks move the caret and do nothing more.
+            .when(rename.is_none(), |row| {
+                row.on_click(cx.listener(move |sidebar, event: &ClickEvent, window, cx| {
+                    if event.click_count() == 2 {
+                        sidebar.open_menu(id, section, window, cx);
+                    } else {
+                        cx.emit(SidebarEvent::Open(page.clone()));
+                    }
+                }))
+            })
+            .test_support()
+            // The tests read the title of a row from its label.
+            .aria_label(title.clone())
+            // As in Notion, a page with no icon of its own shows the page icon.
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(TEXT_BODY)
+                    .child(IconName::FileText),
+            )
+            .child(match rename {
+                // The input does not use Esc, and sends it up to this element.
+                Some(input) => div()
+                    .flex_1()
+                    .min_w_0()
+                    .on_action(cx.listener(|sidebar, _: &Escape, _, cx| {
+                        sidebar.cancel_rename(cx);
+                    }))
+                    .child(input),
+                // `truncate` cuts a long title with "…" and keeps it on one line.
+                None => div().flex_1().min_w_0().truncate().child(title),
+            })
+            .child(menu_button)
+            .into_any_element()
     }
 }
 
@@ -355,6 +440,9 @@ impl Render for Sidebar {
                 .input
                 .update(cx, |input, _| input.set_editor_style(palette.input_style()));
         }
+        let favourites: Vec<Page> = self.library.read(cx).favourites().cloned().collect();
+        // As in Notion, the section shows only when there is a favourite.
+        let favourites = (!favourites.is_empty()).then(|| self.favourites(favourites, cx));
         div()
             .id("sidebar")
             .flex_none()
@@ -400,7 +488,7 @@ impl Render for Sidebar {
             .child(
                 div()
                     .id("create-page")
-                    // Space between this row and the "Private" header.
+                    // Space between this row and the header below it.
                     .mb(px(8.))
                     .h(ROW_HEIGHT)
                     .px(px(8.))
@@ -422,6 +510,7 @@ impl Render for Sidebar {
                     .child("Create page")
                     .test_support(),
             )
+            .children(favourites)
             .child(
                 div()
                     // As in Notion, the `+` button shows only while the pointer is on this row.

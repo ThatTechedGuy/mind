@@ -55,6 +55,16 @@ pub fn trash(store: &Store, id: PageId) -> impl Future<Output = Result<()>> + us
     store.trash_page(id)
 }
 
+/// Adds the page to the favourites, or removes it from them. A page that is already a favourite
+/// keeps its first time, thus its place in the list of favourites.
+pub fn set_favourite(
+    store: &Store,
+    id: PageId,
+    favourite: bool,
+) -> impl Future<Output = Result<()>> + use<> {
+    store.set_favourite(id, favourite)
+}
+
 /// Makes a new empty page with no title, in one transaction, and returns it. Its id is the
 /// newest, thus it comes last in `list`.
 pub fn create(store: &Store) -> impl Future<Output = Result<Page>> + use<> {
@@ -63,6 +73,7 @@ pub fn create(store: &Store) -> impl Future<Output = Result<Page>> + use<> {
         Ok(Page {
             id: id.await?,
             title: String::new(),
+            favourite: None,
         })
     }
 }

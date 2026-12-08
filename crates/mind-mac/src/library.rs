@@ -1,11 +1,13 @@
-//! What: the list of notes that all the windows share, and the changes to it: rename and move
-//! to the Trash.
+//! What: the list of notes that all the windows share, the list of favourites, and the changes
+//! to them: rename, add to the favourites or remove from them, and move to the Trash.
 //! Why: two windows can show the same note. A change in one window must show in the other at
 //! once: in each sidebar, each tab, and each open page.
 //! How: one GPUI entity for the whole app holds the store and the list. A view asks it for a
 //! change. It tells the store, changes the list, and sends a `LibraryEvent`. The sidebars
 //! observe the list, and the page views listen for the events. The store writes on its own
 //! thread, thus no window waits for the disk.
+
+use std::time::SystemTime;
 
 use gpui_kit::{AppContext as _, Context, EventEmitter};
 use mind_core::{Page, PageId, Store, notes};
@@ -26,6 +28,8 @@ pub struct Library {
     /// The notes that are not in the Trash, oldest first: the order of the sidebar. It is
     /// empty until the store answers.
     pages: Vec<Page>,
+    /// The ids of the favourite notes, in the order that the user added them.
+    favourites: Vec<PageId>,
 }
 
 impl Library {
@@ -38,6 +42,12 @@ impl Library {
             Ok(pages) => {
                 // `update` fails only when the library is gone. Then there is nothing to show.
                 let _ = this.update(cx, |library, cx| {
+                    let mut favourites: Vec<_> = pages
+                        .iter()
+                        .filter_map(|page| Some((page.favourite()?, page.id())))
+                        .collect();
+                    favourites.sort();
+                    library.favourites = favourites.into_iter().map(|(_, id)| id).collect();
                     library.pages = pages;
                     cx.notify();
                 });
@@ -49,6 +59,7 @@ impl Library {
         Self {
             store,
             pages: Vec::new(),
+            favourites: Vec::new(),
         }
     }
 
@@ -60,6 +71,15 @@ impl Library {
     /// The notes, oldest first.
     pub fn pages(&self) -> &[Page] {
         &self.pages
+    }
+
+    /// The favourite notes, in the order that the user added them.
+    pub fn favourites(&self) -> impl Iterator<Item = &Page> {
+        // The list of notes is in the order of the ids, thus a binary search finds each one.
+        self.favourites.iter().filter_map(|id| {
+            let index = self.pages.binary_search_by_key(id, Page::id).ok()?;
+            Some(&self.pages[index])
+        })
     }
 
     /// Adds a note that the store made, and returns its index in the list.
@@ -89,6 +109,31 @@ impl Library {
         cx.notify();
     }
 
+    /// Adds the note `id` to the end of the favourites, or removes it from them. All the
+    /// sidebars show the change at once. The store writes it on its own thread.
+    pub fn set_favourite(&mut self, id: PageId, favourite: bool, cx: &mut Context<Self>) {
+        let Some(page) = self.pages.iter_mut().find(|page| page.id() == id) else {
+            return;
+        };
+        if page.favourite().is_some() == favourite {
+            return;
+        }
+        let saved = notes::set_favourite(&self.store, id, favourite);
+        cx.background_spawn(async move {
+            if let Err(error) = saved.await {
+                eprintln!("mind: the favourite was not saved: {error}");
+            }
+        })
+        .detach();
+        page.set_favourite(favourite.then(SystemTime::now));
+        if favourite {
+            self.favourites.push(id);
+        } else {
+            self.favourites.retain(|favourite| *favourite != id);
+        }
+        cx.notify();
+    }
+
     /// Moves the note `id` to the Trash. When the store has done it, the note goes out of the
     /// list, and the views close its tabs.
     pub fn trash(&mut self, id: PageId, cx: &mut Context<Self>) {
@@ -97,6 +142,7 @@ impl Library {
             Ok(()) => {
                 let _ = this.update(cx, |library, cx| {
                     library.pages.retain(|page| page.id() != id);
+                    library.favourites.retain(|favourite| *favourite != id);
                     cx.emit(LibraryEvent::Trashed(id));
                     cx.notify();
                 });

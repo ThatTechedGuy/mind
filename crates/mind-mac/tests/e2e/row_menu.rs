@@ -12,10 +12,11 @@ use mind_core::{Store, notes};
 
 use crate::common::{TempFolder, click, label, open_app, wait_until};
 
-/// The items of the menu, by their place in it. Place 2 is the line between the two groups.
-const MOVE_TO_TRASH: usize = 1;
-const OPEN_IN_NEW_TAB: usize = 3;
-const OPEN_IN_NEW_WINDOW: usize = 4;
+/// The items of the menu, by their place in it. Places 1 and 4 are the lines between the
+/// groups.
+const MOVE_TO_TRASH: usize = 3;
+const OPEN_IN_NEW_TAB: usize = 5;
+const OPEN_IN_NEW_WINDOW: usize = 6;
 
 /// Opens the menu of row `row` with its `…` button, and clicks the item at `item`.
 fn menu_item(row: u32, item: usize, window: AnyWindowHandle, cx: &mut TestAppContext) {
