@@ -1,0 +1,87 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/lockup-on-dark.png">
+    <img alt="Mind" src=".github/assets/lockup-on-light.png" width="360">
+  </picture>
+</p>
+
+<h3 align="center">Your notes. Fast, private, and on your Mac.</h3>
+
+<p align="center">
+  <a href="https://github.com/ThatTechedGuy/mind/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ThatTechedGuy/mind?label=download&color=F4AC3A"></a>
+  <a href="https://github.com/ThatTechedGuy/mind/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/ThatTechedGuy/mind/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="macOS 26 or later on Apple Silicon" src="https://img.shields.io/badge/macOS-26%2B%20%C2%B7%20Apple%20Silicon-1C222B">
+</p>
+
+<p align="center">
+  <img alt="A note open in Mind, with the favourites and the private notes in the sidebar" src=".github/assets/screenshot-page.png" width="900">
+</p>
+
+Mind is a notes app for one person. It feels like Notion, but it is a native Mac app: it opens
+in a moment, it works with no internet, and your notes never leave your Mac.
+
+## Why Mind
+
+- **Fast.** Mind draws on the GPU at the full refresh rate of your screen, up to 120 Hz. It
+  draws only the part of a note that is on the screen, thus a note of 10,000 paragraphs
+  scrolls like a short one.
+- **Yours.** Your notes are in one database on your Mac. Mind needs no account and sends no
+  usage data.
+- **Offline.** Each feature works with no internet connection.
+- **Familiar.** If you know Notion, you know Mind: the same sidebar, tabs, menus, and calm
+  look, in light or dark.
+
+## What you can do today
+
+- Make a note with one click, and give it a title and an emoji or icon.
+- Open notes in tabs, or open a second note in a side peek next to the first.
+- Pin the notes that you use most to Favourites.
+- Find any note in the search window, with filters and a preview.
+- See all your notes in the Library, sorted and filtered as you like.
+- Rename, duplicate, or move a note to the Trash from its menu.
+
+<p align="center">
+  <img alt="The menu of a note in the sidebar" src=".github/assets/screenshot-menu.png" width="900">
+</p>
+
+## Coming next
+
+Mind is in early development. Next on the list:
+
+- A full block editor: headings, lists, to-dos, tables, code, images, and `/` commands.
+- Links between notes, and the list of notes that link to a note.
+- Databases with table and board views.
+- Sync between your Mac and your iPhone, with no account and no server that can read your
+  notes.
+- AI assistants, such as Claude Code and Amp, that read and change your notes safely. You can
+  undo each change.
+
+## Download
+
+Get the latest version from
+[Releases](https://github.com/ThatTechedGuy/mind/releases/latest). Unzip it and move
+**Mind.app** to your Applications folder. Apple notarizes each release, thus macOS opens it
+with no warning.
+
+Mind needs macOS 26 or later on a Mac with Apple Silicon.
+
+## Build from source
+
+You need the Xcode Command Line Tools and [rustup](https://rustup.rs). The repository sets the Rust version, and
+rustup installs it on the first build.
+
+```sh
+git clone https://github.com/ThatTechedGuy/mind.git
+cd mind
+cargo run --release -p mind-mac
+```
+
+To run the checks that each change must pass:
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+The tests open the full app in windows with no screen, and click and type as a person does.
