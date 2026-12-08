@@ -33,6 +33,7 @@ use crate::{
         library_table::{LibraryTable, TableBody, library_row},
         library_toolbar::{LibraryTitle, LibraryToolbar, SectionTab, SectionTabs},
         page_filters::{DateChoice, people_choices, start_of_today},
+        scroll_fades::scroll_fades,
     },
     services::library::Library,
     theme::{PAGE_WIDTH, SPACE_2XL, SPACE_L, Theme},
@@ -324,24 +325,31 @@ impl LibraryScreen {
     fn table(&self, cx: &mut Context<Self>) -> LibraryTable {
         let order = self.query(cx).order;
         let view = cx.entity().downgrade();
+        let palette = Theme::global(cx).palette();
         let body = if !self.rows.is_empty() {
             TableBody::Rows(
-                // `processor` lets the table call `row_elements` on this view when it draws.
-                uniform_list(
-                    "library-rows",
-                    self.rows.len(),
-                    cx.processor(|this, range: Range<usize>, _, cx| {
-                        if range.end + LOAD_AHEAD >= this.rows.len() {
-                            this.load_more(cx);
-                        }
-                        this.row_elements(range, cx)
-                    }),
-                )
-                .track_scroll(&self.scroll)
-                .size_full()
-                // Space after the last row, thus it does not touch the window edge.
-                .pb(SPACE_2XL)
-                .into_any_element(),
+                div()
+                    .size_full()
+                    .relative()
+                    .child(
+                        // `processor` lets the table call `row_elements` on this view when it draws.
+                        uniform_list(
+                            "library-rows",
+                            self.rows.len(),
+                            cx.processor(|this, range: Range<usize>, _, cx| {
+                                if range.end + LOAD_AHEAD >= this.rows.len() {
+                                    this.load_more(cx);
+                                }
+                                this.row_elements(range, cx)
+                            }),
+                        )
+                        .track_scroll(&self.scroll)
+                        .size_full()
+                        // Space after the last row, thus it does not touch the window edge.
+                        .pb(SPACE_2XL),
+                    )
+                    .child(scroll_fades(&self.scroll, palette.bg_base))
+                    .into_any_element(),
                 Scrollbar::vertical(&self.scroll)
                     .mode(ScrollbarMode::Hover)
                     .into_any_element(),

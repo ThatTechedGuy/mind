@@ -1,6 +1,5 @@
 //! What: the parts of the sidebar: the search box, the rows that do one thing, the section
-//! headers, the row of a note, the "View all" row, and the line and fade at the bottom of the
-//! list.
+//! headers, the row of a note, the "View all" row, and the line at the bottom of the list.
 //! Why: these parts only draw what the sidebar gives, thus they stay out of it. The sidebar
 //! keeps the library, the selection, the rename, and the open menu and popover.
 //! How: functions and a component with props. Each click calls a callback of the sidebar. The
@@ -8,13 +7,11 @@
 //! with its state.
 
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, Div, Entity, Pixels, SharedString, TestSupportExt as _,
-    UniformListScrollHandle, Window,
+    AnyElement, App, ClickEvent, Div, Entity, Pixels, SharedString, TestSupportExt as _, Window,
     assets::IconName,
     base::input::{Escape, InputState},
-    canvas, div, fill, linear_color_stop, linear_gradient, point,
+    div,
     prelude::*,
-    px, size,
 };
 
 use crate::{
@@ -27,9 +24,6 @@ use crate::{
 
 /// The space at each side of the sidebar. The scrollbar is in the space on the right.
 pub const GUTTER: Pixels = SPACE;
-
-/// The height of the fade at the bottom of the list.
-const FADE_HEIGHT: Pixels = px(32.);
 
 /// The search box at the top. As in Notion, a box with a thin border and the word in muted
 /// text, thus it looks like a search field and not like a command.
@@ -284,43 +278,14 @@ impl RenderOnce for NoteRow {
     }
 }
 
-/// The line and the fade at the bottom of the list. The line always shows. The fade shows only
-/// while more rows are below.
-pub fn bottom_edge(
-    scroll: &UniformListScrollHandle,
-    palette: &'static Palette,
-) -> impl IntoElement {
-    // `clone` gives a second handle to the same scroll position, not a copy of the list.
-    let scroll = scroll.clone();
-    // A canvas draws at each frame with no new render. Thus the check below uses the scroll
-    // position of this frame, also while the user scrolls.
-    canvas(
-        |_, _, _| {},
-        move |bounds, (), window, _| {
-            // `Some(false)` means the rows do not fit and the last row is not on the screen.
-            if scroll.is_scrolled_to_end() == Some(false) {
-                // The fade has the sidebar color at the bottom and is clear at the top. GPUI
-                // cannot blur what is behind an element, thus a fade is the nearest effect.
-                window.paint_quad(fill(
-                    bounds,
-                    linear_gradient(
-                        0.,
-                        linear_color_stop(palette.bg_chrome, 0.),
-                        linear_color_stop(palette.bg_chrome.alpha(0.), 1.),
-                    ),
-                ));
-            }
-            let line = Bounds::new(
-                point(bounds.left(), bounds.bottom() - BORDER),
-                size(bounds.size.width, BORDER),
-            );
-            window.paint_quad(fill(line, palette.divider));
-        },
-    )
-    // The edge goes across the full sidebar, also into its padding on the left.
-    .absolute()
-    .bottom_0()
-    .left(-GUTTER)
-    .right_0()
-    .h(FADE_HEIGHT)
+/// The line at the bottom of the list. It goes across the full sidebar, also into its padding
+/// on the left.
+pub fn bottom_line(palette: &'static Palette) -> impl IntoElement {
+    div()
+        .absolute()
+        .bottom_0()
+        .left(-GUTTER)
+        .right_0()
+        .h(BORDER)
+        .bg(palette.divider)
 }

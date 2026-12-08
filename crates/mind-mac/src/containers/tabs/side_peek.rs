@@ -34,7 +34,7 @@ impl TabsView {
         if self.peek_of(id).is_some() {
             return;
         }
-        let loading = self.load(id, Self::peek_of, window, cx);
+        let loading = self.load(id, Self::peek_of, Theme::side_peek_background, window, cx);
         // The new value drops the earlier load of the side peek, which stops.
         self.peek = Some(Tab {
             page: Some(page),

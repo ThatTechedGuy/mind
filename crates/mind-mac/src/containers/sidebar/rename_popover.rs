@@ -14,8 +14,8 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::{
-    Anchor, AnyElement, App, Context, Entity, Focusable as _, Pixels, StyleRefinement,
-    Subscription, TestSupportExt as _, Window,
+    Anchor, AnyElement, App, Context, Entity, Focusable as _, Pixels, ScrollHandle,
+    StyleRefinement, Subscription, TestSupportExt as _, Window,
     base::{
         Selectable,
         input::{Escape, InputEvent, InputState},
@@ -33,6 +33,7 @@ use crate::{
     components::{
         note_icon::{LINE_ICONS, line_icon_value},
         page_row::page_icon,
+        scroll_fades::scroll_fades,
     },
     theme::{
         Palette, RADIUS_SMALL, ROW_HEIGHT, SPACE, SPACE_2XS, SPACE_XS, TEXT_BODY, TEXT_SMALL,
@@ -102,6 +103,8 @@ pub(super) struct RenamePopover {
     picker: bool,
     /// The open tab of the icon picker. It stays when the picker closes and opens again.
     tab: PickerTab,
+    /// The scroll position of the groups of the icon picker.
+    groups_scroll: ScrollHandle,
     /// `true` until the input gets the focus. The popover draws its content only from the
     /// frame after it opens, and a focus on an input that is not on the screen is lost.
     needs_focus: Rc<Cell<bool>>,
@@ -172,6 +175,7 @@ impl Sidebar {
             input,
             picker: false,
             tab: PickerTab::Emoji,
+            groups_scroll: ScrollHandle::new(),
             needs_focus: Rc::new(Cell::new(true)),
             _events: events,
         });
@@ -303,7 +307,7 @@ impl Sidebar {
             .on_action(cx.listener(|sidebar, _: &Escape, _, cx| sidebar.cancel_popover(cx)))
             .child(line)
             .when(open.picker, |this| {
-                this.child(self.icon_picker(open.tab, palette, cx))
+                this.child(self.icon_picker(open.tab, &open.groups_scroll, palette, cx))
             })
             .child(focus_once(&open.input, &open.needs_focus));
         let sidebar = cx.entity().downgrade();
@@ -344,6 +348,7 @@ impl Sidebar {
     fn icon_picker(
         &self,
         open: PickerTab,
+        scroll: &ScrollHandle,
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -491,16 +496,24 @@ impl Sidebar {
                     ),
             )
             .child(
-                // The groups scroll inside the popover, thus a long tab does not go out of the
-                // window.
                 div()
-                    .id("icon-groups")
-                    .max_h(PICKER_HEIGHT)
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap(SPACE)
-                    .children(groups),
+                    .relative()
+                    .child(
+                        // The groups scroll inside the popover, thus a long tab does not go out
+                        // of the window.
+                        div()
+                            .id("icon-groups")
+                            .max_h(PICKER_HEIGHT)
+                            .overflow_y_scroll()
+                            .track_scroll(scroll)
+                            .flex()
+                            .flex_col()
+                            .gap(SPACE)
+                            // Space after the last group, thus it does not touch the bottom.
+                            .pb(SPACE)
+                            .children(groups),
+                    )
+                    .child(scroll_fades(scroll, palette.bg_elevated)),
             )
             .test_support()
     }

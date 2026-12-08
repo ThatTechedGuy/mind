@@ -15,6 +15,7 @@ pub mod page_bar;
 pub mod page_filters;
 pub mod page_row;
 pub mod profile_form;
+pub mod scroll_fades;
 pub mod search_parts;
 pub mod settings_tab;
 pub mod sidebar_parts;
