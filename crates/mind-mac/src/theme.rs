@@ -240,13 +240,15 @@ pub enum ThemeChoice {
     System,
 }
 
-/// The active theme: the choice of the user and the palette that it gives.
+/// The active theme: the choices of the user and the palette that they give.
 #[derive(Debug, Clone, Copy)]
 pub struct Theme {
     choice: ThemeChoice,
     // `&'static` is a reference to a value that lives as long as the program: one of the
     // two constants above. Thus a theme copies a pointer, not all the colours.
     palette: &'static Palette,
+    /// Whether the side peek has a background a little different from the page.
+    side_peek_tinted: bool,
 }
 
 // A GPUI global is one value for the whole app. All windows use the same theme.
@@ -266,7 +268,15 @@ impl Theme {
                 WindowAppearance::Dark | WindowAppearance::VibrantDark => &DARK,
             },
         };
-        cx.set_global(Theme { choice, palette });
+        // A change of the theme keeps the choice for the side peek. It is tinted at the start.
+        let side_peek_tinted = cx
+            .try_global::<Theme>()
+            .is_none_or(|theme| theme.side_peek_tinted);
+        cx.set_global(Theme {
+            choice,
+            palette,
+            side_peek_tinted,
+        });
         // GPUI Kit parts, such as scroll bars, have their own theme. Keep it the same as ours.
         let kit_mode = if *palette == DARK {
             gpui_kit::component::ThemeMode::Dark
@@ -304,6 +314,28 @@ impl Theme {
     /// Returns the colours to draw with.
     pub fn palette(&self) -> &'static Palette {
         self.palette
+    }
+
+    /// Returns `true` when the side peek has a background a little different from the page.
+    pub fn side_peek_tinted(&self) -> bool {
+        self.side_peek_tinted
+    }
+
+    /// Gives the side peek a background a little different from the page, or the colour of
+    /// the page, and draws all the windows again.
+    pub fn set_side_peek_tinted(tinted: bool, cx: &mut App) {
+        cx.global_mut::<Theme>().side_peek_tinted = tinted;
+        cx.refresh_windows();
+    }
+
+    /// The background of the side peek. The tinted background is the colour of the sidebar:
+    /// a little darker than the page in light mode, and a little lighter in dark mode.
+    pub fn side_peek_background(&self) -> Rgba {
+        if self.side_peek_tinted {
+            self.palette.bg_chrome
+        } else {
+            self.palette.bg_base
+        }
     }
 
     /// Returns `true` when the palette is the dark palette.

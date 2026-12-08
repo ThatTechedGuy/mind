@@ -1,8 +1,13 @@
-//! What: the Appearance tab of the settings: light, dark, or the same as macOS.
-//! Why: the user selects the theme here.
+//! What: the Appearance tab of the settings: light, dark, or the same as macOS, and the
+//! background of the side peek.
+//! Why: the user selects how the app looks here.
 //! How: three cards, each a small picture of the app in a theme. A click applies the theme.
+//! A switch gives the side peek a background a little different from the page, or not.
 
-use gpui_kit::{AnyElement, App, Div, TestSupportExt as _, Window, div, prelude::*, px, relative};
+use gpui_kit::{
+    AnyElement, App, Div, TestSupportExt as _, Window, component::switch::Switch, div, prelude::*,
+    px, relative,
+};
 
 use crate::theme::{DARK, LIGHT, Palette, TEXT_SMALL, TEXT_UI, Theme, ThemeChoice, WEIGHT_MEDIUM};
 
@@ -25,6 +30,7 @@ impl RenderOnce for Appearance {
         let theme = Theme::global(cx);
         let palette = theme.palette();
         let current = theme.choice();
+        let tinted = theme.side_peek_tinted();
         super::tab_body("Appearance", palette)
             .child(div().pt(px(20.)).child("Theme"))
             .child(
@@ -43,6 +49,28 @@ impl RenderOnce for Appearance {
                     .children(CARDS.map(|(choice, id, label)| {
                         card(choice, id, label, choice == current, palette)
                     })),
+            )
+            .child(
+                div()
+                    .pt(px(28.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(16.))
+                    .child(
+                        div().child("Side peek background").child(
+                            div()
+                                .text_size(TEXT_SMALL)
+                                .text_color(palette.content_secondary)
+                                .child("Give the side peek a background a little different from the page."),
+                        ),
+                    )
+                    .child(
+                        Switch::new("side-peek-tint-switch")
+                            .checked(tinted)
+                            .color(palette.accent)
+                            .on_click(|checked, _, cx| Theme::set_side_peek_tinted(*checked, cx)),
+                    ),
             )
     }
 }

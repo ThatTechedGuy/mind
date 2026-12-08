@@ -1,15 +1,19 @@
-//! What: the page area on the right of the window: the tabs, the bar of the open note, and the
-//! note.
+//! What: the page area on the right of the window: the tabs, the bar of the open note, the
+//! note, and the side peek.
 //! Why: as in a browser, the user keeps several notes open in tabs and goes from one to
-//! another. Each tab keeps its note where the user left it.
+//! another. Each tab keeps its note where the user left it. As in Notion, the side peek shows a
+//! second note next to the open note.
 //! How: a view with a list of tabs. A click on a note in the sidebar shows it in the active tab,
-//! or goes to the tab that already shows it. Thus each note has at most one editor view in a
-//! window. The store loads a note on its own thread, thus the window does not wait for the
-//! disk. The view tells the main window which note is active, and the main window tells the
-//! sidebar. The view listens to the library: a rename shows in the tab, the bar, and the title,
-//! and a note that went to the Trash closes its tab, also when another window did it.
+//! or goes to the tab that already shows it. Thus each note has at most one tab in a window.
+//! The side peek can show the note of a tab also, thus two editor views can show one note. The
+//! store loads a note on its own thread, thus the window does not wait for the disk. The view
+//! tells the main window which note is active, and the main window tells the sidebar. The view
+//! listens to the library: a rename shows in the tab, the bar, the title, and the side peek, and
+//! a note that went to the Trash closes its tab and its side peek, also when another window did
+//! it.
 
 mod header;
+mod side_peek;
 mod tab_bar;
 
 use std::time::Duration;
@@ -34,7 +38,7 @@ pub enum PageEvent {
     NewTab,
 }
 
-/// One tab.
+/// One tab, or the side peek.
 #[derive(Default)]
 struct Tab {
     /// The note of the tab. A new tab has none.
@@ -55,6 +59,8 @@ pub struct PageView {
     tabs: Vec<Tab>,
     /// The index of the active tab.
     active: usize,
+    /// The side peek, when it is open. Its note is always set. A window has at most one.
+    peek: Option<Tab>,
     /// Draws the bar again each 30 seconds, thus a time such as "5m ago" stays correct.
     _clock: Task<()>,
     /// The listener for renames and for notes that go to the Trash.
@@ -70,6 +76,9 @@ impl PageView {
             LibraryEvent::Trashed(id) => {
                 if let Some(index) = this.tab_of(*id) {
                     this.close(index, cx);
+                }
+                if this.peek_of(*id).is_some() {
+                    this.close_side_peek(cx);
                 }
             }
         });
@@ -92,6 +101,7 @@ impl PageView {
             library,
             tabs: vec![Tab::default()],
             active: 0,
+            peek: None,
             _clock: clock,
             _library: events,
         }
@@ -105,31 +115,7 @@ impl PageView {
             self.activate(index, cx);
             return;
         }
-        let note = notes::open(self.library.read(cx).store(), id);
-        // `spawn_in` gives the task the window, which the title input needs.
-        let loading = cx.spawn_in(window, async move |this, cx| match note.await {
-            Ok((page, document)) => {
-                // `update` fails only when the page area is gone. Then there is nothing to show.
-                let _ = this.update_in(cx, |this, window, cx| {
-                    // The tab can have closed, or can show another note now.
-                    if let Some(index) = this.tab_of(page.id()) {
-                        let editor =
-                            cx.new(|cx| EditorView::new(page.title(), document, window, cx));
-                        let title_edits =
-                            cx.subscribe(&editor, move |this, _, TitleEdited(title), cx| {
-                                this.library
-                                    .update(cx, |library, cx| library.rename(id, title, cx));
-                            });
-                        let tab = &mut this.tabs[index];
-                        tab.page = Some(page);
-                        tab.editor = Some(editor);
-                        tab._title_edits = Some(title_edits);
-                        cx.notify();
-                    }
-                });
-            }
-            Err(error) => eprintln!("mind: the note did not open: {error}"),
-        });
+        let loading = self.load(id, Self::tab_mut, window, cx);
         // The new tab value drops the earlier load of this tab, which stops.
         self.tabs[self.active] = Tab {
             page: Some(page),
@@ -137,6 +123,41 @@ impl PageView {
             ..Tab::default()
         };
         self.selected(cx);
+    }
+
+    /// Loads the note `id` on the store thread. Then it puts an editor view of the note in the
+    /// tab that `find` gives. When `find` gives no tab, the tab closed or shows another note
+    /// now, and the view is not made.
+    fn load(
+        &self,
+        id: PageId,
+        find: fn(&mut Self, PageId) -> Option<&mut Tab>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        let note = notes::open(self.library.read(cx).store(), id);
+        // `spawn_in` gives the task the window, which the title input needs.
+        cx.spawn_in(window, async move |this, cx| match note.await {
+            Ok((page, document)) => {
+                // `update` fails only when the page area is gone. Then there is nothing to show.
+                let _ = this.update_in(cx, |this, window, cx| {
+                    let Some(tab) = find(this, id) else {
+                        return;
+                    };
+                    let editor = cx.new(|cx| EditorView::new(page.title(), document, window, cx));
+                    let title_edits =
+                        cx.subscribe(&editor, move |this, _, TitleEdited(title), cx| {
+                            this.library
+                                .update(cx, |library, cx| library.rename(id, title, cx));
+                        });
+                    tab.page = Some(page);
+                    tab.editor = Some(editor);
+                    tab._title_edits = Some(title_edits);
+                    cx.notify();
+                });
+            }
+            Err(error) => eprintln!("mind: the note did not open: {error}"),
+        })
     }
 
     /// Shows `page` in a new tab at the end, and makes that tab active. When a tab already
@@ -151,20 +172,20 @@ impl PageView {
         self.open(page, window, cx);
     }
 
-    /// Shows the new title of the note `id` in its tab, in the bar, and in its title input.
-    /// When the title input made the rename, it already shows the title and stays as it is.
+    /// Shows the new title of the note `id` in its tab, in the bar, in the side peek, and in
+    /// their title inputs. When a title input made the rename, it already shows the title and
+    /// stays as it is.
     fn rename(&mut self, id: PageId, title: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(index) = self.tab_of(id) else {
-            return;
-        };
-        let tab = &mut self.tabs[index];
-        if let Some(page) = &mut tab.page {
-            page.set_title(title);
+        let tabs = self.tabs.iter_mut().chain(&mut self.peek);
+        for tab in tabs.filter(|tab| tab.page.as_ref().is_some_and(|page| page.id() == id)) {
+            if let Some(page) = &mut tab.page {
+                page.set_title(title);
+            }
+            if let Some(editor) = &tab.editor {
+                editor.update(cx, |editor, cx| editor.set_title(title, window, cx));
+            }
+            cx.notify();
         }
-        if let Some(editor) = &tab.editor {
-            editor.update(cx, |editor, cx| editor.set_title(title, window, cx));
-        }
-        cx.notify();
     }
 
     /// Adds an empty tab at the end, makes it active, and asks for the search window.
@@ -209,6 +230,12 @@ impl PageView {
             .position(|tab| tab.page.as_ref().is_some_and(|page| page.id() == id))
     }
 
+    /// Returns the tab that shows the note `id`.
+    fn tab_mut(&mut self, id: PageId) -> Option<&mut Tab> {
+        let index = self.tab_of(id)?;
+        Some(&mut self.tabs[index])
+    }
+
     /// Tells the main window the note of the active tab, and draws again.
     fn selected(&self, cx: &mut Context<Self>) {
         let id = self.tabs[self.active].page.as_ref().map(Page::id);
@@ -224,7 +251,7 @@ impl Render for PageView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
         let tab = &self.tabs[self.active];
-        let content = div().flex_1().min_h_0();
+        let content = div().id("page-content").flex_1().min_h_0();
         let content = match (&tab.page, &tab.editor) {
             (_, Some(editor)) => content.child(editor.clone()),
             // The store answers in about a millisecond, thus a loading note shows nothing.
@@ -247,8 +274,23 @@ impl Render for PageView {
             .flex_col()
             .bg(palette.bg_base)
             .child(self.tab_bar(cx))
-            .child(self.header(cx))
-            .child(content)
+            // Under the tabs: the open note on the left, and the side peek on the right.
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(self.header(cx))
+                            .child(content.test_support()),
+                    )
+                    .children(self.side_peek(cx)),
+            )
             .test_support()
     }
 }

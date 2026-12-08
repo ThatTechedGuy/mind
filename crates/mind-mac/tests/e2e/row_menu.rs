@@ -17,12 +17,13 @@ use crate::common::{TempFolder, click, label, open_app, wait_until};
 /// The items of the menu, by their place in it. Places 1 and 5 are the lines between the
 /// groups.
 const DUPLICATE: usize = 2;
-const MOVE_TO_TRASH: usize = 4;
+pub const MOVE_TO_TRASH: usize = 4;
 const OPEN_IN_NEW_TAB: usize = 6;
 const OPEN_IN_NEW_WINDOW: usize = 7;
+pub const OPEN_IN_SIDE_PEEK: usize = 8;
 
 /// Opens the menu of row `row` with its `…` button, and clicks the item at `item`.
-fn menu_item(row: u32, item: usize, window: AnyWindowHandle, cx: &mut TestAppContext) {
+pub fn menu_item(row: u32, item: usize, window: AnyWindowHandle, cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, cx| {
         window.click(("row-menu", row), cx);
         window.render_frame(cx);
