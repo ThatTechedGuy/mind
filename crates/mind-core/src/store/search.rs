@@ -65,7 +65,7 @@ fn select(
     window: Option<(usize, usize)>,
 ) -> Result<Vec<PageRow>> {
     let mut sql = String::from(
-        "SELECT id, title, edited_at, opened_at, favourite_at FROM page \
+        "SELECT id, title, edited_at, opened_at, favourite_at, icon FROM page \
          WHERE trashed_at IS NULL",
     );
     let mut values: Vec<Value> = Vec::new();
@@ -124,6 +124,7 @@ fn select(
                     id: PageId(row.get(0)?),
                     title: row.get(1)?,
                     favourite: favourite.map(time),
+                    icon: row.get(5)?,
                 },
                 edited_ms: row.get(2)?,
                 opened_ms: row.get(3)?,

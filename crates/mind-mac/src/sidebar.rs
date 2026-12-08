@@ -1,6 +1,7 @@
 //! What: the sidebar on the left of the window: the "Search", "Create page", and "Library"
 //! rows, the favourites, the list of notes, and the settings row. A click on a note opens it. A
-//! double-click on a note, or a click on its `…` button, opens the menu of the note.
+//! click on its `…` button opens the menu of the note. A double-click on a note renames it in
+//! its row.
 //! Why: as in Notion, the sidebar is where the user finds and makes the pages, and opens the
 //! settings.
 //! How: a view that shows one row for each of the 25 newest notes in the library, and draws
@@ -18,19 +19,22 @@
 //! "Duplicate" in the menu asks the store for a copy of the note, and adds the copy to the
 //! library when the store answers, as the "Create page" row does.
 //!
-//! "Rename" in the menu puts a GPUI Kit text input in the row, with all the title selected.
-//! Each change of its text goes to the library at once, thus the tabs and the pages follow
-//! while the user types. Enter ends the rename, and Esc ends it and puts back the title from
-//! before the rename. The input also closes when it loses the focus, such as on a click in
-//! another place.
+//! A double-click on a note, or ⌘⇧R, puts a GPUI Kit text input in the row, with all the title
+//! selected. Each change of its text goes to the library at once, thus the tabs and the pages
+//! follow while the user types. Enter ends the rename, and Esc ends it and puts back the title
+//! from before the rename. The input also closes when it loses the focus, such as on a click in
+//! another place. "Rename" in the menu opens a popover under the row in place of the input:
+//! see `rename_popover`.
 
+mod rename_popover;
 mod row_menu;
 
 use std::ops::Range;
 
 use gpui_kit::{
-    AnyElement, Bounds, ClickEvent, Context, Div, Entity, EventEmitter, Pixels, ScrollStrategy,
-    SharedString, Stateful, Subscription, TestSupportExt as _, UniformListScrollHandle, Window,
+    AnyElement, Bounds, ClickEvent, Context, Div, ElementId, Entity, EventEmitter, Pixels,
+    ScrollStrategy, SharedString, Stateful, Subscription, TestSupportExt as _,
+    UniformListScrollHandle, Window,
     assets::IconName,
     base::input::{Escape, InputEvent, InputState},
     canvas,
@@ -45,6 +49,7 @@ use crate::{
     app::actions::OpenSettings,
     library::Library,
     library_screen::LIBRARY_ICON,
+    note_icon::NoteIcon,
     theme::{
         BORDER, ICON_BUTTON, Palette, RADIUS_SMALL, ROW_HEIGHT, SIDEBAR_WIDTH, SPACE, SPACE_2XS,
         SPACE_IN_BORDER, SPACE_XS, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT, Theme, WEIGHT_MEDIUM,
@@ -127,6 +132,8 @@ pub struct Sidebar {
     rename: Option<Rename>,
     /// The open menu of a row, if any.
     menu: Option<row_menu::RowMenu>,
+    /// The open rename popover of a row, if any.
+    popover: Option<rename_popover::RenamePopover>,
     /// Draws the rows again when the library changes.
     _library: Subscription,
 }
@@ -156,6 +163,13 @@ impl Sidebar {
             {
                 sidebar.menu = None;
             }
+            if sidebar
+                .popover
+                .as_ref()
+                .is_some_and(|popover| !exists(popover.id, popover.section))
+            {
+                sidebar.popover = None;
+            }
             cx.notify();
         });
         Self {
@@ -164,6 +178,7 @@ impl Sidebar {
             scroll: UniformListScrollHandle::new(),
             rename: None,
             menu: None,
+            popover: None,
             _library: observer,
         }
     }
@@ -174,7 +189,7 @@ impl Sidebar {
         cx.notify();
     }
 
-    /// Renames the note of the active tab in its row, as "Rename" in its menu does. The list
+    /// Renames the note of the active tab in its row, as a double-click on the row does. The list
     /// first scrolls to the row when it is not on the screen. Returns false when the list does
     /// not show the note, because it is older than the notes in the list.
     pub fn rename_open_note(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -205,6 +220,7 @@ impl Sidebar {
             return;
         };
         let title = page.title().to_owned();
+        self.popover = None;
         let input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("Untitled")
@@ -396,14 +412,25 @@ impl Sidebar {
             .as_ref()
             .filter(|rename| rename.id == id && rename.section == section)
             .map(|rename| rename.input.clone());
-        let menu_open = self
+        // The row keeps the hover colour while its menu or its rename popover is open.
+        let open_above = self
             .menu
             .as_ref()
-            .is_some_and(|menu| menu.id == id && menu.section == section);
+            .is_some_and(|menu| menu.id == id && menu.section == section)
+            || self
+                .popover
+                .as_ref()
+                .is_some_and(|popover| popover.id == id && popover.section == section);
         // Each row is its own group, thus its `…` button shows while the pointer is on this row.
         let group = SharedString::from(format!("{row_id}-{index}"));
         let menu_button = self.menu_button(index, id, section, &group, cx);
-        div()
+        // The tests read the icon of a row from the label of this element.
+        let icon_id = match section {
+            Section::Favourites => "favourite-row-icon",
+            Section::Private => "page-row-icon",
+        };
+        let icon = page_icon(&page, (icon_id, index as u64));
+        let row = div()
             .id((row_id, index as u64))
             .group(group)
             // The list does not limit the width of a row, thus the row sets it.
@@ -430,14 +457,14 @@ impl Sidebar {
                     .text_color(palette.content_primary)
             })
             .active(|style| style.bg(palette.bg_pressed))
-            .when(menu_open, |this| this.bg(palette.bg_hover))
+            .when(open_above, |this| this.bg(palette.bg_hover))
             // A click opens the note: the main window opens it, then selects its row. The
-            // second click of a double-click opens the menu. While the row has the input, its
-            // clicks move the caret and do nothing more.
+            // second click of a double-click renames the note in the row. While the row has the
+            // input, its clicks move the caret and do nothing more.
             .when(rename.is_none(), |row| {
                 row.on_click(cx.listener(move |sidebar, event: &ClickEvent, window, cx| {
                     if event.click_count() == 2 {
-                        sidebar.open_menu(id, section, window, cx);
+                        sidebar.start_rename(id, section, window, cx);
                     } else {
                         cx.emit(SidebarEvent::Open(page.clone()));
                     }
@@ -446,13 +473,7 @@ impl Sidebar {
             .test_support()
             // The tests read the title of a row from its label.
             .aria_label(title.clone())
-            // As in Notion, a page with no icon of its own shows the page icon.
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(TEXT_BODY)
-                    .child(IconName::FileText),
-            )
+            .child(icon)
             .child(match rename {
                 // The input does not use Esc, and sends it up to this element.
                 Some(input) => div()
@@ -466,7 +487,36 @@ impl Sidebar {
                 None => div().flex_1().min_w_0().truncate().child(title),
             })
             .child(menu_button)
-            .into_any_element()
+            .into_any_element();
+        self.with_rename_popover(row, index, id, section, cx)
+    }
+}
+
+/// The icon of `page` in a row: its own icon, such as an emoji or a line icon, or the
+/// page icon when it has none, as in Notion. The tests read the icon from the label of the
+/// element `id`.
+pub(crate) fn page_icon(page: &Page, id: impl Into<ElementId>) -> AnyElement {
+    // An emoji is wider than the page icon. A box of one width keeps all the titles in line.
+    let icon = div()
+        .id(id)
+        .flex_none()
+        .w(TEXT_BODY)
+        // Without this, the box gets as wide as the emoji.
+        .min_w_0()
+        .flex()
+        .justify_center()
+        .text_size(TEXT_BODY);
+    match page.icon() {
+        Some(value) => icon
+            .child(NoteIcon::new(value.to_owned(), TEXT_BODY))
+            .test_support()
+            .aria_label(value.to_owned())
+            .into_any_element(),
+        None => icon
+            .child(IconName::FileText)
+            .test_support()
+            .aria_label("")
+            .into_any_element(),
     }
 }
 
@@ -527,6 +577,11 @@ impl Render for Sidebar {
         let favourites: Vec<Page> = self.library.read(cx).favourites().cloned().collect();
         // As in Notion, the section shows only when there is a favourite.
         let favourites = (!favourites.is_empty()).then(|| self.favourites(favourites, cx));
+        if let Some(popover) = &self.popover {
+            popover
+                .input
+                .update(cx, |input, _| input.set_editor_style(palette.input_style()));
+        }
         div()
             .id("sidebar")
             .flex_none()

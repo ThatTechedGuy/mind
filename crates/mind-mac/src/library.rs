@@ -1,5 +1,5 @@
 //! What: the list of notes that all the windows share, the list of favourites, and the changes
-//! to them: rename, add to the favourites or remove from them, and move to the Trash.
+//! to them: rename, a new icon, add to the favourites or remove from them, and move to the Trash.
 //! Why: two windows can show the same note. A change in one window must show in the other at
 //! once: in each sidebar, each tab, and each open page.
 //! How: one GPUI entity for the whole app holds the store and the list. A view asks it for a
@@ -144,6 +144,22 @@ impl Library {
             self.favourites.push(id);
         } else {
             self.favourites.retain(|favourite| *favourite != id);
+        }
+        cx.notify();
+    }
+
+    /// Gives the note `id` a new icon, or removes its icon with `None`. Only the sidebar shows
+    /// the icon, and it draws from this list.
+    pub fn set_icon(&mut self, id: PageId, icon: Option<String>, cx: &mut Context<Self>) {
+        let saved = notes::set_icon(&self.store, id, icon.as_deref());
+        cx.background_spawn(async move {
+            if let Err(error) = saved.await {
+                eprintln!("mind: the icon was not saved: {error}");
+            }
+        })
+        .detach();
+        if let Some(page) = self.pages.iter_mut().find(|page| page.id() == id) {
+            page.set_icon(icon);
         }
         cx.notify();
     }

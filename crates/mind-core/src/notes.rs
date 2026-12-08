@@ -44,6 +44,16 @@ pub fn rename(store: &Store, id: PageId, title: &str) -> impl Future<Output = Re
     store.rename_page(id, title.to_owned())
 }
 
+/// Gives the page a new icon, such as an emoji. `None` removes the icon: the apps show the page
+/// icon. The store does the calls in the order that they come, thus the last icon stays.
+pub fn set_icon(
+    store: &Store,
+    id: PageId,
+    icon: Option<&str>,
+) -> impl Future<Output = Result<()>> + use<> {
+    store.set_page_icon(id, icon.map(str::to_owned))
+}
+
 /// Returns the time of the last change of the page, and the count of the words and the
 /// characters of its text, as the menu of a note shows them.
 pub fn stats(store: &Store, id: PageId) -> impl Future<Output = Result<PageStats>> + use<> {
@@ -74,6 +84,7 @@ pub fn create(store: &Store) -> impl Future<Output = Result<Page>> + use<> {
             id: id.await?,
             title: String::new(),
             favourite: None,
+            icon: None,
         })
     }
 }

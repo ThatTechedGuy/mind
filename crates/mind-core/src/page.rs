@@ -1,6 +1,6 @@
 //! What: a page (one note) as the list of notes shows it, and the id of a page.
-//! Why: the sidebar needs the id, the title, and the favourite state of each note, and not the
-//! text, thus a list of many notes loads fast.
+//! Why: the sidebar needs the id, the title, the icon, and the favourite state of each note, and
+//! not the text, thus a list of many notes loads fast.
 //! How: `PageId` holds a UUIDv7. These ids sort in the order that they were made, and two devices
 //! do not make the same id, thus a later sync needs no change of ids.
 
@@ -46,12 +46,13 @@ impl PageStats {
     }
 }
 
-/// A page as the list of notes shows it: its id, its title, and if it is a favourite.
+/// A page as the list of notes shows it: its id, its title, its icon, and if it is a favourite.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
     pub(crate) id: PageId,
     pub(crate) title: String,
     pub(crate) favourite: Option<SystemTime>,
+    pub(crate) icon: Option<String>,
 }
 
 impl Page {
@@ -81,6 +82,18 @@ impl Page {
     /// favourites in a view. It does not write to the database: `notes::set_favourite` does that.
     pub fn set_favourite(&mut self, since: Option<SystemTime>) {
         self.favourite = since;
+    }
+
+    /// The icon of the page, such as an emoji. `None` means no icon: the apps show the page
+    /// icon.
+    pub fn icon(&self) -> Option<&str> {
+        self.icon.as_deref()
+    }
+
+    /// Changes the icon of this value, such as when the user picks an icon in another view. It
+    /// does not write to the database: `notes::set_icon` does that.
+    pub fn set_icon(&mut self, icon: Option<String>) {
+        self.icon = icon;
     }
 
     /// The time that the page was made. A UUIDv7 holds the time that it was made, thus the

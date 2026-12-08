@@ -1,9 +1,9 @@
-//! What: the test of a rename: from the big title on the page, from "Rename" in the menu of
-//! the row in the sidebar, and with ⌘⇧R.
+//! What: the test of a rename: from the big title on the page, from a double-click on the row
+//! in the sidebar, and with ⌘⇧R.
 //! Why: the new title must show in each place at once: the sidebar row, the tab, the bar, and
 //! the title on the page. It must still be there after the app closes.
 //! How: it opens a note, types at the end of the title on the page, then double-clicks the
-//! row, clicks "Rename", and types a new title. Then it presses ⌘⇧R and types again, ends
+//! row and types a new title. Then it presses ⌘⇧R and types again, ends
 //! with Enter, and tries Esc, which puts back the earlier title. After each, it reads all four
 //! places. Then it closes the app and reads the database.
 
@@ -50,18 +50,12 @@ fn a_new_title_shows_everywhere_and_stays(cx: &mut TestAppContext) {
     .unwrap();
     wait_for_title("Plans for May", window, cx);
 
-    // A double-click on the row opens its menu. "Rename" puts an input in the row with all
-    // the title selected, thus typing replaces it.
+    // A double-click on the row puts an input in the row with all the title selected, thus
+    // typing replaces it. It opens no menu.
     cx.update_window(window, |_, window, cx| {
-        window.double_click(("page-row", 0u32), cx)
-    })
-    .unwrap();
-    // The menu takes the focus after the frame that opens it, as on the Mac.
-    wait_until(window, cx, |window| window.try_find("popup-menu").is_some());
-    cx.update_window(window, |_, window, cx| {
-        // Item 3 is "Rename": items 0 to 2 are "Add to favourites", a line, and "Duplicate".
-        window.within("popup-menu").click(3usize, cx);
+        window.double_click(("page-row", 0u32), cx);
         window.render_frame(cx);
+        assert!(window.try_find("popup-menu").is_none());
         window.input("Trip", cx);
     })
     .unwrap();

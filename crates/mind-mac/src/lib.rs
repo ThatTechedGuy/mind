@@ -11,6 +11,7 @@ pub mod editor_view;
 pub mod frame_meter;
 pub mod library;
 pub mod library_screen;
+pub mod note_icon;
 pub mod page;
 pub mod search_window;
 pub mod settings;
