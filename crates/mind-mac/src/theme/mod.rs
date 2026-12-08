@@ -50,6 +50,8 @@ pub struct ThemeSettings {
     pub side_peek_tinted: bool,
     /// Whether Mind picks a new light theme and a new dark theme at each start.
     pub random: bool,
+    /// The fonts of the Typewriter Paper themes. The user can change only these fonts.
+    pub paper_fonts: ThemeFonts,
 }
 
 impl ThemeSettings {
@@ -86,6 +88,7 @@ impl Default for ThemeSettings {
             dark: &MIND_DARK,
             side_peek_tinted: true,
             random: false,
+            paper_fonts: PAPER_FONTS,
         }
     }
 }
@@ -160,9 +163,20 @@ impl Theme {
         &self.variant.palette
     }
 
-    /// Returns the font families to draw with.
+    /// Returns the font families to draw with. A Typewriter Paper theme has the fonts that the
+    /// user selects.
     pub fn fonts(&self) -> ThemeFonts {
-        self.variant.fonts
+        if self.has_paper_fonts() {
+            self.settings.paper_fonts
+        } else {
+            self.variant.fonts
+        }
+    }
+
+    /// Returns `true` when the theme that shows is a Typewriter Paper theme, thus it has the
+    /// fonts that the user selects.
+    pub fn has_paper_fonts(&self) -> bool {
+        self.variant.fonts == PAPER_FONTS
     }
 
     /// Returns the texture over the backgrounds, or `None` for flat colours.

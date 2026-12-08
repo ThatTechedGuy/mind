@@ -1,22 +1,33 @@
 //! What: the Appearance tab of the settings: the mode (light, dark, or the same as macOS), the
-//! theme of each mode, the random theme, and the background of the side peek.
+//! theme of each mode, the random theme, the background of the side peek, and the
+//! fonts of the Typewriter Paper themes.
 //! Why: the user selects how the app looks here.
 //! How: cards, each a small picture of the app in a theme. A click changes the theme settings,
 //! applies them, and saves them in the preferences file. A switch picks random themes at each
 //! start, and a button picks them now. A switch gives the side peek a background a little
-//! different from the page, or not.
+//! different from the page, or not. While a Typewriter Paper theme shows, a menu for each of
+//! its fonts, a switch for the sidebar font, and a reset button show.
 
 use gpui_kit::{
-    AnyElement, App, Div, Pixels, SharedString, TestSupportExt as _, Window,
-    component::switch::Switch, div, prelude::*, px, relative,
+    AnyElement, App, Context, Div, Pixels, SharedString, TestSupportExt as _, Window,
+    component::{
+        Sizable as _,
+        button::Button,
+        menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
+        switch::Switch,
+    },
+    div,
+    prelude::*,
+    px, relative,
 };
 
 use crate::{
-    components::settings_tab::settings_tab,
+    components::{page_filters, settings_tab::settings_tab},
     services::preferences::Preferences,
     theme::{
-        Appearance, Palette, RADIUS_LARGE, SPACE, SPACE_L, SPACE_M, SPACE_XL, SPACE_XS, TEXT_SMALL,
-        TEXT_UI, THEMES, Texture, Theme, ThemeMode, ThemeSettings, ThemeVariant, WEIGHT_MEDIUM,
+        Appearance, FONT_CHOICES, PAPER_FONTS, Palette, RADIUS_LARGE, SPACE, SPACE_L, SPACE_M,
+        SPACE_XL, SPACE_XS, TEXT_SMALL, TEXT_UI, THEMES, Texture, Theme, ThemeFonts, ThemeMode,
+        ThemeSettings, ThemeVariant, WEIGHT_MEDIUM, font_label,
     },
 };
 
@@ -55,6 +66,7 @@ impl RenderOnce for ThemeCards {
         let theme = Theme::global(cx);
         let palette = theme.palette();
         let settings = theme.settings();
+        let paper_fonts = theme.has_paper_fonts().then(|| theme.fonts());
         settings_tab("Appearance", palette)
             .child(section(
                 "Mode",
@@ -73,6 +85,7 @@ impl RenderOnce for ThemeCards {
             ))
             .child(themes_section(Appearance::Light, settings, palette))
             .child(themes_section(Appearance::Dark, settings, palette))
+            .children(paper_fonts.map(|fonts| paper_fonts_section(fonts, palette)))
             .child(
                 div()
                     .pt(SPACE_XL)
@@ -228,6 +241,109 @@ fn select(settings: &mut ThemeSettings, theme: &'static ThemeVariant) {
             }
         }
     }
+}
+
+/// The fonts of the Typewriter Paper themes: a menu for each font, a switch for the font of
+/// the sidebar, and a button that gives back the default fonts.
+fn paper_fonts_section(fonts: ThemeFonts, palette: &'static Palette) -> Div {
+    div()
+        .pt(SPACE_XL)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(SPACE_L)
+                .child(
+                    div().child("Typewriter Paper fonts").child(
+                        div()
+                            .text_size(TEXT_SMALL)
+                            .text_color(palette.content_secondary)
+                            .child("The fonts of the Typewriter Paper themes."),
+                    ),
+                )
+                .child(
+                    Button::new("paper-fonts-reset")
+                        .outline()
+                        .small()
+                        .label("Reset to default")
+                        .on_click(|_, window, cx| {
+                            change(window, cx, |edited| edited.paper_fonts = PAPER_FONTS);
+                        }),
+                ),
+        )
+        .child(font_row(
+            "paper-font-ui",
+            "App font",
+            fonts.ui,
+            |fonts, font| {
+                fonts.ui = font;
+            },
+        ))
+        .child(font_row(
+            "paper-font-body",
+            "Page text font",
+            fonts.body,
+            |fonts, font| fonts.body = font,
+        ))
+        .child(font_row(
+            "paper-font-heading",
+            "Title font",
+            fonts.heading,
+            |fonts, font| fonts.heading = font,
+        ))
+        .child(
+            row("System font in the sidebar").child(
+                Switch::new("paper-system-sidebar")
+                    .checked(fonts.system_sidebar)
+                    .color(palette.accent)
+                    .on_click(|checked, window, cx| {
+                        let on = *checked;
+                        change(window, cx, |edited| edited.paper_fonts.system_sidebar = on);
+                    }),
+            ),
+        )
+}
+
+/// A row with a label on the left and a control on the right.
+fn row(label: &'static str) -> Div {
+    div()
+        .pt(SPACE_L)
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(SPACE_L)
+        .child(label)
+}
+
+/// A row with a menu of `FONT_CHOICES`. A pick puts the font in the paper fonts with `set`.
+fn font_row(
+    id: &'static str,
+    label: &'static str,
+    current: &'static str,
+    set: fn(&mut ThemeFonts, &'static str),
+) -> Div {
+    let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
+        FONT_CHOICES
+            .into_iter()
+            .fold(page_filters::menu(menu), |menu, font| {
+                menu.item(
+                    PopupMenuItem::new(font_label(font))
+                        .checked(font == current)
+                        .on_click(move |_, window, cx| {
+                            change(window, cx, |edited| set(&mut edited.paper_fonts, font));
+                        }),
+                )
+            })
+    };
+    row(label).child(
+        Button::new(id)
+            .outline()
+            .small()
+            .label(font_label(current))
+            .dropdown_caret(true)
+            .dropdown_menu(menu),
+    )
 }
 
 /// Changes the theme settings, applies them, and saves them.

@@ -429,7 +429,9 @@ impl EventEmitter<SidebarEvent> for Sidebar {}
 
 impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = Theme::global(cx).palette();
+        let theme = Theme::global(cx);
+        let palette = theme.palette();
+        let font = theme.fonts().sidebar();
         // The theme can have changed since the last render.
         if let Some(rename) = &self.rename {
             rename
@@ -445,6 +447,7 @@ impl Render for Sidebar {
             .size_full()
             .flex()
             .flex_col()
+            .font_family(font)
             .bg(palette.bg_chrome)
             // The "Create page" row is in the middle of the height of the bar of the note,
             // under the tabs, thus its text is on one line with the title in the bar.
