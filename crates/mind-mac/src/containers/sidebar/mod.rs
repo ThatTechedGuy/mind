@@ -29,41 +29,40 @@
 mod rename_popover;
 mod row_menu;
 
-use std::ops::Range;
+use std::{ops::Range, rc::Rc};
 
 use gpui_kit::{
-    AnyElement, Bounds, ClickEvent, Context, Div, Entity, EventEmitter, Pixels, ScrollStrategy,
-    SharedString, Stateful, Subscription, TestSupportExt as _, UniformListScrollHandle, Window,
+    AnyElement, Context, Entity, EventEmitter, ScrollStrategy, SharedString, Subscription,
+    TestSupportExt as _, UniformListScrollHandle, Window,
     assets::IconName,
-    base::input::{Escape, InputEvent, InputState},
-    canvas,
+    base::input::{InputEvent, InputState},
     component::scroll::{Scrollbar, ScrollbarMode},
-    div, fill, linear_color_stop, linear_gradient, point,
+    div,
     prelude::*,
-    px, size, uniform_list,
+    uniform_list,
 };
 use mind_core::{Page, PageId};
 
 use crate::{
     app::{assets::LIBRARY_ICON, commands::OpenSettings},
-    components::page_row::page_icon,
+    components::{
+        OnClick,
+        page_row::page_icon,
+        sidebar_parts::{
+            GUTTER, NoteRow, bottom_edge, favourites_header, nav_row, private_header, search_box,
+            view_all_row,
+        },
+    },
     services::library::Library,
     theme::{
-        BORDER, ICON_BUTTON, Palette, RADIUS_SMALL, ROW_HEIGHT, SIDEBAR_WIDTH, SPACE, SPACE_2XS,
-        SPACE_IN_BORDER, SPACE_XS, TAB_BAR_HEIGHT, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT, Theme,
-        WEIGHT_MEDIUM, WEIGHT_REGULAR,
+        BORDER, ROW_HEIGHT, SIDEBAR_WIDTH, SPACE, SPACE_2XS, SPACE_XS, TAB_BAR_HEIGHT,
+        TOP_BAR_HEIGHT, Theme,
     },
 };
-
-/// The space at each side of the sidebar. The scrollbar is in the space on the right.
-const GUTTER: Pixels = SPACE;
 
 /// The most notes that the list shows: the newest ones. "View all" under them opens the
 /// Library, which shows all the notes.
 const SHOWN_NOTES: usize = 25;
-
-/// The height of the fade at the bottom of the list.
-const FADE_HEIGHT: Pixels = px(32.);
 
 /// The indexes in the library of the notes that the list shows, when the library has `count`
 /// notes. The list shows the newest notes, oldest first, thus a new note is always in it.
@@ -309,7 +308,12 @@ impl Sidebar {
     /// The list calls it only for the rows on the screen.
     fn rows(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let notes = shown(self.library.read(cx).pages().len());
-        let view_all = (range.end > notes.len()).then(|| self.view_all_row(cx));
+        let view_all = (range.end > notes.len()).then(|| {
+            view_all_row(
+                Theme::global(cx).palette(),
+                cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::OpenLibrary)),
+            )
+        });
         let range = range.start..range.end.min(notes.len());
         // A clone of the visible rows only, thus the rows below can borrow `cx`.
         let pages = self.library.read(cx).pages()[notes][range.clone()].to_vec();
@@ -319,39 +323,6 @@ impl Sidebar {
             .map(|(page, index)| self.row(page, Section::Private, index, cx))
             .chain(view_all)
             .collect()
-    }
-
-    /// The "View all" row under the notes. It opens the Library in the active tab.
-    fn view_all_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let palette = Theme::global(cx).palette();
-        div()
-            .id("view-all")
-            .w_full()
-            .h(ROW_HEIGHT)
-            .px(SPACE)
-            .flex()
-            .items_center()
-            .gap(SPACE)
-            .rounded(RADIUS_SMALL)
-            .font_weight(WEIGHT_REGULAR)
-            .text_color(palette.content_secondary)
-            .cursor_pointer()
-            .hover(|style| {
-                style
-                    .bg(palette.bg_hover)
-                    .text_color(palette.content_primary)
-            })
-            .active(|style| style.bg(palette.bg_pressed))
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::OpenLibrary)))
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(TEXT_BODY)
-                    .child(IconName::Ellipsis),
-            )
-            .child("View all")
-            .test_support()
-            .into_any_element()
     }
 
     /// The "Favourites" header and one row for each favourite, in the order that the user
@@ -365,18 +336,7 @@ impl Sidebar {
             .flex_none()
             // Space between the last favourite and the "Private" header.
             .mb(SPACE)
-            .child(
-                // The same style as the "Private" header.
-                div()
-                    .h(ROW_HEIGHT)
-                    .px(SPACE)
-                    .flex()
-                    .items_center()
-                    .text_size(TEXT_SMALL)
-                    .font_weight(WEIGHT_MEDIUM)
-                    .text_color(palette.content_secondary)
-                    .child("Favourites"),
-            )
+            .child(favourites_header(palette))
             .children(
                 favourites
                     .into_iter()
@@ -396,7 +356,6 @@ impl Sidebar {
         index: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = Theme::global(cx).palette();
         let (row_id, _) = section.ids();
         let id = page.id();
         // As in Notion, a note with no title shows "Untitled".
@@ -405,11 +364,6 @@ impl Sidebar {
             title => title.to_owned(),
         };
         let selected = self.open == Some(id);
-        let rename = self
-            .rename
-            .as_ref()
-            .filter(|rename| rename.id == id && rename.section == section)
-            .map(|rename| rename.input.clone());
         // The row keeps the hover colour while its menu or its rename popover is open.
         let open_above = self
             .menu
@@ -428,107 +382,45 @@ impl Sidebar {
             Section::Private => "page-row-icon",
         };
         let icon = page_icon(&page, (icon_id, index as u64));
-        let row = div()
-            .id((row_id, index as u64))
-            .group(group)
-            // The list does not limit the width of a row, thus the row sets it.
-            .w_full()
-            .h(ROW_HEIGHT)
-            .px(SPACE)
-            .flex()
-            .items_center()
-            .gap(SPACE)
-            .rounded(RADIUS_SMALL)
-            // The note titles are not bold, thus the rows above and below the list stand out
-            // from them.
-            .font_weight(WEIGHT_REGULAR)
-            .text_color(if selected {
-                palette.content_primary
-            } else {
-                palette.content_secondary
-            })
-            .when(selected, |this| this.bg(palette.sidebar_selected))
-            .cursor_pointer()
-            .hover(|style| {
-                style
-                    .bg(palette.bg_hover)
-                    .text_color(palette.content_primary)
-            })
-            .active(|style| style.bg(palette.bg_pressed))
-            .when(open_above, |this| this.bg(palette.bg_hover))
-            // A click opens the note: the main window opens it, then selects its row. The
-            // second click of a double-click renames the note in the row. While the row has the
-            // input, its clicks move the caret and do nothing more.
-            .when(rename.is_none(), |row| {
-                row.on_click(cx.listener(move |sidebar, event: &ClickEvent, window, cx| {
-                    if event.click_count() == 2 {
-                        sidebar.start_rename(id, section, window, cx);
-                    } else {
-                        cx.emit(SidebarEvent::Open(page.clone()));
+        let sidebar = cx.entity().downgrade();
+        let rename = self
+            .rename
+            .as_ref()
+            .filter(|rename| rename.id == id && rename.section == section)
+            .map(|rename| {
+                let on_escape: OnClick = Rc::new({
+                    let sidebar = sidebar.clone();
+                    move |_, cx| {
+                        let _ = sidebar.update(cx, |sidebar, cx| sidebar.cancel_rename(cx));
                     }
-                }))
-            })
-            .test_support()
-            // The tests read the title of a row from its label.
-            .aria_label(title.clone())
-            .child(icon)
-            .child(match rename {
-                // The input does not use Esc, and sends it up to this element.
-                Some(input) => div()
-                    .flex_1()
-                    .min_w_0()
-                    .on_action(cx.listener(|sidebar, _: &Escape, _, cx| {
-                        sidebar.cancel_rename(cx);
-                    }))
-                    .child(input),
-                // `truncate` cuts a long title with "…" and keeps it on one line.
-                None => div().flex_1().min_w_0().truncate().child(title),
-            })
-            .child(menu_button)
-            .into_any_element();
-        self.with_rename_popover(row, index, id, section, cx)
-    }
-}
-
-impl Sidebar {
-    /// The line and the fade at the bottom of the list. The line always shows. The fade shows
-    /// only while more rows are below.
-    fn bottom_edge(scroll: &UniformListScrollHandle, cx: &Context<Self>) -> impl IntoElement {
-        let palette = Theme::global(cx).palette();
-        // `clone` gives a second handle to the same scroll position, not a copy of the list.
-        let scroll = scroll.clone();
-        // A canvas draws at each frame with no new render. Thus the check below uses the
-        // scroll position of this frame, also while the user scrolls.
-        canvas(
-            |_, _, _| {},
-            move |bounds, (), window, _| {
-                // `Some(false)` means the rows do not fit and the last row is not on the screen.
-                if scroll.is_scrolled_to_end() == Some(false) {
-                    // The fade has the sidebar color at the bottom and is clear at the top.
-                    // GPUI cannot blur what is behind an element, thus a fade is the nearest
-                    // effect.
-                    window.paint_quad(fill(
-                        bounds,
-                        linear_gradient(
-                            0.,
-                            linear_color_stop(palette.bg_chrome, 0.),
-                            linear_color_stop(palette.bg_chrome.alpha(0.), 1.),
-                        ),
-                    ));
+                });
+                (rename.input.clone(), on_escape)
+            });
+        let row = NoteRow {
+            id: (row_id, index),
+            group,
+            icon,
+            title,
+            selected,
+            open_above,
+            rename,
+            menu_button,
+            // The main window opens the note, then selects its row.
+            on_open: Rc::new({
+                let sidebar = sidebar.clone();
+                move |_, cx| {
+                    let page = page.clone();
+                    let _ = sidebar.update(cx, |_, cx| cx.emit(SidebarEvent::Open(page)));
                 }
-                let line = Bounds::new(
-                    point(bounds.left(), bounds.bottom() - BORDER),
-                    size(bounds.size.width, BORDER),
-                );
-                window.paint_quad(fill(line, palette.divider));
-            },
-        )
-        // The edge goes across the full sidebar, also into its padding on the left.
-        .absolute()
-        .bottom_0()
-        .left(-GUTTER)
-        .right_0()
-        .h(FADE_HEIGHT)
+            }),
+            on_rename: Rc::new(move |window, cx| {
+                let _ = sidebar.update(cx, |sidebar, cx| {
+                    sidebar.start_rename(id, section, window, cx);
+                });
+            }),
+        }
+        .into_any_element();
+        self.with_rename_popover(row, index, id, section, cx)
     }
 }
 
@@ -565,92 +457,33 @@ impl Render for Sidebar {
             .pt(TAB_BAR_HEIGHT + (TOP_BAR_HEIGHT - ROW_HEIGHT) / 2.)
             .px(GUTTER)
             .pb(SPACE)
+            .child(search_box(
+                palette,
+                cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::Search)),
+            ))
+            .child(nav_row(
+                "create-page",
+                IconName::SquarePen,
+                "Create page",
+                palette,
+                cx.listener(|sidebar, _, _, cx| sidebar.create_page(cx)),
+            ))
             .child(
-                // As in Notion, a box with a thin border and the word in muted text, thus it
-                // looks like a search field and not like a command.
-                div()
-                    .id("search")
-                    .mb(SPACE)
-                    .h(ROW_HEIGHT)
-                    // Inside the 1 px border, thus the icon and text line up with the rows below.
-                    .px(SPACE_IN_BORDER)
-                    .flex()
-                    .items_center()
-                    .gap(SPACE)
-                    .rounded(RADIUS_SMALL)
-                    .border_1()
-                    .border_color(palette.border_primary)
-                    .bg(palette.bg_base)
-                    .font_weight(WEIGHT_REGULAR)
-                    .text_color(palette.content_tertiary)
-                    .cursor_pointer()
-                    .hover(|style| {
-                        style
-                            .bg(palette.bg_hover)
-                            .border_color(palette.content_tertiary)
-                            .text_color(palette.content_secondary)
-                    })
-                    .active(|style| style.bg(palette.bg_pressed))
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::Search)))
-                    .child(div().text_size(TEXT_BODY).child(IconName::Search))
-                    .child("Search")
-                    .test_support(),
-            )
-            .child(
-                nav_row("create-page", IconName::SquarePen, "Create page", palette)
-                    .on_click(cx.listener(|sidebar, _, _, cx| sidebar.create_page(cx)))
-                    .test_support(),
-            )
-            .child(
-                nav_row("open-library", LIBRARY_ICON, "Library", palette)
-                    // Space between this row and the header below it.
-                    .mb(SPACE)
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::OpenLibrary)))
-                    .test_support(),
+                nav_row(
+                    "open-library",
+                    LIBRARY_ICON,
+                    "Library",
+                    palette,
+                    cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::OpenLibrary)),
+                )
+                // Space between this row and the header below it.
+                .mb(SPACE),
             )
             .children(favourites)
-            .child(
-                div()
-                    // As in Notion, the `+` button shows only while the pointer is on this row.
-                    .group("private-header")
-                    .h(ROW_HEIGHT)
-                    .pl(SPACE)
-                    // The `+` button is a box, thus less space on its side.
-                    .pr(SPACE_XS)
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .text_size(TEXT_SMALL)
-                    .font_weight(WEIGHT_MEDIUM)
-                    .text_color(palette.content_secondary)
-                    .child("Private")
-                    .child(
-                        div()
-                            .id("new-page")
-                            .size(ICON_BUTTON)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(RADIUS_SMALL)
-                            .text_size(TEXT_BODY)
-                            // A clear colour, not `invisible`, keeps the button in its place
-                            // and lets it get the click.
-                            .text_color(palette.content_secondary.alpha(0.))
-                            .cursor_pointer()
-                            .group_hover("private-header", |style| {
-                                style.text_color(palette.content_secondary)
-                            })
-                            .hover(|style| {
-                                style
-                                    .bg(palette.bg_hover)
-                                    .text_color(palette.content_primary)
-                            })
-                            .active(|style| style.bg(palette.bg_pressed))
-                            .on_click(cx.listener(|sidebar, _, _, cx| sidebar.create_page(cx)))
-                            .child(IconName::Plus)
-                            .test_support(),
-                    ),
-            )
+            .child(private_header(
+                palette,
+                cx.listener(|sidebar, _, _, cx| sidebar.create_page(cx)),
+            ))
             .child(
                 // The box takes all the free height. `min_h_0` lets it be shorter than its rows.
                 // `relative` lets the scrollbar sit on top of the list. The box goes into the
@@ -676,7 +509,7 @@ impl Render for Sidebar {
                         // Space after the last row, thus it does not touch the line.
                         .pb(GUTTER),
                     )
-                    .child(Self::bottom_edge(&self.scroll, cx))
+                    .child(bottom_edge(&self.scroll, palette))
                     // As in Notion, the scrollbar shows only while the pointer is on the list,
                     // and only when the rows do not fit.
                     .child(
@@ -698,43 +531,17 @@ impl Render for Sidebar {
                     ),
             )
             .child(
-                nav_row("open-settings", IconName::Settings, "Settings", palette)
-                    // Space between the line at the bottom of the list and this row.
-                    .mt(SPACE_XS)
-                    .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx))
-                    .test_support(),
+                nav_row(
+                    "open-settings",
+                    IconName::Settings,
+                    "Settings",
+                    palette,
+                    |_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx),
+                )
+                // Space between the line at the bottom of the list and this row.
+                .mt(SPACE_XS),
             )
             // Lets the tests find this element by its id. In the app, it does nothing.
             .test_support()
     }
-}
-
-/// A row that does one thing, such as "Create page", "Library", or "Settings": an icon and a
-/// label in medium weight, thus it stands out from the titles of the notes.
-fn nav_row(
-    id: &'static str,
-    icon: IconName,
-    label: &'static str,
-    palette: &'static Palette,
-) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(ROW_HEIGHT)
-        .px(SPACE)
-        .flex()
-        .items_center()
-        .gap(SPACE)
-        .rounded(RADIUS_SMALL)
-        .font_weight(WEIGHT_MEDIUM)
-        .text_color(palette.content_secondary)
-        .cursor_pointer()
-        .hover(|style| {
-            style
-                .bg(palette.bg_hover)
-                .text_color(palette.content_primary)
-        })
-        .active(|style| style.bg(palette.bg_pressed))
-        // An icon takes the text size of its parent as its size.
-        .child(div().text_size(TEXT_BODY).child(icon))
-        .child(label)
 }
