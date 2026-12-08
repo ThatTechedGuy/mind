@@ -46,7 +46,7 @@ use crate::{
     services::library::Library,
     theme::{
         SIDEBAR_BUTTON_X, SIDEBAR_MAX_WIDTH, SIDEBAR_WIDTH, TAB_BAR_HEIGHT, TEXT_UI, Theme,
-        ThemeChoice,
+        ThemeMode,
     },
 };
 
@@ -90,8 +90,8 @@ pub struct MainWindow {
 }
 
 impl MainWindow {
-    /// Makes the view of the notes in `library`, applies the theme, turns on the frame meter,
-    /// and focuses the window. When `page` is given, its tab shows it.
+    /// Makes the view of the notes in `library`, turns on the frame meter, and focuses the
+    /// window. When `page` is given, its tab shows it.
     pub fn new(
         paths: Paths,
         library: Entity<Library>,
@@ -99,11 +99,10 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        Theme::apply(ThemeChoice::default(), window, cx);
         let appearance = cx.observe_window_appearance(window, |_, window, cx| {
-            let choice = Theme::global(cx).choice();
-            if choice == ThemeChoice::System {
-                Theme::apply(choice, window, cx);
+            let settings = Theme::global(cx).settings();
+            if settings.mode == ThemeMode::System {
+                Theme::apply(settings, window.appearance(), cx);
             }
         });
         let focus = cx.focus_handle();
@@ -328,7 +327,8 @@ impl MainWindow {
 // GPUI calls `render` each time the view must draw again. It returns a tree of elements.
 impl Render for MainWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = Theme::global(cx).palette();
+        let theme = Theme::global(cx);
+        let palette = theme.palette();
         let root = div()
             .id("main-window")
             .track_focus(&self.focus)
@@ -341,8 +341,8 @@ impl Render for MainWindow {
             .size_full()
             .flex()
             .flex_row()
-            // The system font at the UI text size. The parts below inherit them.
-            .font_family(".SystemUIFont")
+            // The UI font of the theme at the UI text size. The parts below inherit them.
+            .font_family(theme.fonts().ui)
             .text_size(TEXT_UI)
             .text_color(palette.content_primary)
             .bg(palette.bg_base)

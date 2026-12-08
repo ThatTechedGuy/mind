@@ -18,7 +18,9 @@ use gpui_kit::{
 use mind_core::{Database, Page, PeopleService};
 
 use crate::{
-    containers::main_window::MainWindow, services::library::Library, theme::TOP_BAR_HEIGHT,
+    containers::main_window::MainWindow,
+    services::{library::Library, preferences::Preferences},
+    theme::{TOP_BAR_HEIGHT, Theme},
 };
 
 /// The size of a new window.
@@ -97,11 +99,14 @@ pub fn init(cx: &mut App) {
     commands::init(cx);
 }
 
-/// Opens the notes database and the main window: the sidebar and the tabs.
+/// Applies the saved theme, and opens the notes database and the main window: the sidebar and
+/// the tabs.
 pub fn open_main_window(
     paths: Paths,
     cx: &mut App,
 ) -> Result<(AnyWindowHandle, Entity<MainWindow>)> {
+    let settings = Preferences::load(paths.preferences.clone(), cx);
+    Theme::apply(settings, cx.window_appearance(), cx);
     // This waits only for SQLite to open the file. The notes load later, on the database thread.
     let db = Database::open(&paths.database)?;
     let library = cx.new(|cx| Library::new(&db, cx));

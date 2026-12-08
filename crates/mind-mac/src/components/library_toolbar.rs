@@ -60,11 +60,11 @@ impl RenderOnce for LibraryTitle {
                     .child("Library"),
             )
             .child(
-                // As in Notion, the main command of the screen is a blue button.
+                // As in Notion, the main command of the screen is a button in the accent colour.
                 control("library-create-page")
                     .px(SPACE)
                     .bg(palette.accent)
-                    .text_color(gpui_kit::white())
+                    .text_color(palette.on_accent)
                     .font_weight(WEIGHT_MEDIUM)
                     .hover(|style| style.bg(palette.accent_hover))
                     .active(|style| style.bg(palette.accent_pressed))

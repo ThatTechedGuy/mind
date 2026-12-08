@@ -164,6 +164,7 @@ impl EditorView {
                 .id("page-title")
                 .pb(TITLE_GAP)
                 .px(BLOCK_PADDING_X)
+                .font_family(Theme::global(cx).fonts().heading)
                 .text_size(TEXT_TITLE)
                 .line_height(LINE_TITLE)
                 .font_weight(WEIGHT_BOLD)
@@ -211,6 +212,7 @@ impl Render for EditorView {
         let theme = Theme::global(cx);
         let palette = theme.palette();
         let background = (self.background)(theme);
+        let fonts = theme.fonts();
         // The theme can have changed since the last render.
         self.title
             .update(cx, |input, _| input.set_editor_style(palette.input_style()));
@@ -219,6 +221,7 @@ impl Render for EditorView {
             .relative()
             .size_full()
             // The text style of the blocks. The items inherit it.
+            .font_family(fonts.body)
             .text_size(TEXT_BODY)
             .line_height(LINE_BODY)
             .font_weight(WEIGHT_REGULAR)

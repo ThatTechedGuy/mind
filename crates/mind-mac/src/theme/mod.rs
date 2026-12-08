@@ -1,74 +1,98 @@
-//! What: the theme of the app: the light or dark palette that the user selects, and the
-//! colours, sizes, and text styles that all the views draw with.
+//! What: the theme of the app: the theme that the user selects, and the colours, fonts, sizes,
+//! and text styles that all the views draw with.
 //! Why: one copy of each value keeps all the views the same and makes a change easy.
-//! How: `palette`, `spacing`, and `typography` hold the values as constants, and this module
-//! gives all of them one path, `crate::theme`. A global `Theme` points to the active palette.
+//! How: `registry` holds the themes, `palette` the colour roles, `fonts` and `texture` the other
+//! parts of a theme, and `spacing` and `typography` the sizes as constants. This module gives
+//! all of them one path, `crate::theme`. A global `Theme` holds the settings of the user and
+//! points to the active theme.
 
+mod fonts;
 mod palette;
+mod registry;
 mod spacing;
+mod texture;
 mod typography;
 
+pub use fonts::*;
 pub use palette::*;
+pub use registry::*;
 pub use spacing::*;
+pub use texture::*;
 pub use typography::*;
 
-use gpui_kit::{App, Global, Rgba, Window, WindowAppearance};
+use gpui_kit::{App, Global, Rgba, WindowAppearance};
 
-/// The appearance that the user selects.
+/// Which of the two themes of the user shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ThemeChoice {
-    /// Always light.
+pub enum ThemeMode {
+    /// Always the light theme.
     Light,
-    /// Always dark.
+    /// Always the dark theme.
     Dark,
-    /// The same as macOS. It changes when macOS changes.
-    // `#[default]` makes this the value of `ThemeChoice::default()`.
+    /// The theme of the macOS appearance. It changes when macOS changes.
+    // `#[default]` makes this the value of `ThemeMode::default()`.
     #[default]
     System,
 }
 
-/// The active theme: the choices of the user and the palette that they give.
+/// The theme settings of the user. The preferences file keeps them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ThemeSettings {
+    /// Light, dark, or the same as macOS.
+    pub mode: ThemeMode,
+    /// The theme of light mode.
+    // `&'static` is a reference to a value that lives as long as the program: one of the
+    // themes of the registry. Thus the settings copy a pointer, not all the colours.
+    pub light: &'static ThemeVariant,
+    /// The theme of dark mode.
+    pub dark: &'static ThemeVariant,
+    /// Whether the side peek has a background a little different from the page.
+    pub side_peek_tinted: bool,
+}
+
+impl Default for ThemeSettings {
+    /// The same as macOS, with the Mind themes and a tinted side peek.
+    fn default() -> Self {
+        Self {
+            mode: ThemeMode::System,
+            light: &MIND_LIGHT,
+            dark: &MIND_DARK,
+            side_peek_tinted: true,
+        }
+    }
+}
+
+/// The active theme: the settings of the user and the theme that they give.
 #[derive(Debug, Clone, Copy)]
 pub struct Theme {
-    choice: ThemeChoice,
-    // `&'static` is a reference to a value that lives as long as the program: one of the
-    // two constants above. Thus a theme copies a pointer, not all the colours.
-    palette: &'static Palette,
-    /// Whether the side peek has a background a little different from the page.
-    side_peek_tinted: bool,
+    settings: ThemeSettings,
+    variant: &'static ThemeVariant,
 }
 
 // A GPUI global is one value for the whole app. All windows use the same theme.
 impl Global for Theme {}
 
 impl Theme {
-    /// Sets the global theme from the choice of the user and the appearance of `window`.
+    /// Sets the global theme from the settings of the user and the macOS appearance, and
+    /// draws all the windows again.
     ///
-    /// Call it again when macOS changes its appearance, because the system choice follows it.
-    pub fn apply(choice: ThemeChoice, window: &Window, cx: &mut App) {
-        // `match` must name every case, thus a new choice cannot be forgotten here.
-        let palette = match choice {
-            ThemeChoice::Light => &LIGHT,
-            ThemeChoice::Dark => &DARK,
-            ThemeChoice::System => match window.appearance() {
-                WindowAppearance::Light | WindowAppearance::VibrantLight => &LIGHT,
-                WindowAppearance::Dark | WindowAppearance::VibrantDark => &DARK,
+    /// Call it again when macOS changes its appearance, because system mode follows it.
+    pub fn apply(settings: ThemeSettings, appearance: WindowAppearance, cx: &mut App) {
+        // `match` must name every case, thus a new mode cannot be forgotten here.
+        let variant = match settings.mode {
+            ThemeMode::Light => settings.light,
+            ThemeMode::Dark => settings.dark,
+            ThemeMode::System => match appearance {
+                WindowAppearance::Light | WindowAppearance::VibrantLight => settings.light,
+                WindowAppearance::Dark | WindowAppearance::VibrantDark => settings.dark,
             },
         };
-        // A change of the theme keeps the choice for the side peek. It is tinted at the start.
-        let side_peek_tinted = cx
-            .try_global::<Theme>()
-            .is_none_or(|theme| theme.side_peek_tinted);
-        cx.set_global(Theme {
-            choice,
-            palette,
-            side_peek_tinted,
-        });
+        cx.set_global(Theme { settings, variant });
+        let palette = &variant.palette;
         // GPUI Kit parts, such as scroll bars, have their own theme. Keep it the same as ours.
-        let kit_mode = if *palette == DARK {
-            gpui_kit::component::ThemeMode::Dark
-        } else {
-            gpui_kit::component::ThemeMode::Light
+        let kit_mode = match variant.appearance {
+            Appearance::Light => gpui_kit::component::ThemeMode::Light,
+            Appearance::Dark => gpui_kit::component::ThemeMode::Dark,
         };
         gpui_kit::component::Theme::change(kit_mode, None, cx);
         // GPUI Kit menus and buttons use these colours. Ours replace them, thus a menu has the
@@ -93,40 +117,50 @@ impl Theme {
         cx.global::<Theme>()
     }
 
-    /// Returns the choice of the user.
-    pub fn choice(&self) -> ThemeChoice {
-        self.choice
+    /// Returns the settings of the user.
+    pub fn settings(&self) -> ThemeSettings {
+        self.settings
+    }
+
+    /// Returns the theme that shows now.
+    pub fn variant(&self) -> &'static ThemeVariant {
+        self.variant
     }
 
     /// Returns the colours to draw with.
     pub fn palette(&self) -> &'static Palette {
-        self.palette
+        &self.variant.palette
+    }
+
+    /// Returns the font families to draw with.
+    pub fn fonts(&self) -> ThemeFonts {
+        self.variant.fonts
+    }
+
+    /// Returns the texture over the backgrounds, or `None` for flat colours.
+    pub fn texture(&self) -> Option<Texture> {
+        self.variant.texture
     }
 
     /// Returns `true` when the side peek has a background a little different from the page.
     pub fn side_peek_tinted(&self) -> bool {
-        self.side_peek_tinted
-    }
-
-    /// Gives the side peek a background a little different from the page, or the colour of
-    /// the page, and draws all the windows again.
-    pub fn set_side_peek_tinted(tinted: bool, cx: &mut App) {
-        cx.global_mut::<Theme>().side_peek_tinted = tinted;
-        cx.refresh_windows();
+        self.settings.side_peek_tinted
     }
 
     /// The background of the side peek. The tinted background is the colour of the sidebar:
-    /// a little darker than the page in light mode, and a little lighter in dark mode.
+    /// a little darker than the page in most light themes, and a little lighter in most dark
+    /// themes.
     pub fn side_peek_background(&self) -> Rgba {
-        if self.side_peek_tinted {
-            self.palette.bg_chrome
+        let palette = self.palette();
+        if self.settings.side_peek_tinted {
+            palette.bg_chrome
         } else {
-            self.palette.bg_base
+            palette.bg_base
         }
     }
 
-    /// Returns `true` when the palette is the dark palette.
+    /// Returns `true` when the theme that shows is dark.
     pub fn is_dark(&self) -> bool {
-        *self.palette == DARK
+        self.variant.appearance == Appearance::Dark
     }
 }
