@@ -1,6 +1,6 @@
 //! What: the sidebar on the left of the window: the "Search" and "Create page" rows, the list of
-//! notes, and the settings row. A click on a note opens it. A double-click on a note, or a click on its
-//! `…` button, opens the menu of the note.
+//! notes, and the settings row. A click on a note opens it. A double-click on a note, or a click
+//! on its `…` button, opens the menu of the note.
 //! Why: as in Notion, the sidebar is where the user finds and makes the pages, and opens the
 //! settings.
 //! How: a view that shows one row for each note in the library, and draws again when the
@@ -373,7 +373,8 @@ impl Render for Sidebar {
                     .id("search")
                     .mb(px(6.))
                     .h(ROW_HEIGHT)
-                    .px(px(8.))
+                    // 7 px inside the 1 px border: the icon and text line up with the rows below.
+                    .px(px(7.))
                     .flex()
                     .items_center()
                     .gap(px(8.))
