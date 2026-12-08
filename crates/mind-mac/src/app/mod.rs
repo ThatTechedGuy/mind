@@ -105,8 +105,15 @@ pub fn open_main_window(
     paths: Paths,
     cx: &mut App,
 ) -> Result<(AnyWindowHandle, Entity<MainWindow>)> {
-    let settings = Preferences::load(paths.preferences.clone(), cx);
+    let mut settings = Preferences::load(paths.preferences.clone(), cx);
+    // A random theme changes at each start, and the file keeps the themes of this start.
+    if settings.random {
+        settings = settings.shuffled();
+    }
     Theme::apply(settings, cx.window_appearance(), cx);
+    if settings.random {
+        Preferences::save(cx);
+    }
     // This waits only for SQLite to open the file. The notes load later, on the database thread.
     let db = Database::open(&paths.database)?;
     let library = cx.new(|cx| Library::new(&db, cx));

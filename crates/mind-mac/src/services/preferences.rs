@@ -1,5 +1,5 @@
 //! What: the preferences of the user that stay after a restart: the theme mode, the light and
-//! dark themes, and the background of the side peek.
+//! dark themes, the random theme, and the background of the side peek.
 //! Why: the user sets them one time, not at each start.
 //! How: a small text file of `key = value` lines, next to the database. The app reads it one
 //! time at the start, and writes it again after each change. A missing or broken file, an
@@ -72,6 +72,7 @@ fn parse(text: &str) -> ThemeSettings {
                 settings.dark = find(value, Appearance::Dark).unwrap_or(settings.dark);
             }
             "side_peek_tinted" => settings.side_peek_tinted = value != "false",
+            "random_theme" => settings.random = value == "true",
             _ => {}
         }
     }
@@ -86,7 +87,8 @@ fn format(settings: ThemeSettings) -> String {
         ThemeMode::System => "system",
     };
     format!(
-        "theme_mode = {mode}\nlight_theme = {}\ndark_theme = {}\nside_peek_tinted = {}\n",
-        settings.light.id, settings.dark.id, settings.side_peek_tinted
+        "theme_mode = {mode}\nlight_theme = {}\ndark_theme = {}\nside_peek_tinted = {}\n\
+         random_theme = {}\n",
+        settings.light.id, settings.dark.id, settings.side_peek_tinted, settings.random
     )
 }
