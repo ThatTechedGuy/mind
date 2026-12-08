@@ -100,8 +100,10 @@ impl DateChoice {
 }
 
 /// The choices of the Sort filter, in the order of its menu, with their labels.
-const SORTS: [(PageOrder, &str); 5] = [
+const SORTS: [(PageOrder, &str); 7] = [
     (PageOrder::BestMatch, "Best match"),
+    (PageOrder::Title(Direction::Ascending), "Title: A to Z"),
+    (PageOrder::Title(Direction::Descending), "Title: Z to A"),
     (
         PageOrder::Edited(Direction::Descending),
         "Last edited: Newest first",

@@ -204,3 +204,46 @@ fn the_sidebar_search_opens_a_page_in_the_current_tab(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn sorts_the_pages_by_title(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let store = Store::open(&paths.database).unwrap();
+    // Made in this order, thus the newest first is not the order of the titles.
+    for title in ["beta", "Alpha", "Gamma"] {
+        block_on(notes::add(&store, title, Vec::new())).unwrap();
+    }
+    drop(store);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    click("new-tab", window, cx);
+    wait_until(window, cx, |window| {
+        label(window, ("search-item", 4u32)).is_some()
+    });
+
+    // Sort → "Title: A to Z", the second item of the menu. Capital and small letters sort
+    // together, and the day groups go away.
+    click("filter-sort", window, cx);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.within("popup-menu").click(1usize, cx);
+    })
+    .unwrap();
+    wait_until(window, cx, |window| {
+        label(window, ("search-item", 1u32)).as_deref() == Some("Alpha")
+    });
+    assert_eq!(rows(window, cx), ["New page", "Alpha", "beta", "Gamma"]);
+
+    // "Title: Z to A" is the third item.
+    click("filter-sort", window, cx);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.within("popup-menu").click(2usize, cx);
+    })
+    .unwrap();
+    wait_until(window, cx, |window| {
+        label(window, ("search-item", 1u32)).as_deref() == Some("Gamma")
+    });
+    assert_eq!(rows(window, cx), ["New page", "Gamma", "beta", "Alpha"]);
+}
