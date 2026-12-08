@@ -47,6 +47,67 @@ const STEPS: &[&str] = &[
     ALTER TABLE page ADD COLUMN edited_at INTEGER;
     ALTER TABLE page ADD COLUMN favourite_at INTEGER;
     ",
+    // Version 4: the author of each page, the time of the last open, and the search index.
+    //
+    // `person` holds the people who make pages. `me` is 1 for the one person who uses this
+    // Mac, and the partial index lets only one row have it. That person starts with no name;
+    // the app gives it the name of the Mac account. Its id is random, because no list sorts
+    // people by age. `created_by` points to the person, thus a new name shows on each page.
+    //
+    // `opened_at` is the time, in milliseconds since 1970, that a tab last showed the page.
+    // NULL means never.
+    //
+    // From this version, `edited_at` is never NULL: the pages of older versions get the time
+    // that they were made, which `uuid7_ms` reads from the id. Thus the indexes below can sort
+    // on it.
+    //
+    // The indexes give the first rows of the lists in their order, with no sort of all the
+    // pages: `page_recent` for the time of the last open or change, the default order of the
+    // search window.
+    //
+    // `block_search` is the full-text index of the text of the blocks. It keeps no copy of the
+    // text: `content = 'block'` reads the text from `block` by its rowid, and the triggers keep
+    // the index the same as the table. `remove_diacritics` lets "cafe" find "café", and `prefix`
+    // makes a search for the start of a word fast. A VACUUM can change the rowids of `block`;
+    // after one, run `INSERT INTO block_search (block_search) VALUES ('rebuild')`.
+    "
+    CREATE TABLE person (
+        id   BLOB PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL,
+        me   INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    CREATE UNIQUE INDEX person_me ON person (me) WHERE me = 1;
+    INSERT INTO person (id, name, me) VALUES (randomblob(16), '', 1);
+
+    ALTER TABLE page ADD COLUMN created_by BLOB REFERENCES person (id);
+    ALTER TABLE page ADD COLUMN opened_at INTEGER;
+    UPDATE page SET created_by = (SELECT id FROM person WHERE me = 1);
+    UPDATE page SET edited_at = uuid7_ms(id) WHERE edited_at IS NULL;
+
+    CREATE INDEX page_recent ON page (max(edited_at, coalesce(opened_at, 0)))
+        WHERE trashed_at IS NULL;
+    CREATE INDEX page_edited ON page (edited_at) WHERE trashed_at IS NULL;
+    CREATE INDEX page_opened ON page (opened_at) WHERE trashed_at IS NULL;
+
+    CREATE VIRTUAL TABLE block_search USING fts5 (
+        text,
+        content = 'block',
+        content_rowid = 'rowid',
+        tokenize = 'unicode61 remove_diacritics 2',
+        prefix = '2 3'
+    );
+    INSERT INTO block_search (block_search) VALUES ('rebuild');
+    CREATE TRIGGER block_search_insert AFTER INSERT ON block BEGIN
+        INSERT INTO block_search (rowid, text) VALUES (new.rowid, new.text);
+    END;
+    CREATE TRIGGER block_search_delete AFTER DELETE ON block BEGIN
+        INSERT INTO block_search (block_search, rowid, text) VALUES ('delete', old.rowid, old.text);
+    END;
+    CREATE TRIGGER block_search_update AFTER UPDATE OF text ON block BEGIN
+        INSERT INTO block_search (block_search, rowid, text) VALUES ('delete', old.rowid, old.text);
+        INSERT INTO block_search (rowid, text) VALUES (new.rowid, new.text);
+    END;
+    ",
 ];
 
 /// The schema version that this build writes.

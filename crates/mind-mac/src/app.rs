@@ -8,13 +8,13 @@ mod main_window;
 
 pub use main_window::MainWindow;
 
-use std::{env, path::PathBuf, process};
+use std::{env, path::PathBuf, process, process::Command};
 
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Entity, Result, TitlebarOptions, WindowBounds,
     WindowOptions, point, px, size,
 };
-use mind_core::{Page, Store};
+use mind_core::{Page, Store, people};
 
 use crate::library::Library;
 
@@ -51,9 +51,15 @@ pub fn run() {
     application.run(|cx| {
         init(cx);
         // `if let Err(error) = ...` runs the block only when the call failed.
-        if let Err(error) = open_main_window(Paths::for_user(), cx) {
-            eprintln!("mind: the window did not open: {error:#}");
-            process::exit(1);
+        match open_main_window(Paths::for_user(), cx) {
+            Ok((_, main)) => {
+                let store = main.read(cx).store(cx).clone();
+                name_me(&store, cx);
+            }
+            Err(error) => {
+                eprintln!("mind: the window did not open: {error:#}");
+                process::exit(1);
+            }
         }
         // With no window, the user has no way to open one, thus the app quits.
         cx.on_window_closed(|cx, _| {
@@ -83,6 +89,32 @@ pub fn open_main_window(
     let store = Store::open(&paths.database)?;
     let library = cx.new(|cx| Library::new(store, cx));
     new_window(paths, library, None, cx)
+}
+
+/// Gives the user the full name of the Mac account, the first time that Mind starts with a
+/// database that has no name. The user can change it in Settings → Profile.
+fn name_me(store: &Store, cx: &App) {
+    let me = people::me(store);
+    let store = store.clone();
+    // The name comes from a command, thus it runs off the UI thread.
+    cx.background_spawn(async move {
+        let Ok(me) = me.await else { return };
+        if !me.name().is_empty() {
+            return;
+        }
+        // `id -F` prints the full name of the account, such as "Vish Gupta".
+        let name = Command::new("id")
+            .arg("-F")
+            .output()
+            .ok()
+            .and_then(|output| String::from_utf8(output.stdout).ok())
+            .map(|name| name.trim().to_owned())
+            .filter(|name| !name.is_empty());
+        if let Some(name) = name {
+            let _ = people::set_my_name(&store, &name).await;
+        }
+    })
+    .detach();
 }
 
 /// Opens one more main window on the notes in `library`. All the windows share the library,

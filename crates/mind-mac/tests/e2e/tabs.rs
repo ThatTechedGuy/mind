@@ -54,8 +54,11 @@ fn opens_notes_in_tabs_and_closes_them(cx: &mut TestAppContext) {
     })
     .unwrap();
 
-    // `+` adds an empty tab. Then a click on a note shows it in that tab.
+    // `+` adds an empty tab and opens the search window. Esc closes the window and keeps the
+    // empty tab. Then a click on a note shows it in that tab.
     click("new-tab", window, cx);
+    cx.update_window(window, |_, window, cx| window.press("escape", cx))
+        .unwrap();
     assert_eq!(tabs(cx), ["Alpha", "New tab"]);
     cx.update_window(window, |_, window, _| {
         assert!(window.try_find("page-title").is_none());

@@ -1,11 +1,15 @@
-//! What: the test of the settings: open them, change the theme, and close them.
-//! Why: the settings are the only way to change the theme.
-//! How: it clicks the sidebar row, each theme card, and the close button, as the user does.
+//! What: the tests of the settings: change the name in the Profile tab, change the theme, and
+//! close them.
+//! Why: the settings are the only way to change the name and the theme.
+//! How: it clicks the sidebar row, the name field, each theme card, and the close button, and
+//! types a name, as the user does.
 
+use futures_executor::block_on;
 use gpui_kit::{AppContext as _, TestAppContext, rgb, test::TestWindowExt as _};
+use mind_core::{Store, people};
 use mind_mac::theme::{Theme, ThemeChoice};
 
-use crate::common::{TempFolder, open_app};
+use crate::common::{TempFolder, label, open_app, wait_until};
 
 #[gpui_kit::test]
 fn changes_the_theme_in_the_settings(cx: &mut TestAppContext) {
@@ -30,6 +34,7 @@ fn changes_the_theme_in_the_settings(cx: &mut TestAppContext) {
     assert!(!settings_visible(cx));
     click("open-settings", cx);
     assert!(settings_visible(cx));
+    click("tab-appearance", cx);
 
     // The expected colours are written here again, not read from the app, thus a wrong
     // colour in the app fails the test.
@@ -66,4 +71,36 @@ fn changes_the_theme_in_the_settings(cx: &mut TestAppContext) {
     assert!(settings_visible(cx));
     click("settings-close", cx);
     assert!(!settings_visible(cx));
+}
+
+#[gpui_kit::test]
+fn changes_the_name_in_the_profile(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    // The store answers from its own thread.
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths.clone(), cx);
+
+    // The settings open on the Profile tab. A click in the name field and the name the user
+    // types go to the store.
+    cx.update_window(window, |_, window, cx| window.click("open-settings", cx))
+        .unwrap();
+    cx.update_window(window, |_, window, cx| window.click("profile-name", cx))
+        .unwrap();
+    cx.update_window(window, |_, window, cx| window.input("Ada", cx))
+        .unwrap();
+    wait_until(window, cx, |window| {
+        label(window, "profile-name").as_deref() == Some("Ada")
+    });
+
+    // The name is in the file, thus it stays after a restart.
+    let store = Store::open(&paths.database).unwrap();
+    let saved = || block_on(people::me(&store)).unwrap().name().to_owned();
+    for _ in 0..200 {
+        if saved() == "Ada" {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the name in the file is {:?}", saved());
 }

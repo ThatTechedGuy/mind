@@ -20,6 +20,8 @@ fn shows_one_row_for_each_note(cx: &mut TestAppContext) {
         block_on(notes::add(&store, title, Vec::new())).unwrap();
     }
     drop(store);
+    // The store answers from its own thread.
+    cx.executor().allow_parking();
 
     let (window, _) = open_app(paths, cx);
 

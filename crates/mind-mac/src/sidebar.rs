@@ -1,10 +1,11 @@
-//! What: the sidebar on the left of the window: the "Create page" row, the list of notes, and
-//! the settings row. A click on a note opens it. A double-click on a note, or a click on its
-//! `…` button, opens the menu of the note.
+//! What: the sidebar on the left of the window: the "Search" and "Create page" rows, the list of
+//! notes, and the settings row. A click on a note opens it. A double-click on a note, or a click
+//! on its `…` button, opens the menu of the note.
 //! Why: as in Notion, the sidebar is where the user finds and makes the pages, and opens the
 //! settings.
 //! How: a view that shows one row for each note in the library, and draws again when the
-//! library changes. The "Create page" row and the `+` button ask the store for a new note, and
+//! library changes. The "Search" row asks the main window for the search window. The "Create
+//! page" row and the `+` button ask the store for a new note, and
 //! the view adds it to the library when the store answers. The list draws only the rows on the
 //! screen, thus a list of many notes stays fast. When the rows do not fit, a scrollbar shows
 //! while the pointer is on the list. A line separates the list from the settings row, and the
@@ -45,9 +46,11 @@ use crate::{
 /// The space at each side of the sidebar. The scrollbar is in the space on the right.
 const GUTTER: Pixels = px(8.);
 
-/// What the sidebar asks the main window to do with a note.
+/// What the sidebar asks the main window to do.
 #[derive(Debug, Clone)]
 pub enum SidebarEvent {
+    /// Open the search window, after a click on the "Search" row.
+    Search,
     /// Show the note in the active tab, after a click on its row.
     Open(Page),
     /// Show the note in a new tab, from the menu of its row.
@@ -363,6 +366,37 @@ impl Render for Sidebar {
             .pt(TOP_BAR_HEIGHT)
             .px(GUTTER)
             .pb(px(8.))
+            .child(
+                // As in Notion, a box with a thin border and the word in muted text, thus it
+                // looks like a search field and not like a command.
+                div()
+                    .id("search")
+                    .mb(px(6.))
+                    .h(ROW_HEIGHT)
+                    // 7 px inside the 1 px border: the icon and text line up with the rows below.
+                    .px(px(7.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .rounded(RADIUS_SMALL)
+                    .border_1()
+                    .border_color(palette.border_primary)
+                    .bg(palette.bg_base)
+                    .font_weight(WEIGHT_REGULAR)
+                    .text_color(palette.content_tertiary)
+                    .cursor_pointer()
+                    .hover(|style| {
+                        style
+                            .bg(palette.bg_hover)
+                            .border_color(palette.content_tertiary)
+                            .text_color(palette.content_secondary)
+                    })
+                    .active(|style| style.bg(palette.bg_pressed))
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::Search)))
+                    .child(div().text_size(TEXT_BODY).child(IconName::Search))
+                    .child("Search")
+                    .test_support(),
+            )
             .child(
                 div()
                     .id("create-page")

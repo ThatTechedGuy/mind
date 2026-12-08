@@ -18,7 +18,8 @@ gpui_kit::assets::icon_assets!(
         Trash,
         PenLine,
         SquareArrowOutUpRight,
-        AppWindowMac
+        AppWindowMac,
+        ArrowUpDown
     ]
 );
 

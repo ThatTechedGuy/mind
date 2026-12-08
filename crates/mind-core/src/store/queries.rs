@@ -11,7 +11,7 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::Store;
-use crate::{Page, PageId, PageStats, Result};
+use crate::{Page, PageId, PageStats, Person, PersonId, Result};
 
 impl Store {
     /// Returns all the pages that are not in the Trash, in the order that they were made.
@@ -33,12 +33,16 @@ impl Store {
         })
     }
 
-    /// Returns the page with this id and its blocks, in their order on the page.
+    /// Returns the page with this id and its blocks, in their order on the page, and keeps the
+    /// time of this open for the lists of recent pages.
     pub(crate) fn load_page(
         &self,
         id: PageId,
     ) -> impl Future<Output = Result<(Page, Document)>> + use<> {
+        let now = now();
         self.call(move |db: &mut Connection| {
+            db.prepare_cached("UPDATE page SET opened_at = ?2 WHERE id = ?1")?
+                .execute((id.0, now))?;
             // The jobs run one after the other on one connection, thus no write comes between
             // the two reads, and they need no transaction.
             let title = db
@@ -127,7 +131,10 @@ impl Store {
             let id = PageId(Uuid::now_v7());
             let transaction = db.transaction()?;
             transaction
-                .prepare_cached("INSERT INTO page (id, title, edited_at) VALUES (?1, ?2, ?3)")?
+                .prepare_cached(
+                    "INSERT INTO page (id, title, edited_at, created_by) \
+                     VALUES (?1, ?2, ?3, (SELECT id FROM person WHERE me = 1))",
+                )?
                 .execute((id.0, &title, now()))?;
             {
                 let mut insert = transaction.prepare_cached(
@@ -139,6 +146,65 @@ impl Store {
             }
             transaction.commit()?;
             Ok(id)
+        })
+    }
+}
+
+impl Store {
+    /// Returns the text of the first `count` blocks of the page, for a preview.
+    pub(crate) fn preview_page(
+        &self,
+        id: PageId,
+        count: usize,
+    ) -> impl Future<Output = Result<Vec<String>>> + use<> {
+        self.call(move |db: &mut Connection| {
+            let lines = db
+                .prepare_cached(
+                    "SELECT text FROM block WHERE page_id = ?1 ORDER BY order_key LIMIT ?2",
+                )?
+                .query_map((id.0, count as i64), |row| row.get(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(lines)
+        })
+    }
+
+    /// Returns the person who uses this Mac.
+    pub(crate) fn load_me(&self) -> impl Future<Output = Result<Person>> + use<> {
+        self.call(|db: &mut Connection| {
+            let person = db
+                .prepare_cached("SELECT id, name FROM person WHERE me = 1")?
+                .query_row([], |row| {
+                    Ok(Person {
+                        id: PersonId(row.get(0)?),
+                        name: row.get(1)?,
+                    })
+                })?;
+            Ok(person)
+        })
+    }
+
+    /// Gives the person who uses this Mac a new name.
+    pub(crate) fn rename_me(&self, name: String) -> impl Future<Output = Result<()>> + use<> {
+        self.call(move |db: &mut Connection| {
+            db.prepare_cached("UPDATE person SET name = ?1 WHERE me = 1")?
+                .execute([name])?;
+            Ok(())
+        })
+    }
+
+    /// Returns all the people, in the order of their names.
+    pub(crate) fn list_people(&self) -> impl Future<Output = Result<Vec<Person>>> + use<> {
+        self.call(|db: &mut Connection| {
+            let people = db
+                .prepare_cached("SELECT id, name FROM person ORDER BY name COLLATE NOCASE")?
+                .query_map([], |row| {
+                    Ok(Person {
+                        id: PersonId(row.get(0)?),
+                        name: row.get(1)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(people)
         })
     }
 }
