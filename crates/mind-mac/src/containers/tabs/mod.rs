@@ -17,7 +17,8 @@ mod side_peek;
 use std::{rc::Rc, time::Duration};
 
 use gpui_kit::{
-    Context, Entity, EventEmitter, Subscription, Task, TestSupportExt as _, Window, div, prelude::*,
+    Context, Entity, EventEmitter, Rgba, Subscription, Task, TestSupportExt as _, Window, div,
+    prelude::*,
 };
 use mind_core::{Page, PageId};
 
@@ -124,7 +125,13 @@ impl TabsView {
             self.activate(index, cx);
             return;
         }
-        let loading = self.load(id, Self::tab_mut, window, cx);
+        let loading = self.load(
+            id,
+            Self::tab_mut,
+            |theme| theme.palette().bg_base,
+            window,
+            cx,
+        );
         // The new tab value drops the earlier load of this tab, which stops.
         self.tabs[self.active] = Tab {
             page: Some(page),
@@ -135,12 +142,13 @@ impl TabsView {
     }
 
     /// Loads the note `id` on the database thread. Then it puts an editor view of the note in the
-    /// tab that `find` gives. When `find` gives no tab, the tab closed or shows another note
-    /// now, and the view is not made.
+    /// tab that `find` gives, on the background that `background` gives. When `find` gives no
+    /// tab, the tab closed or shows another note now, and the view is not made.
     fn load(
         &self,
         id: PageId,
         find: fn(&mut Self, PageId) -> Option<&mut Tab>,
+        background: fn(&Theme) -> Rgba,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<()> {
@@ -153,7 +161,8 @@ impl TabsView {
                     let Some(tab) = find(this, id) else {
                         return;
                     };
-                    let editor = cx.new(|cx| EditorView::new(page.title(), document, window, cx));
+                    let editor = cx
+                        .new(|cx| EditorView::new(page.title(), document, background, window, cx));
                     let title_edits =
                         cx.subscribe(&editor, move |this, _, TitleEdited(title), cx| {
                             this.library

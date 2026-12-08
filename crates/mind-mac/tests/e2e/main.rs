@@ -13,6 +13,7 @@ mod main_window;
 mod rename;
 mod rename_popover;
 mod row_menu;
+mod scroll_fades;
 mod search_window;
 mod settings;
 mod side_peek;

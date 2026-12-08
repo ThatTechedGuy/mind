@@ -19,8 +19,8 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::{
-    AnyElement, App, Context, Entity, EventEmitter, ListAlignment, ListState, Pixels, Subscription,
-    TestSupportExt as _, Window,
+    AnyElement, App, Context, Entity, EventEmitter, ListAlignment, ListState, Pixels, Rgba,
+    Subscription, TestSupportExt as _, Window,
     base::input::{InputEvent, InputState},
     canvas,
     component::scroll::Scrollbar,
@@ -30,10 +30,13 @@ use gpui_kit::{
 };
 use mind_editor::Document;
 
-use crate::theme::{
-    BLOCK_GAP, BLOCK_PADDING_X, BLOCK_PADDING_Y, LINE_BODY, LINE_TITLE, PAGE_MIN_SIDE_PADDING,
-    PAGE_TEXT_WIDTH, PAGE_TITLE_TOP, SPACE_2XL, SPACE_M, TEXT_BODY, TEXT_TITLE, Theme, WEIGHT_BOLD,
-    WEIGHT_REGULAR,
+use crate::{
+    components::scroll_fades::scroll_fades,
+    theme::{
+        BLOCK_GAP, BLOCK_PADDING_X, BLOCK_PADDING_Y, LINE_BODY, LINE_TITLE, PAGE_MIN_SIDE_PADDING,
+        PAGE_TEXT_WIDTH, PAGE_TITLE_TOP, SPACE_2XL, SPACE_M, TEXT_BODY, TEXT_TITLE, Theme,
+        WEIGHT_BOLD, WEIGHT_REGULAR,
+    },
 };
 
 /// The height that the list gives a block before it measures it: one line of text with the
@@ -66,15 +69,20 @@ pub struct EditorView {
     /// The width of the list when the view last gave it the estimated heights. The list
     /// forgets them when its width changes.
     estimates_width: Rc<Cell<Option<Pixels>>>,
+    /// Gives the background behind the view, which the fades at its edges have. The tabs and
+    /// the side peek can have different backgrounds.
+    background: fn(&Theme) -> Rgba,
     /// The listener for changes of the title text.
     _title_edits: Subscription,
 }
 
 impl EditorView {
-    /// Makes the view of a note with this title and the text in `document`.
+    /// Makes the view of a note with this title and the text in `document`, on the background
+    /// that `background` gives.
     pub fn new(
         title: &str,
         document: Document,
+        background: fn(&Theme) -> Rgba,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -99,6 +107,7 @@ impl EditorView {
             document,
             list,
             estimates_width: Rc::default(),
+            background,
             _title_edits: title_edits,
         }
     }
@@ -199,7 +208,9 @@ impl EventEmitter<TitleEdited> for EditorView {}
 
 impl Render for EditorView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = Theme::global(cx).palette();
+        let theme = Theme::global(cx);
+        let palette = theme.palette();
+        let background = (self.background)(theme);
         // The theme can have changed since the last render.
         self.title
             .update(cx, |input, _| input.set_editor_style(palette.input_style()));
@@ -233,6 +244,7 @@ impl Render for EditorView {
                 .absolute()
                 .size_0()
             })
+            .child(scroll_fades(&self.list, background))
             // As the scrollbars of macOS, it shows while the page scrolls.
             .child(Scrollbar::vertical(&self.list))
             .test_support()

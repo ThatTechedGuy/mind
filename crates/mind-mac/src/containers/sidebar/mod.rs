@@ -13,8 +13,8 @@
 //! and the `+` button ask the database for a new note, and
 //! the view adds it to the library when the database answers. The list draws only the rows on the
 //! screen, thus a list of many notes stays fast. When the rows do not fit, a scrollbar shows
-//! while the pointer is on the list. A line separates the list from the settings row, and the
-//! rows fade out above it while more rows are below.
+//! while the pointer is on the list. A line separates the list from the settings row. The
+//! rows fade out at the top and at the bottom of the list while more rows are past that edge.
 //!
 //! "Duplicate" in the menu asks the database for a copy of the note, and adds the copy to the
 //! library when the database answers, as the "Create page" row does.
@@ -48,8 +48,9 @@ use crate::{
     components::{
         OnClick,
         page_row::page_icon,
+        scroll_fades::scroll_fades,
         sidebar_parts::{
-            GUTTER, NoteRow, bottom_edge, favourites_header, nav_row, private_header, search_box,
+            GUTTER, NoteRow, bottom_line, favourites_header, nav_row, private_header, search_box,
             view_all_row,
         },
     },
@@ -509,7 +510,9 @@ impl Render for Sidebar {
                         // Space after the last row, thus it does not touch the line.
                         .pb(GUTTER),
                     )
-                    .child(bottom_edge(&self.scroll, palette))
+                    // The fades go across the full sidebar, also into its padding on the left.
+                    .child(scroll_fades(&self.scroll, palette.bg_chrome).left(-GUTTER))
+                    .child(bottom_line(palette))
                     // As in Notion, the scrollbar shows only while the pointer is on the list,
                     // and only when the rows do not fit.
                     .child(

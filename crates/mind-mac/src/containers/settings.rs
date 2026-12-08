@@ -5,7 +5,8 @@
 //! A click outside the panel or on its close button closes it.
 
 use gpui_kit::{
-    AnyElement, Context, Entity, MouseButton, Pixels, Subscription, TestSupportExt as _, Window,
+    AnyElement, Context, Entity, MouseButton, Pixels, ScrollHandle, Subscription,
+    TestSupportExt as _, Window,
     assets::IconName,
     base::input::{InputEvent, InputState},
     div,
@@ -18,7 +19,7 @@ use mind_core::PeopleService;
 use crate::components::frame_meter_switch::FrameMeterSwitch;
 use crate::{
     app::commands::CloseSettings,
-    components::{profile_form::ProfileForm, theme_cards::ThemeCards},
+    components::{profile_form::ProfileForm, scroll_fades::scroll_fades, theme_cards::ThemeCards},
     theme::{
         CONTROL_HEIGHT, MODAL_HEIGHT, MODAL_WIDTH, Palette, RADIUS_LARGE, RADIUS_SMALL, ROW_HEIGHT,
         SPACE, SPACE_2XS, SPACE_M, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT, Theme, WEIGHT_MEDIUM,
@@ -32,6 +33,8 @@ const TAB_LIST_WIDTH: Pixels = px(220.);
 /// The settings screen. It opens on the first tab.
 pub struct Settings {
     open_tab: Tab,
+    /// The scroll position of the open tab. When the window is short, the tab scrolls.
+    scroll: ScrollHandle,
     /// The name of the user, as the Profile tab edits it.
     name: Entity<InputState>,
     /// Whether the frame meter is on. The main window keeps it up to date.
@@ -77,6 +80,7 @@ impl Settings {
         });
         Self {
             open_tab: Tab::default(),
+            scroll: ScrollHandle::new(),
             name,
             #[cfg(feature = "frame-meter")]
             frame_meter_on: false,
@@ -181,7 +185,16 @@ impl Render for Settings {
                             .flex_1()
                             .min_w_0()
                             .relative()
-                            .child(content)
+                            .child(
+                                div()
+                                    // An element that scrolls must have an id.
+                                    .id("settings-tab-body")
+                                    .size_full()
+                                    .overflow_y_scroll()
+                                    .track_scroll(&self.scroll)
+                                    .child(content),
+                            )
+                            .child(scroll_fades(&self.scroll, palette.bg_elevated))
                             .child(close_button(palette)),
                     )
                     .test_support(),

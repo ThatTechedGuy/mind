@@ -29,6 +29,7 @@ use mind_core::{
 use crate::{
     components::{
         page_filters::{DAY, DateChoice, name_of, people_choices, start_of_today, title_text},
+        scroll_fades::scroll_fades,
         search_parts::{
             SearchField, SearchFilters, SearchItem, SearchPreview, group_header, search_item,
         },
@@ -440,8 +441,14 @@ impl SearchWindow {
                 .track_scroll(&self.scroll)
                 .flex_1()
                 .px(SPACE)
-                .py(SPACE_XS),
+                .pt(SPACE_XS)
+                // Space after the last item, thus it does not touch the bottom of the panel.
+                .pb(SPACE),
             )
+            .child(scroll_fades(
+                &self.scroll,
+                Theme::global(cx).palette().bg_elevated,
+            ))
             .when(
                 self.rows.is_empty()
                     && self.loading.is_none()
