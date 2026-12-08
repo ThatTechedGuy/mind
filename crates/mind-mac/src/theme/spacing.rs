@@ -5,8 +5,19 @@
 
 use gpui_kit::{Pixels, px};
 
-/// The default width of the sidebar.
+/// The default width of the sidebar, and the narrowest that a drag of its edge makes it.
 pub const SIDEBAR_WIDTH: Pixels = px(240.);
+
+/// The widest that a drag of its edge makes the sidebar.
+pub const SIDEBAR_MAX_WIDTH: Pixels = px(480.);
+
+/// The left edge of the button that hides and shows the sidebar: 8 px to the right of the
+/// window buttons of macOS, which end at 68 px.
+pub const SIDEBAR_BUTTON_X: Pixels = px(76.);
+
+/// The width at the left of the tab bar that the window buttons and the sidebar button take.
+/// When the sidebar is hidden, the tabs start after it.
+pub const WINDOW_CONTROLS_WIDTH: Pixels = px(76. + 24. + 8.);
 
 /// The height of the bar above a note, and of the other bars at the top of a panel.
 pub const TOP_BAR_HEIGHT: Pixels = px(44.);

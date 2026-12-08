@@ -15,7 +15,7 @@
 //! under the tab, thus the tab stays in view: move its note to the side peek, close the other
 //! tabs, the tabs on its left or right, or all the tabs. The commands that have nothing to do
 //! are disabled. The tabs container keeps the open menu, and gives the titles, the active tab,
-//! and the callbacks for the clicks.
+//! and the callbacks for the clicks. When the sidebar is hidden, the row starts with an empty part under the window buttons and the sidebar button.
 
 use std::rc::Rc;
 
@@ -34,9 +34,9 @@ use crate::{
     app::assets::LIBRARY_ICON,
     components::OnClick,
     theme::{
-        BORDER, ICON_BUTTON, ICON_SIZE, LINE_UI, MENU_WIDTH, Palette, RADIUS_SMALL, SIDEBAR_WIDTH,
-        SPACE, SPACE_L, SPACE_XS, TAB_BAR_BUTTON, TAB_BAR_HEIGHT, TAB_CLOSE_MIN_WIDTH,
-        TAB_MAX_WIDTH, TAB_MIN_WIDTH, TEXT_TAB, Theme, WEIGHT_REGULAR,
+        BORDER, ICON_BUTTON, ICON_SIZE, LINE_UI, MENU_WIDTH, Palette, RADIUS_SMALL, SPACE, SPACE_L,
+        SPACE_XS, TAB_BAR_BUTTON, TAB_BAR_HEIGHT, TAB_CLOSE_MIN_WIDTH, TAB_MAX_WIDTH,
+        TAB_MIN_WIDTH, TEXT_TAB, Theme, WEIGHT_REGULAR, WINDOW_CONTROLS_WIDTH,
     },
 };
 
@@ -78,6 +78,8 @@ pub struct TabBar {
     pub tabs: Vec<TabItem>,
     /// The index of the active tab.
     pub active: usize,
+    /// The left edge of the row in the window: the width of the sidebar, or 0 when it is hidden.
+    pub left: Pixels,
     /// Makes the tab at the index active.
     pub on_activate: OnTab,
     /// Closes the tab at the index.
@@ -93,9 +95,10 @@ pub struct TabBar {
 impl RenderOnce for TabBar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
-        // The sidebar always shows, with a fixed width, thus the row has the rest of the window.
-        // The `+` button and the space at its two sides take a part of the row.
-        let room = window.viewport_size().width - SIDEBAR_WIDTH - TAB_BAR_BUTTON - SPACE * 2.;
+        // The row has the window less the sidebar. The window buttons, when the sidebar does not
+        // hold them, the `+` button, and the space at its two sides take a part of the row.
+        let inset = (WINDOW_CONTROLS_WIDTH - self.left).max(px(0.));
+        let room = window.viewport_size().width - self.left - inset - TAB_BAR_BUTTON - SPACE * 2.;
         let width = (room / self.tabs.len() as f32)
             .floor()
             .clamp(TAB_MIN_WIDTH, TAB_MAX_WIDTH);
@@ -106,6 +109,19 @@ impl RenderOnce for TabBar {
             .h(TAB_BAR_HEIGHT)
             .flex()
             .bg(palette.bg_chrome)
+            .when(inset > px(0.), |this| {
+                this.child(
+                    // Under the window buttons and the sidebar button. As the empty part of the
+                    // row, it moves the window.
+                    div()
+                        .flex_none()
+                        .w(inset)
+                        .h_full()
+                        .border_b_1()
+                        .border_color(palette.divider)
+                        .on_mouse_down(MouseButton::Left, move_window),
+                )
+            })
             .child(
                 div()
                     .id("tab-strip")
@@ -160,14 +176,18 @@ impl RenderOnce for TabBar {
                     .h_full()
                     .border_b_1()
                     .border_color(palette.divider)
-                    .on_mouse_down(MouseButton::Left, |event: &MouseDownEvent, window, _| {
-                        if event.click_count == 2 {
-                            window.titlebar_double_click();
-                        } else {
-                            window.start_window_move();
-                        }
-                    }),
+                    .on_mouse_down(MouseButton::Left, move_window),
             )
+    }
+}
+
+/// Moves the window on a drag, and zooms it on a double-click, as the title bar of a Mac app
+/// does.
+fn move_window(event: &MouseDownEvent, window: &mut Window, _: &mut App) {
+    if event.click_count == 2 {
+        window.titlebar_double_click();
+    } else {
+        window.start_window_move();
     }
 }
 

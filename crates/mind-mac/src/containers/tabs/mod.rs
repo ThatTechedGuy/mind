@@ -18,7 +18,7 @@ mod side_peek;
 use std::{ops::Range, rc::Rc, time::Duration};
 
 use gpui_kit::{
-    Context, DismissEvent, Entity, EventEmitter, Focusable as _, Rgba, Subscription, Task,
+    Context, DismissEvent, Entity, EventEmitter, Focusable as _, Pixels, Rgba, Subscription, Task,
     TestSupportExt as _, Window, component::menu::PopupMenu, div, prelude::*,
 };
 use mind_core::{Page, PageId};
@@ -88,6 +88,9 @@ pub struct TabsView {
     peek_share: f32,
     /// The open menu of a tab, when there is one.
     tab_menu: Option<TabMenu>,
+    /// The left edge of the tabs area in the window: the width of the sidebar, or 0 when it is
+    /// hidden. The row of tabs needs it for the width of the tabs.
+    left: Pixels,
     /// Draws the bar again each 30 seconds, thus a time such as "5m ago" stays correct.
     _clock: Task<()>,
     /// The listener for renames and for notes that go to the Trash.
@@ -95,8 +98,13 @@ pub struct TabsView {
 }
 
 impl TabsView {
-    /// Makes the tabs area with one empty tab.
-    pub fn new(library: Entity<Library>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// Makes the tabs area with one empty tab, `left` from the left edge of the window.
+    pub fn new(
+        library: Entity<Library>,
+        left: Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         // `subscribe_in` gives the listener the window, which the title input needs.
         let events = cx.subscribe_in(&library, window, |this, _, event, window, cx| match event {
             LibraryEvent::Renamed(id, title) => this.rename(*id, title, window, cx),
@@ -131,9 +139,17 @@ impl TabsView {
             peek: None,
             peek_share: side_peek::DEFAULT_SHARE,
             tab_menu: None,
+            left,
             _clock: clock,
             _library: events,
         }
+    }
+
+    /// Moves the left edge of the tabs area to `left`, after the sidebar opens, closes, or gets
+    /// a new width.
+    pub fn set_left(&mut self, left: Pixels, cx: &mut Context<Self>) {
+        self.left = left;
+        cx.notify();
     }
 
     /// Shows `page` in the active tab. When a tab already shows it, that tab becomes active, and
@@ -402,6 +418,7 @@ impl TabsView {
         TabBar {
             tabs,
             active: self.active,
+            left: self.left,
             on_activate: Rc::new(move |index, _, cx| {
                 let _ = activate.update(cx, |this, cx| this.activate(index, cx));
             }),
