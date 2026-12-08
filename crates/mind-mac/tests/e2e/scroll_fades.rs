@@ -50,19 +50,27 @@ fn fades_show_only_at_edges_with_more_content(cx: &mut TestAppContext) {
     });
     assert_eq!(fades(window, "library-screen", cx), (false, true));
     for _ in 0..10 {
-        // The list makes only the rows on the screen, thus the test scrolls on the last of them.
-        let last = cx
+        // The list makes only the rows on the screen. The last of them can go past the bottom
+        // edge, thus the test scrolls on the last row that is fully in the list.
+        let (last, inside) = cx
             .update_window(window, |_, window, _| {
-                (0u32..60)
-                    .rev()
-                    .find(|&index| window.try_find(("library-row", index)).is_some())
-                    .unwrap()
+                let bottom = window.find("library-body").bounds().bottom();
+                let shown =
+                    (0u32..60).filter(|&index| window.try_find(("library-row", index)).is_some());
+                let last = shown.clone().max().unwrap();
+                let inside = shown
+                    .filter(|&index| {
+                        window.find(("library-row", index)).bounds().bottom() <= bottom
+                    })
+                    .max()
+                    .unwrap();
+                (last, inside)
             })
             .unwrap();
         if last == 59 {
             break;
         }
-        scroll(window, ("library-row", last), -5000., cx);
+        scroll(window, ("library-row", inside), -5000., cx);
     }
     cx.update_window(window, |_, window, _| {
         assert!(window.find(("library-row", 59u32)).visible());

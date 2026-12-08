@@ -19,7 +19,7 @@ use crate::support::{TempFolder, click, label, open_app, wait_until};
 const DUPLICATE: usize = 2;
 pub const RENAME: usize = 3;
 pub const MOVE_TO_TRASH: usize = 4;
-const OPEN_IN_NEW_TAB: usize = 6;
+pub const OPEN_IN_NEW_TAB: usize = 6;
 const OPEN_IN_NEW_WINDOW: usize = 7;
 pub const OPEN_IN_SIDE_PEEK: usize = 8;
 

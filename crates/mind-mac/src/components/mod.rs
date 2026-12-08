@@ -8,6 +8,7 @@
 
 #[cfg(feature = "frame-meter")]
 pub mod frame_meter_switch;
+pub mod icon_picker;
 pub mod library_table;
 pub mod library_toolbar;
 pub mod note_icon;

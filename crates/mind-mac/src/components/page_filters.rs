@@ -28,7 +28,7 @@ use crate::{
 pub const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The choices of Sort, in the order of its menu, with their labels.
-pub const SORTS: [(PageOrder, &str); 7] = [
+pub const SORTS: [(PageOrder, &str); 9] = [
     (PageOrder::BestMatch, "Best match"),
     (PageOrder::Title(Direction::Ascending), "Title: A to Z"),
     (PageOrder::Title(Direction::Descending), "Title: Z to A"),
@@ -47,6 +47,14 @@ pub const SORTS: [(PageOrder, &str); 7] = [
     (
         PageOrder::Created(Direction::Ascending),
         "Created: Oldest first",
+    ),
+    (
+        PageOrder::Visited(Direction::Descending),
+        "Last visited: Newest first",
+    ),
+    (
+        PageOrder::Visited(Direction::Ascending),
+        "Last visited: Oldest first",
     ),
 ];
 

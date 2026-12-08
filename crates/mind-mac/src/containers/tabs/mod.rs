@@ -43,6 +43,8 @@ pub enum TabsEvent {
     Selected(Option<PageId>),
     /// The user added an empty tab with `+`. The main window opens the search window for it.
     NewTab,
+    /// Show the note in a new window, from the menu of a row of the Library.
+    OpenInNewWindow(Page),
 }
 
 /// One tab, or the side peek.
@@ -225,6 +227,34 @@ impl TabsView {
         self.open(page, window, cx);
     }
 
+    /// Adds a tab on the right of the active tab for each of `pages` that no tab shows, in
+    /// their order. The active tab stays active.
+    fn open_in_tabs(&mut self, pages: Vec<Page>, window: &mut Window, cx: &mut Context<Self>) {
+        let mut index = self.active;
+        for page in pages {
+            if self.tab_of(page.id()).is_some() {
+                continue;
+            }
+            let loading = self.load(
+                page.id(),
+                Self::tab_mut,
+                |theme| theme.palette().bg_base,
+                window,
+                cx,
+            );
+            index += 1;
+            self.tabs.insert(
+                index,
+                Tab {
+                    page: Some(page),
+                    _loading: Some(loading),
+                    ..Tab::default()
+                },
+            );
+        }
+        cx.notify();
+    }
+
     /// Shows the Library in the active tab. When a tab already shows it, that tab becomes
     /// active.
     pub fn open_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -239,8 +269,17 @@ impl TabsView {
         let library = self.library.clone();
         let screen = cx.new(|cx| LibraryScreen::new(library, window, cx));
         let events = cx.subscribe_in(&screen, window, |this, _, event, window, cx| {
-            let LibraryScreenEvent::Open(page) = event;
-            this.open(page.clone(), window, cx);
+            match event.clone() {
+                LibraryScreenEvent::Open(page) => this.open(page, window, cx),
+                LibraryScreenEvent::OpenInNewTab(page) => this.open_in_new_tab(page, window, cx),
+                LibraryScreenEvent::OpenInSidePeek(page) => {
+                    this.open_in_side_peek(page, window, cx);
+                }
+                LibraryScreenEvent::OpenInTabs(pages) => this.open_in_tabs(pages, window, cx),
+                LibraryScreenEvent::OpenInNewWindow(page) => {
+                    cx.emit(TabsEvent::OpenInNewWindow(page));
+                }
+            }
         });
         self.tabs[self.active] = Tab {
             library_screen: Some(screen),
@@ -282,9 +321,13 @@ impl TabsView {
         cx.emit(TabsEvent::NewTab);
     }
 
-    /// Makes tab `index` active.
+    /// Makes tab `index` active. The Library asks for its rows again, thus the times of the last
+    /// visit are new.
     fn activate(&mut self, index: usize, cx: &mut Context<Self>) {
         self.active = index;
+        if let Some(screen) = &self.tabs[index].library_screen {
+            screen.update(cx, |screen, cx| screen.find(cx));
+        }
         self.selected(cx);
     }
 

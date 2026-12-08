@@ -130,7 +130,7 @@ pub struct Sidebar {
     /// The open menu of a row, if any.
     menu: Option<row_menu::RowMenu>,
     /// The open rename popover of a row, if any.
-    popover: Option<rename_popover::RenamePopover>,
+    popover: Option<rename_popover::RowRenamePopover>,
     /// Draws the rows again when the library changes.
     _library: Subscription,
 }
@@ -156,14 +156,14 @@ impl Sidebar {
             if sidebar
                 .menu
                 .as_ref()
-                .is_some_and(|menu| !exists(menu.id, menu.section))
+                .is_some_and(|menu| !exists(menu.key.0, menu.key.1))
             {
                 sidebar.menu = None;
             }
             if sidebar
                 .popover
                 .as_ref()
-                .is_some_and(|popover| !exists(popover.id, popover.section))
+                .is_some_and(|popover| !exists(popover.key.0, popover.key.1))
             {
                 sidebar.popover = None;
             }
@@ -368,11 +368,11 @@ impl Sidebar {
         let open_above = self
             .menu
             .as_ref()
-            .is_some_and(|menu| menu.id == id && menu.section == section)
+            .is_some_and(|menu| menu.key == (id, section))
             || self
                 .popover
                 .as_ref()
-                .is_some_and(|popover| popover.id == id && popover.section == section);
+                .is_some_and(|popover| popover.key == (id, section));
         // Each row is its own group, thus its `…` button shows while the pointer is on this row.
         let group = SharedString::from(format!("{row_id}-{index}"));
         let menu_button = self.menu_button(index, id, section, &group, cx);
@@ -439,11 +439,6 @@ impl Render for Sidebar {
         let favourites: Vec<Page> = self.library.read(cx).favourites().cloned().collect();
         // As in Notion, the section shows only when there is a favourite.
         let favourites = (!favourites.is_empty()).then(|| self.favourites(favourites, cx));
-        if let Some(popover) = &self.popover {
-            popover
-                .input
-                .update(cx, |input, _| input.set_editor_style(palette.input_style()));
-        }
         div()
             .id("sidebar")
             // The main window gives the sidebar its width.

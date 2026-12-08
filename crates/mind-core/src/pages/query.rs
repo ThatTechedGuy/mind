@@ -45,6 +45,9 @@ pub enum PageOrder {
     Edited(Direction),
     /// By the time that the page was made.
     Created(Direction),
+    /// By the time that a tab last showed the page. The pages that no tab showed count as the
+    /// oldest.
+    Visited(Direction),
     /// Only the pages that a tab showed, the most recent first.
     RecentlyOpened,
 }
