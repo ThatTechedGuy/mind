@@ -22,7 +22,6 @@ use gpui_kit::{
     },
     div,
     prelude::*,
-    px,
 };
 use jiff::{Timestamp, tz::TimeZone};
 use mind_core::{Page, PageId, PageStats, notes};
@@ -30,7 +29,10 @@ use mind_core::{Page, PageId, PageStats, notes};
 use super::{Section, Sidebar, SidebarEvent};
 use crate::{
     app::actions::RenameNote,
-    theme::{Palette, TEXT_SMALL, Theme, WEIGHT_MEDIUM},
+    theme::{
+        ICON_SIZE, LINE_SMALL, MENU_WIDTH_WIDE, Palette, SPACE_2XS, SPACE_XS, TEXT_SMALL, Theme,
+        WEIGHT_MEDIUM,
+    },
 };
 
 /// The open menu of one row.
@@ -81,7 +83,7 @@ impl Sidebar {
             let side_peek = (sidebar.clone(), page.clone());
             let stats = sidebar.clone();
             // The width of a menu in the design standard.
-            menu.min_w(px(240.))
+            menu.min_w(MENU_WIDTH_WIDE)
                 .item(
                     // As in Notion, the first item adds the note to the favourites, or removes
                     // it when it is already there.
@@ -259,7 +261,7 @@ impl Sidebar {
 /// An icon of a menu item: all of the same size, in the grey of the icons, as in Notion.
 fn icon(name: IconName, palette: &Palette) -> Icon {
     Icon::new(name)
-        .size_4()
+        .size(ICON_SIZE)
         .text_color(palette.content_secondary)
 }
 
@@ -277,16 +279,16 @@ fn footer(stats: Option<PageStats>, palette: &Palette) -> AnyElement {
         ),
         None => (String::new(), String::new()),
     };
-    let line = || div().min_h(px(16.));
+    let line = || div().min_h(LINE_SMALL);
     div()
         // The menu keeps a place for an icon in front of each item: 16 px of icon and 4 px of
         // space. The text goes into that place, thus it lines up with the left edge of the
         // icon lines, which start about 2 px inside their place.
-        .ml(px(-18.))
-        .py(px(4.))
+        .ml(-(ICON_SIZE + SPACE_2XS))
+        .py(SPACE_XS)
         .flex()
         .flex_col()
-        .gap(px(2.))
+        .gap(SPACE_2XS)
         .text_size(TEXT_SMALL)
         .text_color(palette.content_tertiary)
         .child(

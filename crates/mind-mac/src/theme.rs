@@ -115,6 +115,68 @@ pub const SIDEBAR_WIDTH: Pixels = px(240.);
 /// The height of the bar at the top of the window. The window buttons sit in it.
 pub const TOP_BAR_HEIGHT: Pixels = px(44.);
 
+// The spacing scale. Each padding, margin, gap, and offset of the app is one of these values,
+// thus the edges of all the parts line up. `SPACE` is the unit. The other steps are halves
+// and doubles of it, and 12 px between them.
+
+/// 2 px: between the rows of one list, and between the blocks of a page.
+pub const SPACE_2XS: Pixels = px(2.);
+
+/// 4 px: between the lines of one group, and between an icon and a short label.
+pub const SPACE_XS: Pixels = px(4.);
+
+/// 8 px, the unit: around and between the tabs, buttons, and rows, and between the edge of a
+/// row or a tab and its text.
+pub const SPACE: Pixels = px(8.);
+
+/// 12 px: the inner edge of a pill, and the space between a title and the rows below it.
+pub const SPACE_M: Pixels = px(12.);
+
+/// 16 px: between the parts of a screen, such as a title, the tabs, and a table.
+pub const SPACE_L: Pixels = px(16.);
+
+/// 24 px: above a group of settings, and around the content of a panel.
+pub const SPACE_XL: Pixels = px(24.);
+
+/// 48 px: the margin around a full screen, such as the Library or a settings tab.
+pub const SPACE_2XL: Pixels = px(48.);
+
+/// The width of a border or a divider line.
+pub const BORDER: Pixels = px(1.);
+
+/// The space between the edge of a box with a border, such as a tab, a field, or a button, and
+/// its text: `SPACE` less `BORDER`. With the border, the text is one space in, as in a row with
+/// no border.
+pub const SPACE_IN_BORDER: Pixels = px(8. - 1.);
+
+/// The height of the tabs, the small buttons, the pills, and the text inputs.
+pub const CONTROL_HEIGHT: Pixels = px(28.);
+
+/// The height of a row of a table, and of its header.
+pub const TABLE_ROW_HEIGHT: Pixels = px(32.);
+
+/// The size of an icon.
+pub const ICON_SIZE: Pixels = px(16.);
+
+/// The size of a button with only an icon in a row or a tab, such as × or +.
+pub const ICON_BUTTON: Pixels = px(20.);
+
+/// The width of a menu.
+pub const MENU_WIDTH: Pixels = px(220.);
+
+/// The width of a menu with longer text, such as the menu of a note with its word count.
+pub const MENU_WIDTH_WIDE: Pixels = px(240.);
+
+/// The width of a modal panel, such as the settings and the search window. In a small window,
+/// the panel gets narrower.
+pub const MODAL_WIDTH: Pixels = px(880.);
+
+/// The height of a modal panel. In a small window, the panel gets shorter.
+pub const MODAL_HEIGHT: Pixels = px(560.);
+
+/// The widest that the content of a full screen gets, such as a page or the Library.
+pub const PAGE_WIDTH: Pixels = px(900.);
+
 /// The height of a row in a list, such as the sidebar or the settings tabs.
 pub const ROW_HEIGHT: Pixels = px(30.);
 
@@ -124,17 +186,36 @@ pub const RADIUS_SMALL: Pixels = px(6.);
 /// The corner radius of modals, menus, and cards.
 pub const RADIUS_LARGE: Pixels = px(10.);
 
+/// The corner radius of a pill: as round as its height allows.
+pub const RADIUS_FULL: Pixels = px(9999.);
+
 /// Small text: section labels and hints.
 pub const TEXT_SMALL: Pixels = px(12.);
 
+/// The line height of small text.
+pub const LINE_SMALL: Pixels = px(16.);
+
 /// The text of the app frame: the sidebar, menus, and settings.
 pub const TEXT_UI: Pixels = px(14.);
+
+/// The line height of a paragraph of small or UI text, such as the preview in the search
+/// window.
+pub const LINE_UI: Pixels = px(20.);
 
 /// The text of a page.
 pub const TEXT_BODY: Pixels = px(16.);
 
 /// The line height of the text of a page.
 pub const LINE_BODY: Pixels = px(24.);
+
+/// A heading of a screen, such as "Library".
+pub const TEXT_HEADING: Pixels = px(30.);
+
+/// The line height of a heading.
+pub const LINE_HEADING: Pixels = px(40.);
+
+/// The title of a page in a preview, smaller than on the page.
+pub const TEXT_PREVIEW_TITLE: Pixels = px(24.);
 
 /// The title of a page.
 pub const TEXT_TITLE: Pixels = px(40.);

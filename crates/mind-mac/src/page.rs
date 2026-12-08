@@ -10,9 +10,9 @@
 //! tells the main window which note is active, and the main window tells the sidebar. The view
 //! listens to the library: a rename shows in the tab, the bar, the title, and the side peek, and
 //! a note that went to the Trash closes its tab and its side peek, also when another window did
-//! it.
+//! it. A tab can also show the Library screen in place of a note.
 
-mod header;
+pub(crate) mod header;
 mod side_peek;
 mod tab_bar;
 
@@ -26,6 +26,7 @@ use mind_core::{Page, PageId, notes};
 use crate::{
     editor_view::{EditorView, TitleEdited},
     library::{Library, LibraryEvent},
+    library_screen::{LibraryScreen, LibraryScreenEvent},
     theme::{TEXT_BODY, Theme},
 };
 
@@ -49,6 +50,10 @@ struct Tab {
     _loading: Option<Task<()>>,
     /// The listener for edits of the title in the editor view.
     _title_edits: Option<Subscription>,
+    /// The Library screen, when the tab shows it in place of a note.
+    library_screen: Option<Entity<LibraryScreen>>,
+    /// The listener for the notes that the Library screen opens.
+    _library_screen_events: Option<Subscription>,
 }
 
 /// The page area.
@@ -172,6 +177,39 @@ impl PageView {
         self.open(page, window, cx);
     }
 
+    /// Shows the Library in the active tab. When a tab already shows it, that tab becomes
+    /// active.
+    pub fn open_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(index) = self
+            .tabs
+            .iter()
+            .position(|tab| tab.library_screen.is_some())
+        {
+            self.activate(index, cx);
+            return;
+        }
+        let library = self.library.clone();
+        let screen = cx.new(|cx| LibraryScreen::new(library, window, cx));
+        let events = cx.subscribe_in(&screen, window, |this, _, event, window, cx| {
+            let LibraryScreenEvent::Open(page) = event;
+            this.open(page.clone(), window, cx);
+        });
+        self.tabs[self.active] = Tab {
+            library_screen: Some(screen),
+            _library_screen_events: Some(events),
+            ..Tab::default()
+        };
+        self.selected(cx);
+    }
+
+    /// Scrolls the note of the active tab to its title, and selects all of the title, thus
+    /// typing renames the note.
+    pub fn rename_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = &self.tabs[self.active].editor {
+            editor.update(cx, |editor, cx| editor.rename(window, cx));
+        }
+    }
+
     /// Shows the new title of the note `id` in its tab, in the bar, in the side peek, and in
     /// their title inputs. When a title input made the rename, it already shows the title and
     /// stays as it is.
@@ -252,17 +290,21 @@ impl Render for PageView {
         let palette = Theme::global(cx).palette();
         let tab = &self.tabs[self.active];
         let content = div().id("page-content").flex_1().min_h_0();
-        let content = match (&tab.page, &tab.editor) {
-            (_, Some(editor)) => content.child(editor.clone()),
-            // The store answers in about a millisecond, thus a loading note shows nothing.
-            (Some(_), None) => content,
-            (None, None) => content
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(TEXT_BODY)
-                .text_color(palette.content_tertiary)
-                .child("No page is open"),
+        let content = if let Some(screen) = &tab.library_screen {
+            content.child(screen.clone())
+        } else {
+            match (&tab.page, &tab.editor) {
+                (_, Some(editor)) => content.child(editor.clone()),
+                // The store answers in about a millisecond, thus a loading note shows nothing.
+                (Some(_), None) => content,
+                (None, None) => content
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(TEXT_BODY)
+                    .text_color(palette.content_tertiary)
+                    .child("No page is open"),
+            }
         };
         div()
             .id("page")

@@ -32,23 +32,23 @@ use mind_editor::Document;
 
 use crate::theme::{
     BLOCK_GAP, BLOCK_PADDING_X, BLOCK_PADDING_Y, LINE_BODY, LINE_TITLE, PAGE_MIN_SIDE_PADDING,
-    PAGE_TEXT_WIDTH, PAGE_TITLE_TOP, TEXT_BODY, TEXT_TITLE, Theme, WEIGHT_BOLD, WEIGHT_REGULAR,
+    PAGE_TEXT_WIDTH, PAGE_TITLE_TOP, SPACE_2XL, SPACE_M, TEXT_BODY, TEXT_TITLE, Theme, WEIGHT_BOLD,
+    WEIGHT_REGULAR,
 };
 
 /// The height that the list gives a block before it measures it: one line of text with the
 /// padding and the gap. With it, the scrollbar has a good size from the first frame. The list
 /// puts the real height in its place when the block comes on the screen.
-const BLOCK_HEIGHT_ESTIMATE: Pixels = px(24. + 2. * 3. + 2.);
+fn block_height_estimate() -> Pixels {
+    LINE_BODY + BLOCK_PADDING_Y * 2. + BLOCK_GAP
+}
 
 /// The height above and below the screen that the list also lays out. Then a block is ready
 /// before it scrolls on, and a fast scroll shows no empty space.
 const OVERDRAW: Pixels = px(400.);
 
 /// The space between the title and the first block.
-const TITLE_GAP: Pixels = px(12.);
-
-/// The space after the last block, thus it does not touch the bottom of the window.
-const BOTTOM_SPACE: Pixels = px(96.);
+const TITLE_GAP: Pixels = SPACE_M;
 
 /// The event of a change of the title text: the new title.
 #[derive(Debug, Clone)]
@@ -93,7 +93,7 @@ impl EditorView {
         });
         // One item for the title, and one for each block.
         let list = ListState::new(document.blocks().len() + 1, ListAlignment::Top, OVERDRAW)
-            .with_uniform_item_height(BLOCK_HEIGHT_ESTIMATE);
+            .with_uniform_item_height(block_height_estimate());
         Self {
             title,
             document,
@@ -114,6 +114,15 @@ impl EditorView {
         cx.notify();
     }
 
+    /// Scrolls to the title, focuses it, and selects all of it, thus typing replaces it.
+    pub fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.list.scroll_to_reveal_item(0);
+        self.title.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+    }
+
     /// Gives the estimated heights back to the list when its width changed since the last
     /// time. It runs in each frame, after the list laid out its items.
     fn keep_estimates(
@@ -128,7 +137,7 @@ impl EditorView {
         // The list forgot all its heights at the new width, thus nothing more is lost. The
         // reset also moves the list to the top, thus the view puts it back.
         let top = list.logical_scroll_top();
-        list.reset_with_uniform_height(list.item_count(), BLOCK_HEIGHT_ESTIMATE);
+        list.reset_with_uniform_height(list.item_count(), block_height_estimate());
         list.scroll_to(top);
         // After a reset, the list ignores the scroll wheel until it lays out again, and an
         // idle window does not lay out. This frame is already drawing, thus a refresh now does
@@ -178,7 +187,8 @@ impl EditorView {
             .justify_center()
             .when(index == 0, |this| this.pt(PAGE_TITLE_TOP))
             .when(index > 0, |this| this.pb(BLOCK_GAP))
-            .when(index == last, |this| this.pb(BOTTOM_SPACE))
+            // Space after the last block, thus it does not touch the bottom of the window.
+            .when(index == last, |this| this.pb(SPACE_2XL * 2.))
             .child(content)
             .into_any_element()
     }

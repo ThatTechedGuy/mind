@@ -17,27 +17,40 @@ use gpui_kit::{
     },
     div,
     prelude::*,
-    px,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
 use super::PageView;
-use crate::theme::{TOP_BAR_HEIGHT, Theme};
+use crate::theme::{MENU_WIDTH, SPACE, SPACE_XS, TOP_BAR_HEIGHT, Theme};
 
 impl PageView {
-    /// The bar of the active tab. A tab with no note has an empty bar.
+    /// The bar of the active tab. The tab of the Library shows only "Library". A tab with no
+    /// note has an empty bar.
     pub(super) fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
         let row = div()
             .id("page-header")
             .flex_none()
             .h(TOP_BAR_HEIGHT)
-            .px(px(12.))
+            .pl(SPACE * 2.)
+            // The `…` button is a box, thus its edge, not its icon, is one space from the edge.
+            .pr(SPACE)
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(SPACE)
             .text_color(palette.content_secondary);
-        let Some(page) = &self.tabs[self.active].page else {
+        let tab = &self.tabs[self.active];
+        if tab.library_screen.is_some() {
+            return row.child(
+                div()
+                    .id("header-title")
+                    .text_color(palette.content_primary)
+                    .child("Library")
+                    .test_support()
+                    .aria_label("Library"),
+            );
+        }
+        let Some(page) = &tab.page else {
             return row;
         };
         let title = match page.title() {
@@ -62,7 +75,7 @@ impl PageView {
                 .flex_none()
                 .flex()
                 .items_center()
-                .gap(px(4.))
+                .gap(SPACE_XS)
                 .child(IconName::Lock)
                 .child("Private"),
         )
@@ -85,7 +98,7 @@ impl PageView {
                 .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                     let view = view.clone();
                     // The width of a menu in the design standard.
-                    menu.min_w(px(200.)).item(
+                    menu.min_w(MENU_WIDTH).item(
                         // Red, as each command that deletes.
                         PopupMenuItem::new("Move to trash")
                             .icon(IconName::Trash)
@@ -101,7 +114,7 @@ impl PageView {
 
 /// Returns how long ago `then` was, in the short form of Notion: "just now", "5m ago",
 /// "3h ago". After a day, it returns the date: "Dec 3", or "Dec 3, 2025" in an earlier year.
-fn time_ago(then: SystemTime, now: SystemTime) -> String {
+pub(crate) fn time_ago(then: SystemTime, now: SystemTime) -> String {
     // A time in the future, from a Mac with a wrong clock, counts as now.
     let seconds = now.duration_since(then).map_or(0, |since| since.as_secs());
     match seconds {

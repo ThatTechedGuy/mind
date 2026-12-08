@@ -11,12 +11,23 @@ pub use main_window::MainWindow;
 use std::{env, path::PathBuf, process, process::Command};
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Result, TitlebarOptions, WindowBounds,
-    WindowOptions, point, px, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Pixels, Point, Result, Size,
+    TitlebarOptions, WindowBounds, WindowOptions, point, px, size,
 };
 use mind_core::{Page, Store, people};
 
-use crate::library::Library;
+use crate::{library::Library, theme::TOP_BAR_HEIGHT};
+
+/// The size of a new window.
+const WINDOW_SIZE: Size<Pixels> = size(px(1280.), px(800.));
+
+/// The smallest size of a window. As in Notion, below it the sidebar and the page do not both
+/// fit.
+const WINDOW_MIN_SIZE: Size<Pixels> = size(px(720.), px(480.));
+
+/// The place of the window buttons of macOS, from the top left corner of the window. With it,
+/// the buttons are in the middle of the top bar, and line up with the tabs.
+const TRAFFIC_LIGHTS: Point<Pixels> = point(px(14.), px(15.));
 
 /// The files that the app reads and writes. The tests give temporary paths.
 #[derive(Debug, Clone)]
@@ -125,20 +136,18 @@ pub(crate) fn new_window(
     page: Option<Page>,
     cx: &mut App,
 ) -> Result<(AnyWindowHandle, Entity<MainWindow>)> {
-    let mut bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
+    let mut bounds = Bounds::centered(None, WINDOW_SIZE, cx);
     // As on macOS, each new window is a little lower and to the right, thus it does not hide
     // the window under it exactly.
-    bounds.origin += point(px(28.), px(28.)) * cx.windows().len() as f32;
+    bounds.origin += point(TOP_BAR_HEIGHT, TOP_BAR_HEIGHT) * cx.windows().len() as f32;
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        // As in Notion, the window has a minimum size. Below it, the sidebar and the page do
-        // not both fit.
-        window_min_size: Some(size(px(720.), px(480.))),
+        window_min_size: Some(WINDOW_MIN_SIZE),
         // As in Notion, the sidebar goes up to the top edge and the window buttons sit on it.
         titlebar: Some(TitlebarOptions {
             title: Some("Mind".into()),
             appears_transparent: true,
-            traffic_light_position: Some(point(px(14.), px(15.))),
+            traffic_light_position: Some(TRAFFIC_LIGHTS),
         }),
         // `..` takes all the other fields from the default options.
         ..WindowOptions::default()

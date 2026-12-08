@@ -5,10 +5,15 @@
 //! points to the user, thus all the pages show the new name at once.
 
 use gpui_kit::{
-    App, Entity, TestSupportExt as _, Window, base::input::InputState, div, prelude::*, px,
+    App, Entity, Pixels, TestSupportExt as _, Window, base::input::InputState, div, prelude::*, px,
 };
 
-use crate::theme::{RADIUS_SMALL, TEXT_SMALL, Theme};
+use crate::theme::{
+    CONTROL_HEIGHT, RADIUS_SMALL, SPACE_IN_BORDER, SPACE_M, SPACE_XL, TEXT_SMALL, Theme,
+};
+
+/// The width of the name field.
+const FIELD_WIDTH: Pixels = px(280.);
 
 /// The Profile tab.
 #[derive(IntoElement)]
@@ -21,7 +26,7 @@ impl RenderOnce for Profile {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
         super::tab_body("Profile", palette)
-            .child(div().pt(px(20.)).child("Preferred name"))
+            .child(div().pt(SPACE_XL).child("Preferred name"))
             .child(
                 div()
                     .text_size(TEXT_SMALL)
@@ -31,10 +36,10 @@ impl RenderOnce for Profile {
             .child(
                 div()
                     .id("profile-name")
-                    .mt(px(12.))
-                    .w(px(280.))
-                    .h(px(32.))
-                    .px(px(10.))
+                    .mt(SPACE_M)
+                    .w(FIELD_WIDTH)
+                    .h(CONTROL_HEIGHT)
+                    .px(SPACE_IN_BORDER)
                     .flex()
                     .items_center()
                     .rounded(RADIUS_SMALL)

@@ -1,9 +1,11 @@
 //! What: the row of tabs at the top of the page area, and the `+` button that adds a tab.
 //! Why: the user sees which notes are open, goes to one with a click, and closes the ones that
 //! are not needed.
-//! How: one element for each tab, as in a browser. A line runs under the tabs. The active tab
-//! has the colour of the page and covers the line, thus it joins the bar below it. The × of a tab shows while the pointer is on the tab. The
-//! empty part of the row moves the window, as a title bar of macOS does.
+//! How: one element for each tab, as in a browser. The tabs are square, and sit in the middle
+//! of the row, on the line of the window buttons, with the same space above, below, and between
+//! them. A line runs under the full row. The active tab has the colour of the page and a
+//! border. The × of a tab shows while the pointer is on the tab. The empty part of the row moves
+//! the window, as a title bar of macOS does.
 
 use gpui_kit::{
     Context, MouseButton, MouseDownEvent, Pixels, SharedString, TestSupportExt as _,
@@ -11,10 +13,13 @@ use gpui_kit::{
 };
 
 use super::{PageView, Tab};
-use crate::theme::{Palette, RADIUS_SMALL, TEXT_BODY, TOP_BAR_HEIGHT, Theme};
-
-/// The height of a tab. The tabs sit at the bottom of the row.
-const TAB_HEIGHT: Pixels = px(32.);
+use crate::{
+    library_screen::LIBRARY_ICON,
+    theme::{
+        BORDER, CONTROL_HEIGHT, ICON_BUTTON, Palette, SPACE, SPACE_IN_BORDER, TEXT_BODY,
+        TOP_BAR_HEIGHT, Theme,
+    },
+};
 
 /// The widest that a tab gets. When many tabs do not fit, they all get narrower.
 const TAB_MAX_WIDTH: Pixels = px(220.);
@@ -28,22 +33,13 @@ impl PageView {
             .relative()
             .flex_none()
             .h(TOP_BAR_HEIGHT)
-            .px(px(8.))
+            .px(SPACE)
             .flex()
-            .items_end()
-            .gap(px(2.))
+            .items_center()
+            .gap(SPACE)
             .bg(palette.bg_chrome)
-            // The line under the tabs. It is drawn before the tabs, thus the active tab covers it
-            // and joins the bar below. A border would draw over the tabs.
-            .child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
-                    .h(px(1.))
-                    .bg(palette.divider),
-            )
+            .border_b_1()
+            .border_color(palette.divider)
             .children(
                 self.tabs
                     .iter()
@@ -54,12 +50,10 @@ impl PageView {
                 div()
                     .id("new-tab")
                     .flex_none()
-                    .size(px(28.))
-                    .mb(px(2.))
+                    .size(CONTROL_HEIGHT)
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(RADIUS_SMALL)
                     .text_size(TEXT_BODY)
                     .text_color(palette.content_secondary)
                     .cursor_pointer()
@@ -100,6 +94,7 @@ impl PageView {
     ) -> impl IntoElement + use<> {
         let active = index == self.active;
         let title = match tab.page.as_ref().map(|page| page.title()) {
+            None if tab.library_screen.is_some() => "Library",
             None => "New tab",
             Some("") => "Untitled",
             Some(title) => title,
@@ -113,19 +108,26 @@ impl PageView {
             .flex_1()
             .min_w_0()
             .max_w(TAB_MAX_WIDTH)
-            .h(TAB_HEIGHT)
-            .pl(px(10.))
-            .pr(px(4.))
+            .h(CONTROL_HEIGHT)
+            .pl(SPACE_IN_BORDER)
+            // The × button has the same space to the right edge as to the top and bottom edges.
+            // The × button has the same space to the right edge as to the top and bottom
+            // edges, inside the border.
+            .pr((CONTROL_HEIGHT - BORDER * 2. - ICON_BUTTON) / 2.)
             .flex()
             .items_center()
-            .gap(px(6.))
-            .rounded_t(RADIUS_SMALL)
+            .gap(SPACE)
+            .border_1()
+            .border_color(gpui_kit::transparent_black())
             .text_color(if active {
                 palette.content_primary
             } else {
                 palette.content_secondary
             })
-            .when(active, |this| this.bg(palette.bg_base))
+            .when(active, |this| {
+                this.bg(palette.bg_base)
+                    .border_color(palette.border_primary)
+            })
             .when(!active, |this| {
                 this.cursor_pointer().hover(|style| {
                     style
@@ -138,18 +140,20 @@ impl PageView {
                 div()
                     .flex_none()
                     .text_size(TEXT_BODY)
-                    .child(IconName::FileText),
+                    .child(match tab.library_screen {
+                        Some(_) => LIBRARY_ICON,
+                        None => IconName::FileText,
+                    }),
             )
             .child(div().flex_1().min_w_0().truncate().child(title.to_owned()))
             .child(
                 div()
                     .id(("close-tab", index as u64))
                     .flex_none()
-                    .size(px(20.))
+                    .size(ICON_BUTTON)
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(4.))
                     // A clear colour, not `invisible`, keeps the button in its place and lets it
                     // get the click.
                     .text_color(palette.content_secondary.alpha(0.))
