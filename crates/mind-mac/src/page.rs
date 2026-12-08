@@ -165,15 +165,15 @@ impl PageView {
         })
     }
 
-    /// Shows `page` in a new tab at the end, and makes that tab active. When a tab already
-    /// shows it, that tab becomes active.
+    /// Shows `page` in a new tab on the right of the active tab, and makes that tab active. When
+    /// a tab already shows it, that tab becomes active.
     pub fn open_in_new_tab(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(index) = self.tab_of(page.id()) {
             self.activate(index, cx);
             return;
         }
-        self.tabs.push(Tab::default());
-        self.active = self.tabs.len() - 1;
+        self.active += 1;
+        self.tabs.insert(self.active, Tab::default());
         self.open(page, window, cx);
     }
 
@@ -226,10 +226,11 @@ impl PageView {
         }
     }
 
-    /// Adds an empty tab at the end, makes it active, and asks for the search window.
+    /// Adds an empty tab on the right of the active tab, as in Notion, makes it active, and asks
+    /// for the search window.
     fn new_tab(&mut self, cx: &mut Context<Self>) {
-        self.tabs.push(Tab::default());
-        self.activate(self.tabs.len() - 1, cx);
+        self.tabs.insert(self.active + 1, Tab::default());
+        self.activate(self.active + 1, cx);
         cx.emit(PageEvent::NewTab);
     }
 
@@ -286,7 +287,7 @@ impl PageView {
 impl EventEmitter<PageEvent> for PageView {}
 
 impl Render for PageView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
         let tab = &self.tabs[self.active];
         let content = div().id("page-content").flex_1().min_h_0();
@@ -315,7 +316,7 @@ impl Render for PageView {
             .flex()
             .flex_col()
             .bg(palette.bg_base)
-            .child(self.tab_bar(cx))
+            .child(self.tab_bar(window, cx))
             // Under the tabs: the open note on the left, and the side peek on the right.
             .child(
                 div()

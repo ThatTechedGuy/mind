@@ -52,8 +52,8 @@ use crate::{
     note_icon::NoteIcon,
     theme::{
         BORDER, ICON_BUTTON, Palette, RADIUS_SMALL, ROW_HEIGHT, SIDEBAR_WIDTH, SPACE, SPACE_2XS,
-        SPACE_IN_BORDER, SPACE_XS, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT, Theme, WEIGHT_MEDIUM,
-        WEIGHT_REGULAR,
+        SPACE_IN_BORDER, SPACE_XS, TAB_BAR_HEIGHT, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT, Theme,
+        WEIGHT_MEDIUM, WEIGHT_REGULAR,
     },
 };
 
@@ -591,8 +591,8 @@ impl Render for Sidebar {
             .flex_col()
             .bg(palette.bg_chrome)
             // The "Create page" row is in the middle of the height of the bar of the note,
-            // thus its text is on one line with the title in the bar.
-            .pt(TOP_BAR_HEIGHT + (TOP_BAR_HEIGHT - ROW_HEIGHT) / 2.)
+            // under the tabs, thus its text is on one line with the title in the bar.
+            .pt(TAB_BAR_HEIGHT + (TOP_BAR_HEIGHT - ROW_HEIGHT) / 2.)
             .px(GUTTER)
             .pb(SPACE)
             .child(

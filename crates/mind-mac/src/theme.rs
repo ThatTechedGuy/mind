@@ -112,8 +112,25 @@ pub const RED: Rgba = hex(0xCF5148);
 /// The default width of the sidebar.
 pub const SIDEBAR_WIDTH: Pixels = px(240.);
 
-/// The height of the bar at the top of the window. The window buttons sit in it.
+/// The height of the bar above a note, and of the other bars at the top of a panel.
 pub const TOP_BAR_HEIGHT: Pixels = px(44.);
+
+/// The height of the row of tabs at the top of the window, as in Notion. The window buttons
+/// sit in it.
+pub const TAB_BAR_HEIGHT: Pixels = px(36.);
+
+/// The narrowest that a tab gets. When more tabs do not fit, the row scrolls.
+pub const TAB_MIN_WIDTH: Pixels = px(36.);
+
+/// The widest that a tab gets.
+pub const TAB_MAX_WIDTH: Pixels = px(200.);
+
+/// The narrowest inactive tab that has a × button. As in Notion, a narrower tab has no ×, thus
+/// a click near its start does not close it by accident. The active tab always has a ×.
+pub const TAB_CLOSE_MIN_WIDTH: Pixels = px(52.);
+
+/// The size of a button with only an icon in the tab bar, such as +.
+pub const TAB_BAR_BUTTON: Pixels = px(24.);
 
 // The spacing scale. Each padding, margin, gap, and offset of the app is one of these values,
 // thus the edges of all the parts line up. `SPACE` is the unit. The other steps are halves
@@ -194,6 +211,9 @@ pub const TEXT_SMALL: Pixels = px(12.);
 
 /// The line height of small text.
 pub const LINE_SMALL: Pixels = px(16.);
+
+/// The title of a tab, as in Notion.
+pub const TEXT_TAB: Pixels = px(13.);
 
 /// The text of the app frame: the sidebar, menus, and settings.
 pub const TEXT_UI: Pixels = px(14.);

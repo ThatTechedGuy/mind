@@ -97,6 +97,67 @@ fn opens_notes_in_tabs_and_closes_them(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn new_tabs_open_on_the_right_and_narrow_tabs_have_no_close_button(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let store = Store::open(&paths.database).unwrap();
+    for title in ["Alpha", "Beta"] {
+        block_on(notes::add(&store, title, Vec::new())).unwrap();
+    }
+    drop(store);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 1u32)).is_some()
+    });
+    let new_tab = |cx: &mut TestAppContext| {
+        click("new-tab", window, cx);
+        cx.update_window(window, |_, window, cx| window.press("escape", cx))
+            .unwrap();
+    };
+    let tabs = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            (0u32..)
+                .map_while(|index| label(window, ("tab", index)))
+                .collect::<Vec<_>>()
+        })
+        .unwrap()
+    };
+    click(("page-row", 0u32), window, cx);
+    new_tab(cx);
+    click(("page-row", 1u32), window, cx);
+    wait_until(window, cx, |window| {
+        label(window, ("tab", 1u32)).as_deref() == Some("Beta")
+    });
+
+    // As in Notion, `+` adds the tab on the right of the active tab, not at the end.
+    click(("tab", 0u32), window, cx);
+    new_tab(cx);
+    assert_eq!(tabs(cx), ["Alpha", "New tab", "Beta"]);
+
+    // A wide inactive tab has a × button.
+    let has_close = |index: u32, cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.try_find(("close-tab", index)).is_some()
+        })
+        .unwrap()
+    };
+    assert!(has_close(0, cx));
+
+    // When many tabs make the tabs narrow, only the active tab has a × button, thus a click on
+    // a small tab does not close it by accident.
+    for _ in 0..20 {
+        new_tab(cx);
+    }
+    assert_eq!(tabs(cx).len(), 23);
+    assert!(has_close(21, cx));
+    assert!(!has_close(0, cx));
+    assert!(!has_close(22, cx));
+}
+
+#[gpui_kit::test]
 fn move_to_trash_removes_the_note(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let paths = folder.paths();

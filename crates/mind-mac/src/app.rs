@@ -26,8 +26,8 @@ const WINDOW_SIZE: Size<Pixels> = size(px(1280.), px(800.));
 const WINDOW_MIN_SIZE: Size<Pixels> = size(px(720.), px(480.));
 
 /// The place of the window buttons of macOS, from the top left corner of the window. With it,
-/// the buttons are in the middle of the top bar, and line up with the tabs.
-const TRAFFIC_LIGHTS: Point<Pixels> = point(px(14.), px(15.));
+/// the 14 px high buttons are in the middle of the tab bar, and line up with the tabs.
+const TRAFFIC_LIGHTS: Point<Pixels> = point(px(14.), px(11.));
 
 /// The files that the app reads and writes. The tests give temporary paths.
 #[derive(Debug, Clone)]
