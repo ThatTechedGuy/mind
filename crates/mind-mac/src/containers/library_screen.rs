@@ -20,17 +20,18 @@
 use std::{collections::HashSet, ops::Range, rc::Rc, time::SystemTime};
 
 use gpui_kit::{
-    AnyElement, App, Context, Entity, EventEmitter, ScrollHandle, ScrollStrategy, Subscription,
-    Task, TestSupportExt as _, UniformListScrollHandle, WeakEntity, Window,
+    AnyElement, App, Context, Entity, EventEmitter, Focusable as _, Pixels, Point, ScrollHandle,
+    ScrollStrategy, Subscription, Task, TestSupportExt as _, UniformListScrollHandle, WeakEntity,
+    Window, anchored,
     assets::IconName,
-    base::input::{InputEvent, InputState},
-    component::{
-        menu::PopupMenu,
-        scroll::{Scrollbar, ScrollbarMode},
+    base::{
+        POPUP_PRIORITY,
+        input::{InputEvent, InputState},
     },
-    div,
+    component::scroll::{Scrollbar, ScrollbarMode},
+    deferred, div,
     prelude::*,
-    uniform_list,
+    px, uniform_list,
 };
 use mind_core::{
     DateField, DateRange, Direction, Page, PageCursor, PageId, PageOrder, PageQuery, PageRow,
@@ -41,7 +42,7 @@ use crate::{
     components::{
         OnClick,
         icon_picker::{IconPicker, PickerTab},
-        library_table::{LibraryRow, LibraryTable, MenuBuilder, TableBody, library_row, row_group},
+        library_table::{LibraryRow, LibraryTable, TableBody, library_row, row_group},
         library_toolbar::{LibraryTitle, LibraryToolbar, SectionTab, SectionTabs, SelectionBar},
         page_filters::{DateChoice, people_choices, start_of_today},
         scroll_fades::scroll_fades,
@@ -149,6 +150,10 @@ pub struct LibraryScreen {
     selected: HashSet<PageId>,
     /// The open menu of a row, if any.
     menu: Option<OpenPageMenu<PageId>>,
+    /// The menu of a row that a right-click opened at the pointer, if any.
+    pointer_menu: Option<OpenPageMenu<PageId>>,
+    /// Where the pointer was at the right-click, in the window.
+    pointer_menu_at: Point<Pixels>,
     /// The open rename popover of a row, if any.
     popover: Option<OpenRenamePopover<PageId>>,
     /// The open tab of the icon picker of the selected rows, while it is open.
@@ -216,6 +221,8 @@ impl LibraryScreen {
             scroll: UniformListScrollHandle::new(),
             selected: HashSet::new(),
             menu: None,
+            pointer_menu: None,
+            pointer_menu_at: Point::default(),
             popover: None,
             icon_picker: None,
             icon_picker_scroll: ScrollHandle::new(),
@@ -381,20 +388,44 @@ impl LibraryScreen {
         cx.notify();
     }
 
-    /// Builds the menu of the note `id` when the user right-clicks its row. The note comes from
-    /// the library, thus the menu shows its state now, such as whether it is a favourite.
-    fn context_menu(&self, id: PageId, cx: &mut Context<Self>) -> MenuBuilder {
-        let library = self.library.clone();
+    /// Opens the menu of the note `id` at the pointer, after a right-click on its row. The menu
+    /// opens below the pointer, or above it when the space below is too small.
+    fn open_pointer_menu(&mut self, id: PageId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(page) = self.library.read(cx).page(id).cloned() else {
+            return;
+        };
         let on_command = Self::on_command(id, cx);
-        Rc::new(
-            move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| match library
-                .read(cx)
-                .page(id)
-                .cloned()
-            {
-                Some(page) => page_menu::page_menu(menu, &page, &library, on_command.clone(), cx),
-                None => menu,
-            },
+        let menu = OpenPageMenu::new(
+            id,
+            &page,
+            &self.library,
+            on_command,
+            |this: &mut Self| &mut this.pointer_menu,
+            window,
+            cx,
+        );
+        // The focused menu takes the arrow keys and Esc.
+        menu.menu.focus_handle(cx).focus(window, cx);
+        self.menu = None;
+        self.pointer_menu = Some(menu);
+        self.pointer_menu_at = window.mouse_position();
+        cx.notify();
+    }
+
+    /// The menu that a right-click opened, at the pointer, over the rest of the window.
+    fn pointer_menu(&self) -> Option<impl IntoElement> {
+        let open = self.pointer_menu.as_ref()?;
+        Some(
+            div().absolute().child(
+                deferred(
+                    anchored()
+                        .position(self.pointer_menu_at)
+                        .anchor(open.side.anchor)
+                        .snap_to_window_with_margin(px(8.))
+                        .child(open.menu.clone()),
+                )
+                .with_priority(POPUP_PRIORITY),
+            ),
         )
     }
 
@@ -432,9 +463,16 @@ impl LibraryScreen {
                     palette,
                     checked: self.selected.contains(&id),
                     selecting,
-                    menu_open: menu.is_some() || popover.is_some(),
+                    menu_open: menu.is_some()
+                        || popover.is_some()
+                        || self
+                            .pointer_menu
+                            .as_ref()
+                            .is_some_and(|open| open.key == id),
                     menu_button,
-                    menu: self.context_menu(id, cx),
+                    on_context_menu: Self::callback(cx, move |this, window, cx| {
+                        this.open_pointer_menu(id, window, cx)
+                    }),
                     on_open: Rc::new(move |_, cx| {
                         let _ = open.update(cx, |_, cx| {
                             cx.emit(LibraryScreenEvent::Open(page.clone()));
@@ -742,6 +780,7 @@ impl Render for LibraryScreen {
                     .child(self.toolbar(cx))
                     .child(self.table(cx)),
             )
+            .children(self.pointer_menu())
             .test_support()
     }
 }

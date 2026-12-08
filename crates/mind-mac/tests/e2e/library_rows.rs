@@ -45,6 +45,13 @@ fn context_menu_item(row: u32, item: usize, window: AnyWindowHandle, cx: &mut Te
     // The menu opens after the click, in the next frame.
     wait_until(window, cx, |window| window.try_find("popup-menu").is_some());
     cx.update_window(window, |_, window, cx| {
+        // The menu opens at the pointer, beside it, and never over it.
+        let pointer = window.find(("library-row", row)).bounds().center();
+        let menu = window.find("popup-menu").bounds();
+        assert!(
+            menu.top() >= pointer.y || menu.bottom() <= pointer.y,
+            "the menu {menu:?} covers the pointer {pointer:?}"
+        );
         window.within("popup-menu").click(item, cx);
     })
     .unwrap();
