@@ -38,7 +38,8 @@ pub enum PageOrder {
     /// changed most recently first.
     #[default]
     BestMatch,
-    /// By title, with no difference between capital and small letters.
+    /// By title, as a person reads it: with no difference between capital and small letters,
+    /// and numbers in their order ("Note 2" before "Note 10"). Pages with no title come last.
     Title(Direction),
     /// By the time of the last change.
     Edited(Direction),

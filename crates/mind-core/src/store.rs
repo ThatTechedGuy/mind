@@ -104,6 +104,8 @@ fn connect(path: &Path) -> Result<Connection> {
             }))
         },
     )?;
+    // `COLLATE reading` sorts titles as a person reads them: "Note 2" before "Note 10".
+    db.create_collation("reading", search::reading)?;
     schema::migrate(&mut db)?;
     Ok(db)
 }

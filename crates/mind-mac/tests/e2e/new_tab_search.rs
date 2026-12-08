@@ -211,7 +211,7 @@ fn sorts_the_pages_by_title(cx: &mut TestAppContext) {
     let paths = folder.paths();
     let store = Store::open(&paths.database).unwrap();
     // Made in this order, thus the newest first is not the order of the titles.
-    for title in ["beta", "Alpha", "Gamma"] {
+    for title in ["beta", "Note 10", "", "Alpha", "Note 2", "Gamma"] {
         block_on(notes::add(&store, title, Vec::new())).unwrap();
     }
     drop(store);
@@ -219,11 +219,12 @@ fn sorts_the_pages_by_title(cx: &mut TestAppContext) {
     let (window, _) = open_app(paths, cx);
     click("new-tab", window, cx);
     wait_until(window, cx, |window| {
-        label(window, ("search-item", 4u32)).is_some()
+        label(window, ("search-item", 6u32)).is_some()
     });
 
     // Sort → "Title: A to Z", the second item of the menu. Capital and small letters sort
-    // together, and the day groups go away.
+    // together, numbers sort as numbers, a page with no title comes last, and the day groups
+    // go away.
     click("filter-sort", window, cx);
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
@@ -233,7 +234,12 @@ fn sorts_the_pages_by_title(cx: &mut TestAppContext) {
     wait_until(window, cx, |window| {
         label(window, ("search-item", 1u32)).as_deref() == Some("Alpha")
     });
-    assert_eq!(rows(window, cx), ["New page", "Alpha", "beta", "Gamma"]);
+    assert_eq!(
+        rows(window, cx),
+        [
+            "New page", "Alpha", "beta", "Gamma", "Note 2", "Note 10", "Untitled"
+        ]
+    );
 
     // "Title: Z to A" is the third item.
     click("filter-sort", window, cx);
@@ -243,7 +249,12 @@ fn sorts_the_pages_by_title(cx: &mut TestAppContext) {
     })
     .unwrap();
     wait_until(window, cx, |window| {
-        label(window, ("search-item", 1u32)).as_deref() == Some("Gamma")
+        label(window, ("search-item", 1u32)).as_deref() == Some("Note 10")
     });
-    assert_eq!(rows(window, cx), ["New page", "Gamma", "beta", "Alpha"]);
+    assert_eq!(
+        rows(window, cx),
+        [
+            "New page", "Note 10", "Note 2", "Gamma", "beta", "Alpha", "Untitled"
+        ]
+    );
 }
