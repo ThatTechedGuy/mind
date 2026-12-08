@@ -6,20 +6,20 @@
 
 use futures_executor::block_on;
 use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt as _};
-use mind_core::{Store, notes};
+use mind_core::{Database, PagesService};
 
-use crate::common::{TempFolder, click, label, open_app, wait_until};
+use crate::support::{TempFolder, click, label, open_app, wait_until};
 
 #[gpui_kit::test]
 fn opens_notes_in_tabs_and_closes_them(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let paths = folder.paths();
-    let store = Store::open(&paths.database).unwrap();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
     for title in ["Alpha", "Beta"] {
-        block_on(notes::add(&store, title, vec![format!("Text of {title}.")])).unwrap();
+        block_on(service.add(title, vec![format!("Text of {title}.")])).unwrap();
     }
-    drop(store);
-    // The store answers from its own thread.
+    drop(service);
+    // The database answers from its own thread.
     cx.executor().allow_parking();
     let (window, _) = open_app(paths, cx);
     wait_until(window, cx, |window| {
@@ -100,11 +100,11 @@ fn opens_notes_in_tabs_and_closes_them(cx: &mut TestAppContext) {
 fn new_tabs_open_on_the_right_and_narrow_tabs_have_no_close_button(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let paths = folder.paths();
-    let store = Store::open(&paths.database).unwrap();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
     for title in ["Alpha", "Beta"] {
-        block_on(notes::add(&store, title, Vec::new())).unwrap();
+        block_on(service.add(title, Vec::new())).unwrap();
     }
-    drop(store);
+    drop(service);
     cx.executor().allow_parking();
     let (window, _) = open_app(paths, cx);
     wait_until(window, cx, |window| {
@@ -161,9 +161,9 @@ fn new_tabs_open_on_the_right_and_narrow_tabs_have_no_close_button(cx: &mut Test
 fn move_to_trash_removes_the_note(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let paths = folder.paths();
-    let store = Store::open(&paths.database).unwrap();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
     for title in ["Keep", "Throw away"] {
-        block_on(notes::add(&store, title, Vec::new())).unwrap();
+        block_on(service.add(title, Vec::new())).unwrap();
     }
     cx.executor().allow_parking();
     let (window, _) = open_app(paths, cx);
@@ -197,7 +197,7 @@ fn move_to_trash_removes_the_note(cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
     cx.run_until_parked();
-    let pages = block_on(notes::list(&store)).unwrap();
+    let pages = block_on(service.list()).unwrap();
     let titles: Vec<_> = pages.iter().map(|page| page.title()).collect();
     assert_eq!(titles, ["Keep"]);
 }

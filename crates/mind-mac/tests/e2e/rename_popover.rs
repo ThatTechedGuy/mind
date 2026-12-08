@@ -11,11 +11,11 @@
 
 use futures_executor::block_on;
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
-use mind_core::{Store, notes};
+use mind_core::{Database, PagesService};
 
 use crate::{
-    common::{TempFolder, click, label, open_app, wait_until},
     row_menu::RENAME,
+    support::{TempFolder, click, label, open_app, wait_until},
 };
 
 /// The places of two emoji in the icon picker: 🚀 and 📝.
@@ -87,9 +87,9 @@ fn pick(
 fn the_rename_popover_changes_the_title_and_the_icon_everywhere(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let paths = folder.paths();
-    let store = Store::open(&paths.database).unwrap();
-    block_on(notes::add(&store, "Plans", vec!["Text.".to_owned()])).unwrap();
-    // The store answers from its own thread.
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    block_on(service.add("Plans", vec!["Text.".to_owned()])).unwrap();
+    // The database answers from its own thread.
     cx.executor().allow_parking();
     let (window, _) = open_app(paths, cx);
     wait_until(window, cx, |window| {
@@ -179,7 +179,7 @@ fn the_rename_popover_changes_the_title_and_the_icon_everywhere(cx: &mut TestApp
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
     cx.run_until_parked();
-    let pages = block_on(notes::list(&store)).unwrap();
+    let pages = block_on(service.list()).unwrap();
     let saved: Vec<_> = pages
         .iter()
         .map(|page| (page.title(), page.icon()))

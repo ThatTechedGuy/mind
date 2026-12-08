@@ -10,9 +10,9 @@
 
 use futures_executor::block_on;
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
-use mind_core::{Store, notes};
+use mind_core::{Database, PagesService};
 
-use crate::common::{TempFolder, click, label, open_app, wait_until};
+use crate::support::{TempFolder, click, label, open_app, wait_until};
 
 /// The items of the menu, by their place in it. Places 1 and 5 are the lines between the
 /// groups.
@@ -48,12 +48,12 @@ fn tabs(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<String> {
 fn the_row_menu_opens_and_trashes_notes(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let paths = folder.paths();
-    let store = Store::open(&paths.database).unwrap();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
     // Two paragraphs: the counts add the words and the characters of each.
     let text = vec!["Hello world".to_owned(), "Ça va 👋🏽".to_owned()];
-    block_on(notes::add(&store, "Alpha", text)).unwrap();
-    block_on(notes::add(&store, "Beta", Vec::new())).unwrap();
-    // The store answers from its own thread.
+    block_on(service.add("Alpha", text)).unwrap();
+    block_on(service.add("Beta", Vec::new())).unwrap();
+    // The database answers from its own thread.
     cx.executor().allow_parking();
     let (window, _) = open_app(paths, cx);
     wait_until(window, cx, |window| {
@@ -133,11 +133,11 @@ fn the_row_menu_opens_and_trashes_notes(cx: &mut TestAppContext) {
 fn duplicate_copies_a_note_to_the_end_of_the_list(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let paths = folder.paths();
-    let store = Store::open(&paths.database).unwrap();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
     let paragraphs = ["First line.", "Second line."].map(str::to_owned).to_vec();
-    let original = block_on(notes::add(&store, "Plans", paragraphs)).unwrap();
-    block_on(notes::add(&store, "Other", Vec::new())).unwrap();
-    // The store answers from its own thread.
+    let original = block_on(service.add("Plans", paragraphs)).unwrap();
+    block_on(service.add("Other", Vec::new())).unwrap();
+    // The database answers from its own thread.
     cx.executor().allow_parking();
     let (window, _) = open_app(paths, cx);
     wait_until(window, cx, |window| {
@@ -178,11 +178,11 @@ fn duplicate_copies_a_note_to_the_end_of_the_list(cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
     cx.run_until_parked();
-    let pages = block_on(notes::list(&store)).unwrap();
+    let pages = block_on(service.list()).unwrap();
     let titles: Vec<_> = pages.iter().map(|page| page.title()).collect();
     assert_eq!(titles, ["Plans", "Other", "Plans (1)"]);
-    let (_, source) = block_on(notes::open(&store, original)).unwrap();
-    let (_, copy) = block_on(notes::open(&store, pages[2].id())).unwrap();
+    let (_, source) = block_on(service.open(original)).unwrap();
+    let (_, copy) = block_on(service.open(pages[2].id())).unwrap();
     let texts: Vec<_> = copy.blocks().iter().map(|block| block.text()).collect();
     assert_eq!(texts, ["First line.", "Second line."]);
     for (old, new) in source.blocks().iter().zip(copy.blocks()) {

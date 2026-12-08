@@ -6,10 +6,10 @@
 
 use futures_executor::block_on;
 use gpui_kit::{AppContext as _, TestAppContext, rgb, test::TestWindowExt as _};
-use mind_core::{Store, people};
+use mind_core::{Database, PeopleService};
 use mind_mac::theme::{Theme, ThemeChoice};
 
-use crate::common::{TempFolder, label, open_app, wait_until};
+use crate::support::{TempFolder, label, open_app, wait_until};
 
 #[gpui_kit::test]
 fn changes_the_theme_in_the_settings(cx: &mut TestAppContext) {
@@ -94,12 +94,12 @@ fn changes_the_theme_in_the_settings(cx: &mut TestAppContext) {
 fn changes_the_name_in_the_profile(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let paths = folder.paths();
-    // The store answers from its own thread.
+    // The database answers from its own thread.
     cx.executor().allow_parking();
     let (window, _) = open_app(paths.clone(), cx);
 
     // The settings open on the Profile tab. A click in the name field and the name the user
-    // types go to the store.
+    // types go to the database.
     cx.update_window(window, |_, window, cx| window.click("open-settings", cx))
         .unwrap();
     cx.update_window(window, |_, window, cx| window.click("profile-name", cx))
@@ -111,8 +111,8 @@ fn changes_the_name_in_the_profile(cx: &mut TestAppContext) {
     });
 
     // The name is in the file, thus it stays after a restart.
-    let store = Store::open(&paths.database).unwrap();
-    let saved = || block_on(people::me(&store)).unwrap().name().to_owned();
+    let people = PeopleService::new(&Database::open(&paths.database).unwrap());
+    let saved = || block_on(people.me()).unwrap().name().to_owned();
     for _ in 0..200 {
         if saved() == "Ada" {
             return;
