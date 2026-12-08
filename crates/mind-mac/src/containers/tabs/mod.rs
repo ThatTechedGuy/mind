@@ -10,22 +10,23 @@
 //! tells the main window which note is active, and the main window tells the sidebar. The view
 //! listens to the library: a rename shows in the tab, the bar, the title, and the side peek, and
 //! a note that went to the Trash closes its tab and its side peek, also when another window did
-//! it. A tab can also show the Library screen in place of a note.
+//! it. A tab can also show the Library screen in place of a note. The menu of a tab closes
+//! groups of tabs, or moves the note of the tab to the side peek.
 
 mod side_peek;
 
-use std::{rc::Rc, time::Duration};
+use std::{ops::Range, rc::Rc, time::Duration};
 
 use gpui_kit::{
-    Context, Entity, EventEmitter, Rgba, Subscription, Task, TestSupportExt as _, Window, div,
-    prelude::*,
+    Context, DismissEvent, Entity, EventEmitter, Focusable as _, Rgba, Subscription, Task,
+    TestSupportExt as _, Window, component::menu::PopupMenu, div, prelude::*,
 };
 use mind_core::{Page, PageId};
 
 use crate::{
     components::{
         page_bar::{PageBar, PageBarContent},
-        tab_bar::{TabBar, TabItem},
+        tab_bar::{OnTabCommand, TabBar, TabCommand, TabItem, tab_menu},
     },
     containers::{
         editor::{EditorView, TitleEdited},
@@ -61,6 +62,17 @@ struct Tab {
     _library_screen_events: Option<Subscription>,
 }
 
+/// The open menu of one tab.
+struct TabMenu {
+    /// The index of the tab.
+    index: usize,
+    /// The menu. The view keeps it while it is open, thus it keeps its keyboard selection from
+    /// one frame to the next.
+    menu: Entity<PopupMenu>,
+    /// The listener that drops the menu when it closes.
+    _dismiss: Subscription,
+}
+
 /// The tabs area.
 pub struct TabsView {
     /// The notes of the app. All the windows share it.
@@ -71,6 +83,11 @@ pub struct TabsView {
     active: usize,
     /// The side peek, when it is open. Its note is always set. A window has at most one.
     peek: Option<Tab>,
+    /// The part of the width of the tabs area that the side peek takes. It stays when the side
+    /// peek closes, thus the next side peek opens with the same width.
+    peek_share: f32,
+    /// The open menu of a tab, when there is one.
+    tab_menu: Option<TabMenu>,
     /// Draws the bar again each 30 seconds, thus a time such as "5m ago" stays correct.
     _clock: Task<()>,
     /// The listener for renames and for notes that go to the Trash.
@@ -112,6 +129,8 @@ impl TabsView {
             tabs: vec![Tab::default()],
             active: 0,
             peek: None,
+            peek_share: side_peek::DEFAULT_SHARE,
+            tab_menu: None,
             _clock: clock,
             _library: events,
         }
@@ -253,15 +272,76 @@ impl TabsView {
         self.selected(cx);
     }
 
-    /// Closes tab `index`. As in a browser, the tab on its right takes its place, or the tab on
-    /// its left when it was the last. When no tab is left, an empty tab opens.
-    fn close(&mut self, index: usize, cx: &mut Context<Self>) {
-        self.tabs.remove(index);
+    /// Closes tab `index`, and returns it. As in a browser, the tab on its right takes its
+    /// place, or the tab on its left when it was the last. When no tab is left, an empty tab
+    /// opens.
+    fn close(&mut self, index: usize, cx: &mut Context<Self>) -> Tab {
+        let tab = self.tabs.remove(index);
         if self.tabs.is_empty() {
             self.tabs.push(Tab::default());
         }
         if index < self.active || self.active == self.tabs.len() {
             self.active -= 1;
+        }
+        self.selected(cx);
+        tab
+    }
+
+    /// Does a command from the menu of tab `index`.
+    fn command(
+        &mut self,
+        index: usize,
+        command: TabCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match command {
+            TabCommand::MoveToSidePeek => self.move_to_side_peek(index, window, cx),
+            TabCommand::CloseOthers => self.keep(index..index + 1, index, cx),
+            TabCommand::CloseLeft => self.keep(index..self.tabs.len(), index, cx),
+            TabCommand::CloseRight => self.keep(0..index + 1, index, cx),
+            TabCommand::CloseAll => self.keep(0..0, 0, cx),
+        }
+    }
+
+    /// Opens the menu of tab `index` under the tab, and focuses it, thus the arrow keys and Esc
+    /// work in it.
+    fn open_tab_menu(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let (count, note) = (self.tabs.len(), self.tabs[index].page.is_some());
+        // A weak handle does not keep this view alive.
+        let view = cx.entity().downgrade();
+        let on_command: OnTabCommand = Rc::new(move |index, command, window, cx| {
+            let _ = view.update(cx, |this, cx| this.command(index, command, window, cx));
+        });
+        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+            tab_menu(menu, index, count, note, &on_command)
+        });
+        menu.focus_handle(cx).focus(window, cx);
+        let dismiss = cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
+            this.tab_menu = None;
+            cx.notify();
+        });
+        self.tab_menu = Some(TabMenu {
+            index,
+            menu,
+            _dismiss: dismiss,
+        });
+        cx.notify();
+    }
+
+    /// Keeps the tabs in `kept`, and closes the others. When the active tab closes, tab `index`
+    /// becomes active. When no tab is left, an empty tab opens.
+    fn keep(&mut self, kept: Range<usize>, index: usize, cx: &mut Context<Self>) {
+        let active = if kept.contains(&self.active) {
+            self.active
+        } else {
+            index
+        };
+        self.tabs.truncate(kept.end);
+        self.tabs.drain(..kept.start);
+        self.active = active.saturating_sub(kept.start);
+        if self.tabs.is_empty() {
+            self.tabs.push(Tab::default());
         }
         self.selected(cx);
     }
@@ -309,10 +389,12 @@ impl TabsView {
                 }
                 .to_owned(),
                 library: tab.library_screen.is_some(),
+                note: tab.page.is_some(),
             })
             .collect();
         // A weak handle does not keep this view alive.
-        let (activate, close, new_tab) = (
+        let (activate, close, new_tab, open_menu) = (
+            cx.entity().downgrade(),
             cx.entity().downgrade(),
             cx.entity().downgrade(),
             cx.entity().downgrade(),
@@ -324,10 +406,19 @@ impl TabsView {
                 let _ = activate.update(cx, |this, cx| this.activate(index, cx));
             }),
             on_close: Rc::new(move |index, _, cx| {
-                let _ = close.update(cx, |this, cx| this.close(index, cx));
+                let _ = close.update(cx, |this, cx| {
+                    this.close(index, cx);
+                });
             }),
             on_new_tab: Rc::new(move |_, cx| {
                 let _ = new_tab.update(cx, |this, cx| this.new_tab(cx));
+            }),
+            menu: self
+                .tab_menu
+                .as_ref()
+                .map(|open| (open.index, open.menu.clone())),
+            on_open_menu: Rc::new(move |index, window, cx| {
+                let _ = open_menu.update(cx, |this, cx| this.open_tab_menu(index, window, cx));
             }),
         }
     }
@@ -392,6 +483,11 @@ impl Render for TabsView {
                     .flex_1()
                     .min_h_0()
                     .flex()
+                    // The drag of the edge of the side peek. The row and the side peek have the
+                    // same right edge.
+                    .on_drag_move(cx.listener(|this, event, _, cx| {
+                        this.resize_side_peek(event, cx);
+                    }))
                     .child(
                         div()
                             .flex_1()

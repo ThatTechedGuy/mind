@@ -1,11 +1,14 @@
-//! What: the tests of the tabs, of the bar above a note, and of "Move to trash".
+//! What: the tests of the tabs, of the menu of a tab, of the bar above a note, and of "Move to
+//! trash".
 //! Why: the user opens notes in tabs, goes between them, closes them, and moves a note to the
-//! Trash from the `…` menu. A note in the Trash must not come back after a restart.
+//! Trash from the `…` menu. A note in the Trash must not come back after a restart. The menu of
+//! a tab opens under the tab, and closes groups of tabs, or moves the note of a tab to the side
+//! peek.
 //! How: it puts two notes in a temporary database, then clicks the rows, the tabs, the `+`
-//! and × buttons, and the menu, as the user does, and reads the tabs, the bar, and the page.
+//! and × buttons, and the menus, as the user does, and reads the tabs, the bar, and the page.
 
 use futures_executor::block_on;
-use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt as _};
+use gpui_kit::{AppContext as _, TestAppContext, px, test::TestWindowExt as _};
 use mind_core::{Database, PagesService};
 
 use crate::support::{TempFolder, click, label, open_app, wait_until};
@@ -200,4 +203,114 @@ fn move_to_trash_removes_the_note(cx: &mut TestAppContext) {
     let pages = block_on(service.list()).unwrap();
     let titles: Vec<_> = pages.iter().map(|page| page.title()).collect();
     assert_eq!(titles, ["Keep"]);
+}
+
+#[gpui_kit::test]
+fn the_tab_menu_closes_tabs_and_moves_a_note_to_the_side_peek(cx: &mut TestAppContext) {
+    // The items of the menu of a tab, by their place in it. Places 1 and 5 are the lines between
+    // the groups.
+    const MOVE_TO_SIDE_PEEK: usize = 0;
+    const CLOSE_OTHERS: usize = 2;
+    const CLOSE_LEFT: usize = 3;
+    const CLOSE_RIGHT: usize = 4;
+    const CLOSE_ALL: usize = 6;
+
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    let titles = ["A", "B", "C", "D", "E"];
+    for title in titles {
+        block_on(service.add(title, Vec::new())).unwrap();
+    }
+    drop(service);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 4u32)).is_some()
+    });
+    let tabs = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            (0u32..)
+                .map_while(|index| label(window, ("tab", index)))
+                .collect::<Vec<_>>()
+        })
+        .unwrap()
+    };
+    let open_in_new_tab = |row: u32, cx: &mut TestAppContext| {
+        click("new-tab", window, cx);
+        cx.update_window(window, |_, window, cx| window.press("escape", cx))
+            .unwrap();
+        click(("page-row", row), window, cx);
+    };
+    let tab_menu = |tab: u32, item: usize, cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.right_click(("tab", tab), cx);
+            window.render_frame(cx);
+            window.within("popup-menu").click(item, cx);
+        })
+        .unwrap();
+    };
+    let shows = |title: &'static str, cx: &mut TestAppContext| {
+        wait_until(window, cx, |window| {
+            label(window, "page-title").as_deref() == Some(title)
+        });
+    };
+    let row = |title: &str| titles.iter().position(|t| *t == title).unwrap() as u32;
+    click(("page-row", row("A")), window, cx);
+    for title in &titles[1..] {
+        open_in_new_tab(row(title), cx);
+    }
+    shows("E", cx);
+    assert_eq!(tabs(cx), titles);
+
+    // The menu opens under the tab, thus it does not hide the tab.
+    cx.update_window(window, |_, window, cx| {
+        window.right_click(("tab", 1u32), cx);
+        window.render_frame(cx);
+        let tab = window.find(("tab", 1u32)).bounds();
+        let menu = window.find("popup-menu").bounds();
+        assert!(menu.top() >= tab.bottom(), "{menu:?} covers {tab:?}");
+        assert!(
+            (menu.left() - tab.left()).abs() <= px(8.),
+            "{menu:?} {tab:?}"
+        );
+        window.press("escape", cx);
+    })
+    .unwrap();
+
+    // "Close tabs to the left" keeps the active tab.
+    tab_menu(1, CLOSE_LEFT, cx);
+    assert_eq!(tabs(cx), ["B", "C", "D", "E"]);
+    shows("E", cx);
+
+    // When the active tab closes, the tab of the menu becomes active.
+    tab_menu(2, CLOSE_RIGHT, cx);
+    assert_eq!(tabs(cx), ["B", "C", "D"]);
+    shows("D", cx);
+
+    tab_menu(0, CLOSE_OTHERS, cx);
+    assert_eq!(tabs(cx), ["B"]);
+    shows("B", cx);
+
+    // "Move to side peek" closes the tab, and shows its note in the side peek.
+    open_in_new_tab(row("C"), cx);
+    shows("C", cx);
+    tab_menu(0, MOVE_TO_SIDE_PEEK, cx);
+    assert_eq!(tabs(cx), ["C"]);
+    wait_until(window, cx, |window| {
+        window.try_find("side-peek").is_some()
+            && window
+                .within("side-peek")
+                .try_find("page-title")
+                .is_some_and(|title| title.label() == Some("B"))
+    });
+
+    // "Close all tabs" leaves one empty tab, and the side peek stays.
+    tab_menu(0, CLOSE_ALL, cx);
+    assert_eq!(tabs(cx), ["New tab"]);
+    cx.update_window(window, |_, window, _| {
+        assert!(window.try_find("side-peek").is_some());
+    })
+    .unwrap();
 }

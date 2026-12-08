@@ -11,28 +11,55 @@
 //! inactive tab is cut and fades out, thus it shows more text than with `…`. A note tab shows
 //! only its title. The Library tab also shows the Library icon. The × of a tab
 //! shows while the pointer is on the tab. A narrow inactive tab has no ×. The empty part of the
-//! row moves the window, as a title bar of macOS does. The tabs container gives the titles,
-//! the active tab, and the callbacks for the clicks.
+//! row moves the window, as a title bar of macOS does. A right click on a tab opens its menu
+//! under the tab, thus the tab stays in view: move its note to the side peek, close the other
+//! tabs, the tabs on its left or right, or all the tabs. The commands that have nothing to do
+//! are disabled. The tabs container keeps the open menu, and gives the titles, the active tab,
+//! and the callbacks for the clicks.
 
 use std::rc::Rc;
 
 use gpui_kit::{
-    App, MouseButton, MouseDownEvent, Pixels, Rgba, SharedString, TestSupportExt as _, Window,
-    assets::IconName, div, linear_color_stop, linear_gradient, prelude::*,
+    App, Entity, MouseButton, MouseDownEvent, Pixels, Rgba, SharedString, TestSupportExt as _,
+    Window, anchored,
+    assets::IconName,
+    base::POPUP_PRIORITY,
+    component::menu::{PopupMenu, PopupMenuItem},
+    deferred, div, linear_color_stop, linear_gradient,
+    prelude::*,
+    px,
 };
 
 use crate::{
     app::assets::LIBRARY_ICON,
     components::OnClick,
     theme::{
-        BORDER, ICON_BUTTON, ICON_SIZE, LINE_UI, Palette, RADIUS_SMALL, SIDEBAR_WIDTH, SPACE,
-        SPACE_L, TAB_BAR_BUTTON, TAB_BAR_HEIGHT, TAB_CLOSE_MIN_WIDTH, TAB_MAX_WIDTH, TAB_MIN_WIDTH,
-        TEXT_TAB, Theme, WEIGHT_REGULAR,
+        BORDER, ICON_BUTTON, ICON_SIZE, LINE_UI, MENU_WIDTH, Palette, RADIUS_SMALL, SIDEBAR_WIDTH,
+        SPACE, SPACE_L, SPACE_XS, TAB_BAR_BUTTON, TAB_BAR_HEIGHT, TAB_CLOSE_MIN_WIDTH,
+        TAB_MAX_WIDTH, TAB_MIN_WIDTH, TEXT_TAB, Theme, WEIGHT_REGULAR,
     },
 };
 
 /// A callback for a click on the tab at an index.
 pub type OnTab = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+/// A command in the menu of a tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabCommand {
+    /// Shows the note of the tab in the side peek, and closes the tab.
+    MoveToSidePeek,
+    /// Closes all the tabs but this one.
+    CloseOthers,
+    /// Closes the tabs on the left of this one.
+    CloseLeft,
+    /// Closes the tabs on the right of this one.
+    CloseRight,
+    /// Closes all the tabs.
+    CloseAll,
+}
+
+/// A callback for a command in the menu of the tab at an index.
+pub type OnTabCommand = Rc<dyn Fn(usize, TabCommand, &mut Window, &mut App)>;
 
 /// One tab, as the row shows it.
 pub struct TabItem {
@@ -40,6 +67,8 @@ pub struct TabItem {
     pub title: String,
     /// `true` for the tab of the Library, which also shows the Library icon.
     pub library: bool,
+    /// `true` when the tab shows a note. Only such a tab can move to the side peek.
+    pub note: bool,
 }
 
 /// The row of tabs.
@@ -55,6 +84,10 @@ pub struct TabBar {
     pub on_close: OnTab,
     /// Adds a tab.
     pub on_new_tab: OnClick,
+    /// The open menu and the index of its tab, when a menu is open.
+    pub menu: Option<(usize, Entity<PopupMenu>)>,
+    /// Opens the menu of the tab at the index.
+    pub on_open_menu: OnTab,
 }
 
 impl RenderOnce for TabBar {
@@ -207,6 +240,10 @@ impl TabBar {
                 let on_activate = self.on_activate.clone();
                 move |_, window, cx| on_activate(index, window, cx)
             })
+            .on_mouse_down(MouseButton::Right, {
+                let on_open_menu = self.on_open_menu.clone();
+                move |_, window, cx| on_open_menu(index, window, cx)
+            })
             .when(tab.library, |this| {
                 this.child(
                     div()
@@ -286,10 +323,65 @@ impl TabBar {
                         ),
                 )
             })
+            .children(
+                self.menu
+                    .as_ref()
+                    .filter(|(menu_index, _)| *menu_index == index)
+                    .map(|(_, menu)| {
+                        // A box a little under the bottom left corner of the tab. The menu
+                        // opens from it, over the rest of the window. It moves away from the
+                        // edges of the window when it does not fit.
+                        div()
+                            .absolute()
+                            .top(TAB_BAR_HEIGHT + SPACE_XS)
+                            .left_0()
+                            .child(
+                                deferred(
+                                    anchored()
+                                        .snap_to_window_with_margin(px(8.))
+                                        .child(menu.clone()),
+                                )
+                                .with_priority(POPUP_PRIORITY),
+                            )
+                    }),
+            )
             .test_support()
             // The tests read the title of a tab from its label.
             .aria_label(title.to_owned())
     }
+}
+
+/// Adds the items of the menu of the tab at `index`, in a row of `count` tabs, to `menu`.
+/// `note` is `true` when the tab shows a note.
+pub fn tab_menu(
+    menu: PopupMenu,
+    index: usize,
+    count: usize,
+    note: bool,
+    on_command: &OnTabCommand,
+) -> PopupMenu {
+    let item = |label: &'static str, command: TabCommand, enabled: bool| {
+        let on_command = on_command.clone();
+        PopupMenuItem::new(label)
+            .disabled(!enabled)
+            .on_click(move |_, window, cx| on_command(index, command, window, cx))
+    };
+    menu.min_w(MENU_WIDTH)
+        .item(item("Move to side peek", TabCommand::MoveToSidePeek, note))
+        .separator()
+        .item(item("Close other tabs", TabCommand::CloseOthers, count > 1))
+        .item(item(
+            "Close tabs to the left",
+            TabCommand::CloseLeft,
+            index > 0,
+        ))
+        .item(item(
+            "Close tabs to the right",
+            TabCommand::CloseRight,
+            index + 1 < count,
+        ))
+        .separator()
+        .item(item("Close all tabs", TabCommand::CloseAll, true))
 }
 
 /// A fill that goes from clear on the left to `colour` at `end`, a fraction of the width, and

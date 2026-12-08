@@ -2,17 +2,20 @@
 //! Why: as in Notion, the user reads or edits a note next to the open note, and does not lose
 //! the place in the open note.
 //! How: the tabs view keeps the note of the side peek as one more tab, which is not in the row
-//! of tabs. The panel goes under the tabs and is half of the tabs area wide, but not narrower
-//! than 400 px. It shows the same editor view as a tab. Its bar has a button that closes it,
-//! and a button that shows its note in the active tab. Esc also closes it. Its background is
-//! a little different from the page, unless the user turns that off in the settings.
+//! of tabs. The panel goes under the tabs and is half of the tabs area wide at first. The user
+//! drags its left edge to change its width. The width is a part of the tabs area, thus it
+//! stays in proportion when the window changes size. The side peek and the note next to it are
+//! not narrower than 400 px. It shows the same editor view as a tab. Its bar has a button that
+//! closes it, and a button that shows its note in a new tab. Esc also closes it. Its background
+//! is a little different from the page, unless the user turns that off in the settings.
 
 use gpui_kit::{
-    Context, Pixels, TestSupportExt as _, Window,
+    Context, DragMoveEvent, Pixels, TestSupportExt as _, Window,
     assets::IconName,
     component::{
         Sizable as _,
         button::{Button, ButtonVariants as _},
+        resizable::HandleEdge,
     },
     div,
     prelude::*,
@@ -21,10 +24,19 @@ use gpui_kit::{
 use mind_core::{Page, PageId};
 
 use super::{Tab, TabsView};
-use crate::theme::{SPACE_M, SPACE_XS, TOP_BAR_HEIGHT, Theme};
+use crate::{
+    components::resize_edge::{dragged_width, resize_edge},
+    theme::{SPACE_M, SPACE_XS, TOP_BAR_HEIGHT, Theme},
+};
 
-/// The narrowest that the side peek gets.
+/// The narrowest that the side peek, and the note next to it, get.
 const MIN_WIDTH: Pixels = px(400.);
+
+/// The part of the tabs area that the side peek takes before the user drags its edge.
+pub(super) const DEFAULT_SHARE: f32 = 0.5;
+
+/// The value that a drag of the edge of the side peek carries.
+pub(super) struct ResizeSidePeek;
 
 impl TabsView {
     /// Shows `page` in the side peek. It takes the place of the note that the side peek shows.
@@ -44,6 +56,24 @@ impl TabsView {
         cx.notify();
     }
 
+    /// Shows the note of tab `index` in the side peek, in the place of the note that the side
+    /// peek shows, and closes the tab.
+    pub(super) fn move_to_side_peek(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Only a tab with a note moves. A tab with no note stays open.
+        if self.tabs[index].page.is_none() {
+            return;
+        }
+        if let Some(page) = self.close(index, cx).page {
+            // The side peek has its own background, thus it gets a new view of the note.
+            self.open_in_side_peek(page, window, cx);
+        }
+    }
+
     /// Closes the side peek, as Esc does. Returns `false` when no side peek is open, thus Esc
     /// can go on to other views.
     pub fn close_side_peek_on_escape(&mut self, cx: &mut Context<Self>) -> bool {
@@ -58,13 +88,28 @@ impl TabsView {
         cx.notify();
     }
 
-    /// Shows the note of the side peek in the active tab, as a click on its row does, and
+    /// Shows the note of the side peek in a new tab, thus the active tab keeps its note, and
     /// closes the side peek.
     fn open_side_peek_full(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(page) = self.peek.take().and_then(|peek| peek.page) else {
             return;
         };
-        self.open(page, window, cx);
+        self.open_in_new_tab(page, window, cx);
+    }
+
+    /// Sets the width of the side peek from a drag of its edge. `event` comes from the element
+    /// that holds the note and the side peek.
+    pub(super) fn resize_side_peek(
+        &mut self,
+        event: &DragMoveEvent<ResizeSidePeek>,
+        cx: &mut Context<Self>,
+    ) {
+        let area = event.bounds.size.width;
+        let width = dragged_width(HandleEdge::Leading, event)
+            .min(area - MIN_WIDTH)
+            .max(MIN_WIDTH);
+        self.peek_share = width / area;
+        cx.notify();
     }
 
     /// Returns the side peek when it shows the note `id`.
@@ -78,18 +123,16 @@ impl TabsView {
     pub(super) fn side_peek(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let peek = self.peek.as_ref()?;
         let theme = Theme::global(cx);
-        let palette = theme.palette();
         Some(
             div()
                 .id("side-peek")
+                .relative()
                 .flex_none()
-                .w(relative(0.5))
+                .w(relative(self.peek_share))
                 .min_w(MIN_WIDTH)
                 .h_full()
                 .flex()
                 .flex_col()
-                .border_l_1()
-                .border_color(palette.divider)
                 .bg(theme.side_peek_background())
                 .child(
                     div()
@@ -112,7 +155,7 @@ impl TabsView {
                                 .ghost()
                                 .small()
                                 .icon(IconName::Maximize2)
-                                .tooltip("Open as full page")
+                                .tooltip("Open in new tab")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_side_peek_full(window, cx);
                                 })),
@@ -120,6 +163,13 @@ impl TabsView {
                 )
                 // The database answers in about a millisecond, thus a loading note shows nothing.
                 .child(div().flex_1().min_h_0().children(peek.editor.clone()))
+                // The edge draws the line between the note and the side peek. It is the last
+                // child, thus it is on top of the bar and the note.
+                .child(resize_edge(
+                    "side-peek-edge",
+                    HandleEdge::Leading,
+                    ResizeSidePeek,
+                ))
                 .test_support(),
         )
     }
