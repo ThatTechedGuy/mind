@@ -9,12 +9,12 @@
 use std::time::SystemTime;
 
 use gpui_kit::{
-    Anchor, App, TestSupportExt as _, Window,
+    App, TestSupportExt as _, Window,
     assets::IconName,
     component::{
         Sizable as _,
         button::{Button, ButtonVariants as _},
-        menu::{DropdownMenu as _, PopupMenuItem},
+        menu::PopupMenuItem,
     },
     div,
     prelude::*,
@@ -24,7 +24,10 @@ use jiff::{Timestamp, tz::TimeZone};
 use mind_core::Page;
 
 use crate::{
-    components::OnClick,
+    components::{
+        OnClick,
+        popup_side::{Align, dropdown},
+    },
     theme::{MENU_WIDTH, SPACE, SPACE_XS, TOP_BAR_HEIGHT, Theme},
 };
 
@@ -111,23 +114,25 @@ impl RenderOnce for PageBar {
                 .test_support()
                 .aria_label(created),
         )
-        .child(
+        .child(dropdown(
+            "page-menu",
             Button::new("page-menu")
                 .ghost()
                 .small()
-                .icon(IconName::Ellipsis)
-                .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                    let on_trash = on_trash.clone();
-                    // The width of a menu in the design standard.
-                    menu.min_w(MENU_WIDTH).item(
-                        // Red, as each command that deletes.
-                        PopupMenuItem::new("Move to trash")
-                            .icon(IconName::Trash)
-                            .danger()
-                            .on_click(move |_, window, cx| on_trash(window, cx)),
-                    )
-                }),
-        )
+                .icon(IconName::Ellipsis),
+            Align::Right,
+            move |menu, _, _| {
+                let on_trash = on_trash.clone();
+                // The width of a menu in the design standard.
+                menu.min_w(MENU_WIDTH).item(
+                    // Red, as each command that deletes.
+                    PopupMenuItem::new("Move to trash")
+                        .icon(IconName::Trash)
+                        .danger()
+                        .on_click(move |_, window, cx| on_trash(window, cx)),
+                )
+            },
+        ))
     }
 }
 

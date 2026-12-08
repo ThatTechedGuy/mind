@@ -103,6 +103,13 @@ fn changes_the_theme_in_the_settings(cx: &mut TestAppContext, restart: &mut Test
     click("paper-font-heading", cx);
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
+        // The menu opens beside its button, never over it.
+        let button = window.find("paper-font-heading").bounds();
+        let menu = window.find("popup-menu").bounds();
+        assert!(
+            menu.top() >= button.bottom() || menu.bottom() <= button.top(),
+            "the menu {menu:?} covers its button {button:?}"
+        );
         window.within("popup-menu").hover(DIDOT, cx);
     })
     .unwrap();

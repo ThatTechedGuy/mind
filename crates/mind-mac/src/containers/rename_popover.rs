@@ -13,8 +13,8 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::{
-    Anchor, AnyElement, App, Context, DismissEvent, ElementId, Entity, EventEmitter,
-    Focusable as _, ScrollHandle, StyleRefinement, Subscription, TestSupportExt as _, Window,
+    AnyElement, App, Context, DismissEvent, ElementId, Entity, EventEmitter, Focusable as _,
+    ScrollHandle, StyleRefinement, Subscription, TestSupportExt as _, Window,
     base::{
         Selectable,
         input::{Escape, InputEvent, InputState},
@@ -28,8 +28,9 @@ use mind_core::PageId;
 
 use crate::{
     components::{
-        icon_picker::{IconPicker, PICKER_WIDTH, PickerTab},
+        icon_picker::{IconPicker, PICKER_POPOVER_HEIGHT, PICKER_WIDTH, PickerTab},
         page_row::page_icon,
+        popup_side::{Align, beside},
     },
     services::library::Library,
     theme::{RADIUS_SMALL, ROW_HEIGHT, SPACE, SPACE_XS, Theme},
@@ -253,28 +254,38 @@ impl<K: 'static> OpenRenamePopover<K> {
         self.popover.read(cx).id
     }
 
-    /// Returns `row` wrapped in the popover, which shows under it. `id` must be unique for the
-    /// row.
+    /// Returns `row` wrapped in the popover, which shows under it, or over it when the space
+    /// under it is too small. `id` must be unique for the row.
     pub fn wrap(&self, row: AnyElement, id: impl Into<ElementId>, cx: &App) -> AnyElement {
         let popover = self.popover.clone();
         let focus = popover.read(cx).input.focus_handle(cx);
         let dismiss = popover.downgrade();
-        Popover::new(id)
-            // The input gets the focus when the popover opens, thus the user can type at once.
-            .track_focus(&focus)
-            .anchor(Anchor::TopLeft)
-            .open(true)
-            // A click outside closes the popover. The title is already saved.
-            .on_open_change(move |open, _, cx| {
-                if !open {
-                    let _ = dismiss.update(cx, |_, cx| cx.emit(DismissEvent));
-                }
-            })
-            // The row keeps the full width of the list.
-            .trigger_style(StyleRefinement::default().w_full())
-            .trigger(Trigger(row))
-            .child(popover)
-            .into_any_element()
+        let id = id.into();
+        beside(
+            id.clone(),
+            Align::Left,
+            PICKER_POPOVER_HEIGHT,
+            move |side| {
+                Popover::new(id)
+                    // The input gets the focus when the popover opens, thus the user can type at once.
+                    .track_focus(&focus)
+                    .anchor(side.anchor)
+                    .open(true)
+                    // A click outside closes the popover. The title is already saved.
+                    .on_open_change(move |open, _, cx| {
+                        if !open {
+                            let _ = dismiss.update(cx, |_, cx| cx.emit(DismissEvent));
+                        }
+                    })
+                    // The row keeps the full width of the list.
+                    .trigger_style(StyleRefinement::default().w_full())
+                    .trigger(Trigger(row))
+                    .child(popover)
+            },
+        )
+        // The row keeps the full width of the list.
+        .w_full()
+        .into_any_element()
     }
 }
 

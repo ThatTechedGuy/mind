@@ -413,7 +413,7 @@ impl LibraryScreen {
                     .menu
                     .as_ref()
                     .filter(|menu| menu.key == id)
-                    .map(|menu| &menu.menu);
+                    .map(|menu| (&menu.menu, menu.side));
                 let popover = self.popover.as_ref().filter(|popover| popover.key == id);
                 let menu_button = page_menu::menu_button(
                     ("library-row-menu", index as u64),

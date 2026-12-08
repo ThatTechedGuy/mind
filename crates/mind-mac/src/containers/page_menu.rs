@@ -15,8 +15,8 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::{
-    Anchor, AnyElement, App, Context, DismissEvent, ElementId, Entity, Focusable as _,
-    SharedString, Subscription, TestSupportExt as _, Window,
+    AnyElement, App, Context, DismissEvent, ElementId, Entity, Focusable as _, SharedString,
+    Subscription, TestSupportExt as _, Window,
     assets::IconName,
     component::{
         Icon, Sizable as _,
@@ -32,7 +32,10 @@ use mind_core::{Page, PageStats};
 
 use crate::{
     app::commands::RenameNote,
-    components::OnClick,
+    components::{
+        OnClick,
+        popup_side::{Align, PopupSide},
+    },
     services::library::Library,
     theme::{
         ICON_SIZE, LINE_SMALL, MENU_WIDTH_WIDE, Palette, SPACE_2XS, SPACE_XS, TEXT_SMALL, Theme,
@@ -156,6 +159,8 @@ pub struct OpenPageMenu<K> {
     /// The menu. The view keeps it while it is open, thus it keeps its keyboard selection from
     /// one frame to the next.
     pub menu: Entity<PopupMenu>,
+    /// The side of the `…` button where the menu opens.
+    pub side: PopupSide,
     /// The listener that drops the menu when it closes.
     _dismiss: Subscription,
 }
@@ -173,8 +178,10 @@ impl<K: 'static> OpenPageMenu<K> {
         cx: &mut Context<V>,
     ) -> Self {
         let (page, library) = (page.clone(), library.clone());
+        // A click on the `…` button opens the menu, thus the pointer is on the button.
+        let side = PopupSide::at_pointer(Align::Left, window);
         let menu = PopupMenu::build(window, cx, move |menu, _, cx| {
-            page_menu(menu, &page, &library, on_command, cx)
+            side.fit(page_menu(menu, &page, &library, on_command, cx))
         });
         let dismiss = cx.subscribe(&menu, move |view, _, _: &DismissEvent, cx| {
             *slot(view) = None;
@@ -183,25 +190,26 @@ impl<K: 'static> OpenPageMenu<K> {
         Self {
             key,
             menu,
+            side,
             _dismiss: dismiss,
         }
     }
 }
 
 /// The `…` button of a row, with the id `id`. It shows while the pointer is on the row `group`,
-/// and while `open` has the open menu of the row. A click on it calls `on_open`, or closes the
+/// and while `open` has the open menu of the row and its side. A click on it calls `on_open`, or closes the
 /// open menu.
 pub fn menu_button(
     id: impl Into<ElementId>,
     index: usize,
     group: &SharedString,
-    open: Option<&Entity<PopupMenu>>,
+    open: Option<(&Entity<PopupMenu>, PopupSide)>,
     on_open: OnClick,
     cx: &App,
 ) -> AnyElement {
     let button = Button::new(id).ghost().xsmall().icon(IconName::Ellipsis);
     let button = match open {
-        Some(menu) => {
+        Some((menu, side)) => {
             let (menu, focus) = (menu.clone(), menu.focus_handle(cx));
             let dismiss = menu.downgrade();
             Popover::new(("row-menu-popover", index as u64))
@@ -210,7 +218,7 @@ pub fn menu_button(
                 // The menu draws its own panel, and closes itself on a click outside.
                 .appearance(false)
                 .overlay_closable(false)
-                .anchor(Anchor::TopLeft)
+                .anchor(side.anchor)
                 .open(true)
                 .on_open_change(move |open, _, cx| {
                     if !open {

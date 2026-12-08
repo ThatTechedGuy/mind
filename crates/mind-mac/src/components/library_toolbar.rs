@@ -9,12 +9,12 @@
 //! Move to trash. Edit icon opens the icon picker in a popover under its button.
 
 use gpui_kit::{
-    Anchor, App, Context, Div, Entity, SharedString, Stateful, TestSupportExt as _, Window,
+    App, Context, Div, Entity, SharedString, Stateful, TestSupportExt as _, Window,
     assets::IconName,
     base::input::InputState,
     component::{
         button::{Button, ButtonRounded, ButtonVariants as _},
-        menu::{DropdownMenu as _, PopupMenu},
+        menu::PopupMenu,
         popover::Popover,
     },
     div,
@@ -25,8 +25,9 @@ use mind_core::{PageOrder, PersonId};
 use crate::{
     components::{
         OnClick, OnPick,
-        icon_picker::IconPicker,
+        icon_picker::{IconPicker, PICKER_POPOVER_HEIGHT},
         page_filters::{self, DateChoice},
+        popup_side::{Align, beside, dropdown},
     },
     theme::{
         CONTROL_HEIGHT, LINE_HEADING, MENU_WIDTH, Palette, RADIUS_FULL, RADIUS_SMALL, SPACE,
@@ -233,24 +234,29 @@ impl RenderOnce for LibraryToolbar {
                 true => sort_button
                     .text_color(palette.content_tertiary)
                     .into_any_element(),
-                false => sort_button
-                    .when(self.picked_order.is_some(), |button| {
+                false => dropdown(
+                    "library-sort",
+                    sort_button.when(self.picked_order.is_some(), |button| {
                         button.text_color(palette.accent)
-                    })
-                    .dropdown_menu(sort_menu)
-                    .into_any_element(),
+                    }),
+                    Align::Left,
+                    sort_menu,
+                )
+                .into_any_element(),
             })
-            .child(
+            .child(dropdown(
+                "library-filter",
                 tool_button(
                     "library-filter",
                     IconName::ListFilter,
                     filter_label,
                     palette,
                 )
-                .when(filters > 0, |button| button.text_color(palette.accent))
+                .when(filters > 0, |button| button.text_color(palette.accent)),
                 // The menu ends at the right edge of the column, as the button does.
-                .dropdown_menu_with_anchor(Anchor::TopRight, filter_menu),
-            )
+                Align::Right,
+                filter_menu,
+            ))
     }
 }
 
@@ -301,26 +307,38 @@ impl RenderOnce for SelectionBar {
             IconName::FaceSlightlySmiling,
             "Edit icon",
         );
-        let edit_icon = match self.icon_picker {
-            Some(picker) => {
-                let close = self.on_close_icon_picker;
-                // A click outside, or on the button, closes the picker.
-                Popover::new("library-icon-popover")
-                    .anchor(Anchor::TopLeft)
-                    .open(true)
-                    .on_open_change(move |open, window, cx| {
-                        if !open {
-                            close(window, cx);
-                        }
-                    })
-                    .trigger(edit_icon)
-                    .child(picker)
-                    .into_any_element()
-            }
-            None => edit_icon
-                .on_click(on_click(self.on_edit_icon))
-                .into_any_element(),
-        };
+        let (icon_picker, on_close_icon_picker, on_edit_icon) = (
+            self.icon_picker,
+            self.on_close_icon_picker,
+            self.on_edit_icon,
+        );
+        let edit_icon = beside(
+            "library-icon-side",
+            Align::Left,
+            PICKER_POPOVER_HEIGHT,
+            move |side| {
+                match icon_picker {
+                    Some(picker) => {
+                        let close = on_close_icon_picker;
+                        // A click outside, or on the button, closes the picker.
+                        Popover::new("library-icon-popover")
+                            .anchor(side.anchor)
+                            .open(true)
+                            .on_open_change(move |open, window, cx| {
+                                if !open {
+                                    close(window, cx);
+                                }
+                            })
+                            .trigger(edit_icon)
+                            .child(picker)
+                            .into_any_element()
+                    }
+                    None => edit_icon
+                        .on_click(on_click(on_edit_icon))
+                        .into_any_element(),
+                }
+            },
+        );
         let count = format!("{} selected", self.count);
         div()
             .id("library-selection")

@@ -13,7 +13,7 @@ use gpui_kit::{
     component::{
         Sizable as _,
         button::Button,
-        menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
+        menu::{PopupMenu, PopupMenuItem},
         switch::Switch,
     },
     div,
@@ -22,7 +22,11 @@ use gpui_kit::{
 };
 
 use crate::{
-    components::{page_filters, settings_tab::settings_tab},
+    components::{
+        page_filters,
+        popup_side::{Align, dropdown},
+        settings_tab::settings_tab,
+    },
     services::preferences::Preferences,
     theme::{
         Appearance, FONT_CHOICES, PAPER_FONTS, Palette, RADIUS_LARGE, SPACE, SPACE_L, SPACE_M,
@@ -354,14 +358,12 @@ fn font_row(
                 )
             })
     };
-    row(label).child(
-        Button::new(id)
-            .outline()
-            .small()
-            .label(font_label(current))
-            .dropdown_caret(true)
-            .dropdown_menu(menu),
-    )
+    let button = Button::new(id)
+        .outline()
+        .small()
+        .label(font_label(current))
+        .dropdown_caret(true);
+    row(label).child(dropdown(id, button, Align::Right, menu))
 }
 
 /// Changes the theme settings, applies them, and saves them.

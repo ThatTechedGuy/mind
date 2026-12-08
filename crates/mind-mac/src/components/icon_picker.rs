@@ -62,6 +62,9 @@ pub const PICKER_WIDTH: Pixels = px(30. * 10.);
 /// tab scrolls.
 const PICKER_HEIGHT: Pixels = px(360.);
 
+/// The height of a popover with the whole picker: the groups, the tabs, and the padding.
+pub const PICKER_POPOVER_HEIGHT: Pixels = px(460.);
+
 /// A tab of the icon picker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PickerTab {

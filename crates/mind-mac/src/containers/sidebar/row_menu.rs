@@ -69,7 +69,7 @@ impl Sidebar {
             .menu
             .as_ref()
             .filter(|menu| menu.key == (id, section))
-            .map(|menu| &menu.menu);
+            .map(|menu| (&menu.menu, menu.side));
         let (_, button_id) = section.ids();
         let sidebar = cx.entity().downgrade();
         page_menu::menu_button(
