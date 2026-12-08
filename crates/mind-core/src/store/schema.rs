@@ -108,6 +108,11 @@ const STEPS: &[&str] = &[
         INSERT INTO block_search (rowid, text) VALUES (new.rowid, new.text);
     END;
     ",
+    // Version 5: the icon of each page, such as an emoji. NULL means no icon: the apps show the
+    // page icon.
+    "
+    ALTER TABLE page ADD COLUMN icon TEXT;
+    ",
 ];
 
 /// The schema version that this build writes.

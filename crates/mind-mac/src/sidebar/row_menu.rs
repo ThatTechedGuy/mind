@@ -1,7 +1,7 @@
 //! What: the menu of a note in the sidebar: Add to favourites (or Remove from favourites),
 //! Duplicate, Rename, Move to trash, Open in new tab, Open in new window, and Open in side peek,
 //! and at the bottom, when the note was last changed and how long its text is. It opens from the
-//! `…` button of the row, or from a double-click on the row.
+//! `…` button of the row.
 //! Why: as in Notion, the commands for one note are next to the note in the list.
 //! How: the `…` button shows while the pointer is on the row, and while the menu is open. Only
 //! the row with the open menu wraps its button in a GPUI Kit popover, thus the closed rows cost
@@ -112,11 +112,13 @@ impl Sidebar {
                 .item(
                     PopupMenuItem::new("Rename")
                         .icon(icon(IconName::PenLine, palette))
-                        // The action only shows its shortcut, ⌘⇧R. The click runs the handler.
+                        // The action only shows its shortcut, ⌘⇧R. The click runs the handler,
+                        // which opens the rename popover under the row.
                         .action(Box::new(RenameNote))
                         .on_click(move |_, window, cx| {
-                            let _ = rename
-                                .update(cx, |this, cx| this.start_rename(id, section, window, cx));
+                            let _ = rename.update(cx, |this, cx| {
+                                this.open_rename_popover(id, section, window, cx)
+                            });
                         }),
                 )
                 .item(

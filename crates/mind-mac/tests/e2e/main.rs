@@ -14,6 +14,7 @@ mod new_page;
 mod new_tab_search;
 mod open_page;
 mod rename;
+mod rename_popover;
 mod row_menu;
 mod settings;
 mod side_peek;

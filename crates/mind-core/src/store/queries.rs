@@ -19,7 +19,8 @@ impl Store {
         self.call(|db: &mut Connection| {
             // UUIDv7 ids sort in the order that they were made.
             let mut query = db.prepare_cached(
-                "SELECT id, title, favourite_at FROM page WHERE trashed_at IS NULL ORDER BY id",
+                "SELECT id, title, favourite_at, icon FROM page WHERE trashed_at IS NULL \
+                 ORDER BY id",
             )?;
             let pages = query
                 .query_map([], |row| {
@@ -27,6 +28,7 @@ impl Store {
                         id: PageId(row.get(0)?),
                         title: row.get(1)?,
                         favourite: time(row.get(2)?),
+                        icon: row.get(3)?,
                     })
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -46,9 +48,11 @@ impl Store {
                 .execute((id.0, now))?;
             // The jobs run one after the other on one connection, thus no write comes between
             // the two reads, and they need no transaction.
-            let (title, favourite) = db
-                .prepare_cached("SELECT title, favourite_at FROM page WHERE id = ?1")?
-                .query_row([id.0], |row| Ok((row.get(0)?, time(row.get(1)?))))?;
+            let (title, favourite, icon) = db
+                .prepare_cached("SELECT title, favourite_at, icon FROM page WHERE id = ?1")?
+                .query_row([id.0], |row| {
+                    Ok((row.get(0)?, time(row.get(1)?), row.get(2)?))
+                })?;
             // The `UNIQUE (page_id, order_key)` index gives the rows in order, with no sort.
             let blocks = db
                 .prepare_cached("SELECT id, text FROM block WHERE page_id = ?1 ORDER BY order_key")?
@@ -61,6 +65,7 @@ impl Store {
                     id,
                     title,
                     favourite,
+                    icon,
                 },
                 Document::new(blocks),
             ))
@@ -80,6 +85,19 @@ impl Store {
         })
     }
 
+    /// Sets the icon of the page. `None` removes it.
+    pub(crate) fn set_page_icon(
+        &self,
+        id: PageId,
+        icon: Option<String>,
+    ) -> impl Future<Output = Result<()>> + use<> {
+        self.call(move |db: &mut Connection| {
+            db.prepare_cached("UPDATE page SET icon = ?2, edited_at = ?3 WHERE id = ?1")?
+                .execute((id.0, &icon, now()))?;
+            Ok(())
+        })
+    }
+
     /// Returns the time of the last change of the page, and the count of the words and the
     /// characters of its text.
     pub(crate) fn page_stats(&self, id: PageId) -> impl Future<Output = Result<PageStats>> + use<> {
@@ -94,6 +112,7 @@ impl Store {
                     id,
                     title: String::new(),
                     favourite: None,
+                    icon: None,
                 }
                 .created(),
             };
@@ -149,14 +168,15 @@ impl Store {
     }
 
     /// Makes a copy of the page and of all its blocks, in one transaction, and returns the copy.
-    /// The blocks keep their order and get new ids. A title that is not empty gets " (1)".
+    /// The blocks keep their order and get new ids. A title that is not empty gets " (1)". The
+    /// copy keeps the icon, as in Notion.
     pub(crate) fn duplicate_page(&self, id: PageId) -> impl Future<Output = Result<Page>> + use<> {
         self.call(move |db: &mut Connection| {
             let copy = PageId(Uuid::now_v7());
             let transaction = db.transaction()?;
-            let title: String = transaction
-                .prepare_cached("SELECT title FROM page WHERE id = ?1")?
-                .query_row([id.0], |row| row.get(0))?;
+            let (title, icon): (String, Option<String>) = transaction
+                .prepare_cached("SELECT title, icon FROM page WHERE id = ?1")?
+                .query_row([id.0], |row| Ok((row.get(0)?, row.get(1)?)))?;
             // The copy of "Plans" is "Plans (1)". An empty title stays empty, thus the copy
             // also shows "Untitled".
             let title = match title.as_str() {
@@ -165,8 +185,10 @@ impl Store {
             };
             transaction
                 // The copy is a new page, thus its time of the last change is now.
-                .prepare_cached("INSERT INTO page (id, title, edited_at) VALUES (?1, ?2, ?3)")?
-                .execute((copy.0, &title, now()))?;
+                .prepare_cached(
+                    "INSERT INTO page (id, title, icon, edited_at) VALUES (?1, ?2, ?3, ?4)",
+                )?
+                .execute((copy.0, &title, &icon, now()))?;
             // One statement copies all the blocks inside SQLite, thus a page of 10,000 blocks
             // does not go through Rust one block at a time. The copy keeps the order keys.
             transaction
@@ -182,6 +204,7 @@ impl Store {
                 id: copy,
                 title,
                 favourite: None,
+                icon,
             })
         })
     }
