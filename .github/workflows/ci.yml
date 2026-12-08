@@ -1,0 +1,93 @@
+# The checks that each change must pass before it merges to main.
+#
+# Each check is a separate job, thus all of them run at the same time and the slowest
+# job sets the time of the run. The jobs do not name source files, thus they keep working
+# when files move or tests change names.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A new push to a branch or pull request stops the run of the push before it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# The jobs only read the code.
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Incremental builds help only on a warm local machine. In CI they make the build slower
+  # and the cache larger.
+  CARGO_INCREMENTAL: "0"
+  # No debug info: the links are faster and the cache is smaller. Panic messages still give
+  # the file and the line.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  fmt:
+    name: Format
+    # rustfmt gives the same result on each OS. A Linux runner starts faster than a Mac.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      # Installs the toolchain and the components in rust-toolchain.toml. When the runner
+      # image already has that version, this takes a few seconds.
+      - run: rustup toolchain install
+      - run: cargo fmt --all --check
+
+  clippy:
+    name: Clippy (${{ matrix.name }})
+    # macOS 26 on Apple Silicon: the only platform of the app.
+    runs-on: macos-26
+    timeout-minutes: 20
+    strategy:
+      # One failed feature set must not stop the other: each result is useful.
+      fail-fast: false
+      matrix:
+        include:
+          - name: default features
+            flags: ""
+          - name: no default features
+            flags: --no-default-features
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      # Caches the cargo registry and the compiled dependencies in target/.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Each feature set compiles the dependencies differently, thus each has a cache.
+          key: ${{ matrix.flags }}
+          # Only main saves the cache. Pull requests use the cache of main, and do not fill
+          # the 10 GB cache limit with caches that no other run uses.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo clippy --workspace --all-targets --locked ${{ matrix.flags }} -- -D warnings
+
+  test:
+    name: Test (${{ matrix.name }})
+    runs-on: macos-26
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: default features
+            flags: ""
+          - name: no default features
+            flags: --no-default-features
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.flags }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # All the tests of the workspace, also the end-to-end tests of the app. They open the
+      # app in windows with no screen, thus they need no display and no GPU.
+      - run: cargo test --workspace --locked ${{ matrix.flags }}

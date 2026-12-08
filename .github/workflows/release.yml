@@ -1,0 +1,105 @@
+# Makes a release of the Mac app when a version tag, such as v0.1.0, is pushed:
+# it builds Mind.app, signs it with the Developer ID certificate, has Apple notarize it, and
+# attaches a zip of the app to a new GitHub release. macOS then opens the app with no warning.
+#
+# The repository must have these secrets:
+#   MACOS_CERTIFICATE           The "Developer ID Application" certificate and its private key,
+#                               as a .p12 file in base64.
+#   MACOS_CERTIFICATE_PASSWORD  The password of the .p12 file.
+#   NOTARY_KEY                  An App Store Connect API key (the text of the .p8 file).
+#   NOTARY_KEY_ID               The ID of that key.
+#   NOTARY_ISSUER_ID            The issuer ID of the App Store Connect team.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+# Two pushes of the same tag must not make two releases at the same time.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+permissions:
+  # To make the GitHub release.
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  release:
+    name: Build, sign, and notarize
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+
+      # No build cache: a cache from a tag is not available to the next tag, and the release
+      # profile (thin LTO, one codegen unit) shares nothing with the CI builds.
+      - name: Build
+        run: cargo build --release --locked -p mind-mac
+
+      - name: Make Mind.app
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          app=dist/Mind.app
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp target/release/mind-mac "$app/Contents/MacOS/Mind"
+          cp crates/mind-mac/macos/Mind.icns "$app/Contents/Resources/"
+          cp crates/mind-mac/macos/Info.plist "$app/Contents/"
+          plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+          plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
+
+      # A temporary keychain holds the certificate for this run only. The runner is deleted
+      # after the job, with the keychain.
+      - name: Import the certificate
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(openssl rand -base64 32)"
+          echo "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
+            -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          # Lets codesign use the key with no password dialog.
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/certificate.p12"
+
+      # Notarization needs the hardened runtime (--options runtime) and a secure timestamp.
+      - name: Sign
+        run: |
+          codesign --force --options runtime --timestamp \
+            --sign "Developer ID Application" dist/Mind.app
+          codesign --verify --strict --verbose=2 dist/Mind.app
+
+      # Apple examines the app and records that it is safe. The staple puts that record in
+      # the app, thus macOS can check it with no internet.
+      - name: Notarize
+        env:
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          ditto -c -k --keepParent dist/Mind.app dist/notarize.zip
+          xcrun notarytool submit dist/notarize.zip --wait \
+            --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID"
+          rm "$RUNNER_TEMP/notary.p8" dist/notarize.zip
+          xcrun stapler staple dist/Mind.app
+          spctl --assess --type execute --verbose dist/Mind.app
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip="dist/Mind-${GITHUB_REF_NAME#v}-macos-arm64.zip"
+          ditto -c -k --keepParent dist/Mind.app "$zip"
+          gh release create "$GITHUB_REF_NAME" "$zip" --title "Mind ${GITHUB_REF_NAME#v}" --generate-notes
