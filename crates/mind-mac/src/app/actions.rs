@@ -15,6 +15,8 @@ gpui_kit::actions!(
         OpenSettings,
         /// Closes the settings.
         CloseSettings,
+        /// Renames the note of the active tab, in its row in the sidebar.
+        RenameNote,
         /// Turns the frame meter off, or on again.
         #[cfg(feature = "frame-meter")]
         ToggleFrameMeter,
@@ -25,7 +27,10 @@ gpui_kit::actions!(
 pub fn init(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
     // Add a shortcut only when the owner approves it.
-    cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+    cx.bind_keys([
+        KeyBinding::new("cmd-q", Quit, None),
+        KeyBinding::new("cmd-shift-r", RenameNote, None),
+    ]);
     let menus = [Menu {
         name: "Mind".into(),
         items: vec![

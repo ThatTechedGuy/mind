@@ -55,6 +55,19 @@ impl Store {
         })
     }
 
+    /// Sets the title of the page.
+    pub(crate) fn rename_page(
+        &self,
+        id: PageId,
+        title: String,
+    ) -> impl Future<Output = Result<()>> + use<> {
+        self.call(move |db: &mut Connection| {
+            db.prepare_cached("UPDATE page SET title = ?2 WHERE id = ?1")?
+                .execute((id.0, &title))?;
+            Ok(())
+        })
+    }
+
     /// Moves the page to the Trash. A page that is already there keeps its first time.
     pub(crate) fn trash_page(&self, id: PageId) -> impl Future<Output = Result<()>> + use<> {
         let now = SystemTime::now()

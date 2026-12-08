@@ -17,6 +17,12 @@ pub fn open(store: &Store, id: PageId) -> impl Future<Output = Result<(Page, Doc
     store.load_page(id)
 }
 
+/// Gives the page a new title. An empty title is correct: the apps show "Untitled" for it.
+/// The store does the calls in the order that they come, thus the last title stays.
+pub fn rename(store: &Store, id: PageId, title: &str) -> impl Future<Output = Result<()>> + use<> {
+    store.rename_page(id, title.to_owned())
+}
+
 /// Moves the page to the Trash. `list` does not return it after this.
 pub fn trash(store: &Store, id: PageId) -> impl Future<Output = Result<()>> + use<> {
     store.trash_page(id)

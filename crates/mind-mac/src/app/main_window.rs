@@ -2,29 +2,35 @@
 //! Why: the commands that apply to the whole window, such as the settings, need one owner, and
 //! the sidebar and the page need one view that joins them.
 //! How: the view handles those commands, draws its two parts in a row, and the settings and the
-//! frame meter over them. When the sidebar tells it to open a note, it tells the page.
+//! frame meter over them. When the sidebar tells it to open a note, it tells the page, or opens
+//! a new window with the same library.
 
 #[cfg(feature = "frame-meter")]
 use std::path::PathBuf;
 
 use gpui_kit::{Entity, FocusHandle, Subscription, Window, div, prelude::*};
-use mind_core::Store;
+use mind_core::Page;
 
 #[cfg(feature = "frame-meter")]
 use crate::{app::actions::ToggleFrameMeter, frame_meter::FrameMeter};
 use crate::{
     app::{
         Paths,
-        actions::{CloseSettings, OpenSettings},
+        actions::{CloseSettings, OpenSettings, RenameNote},
     },
+    library::Library,
     page::{PageEvent, PageView},
     settings::Settings,
-    sidebar::{OpenPage, Sidebar},
+    sidebar::{Sidebar, SidebarEvent},
     theme::{TEXT_UI, Theme, ThemeChoice},
 };
 
 /// The root view of the main window.
 pub struct MainWindow {
+    /// The files of the app, for a new window.
+    paths: Paths,
+    /// The notes of the app, for a new window.
+    library: Entity<Library>,
     /// Commands go to the focused view. With no other view to focus, the window focuses this one.
     focus: FocusHandle,
     sidebar: Entity<Sidebar>,
@@ -42,19 +48,22 @@ pub struct MainWindow {
     _appearance: Subscription,
     /// The listener that gives focus back to the window when the focused element goes away.
     _focus_lost: Subscription,
-    /// The listener for clicks on the notes in the sidebar.
-    _open_page: Subscription,
-    /// The listener for changes of the active note, and for notes that go to the Trash.
+    /// The listener for the notes that the sidebar opens.
+    _sidebar_events: Subscription,
+    /// The listener for changes of the active note.
     _page_events: Subscription,
 }
 
 impl MainWindow {
-    /// Makes the view, applies the theme, loads the notes from `store`, turns on the frame
-    /// meter, and focuses the window.
-    pub fn new(paths: Paths, store: &Store, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        // Only the frame meter uses a path yet.
-        #[cfg(not(feature = "frame-meter"))]
-        let _ = paths;
+    /// Makes the view of the notes in `library`, applies the theme, turns on the frame meter,
+    /// and focuses the window. When `page` is given, its tab shows it.
+    pub fn new(
+        paths: Paths,
+        library: Entity<Library>,
+        page: Option<Page>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Theme::apply(ThemeChoice::default(), window, cx);
         let appearance = cx.observe_window_appearance(window, |_, window, cx| {
             let choice = Theme::global(cx).choice();
@@ -70,22 +79,43 @@ impl MainWindow {
         let focus_lost = cx.on_focus_lost(window, |this, window, cx| {
             window.focus(&this.focus, cx);
         });
-        let sidebar = cx.new(|cx| Sidebar::new(store, cx));
-        let page = cx.new(|cx| PageView::new(store, cx));
-        let open_page = cx.subscribe(&sidebar, |this, _, OpenPage(page), cx| {
-            let page = page.clone();
-            this.page.update(cx, |view, cx| view.open(page, cx));
+        let sidebar = cx.new(|cx| Sidebar::new(library.clone(), cx));
+        let page_view = cx.new(|cx| PageView::new(library.clone(), window, cx));
+        // `subscribe_in` gives the listener the window, which the page and its title input need.
+        let sidebar_events = cx.subscribe_in(&sidebar, window, |this, _, event, window, cx| {
+            match event.clone() {
+                SidebarEvent::Open(page) => {
+                    this.page.update(cx, |view, cx| view.open(page, window, cx));
+                }
+                SidebarEvent::OpenInNewTab(page) => {
+                    this.page
+                        .update(cx, |view, cx| view.open_in_new_tab(page, window, cx));
+                }
+                SidebarEvent::OpenInNewWindow(page) => {
+                    let (paths, library) = (this.paths.clone(), this.library.clone());
+                    // The new window opens after this update, because GPUI updates one window
+                    // at a time.
+                    cx.defer(move |cx| {
+                        if let Err(error) = super::new_window(paths, library, Some(page), cx) {
+                            eprintln!("mind: the window did not open: {error:#}");
+                        }
+                    });
+                }
+            }
         });
-        let page_events = cx.subscribe(&page, |this, _, &event, cx| {
-            this.sidebar.update(cx, |sidebar, cx| match event {
-                PageEvent::Selected(id) => sidebar.select(id, cx),
-                PageEvent::Trashed(id) => sidebar.remove(id, cx),
-            });
+        let page_events = cx.subscribe(&page_view, |this, _, PageEvent::Selected(id), cx| {
+            this.sidebar
+                .update(cx, |sidebar, cx| sidebar.select(*id, cx));
         });
+        if let Some(note) = page {
+            page_view.update(cx, |view, cx| view.open(note, window, cx));
+        }
         Self {
+            paths: paths.clone(),
+            library,
             focus,
             sidebar,
-            page,
+            page: page_view,
             settings: None,
             // `cx.new` makes a view that GPUI owns. The window keeps a handle to it.
             #[cfg(feature = "frame-meter")]
@@ -94,9 +124,14 @@ impl MainWindow {
             frame_log: paths.frame_log,
             _appearance: appearance,
             _focus_lost: focus_lost,
-            _open_page: open_page,
+            _sidebar_events: sidebar_events,
             _page_events: page_events,
         }
+    }
+
+    fn rename_note(&mut self, _: &RenameNote, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.rename_open_note(window, cx));
     }
 
     fn open_settings(&mut self, _: &OpenSettings, _: &mut Window, cx: &mut Context<Self>) {
@@ -146,6 +181,7 @@ impl Render for MainWindow {
             // `cx.listener` connects a command to a method of this view.
             .on_action(cx.listener(Self::open_settings))
             .on_action(cx.listener(Self::close_settings))
+            .on_action(cx.listener(Self::rename_note))
             .relative()
             .size_full()
             .flex()

@@ -3,31 +3,33 @@
 //! Why: as in a browser, the user keeps several notes open in tabs and goes from one to
 //! another. Each tab keeps its note where the user left it.
 //! How: a view with a list of tabs. A click on a note in the sidebar shows it in the active tab,
-//! or goes to the tab that already shows it. Thus each note has at most one editor view. The
-//! store loads a note on its own thread, thus the window does not wait for the disk. The view
-//! tells the main window which note is active and which note went to the Trash, and the main
-//! window tells the sidebar.
+//! or goes to the tab that already shows it. Thus each note has at most one editor view in a
+//! window. The store loads a note on its own thread, thus the window does not wait for the
+//! disk. The view tells the main window which note is active, and the main window tells the
+//! sidebar. The view listens to the library: a rename shows in the tab, the bar, and the title,
+//! and a note that went to the Trash closes its tab, also when another window did it.
 
 mod header;
 mod tab_bar;
 
 use std::time::Duration;
 
-use gpui_kit::{Context, Entity, EventEmitter, Task, TestSupportExt as _, Window, div, prelude::*};
-use mind_core::{Page, PageId, Store, notes};
+use gpui_kit::{
+    Context, Entity, EventEmitter, Subscription, Task, TestSupportExt as _, Window, div, prelude::*,
+};
+use mind_core::{Page, PageId, notes};
 
 use crate::{
-    editor_view::EditorView,
+    editor_view::{EditorView, TitleEdited},
+    library::{Library, LibraryEvent},
     theme::{TEXT_BODY, Theme},
 };
 
 /// What the page area tells the main window.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum PageEvent {
     /// The active tab changed, or its note changed. `None` is a tab with no note.
     Selected(Option<PageId>),
-    /// The note went to the Trash, and its tab closed.
-    Trashed(PageId),
 }
 
 /// One tab.
@@ -39,23 +41,36 @@ struct Tab {
     editor: Option<Entity<EditorView>>,
     /// The load of the note. To drop it cancels the load.
     _loading: Option<Task<()>>,
+    /// The listener for edits of the title in the editor view.
+    _title_edits: Option<Subscription>,
 }
 
 /// The page area.
 pub struct PageView {
-    /// The store, to load the notes.
-    store: Store,
+    /// The notes of the app. All the windows share it.
+    library: Entity<Library>,
     /// The tabs, from left to right. There is always at least one.
     tabs: Vec<Tab>,
     /// The index of the active tab.
     active: usize,
     /// Draws the bar again each 30 seconds, thus a time such as "5m ago" stays correct.
     _clock: Task<()>,
+    /// The listener for renames and for notes that go to the Trash.
+    _library: Subscription,
 }
 
 impl PageView {
     /// Makes the page area with one empty tab.
-    pub fn new(store: &Store, cx: &mut Context<Self>) -> Self {
+    pub fn new(library: Entity<Library>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // `subscribe_in` gives the listener the window, which the title input needs.
+        let events = cx.subscribe_in(&library, window, |this, _, event, window, cx| match event {
+            LibraryEvent::Renamed(id, title) => this.rename(*id, title, window, cx),
+            LibraryEvent::Trashed(id) => {
+                if let Some(index) = this.tab_of(*id) {
+                    this.close(index, cx);
+                }
+            }
+        });
         let clock = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -72,31 +87,41 @@ impl PageView {
             }
         });
         Self {
-            store: store.clone(),
+            library,
             tabs: vec![Tab::default()],
             active: 0,
             _clock: clock,
+            _library: events,
         }
     }
 
     /// Shows `page` in the active tab. When a tab already shows it, that tab becomes active, and
     /// the note stays where the user left it.
-    pub fn open(&mut self, page: Page, cx: &mut Context<Self>) {
+    pub fn open(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         let id = page.id();
         if let Some(index) = self.tab_of(id) {
             self.activate(index, cx);
             return;
         }
-        let note = notes::open(&self.store, id);
-        let loading = cx.spawn(async move |this, cx| match note.await {
+        let note = notes::open(self.library.read(cx).store(), id);
+        // `spawn_in` gives the task the window, which the title input needs.
+        let loading = cx.spawn_in(window, async move |this, cx| match note.await {
             Ok((page, document)) => {
                 // `update` fails only when the page area is gone. Then there is nothing to show.
-                let _ = this.update(cx, |this, cx| {
+                let _ = this.update_in(cx, |this, window, cx| {
                     // The tab can have closed, or can show another note now.
                     if let Some(index) = this.tab_of(page.id()) {
+                        let editor =
+                            cx.new(|cx| EditorView::new(page.title(), document, window, cx));
+                        let title_edits =
+                            cx.subscribe(&editor, move |this, _, TitleEdited(title), cx| {
+                                this.library
+                                    .update(cx, |library, cx| library.rename(id, title, cx));
+                            });
                         let tab = &mut this.tabs[index];
-                        tab.page = Some(page.clone());
-                        tab.editor = Some(cx.new(|_| EditorView::new(page, document)));
+                        tab.page = Some(page);
+                        tab.editor = Some(editor);
+                        tab._title_edits = Some(title_edits);
                         cx.notify();
                     }
                 });
@@ -106,10 +131,38 @@ impl PageView {
         // The new tab value drops the earlier load of this tab, which stops.
         self.tabs[self.active] = Tab {
             page: Some(page),
-            editor: None,
             _loading: Some(loading),
+            ..Tab::default()
         };
         self.selected(cx);
+    }
+
+    /// Shows `page` in a new tab at the end, and makes that tab active. When a tab already
+    /// shows it, that tab becomes active.
+    pub fn open_in_new_tab(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(index) = self.tab_of(page.id()) {
+            self.activate(index, cx);
+            return;
+        }
+        self.tabs.push(Tab::default());
+        self.active = self.tabs.len() - 1;
+        self.open(page, window, cx);
+    }
+
+    /// Shows the new title of the note `id` in its tab, in the bar, and in its title input.
+    /// When the title input made the rename, it already shows the title and stays as it is.
+    fn rename(&mut self, id: PageId, title: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.tab_of(id) else {
+            return;
+        };
+        let tab = &mut self.tabs[index];
+        if let Some(page) = &mut tab.page {
+            page.set_title(title);
+        }
+        if let Some(editor) = &tab.editor {
+            editor.update(cx, |editor, cx| editor.set_title(title, window, cx));
+        }
+        cx.notify();
     }
 
     /// Adds an empty tab at the end and makes it active.
@@ -137,25 +190,13 @@ impl PageView {
         self.selected(cx);
     }
 
-    /// Moves the note of the active tab to the Trash. When the store has done it, the tab
-    /// closes.
+    /// Moves the note of the active tab to the Trash. When the store has done it, the library
+    /// tells each window, and the tab closes.
     fn trash_active(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.tabs[self.active].page.as_ref().map(Page::id) else {
             return;
         };
-        let trashed = notes::trash(&self.store, id);
-        cx.spawn(async move |this, cx| match trashed.await {
-            Ok(()) => {
-                let _ = this.update(cx, |this, cx| {
-                    if let Some(index) = this.tab_of(id) {
-                        this.close(index, cx);
-                    }
-                    cx.emit(PageEvent::Trashed(id));
-                });
-            }
-            Err(error) => eprintln!("mind: the note did not go to the Trash: {error}"),
-        })
-        .detach();
+        self.library.update(cx, |library, cx| library.trash(id, cx));
     }
 
     /// Returns the index of the tab that shows the note `id`.

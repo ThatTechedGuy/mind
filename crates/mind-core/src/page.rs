@@ -39,6 +39,12 @@ impl Page {
         &self.title
     }
 
+    /// Changes the title of this value, such as when the user renames the page in another
+    /// view. It does not write to the database: `notes::rename` does that.
+    pub fn set_title(&mut self, title: impl Into<String>) {
+        self.title = title.into();
+    }
+
     /// The time that the page was made. A UUIDv7 holds the time that it was made, thus the
     /// database needs no column for it.
     pub fn created(&self) -> SystemTime {
