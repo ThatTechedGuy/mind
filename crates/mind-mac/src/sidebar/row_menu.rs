@@ -227,6 +227,10 @@ fn footer(stats: Option<PageStats>, palette: &Palette) -> AnyElement {
     };
     let line = || div().min_h(px(16.));
     div()
+        // The menu keeps a place for an icon in front of each item: 16 px of icon and 4 px of
+        // space. The text goes into that place, thus it lines up with the left edge of the
+        // icon lines, which start about 2 px inside their place.
+        .ml(px(-18.))
         .py(px(4.))
         .flex()
         .flex_col()
