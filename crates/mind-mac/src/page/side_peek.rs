@@ -1,0 +1,116 @@
+//! What: the side peek: a panel on the right of the page area that shows a second note.
+//! Why: as in Notion, the user reads or edits a note next to the open note, and does not lose
+//! the place in the open note.
+//! How: the page view keeps the note of the side peek as one more tab, which is not in the row
+//! of tabs. The panel goes under the tabs and is half of the page area wide, but not narrower
+//! than 400 px. It shows the same editor view as a tab. Its bar has a button that closes it,
+//! and a button that shows its note in the active tab.
+
+use gpui_kit::{
+    Context, Pixels, TestSupportExt as _, Window,
+    assets::IconName,
+    component::{
+        Sizable as _,
+        button::{Button, ButtonVariants as _},
+    },
+    div,
+    prelude::*,
+    px, relative,
+};
+use mind_core::{Page, PageId};
+
+use super::{PageView, Tab};
+use crate::theme::{TOP_BAR_HEIGHT, Theme};
+
+/// The narrowest that the side peek gets.
+const MIN_WIDTH: Pixels = px(400.);
+
+impl PageView {
+    /// Shows `page` in the side peek. It takes the place of the note that the side peek shows.
+    pub fn open_in_side_peek(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        let id = page.id();
+        // The note stays where the user left it.
+        if self.peek_of(id).is_some() {
+            return;
+        }
+        let loading = self.load(id, Self::peek_of, window, cx);
+        // The new value drops the earlier load of the side peek, which stops.
+        self.peek = Some(Tab {
+            page: Some(page),
+            _loading: Some(loading),
+            ..Tab::default()
+        });
+        cx.notify();
+    }
+
+    /// Closes the side peek.
+    pub(super) fn close_side_peek(&mut self, cx: &mut Context<Self>) {
+        self.peek = None;
+        cx.notify();
+    }
+
+    /// Shows the note of the side peek in the active tab, as a click on its row does, and
+    /// closes the side peek.
+    fn open_side_peek_full(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(page) = self.peek.take().and_then(|peek| peek.page) else {
+            return;
+        };
+        self.open(page, window, cx);
+    }
+
+    /// Returns the side peek when it shows the note `id`.
+    pub(super) fn peek_of(&mut self, id: PageId) -> Option<&mut Tab> {
+        self.peek
+            .as_mut()
+            .filter(|peek| peek.page.as_ref().is_some_and(|page| page.id() == id))
+    }
+
+    /// The panel of the side peek, when it is open.
+    pub(super) fn side_peek(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let peek = self.peek.as_ref()?;
+        let palette = Theme::global(cx).palette();
+        Some(
+            div()
+                .id("side-peek")
+                .flex_none()
+                .w(relative(0.5))
+                .min_w(MIN_WIDTH)
+                .h_full()
+                .flex()
+                .flex_col()
+                .border_l_1()
+                .border_color(palette.divider)
+                .bg(palette.bg_base)
+                .child(
+                    div()
+                        .flex_none()
+                        .h(TOP_BAR_HEIGHT)
+                        .px(px(12.))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .child(
+                            Button::new("close-side-peek")
+                                .ghost()
+                                .small()
+                                .icon(IconName::ChevronsRight)
+                                .tooltip("Close")
+                                .on_click(cx.listener(|this, _, _, cx| this.close_side_peek(cx))),
+                        )
+                        .child(
+                            Button::new("open-side-peek-full")
+                                .ghost()
+                                .small()
+                                .icon(IconName::Maximize2)
+                                .tooltip("Open as full page")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_side_peek_full(window, cx);
+                                })),
+                        ),
+                )
+                // The store answers in about a millisecond, thus a loading note shows nothing.
+                .child(div().flex_1().min_h_0().children(peek.editor.clone()))
+                .test_support(),
+        )
+    }
+}

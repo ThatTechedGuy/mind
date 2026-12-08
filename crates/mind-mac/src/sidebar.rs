@@ -62,6 +62,8 @@ pub enum SidebarEvent {
     OpenInNewTab(Page),
     /// Show the note in a new window, from the menu of its row.
     OpenInNewWindow(Page),
+    /// Show the note in the side peek, from the menu of its row.
+    OpenInSidePeek(Page),
 }
 
 /// A list of rows in the sidebar. A favourite note has a row in each list.

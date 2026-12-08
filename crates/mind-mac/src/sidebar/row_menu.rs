@@ -1,7 +1,7 @@
 //! What: the menu of a note in the sidebar: Add to favourites (or Remove from favourites),
-//! Duplicate, Rename, Move to trash, Open in new tab, and Open in new window, and at the bottom,
-//! when the note was last changed and how long its text is. It opens from the `…` button of the
-//! row, or from a double-click on the row.
+//! Duplicate, Rename, Move to trash, Open in new tab, Open in new window, and Open in side peek,
+//! and at the bottom, when the note was last changed and how long its text is. It opens from the
+//! `…` button of the row, or from a double-click on the row.
 //! Why: as in Notion, the commands for one note are next to the note in the list.
 //! How: the `…` button shows while the pointer is on the row, and while the menu is open. Only
 //! the row with the open menu wraps its button in a GPUI Kit popover, thus the closed rows cost
@@ -78,6 +78,7 @@ impl Sidebar {
             let trash = sidebar.clone();
             let new_tab = (sidebar.clone(), page.clone());
             let new_window = (sidebar.clone(), page.clone());
+            let side_peek = (sidebar.clone(), page.clone());
             let stats = sidebar.clone();
             // The width of a menu in the design standard.
             menu.min_w(px(240.))
@@ -138,6 +139,13 @@ impl Sidebar {
                         .icon(icon(IconName::AppWindowMac, palette))
                         .on_click(move |_, _, cx| {
                             emit(&new_window, SidebarEvent::OpenInNewWindow, cx);
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new("Open in side peek")
+                        .icon(icon(IconName::PanelRight, palette))
+                        .on_click(move |_, _, cx| {
+                            emit(&side_peek, SidebarEvent::OpenInSidePeek, cx);
                         }),
                 )
                 .separator()

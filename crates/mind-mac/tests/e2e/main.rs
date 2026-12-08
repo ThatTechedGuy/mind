@@ -15,5 +15,6 @@ mod open_page;
 mod rename;
 mod row_menu;
 mod settings;
+mod side_peek;
 mod sidebar;
 mod tabs;

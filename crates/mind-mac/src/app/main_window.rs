@@ -97,6 +97,10 @@ impl MainWindow {
                     this.page
                         .update(cx, |view, cx| view.open_in_new_tab(page, window, cx));
                 }
+                SidebarEvent::OpenInSidePeek(page) => {
+                    this.page
+                        .update(cx, |view, cx| view.open_in_side_peek(page, window, cx));
+                }
                 SidebarEvent::OpenInNewWindow(page) => {
                     let (paths, library) = (this.paths.clone(), this.library.clone());
                     // The new window opens after this update, because GPUI updates one window

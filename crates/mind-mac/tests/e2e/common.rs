@@ -80,7 +80,7 @@ pub fn label(window: &Window, id: impl Into<ElementId>) -> Option<String> {
 pub fn wait_until(
     window: AnyWindowHandle,
     cx: &mut TestAppContext,
-    done: impl Fn(&Window) -> bool,
+    done: impl Fn(&mut Window) -> bool,
 ) {
     for _ in 0..200 {
         cx.run_until_parked();
