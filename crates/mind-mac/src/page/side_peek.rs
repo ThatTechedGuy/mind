@@ -4,7 +4,8 @@
 //! How: the page view keeps the note of the side peek as one more tab, which is not in the row
 //! of tabs. The panel goes under the tabs and is half of the page area wide, but not narrower
 //! than 400 px. It shows the same editor view as a tab. Its bar has a button that closes it,
-//! and a button that shows its note in the active tab.
+//! and a button that shows its note in the active tab. Esc also closes it. Its background is
+//! a little different from the page, unless the user turns that off in the settings.
 
 use gpui_kit::{
     Context, Pixels, TestSupportExt as _, Window,
@@ -43,6 +44,14 @@ impl PageView {
         cx.notify();
     }
 
+    /// Closes the side peek, as Esc does. Returns `false` when no side peek is open, thus Esc
+    /// can go on to other views.
+    pub fn close_side_peek_on_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.peek.is_some();
+        self.close_side_peek(cx);
+        open
+    }
+
     /// Closes the side peek.
     pub(super) fn close_side_peek(&mut self, cx: &mut Context<Self>) {
         self.peek = None;
@@ -68,7 +77,8 @@ impl PageView {
     /// The panel of the side peek, when it is open.
     pub(super) fn side_peek(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let peek = self.peek.as_ref()?;
-        let palette = Theme::global(cx).palette();
+        let theme = Theme::global(cx);
+        let palette = theme.palette();
         Some(
             div()
                 .id("side-peek")
@@ -80,7 +90,7 @@ impl PageView {
                 .flex_col()
                 .border_l_1()
                 .border_color(palette.divider)
-                .bg(palette.bg_base)
+                .bg(theme.side_peek_background())
                 .child(
                     div()
                         .flex_none()

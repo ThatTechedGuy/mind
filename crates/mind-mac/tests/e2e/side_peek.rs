@@ -1,5 +1,5 @@
 //! What: the test of the side peek: "Open in side peek" in the menu of a note, a rename in the
-//! side peek, "Open as full page", the close button, and a note that goes to the Trash.
+//! side peek, "Open as full page", the close button, Esc, and a note that goes to the Trash.
 //! Why: the side peek shows a second note next to the open note. A change of its note must
 //! show in the rest of the window, and a note in the Trash must not stay on the screen.
 //! How: it puts two notes in a temporary database, and clicks the rows, the menu, and the
@@ -84,6 +84,15 @@ fn the_side_peek_shows_a_second_note(cx: &mut TestAppContext) {
         label_in(window, "side-peek", "page-title").as_deref() == Some("Beta two")
     });
     click("close-side-peek", window, cx);
+    wait_until(window, cx, |window| window.try_find("side-peek").is_none());
+
+    // Esc also closes the side peek.
+    menu_item(1, OPEN_IN_SIDE_PEEK, window, cx);
+    wait_until(window, cx, |window| {
+        label_in(window, "side-peek", "page-title").as_deref() == Some("Beta two")
+    });
+    cx.update_window(window, |_, window, cx| window.press("escape", cx))
+        .unwrap();
     wait_until(window, cx, |window| window.try_find("side-peek").is_none());
 
     // The side peek stays open while the tab shows another note. When its note goes to the

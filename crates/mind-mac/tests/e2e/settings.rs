@@ -66,6 +66,23 @@ fn changes_the_theme_in_the_settings(cx: &mut TestAppContext) {
         assert!(!theme.is_dark());
     });
 
+    // The side peek has a background a little different from the page, until the switch
+    // turns that off. A change of the theme keeps the choice.
+    cx.update(|cx| {
+        let theme = Theme::global(cx);
+        assert!(theme.side_peek_tinted());
+        assert_eq!(theme.side_peek_background(), rgb(0xFBFBFA));
+    });
+    click("side-peek-tint-switch", cx);
+    click("theme-light", cx);
+    cx.update(|cx| {
+        let theme = Theme::global(cx);
+        assert!(!theme.side_peek_tinted());
+        assert_eq!(theme.side_peek_background(), rgb(0xFFFFFF));
+    });
+    click("side-peek-tint-switch", cx);
+    cx.update(|cx| assert!(Theme::global(cx).side_peek_tinted()));
+
     // A click in the panel keeps it open. The close button closes it.
     click("settings", cx);
     assert!(settings_visible(cx));

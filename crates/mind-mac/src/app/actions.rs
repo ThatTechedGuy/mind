@@ -17,6 +17,8 @@ gpui_kit::actions!(
         CloseSettings,
         /// Renames the note of the active tab, in its row in the sidebar.
         RenameNote,
+        /// Closes the side peek.
+        CloseSidePeek,
         /// Turns the frame meter off, or on again.
         #[cfg(feature = "frame-meter")]
         ToggleFrameMeter,
@@ -30,6 +32,9 @@ pub fn init(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-shift-r", RenameNote, None),
+        // A text input and a menu use Esc first. They send it on only when they do nothing
+        // with it.
+        KeyBinding::new("escape", CloseSidePeek, None),
     ]);
     let menus = [Menu {
         name: "Mind".into(),

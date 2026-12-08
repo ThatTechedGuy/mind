@@ -18,7 +18,7 @@ use crate::{app::actions::ToggleFrameMeter, frame_meter::FrameMeter};
 use crate::{
     app::{
         Paths,
-        actions::{CloseSettings, OpenSettings, RenameNote},
+        actions::{CloseSettings, CloseSidePeek, OpenSettings, RenameNote},
     },
     library::Library,
     page::{PageEvent, PageView},
@@ -216,6 +216,16 @@ impl MainWindow {
         cx.notify();
     }
 
+    fn close_side_peek(&mut self, _: &CloseSidePeek, _: &mut Window, cx: &mut Context<Self>) {
+        let closed = self
+            .page
+            .update(cx, |page, cx| page.close_side_peek_on_escape(cx));
+        // With no side peek, another view can use Esc.
+        if !closed {
+            cx.propagate();
+        }
+    }
+
     #[cfg(feature = "frame-meter")]
     fn toggle_frame_meter(
         &mut self,
@@ -250,6 +260,7 @@ impl Render for MainWindow {
             .on_action(cx.listener(Self::open_settings))
             .on_action(cx.listener(Self::close_settings))
             .on_action(cx.listener(Self::rename_note))
+            .on_action(cx.listener(Self::close_side_peek))
             .relative()
             .size_full()
             .flex()
