@@ -1,19 +1,18 @@
-# Makes a release of the Mac app when a version tag, such as v0.1.0, is pushed:
-# it builds Mind.app, signs it with the Developer ID certificate, has Apple notarize it, and
-# attaches a zip of the app to a new GitHub release. macOS then opens the app with no warning.
+# Pushing a version tag (git tag v0.1.0 && git push origin v0.1.0) builds Mind.app, signs it with
+# the "Yank Self-Signed" certificate, and attaches Mind-<version>.dmg and appcast.xml to a
+# draft GitHub release. Installed copies see a release only after you publish the draft:
+# Sparkle, the updater in Mind.app, reads appcast.xml from the latest published release.
 #
-# Mind.app has Sparkle, the updater. Each release also has appcast.xml, the list of updates.
-# The apps read it from the latest release, thus each new release updates the earlier ones.
+# The certificate is self-signed, thus Apple does not notarize the app, and the first start
+# needs "Open Anyway" (see the README). Updates do not, because each release has the same
+# signature.
 #
 # The repository must have these secrets:
-#   MACOS_CERTIFICATE           The "Developer ID Application" certificate and its private key,
-#                               as a .p12 file in base64.
+#   MACOS_CERTIFICATE           The exported "Yank Self-Signed" .p12, as base64.
 #   MACOS_CERTIFICATE_PASSWORD  The password of the .p12 file.
-#   NOTARY_KEY                  An App Store Connect API key (the text of the .p8 file).
-#   NOTARY_KEY_ID               The ID of that key.
-#   NOTARY_ISSUER_ID            The issuer ID of the App Store Connect team.
-#   SPARKLE_PRIVATE_KEY         The private EdDSA key that signs each update. Its public key is
-#                               SUPublicEDKey in crates/mind-mac/macos/Info.plist.
+#   SPARKLE_PRIVATE_KEY         The private EdDSA key that signs each update (`generate_keys
+#                               --account mind -x`). Its public key is SUPublicEDKey in
+#                               crates/mind-mac/macos/Info.plist.
 
 name: Release
 
@@ -32,6 +31,9 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # The certificate that signs each release. A new certificate changes the signature, and
+  # Sparkle then refuses the update, thus keep this one.
+  SIGNING_IDENTITY: Yank Self-Signed
   # The Sparkle release to build, and its commit. The check of the commit makes sure that a
   # changed tag cannot put other code in Mind.app.
   SPARKLE_VERSION: 2.10.1
@@ -39,7 +41,7 @@ env:
 
 jobs:
   release:
-    name: Build, sign, and notarize
+    name: Build, sign, and publish
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -62,7 +64,8 @@ jobs:
           for scheme in sparkle-cli generate_appcast; do
             xcodebuild -quiet -project "$sparkle/Sparkle.xcodeproj" -scheme "$scheme" \
               -configuration Release -derivedDataPath "$sparkle/build" \
-              -destination generic/platform=macOS CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
+              -destination generic/platform=macOS ARCHS=arm64 \
+              CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
               PRODUCT_BUNDLE_IDENTIFIER=com.thattechedguy.mind.updater build
           done
           echo "SPARKLE_PRODUCTS=$sparkle/build/Build/Products/Release" >> "$GITHUB_ENV"
@@ -75,6 +78,7 @@ jobs:
           cp target/release/mind-mac "$app/Contents/MacOS/Mind"
           cp crates/mind-mac/macos/Mind.icns "$app/Contents/Resources/"
           cp crates/mind-mac/macos/Info.plist "$app/Contents/"
+          # Sparkle offers an update only when its CFBundleVersion is higher than the installed one.
           plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
           plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
           # Mind starts this updater when it opens (see start_updater in the app).
@@ -91,57 +95,60 @@ jobs:
           CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
         run: |
           keychain="$RUNNER_TEMP/signing.keychain-db"
-          password="$(openssl rand -base64 32)"
-          echo "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          password="$(openssl rand -hex 24)"
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
           security create-keychain -p "$password" "$keychain"
           security set-keychain-settings -lut 3600 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
           security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
             -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
           # Lets codesign use the key with no password dialog.
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" \
+            "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           rm "$RUNNER_TEMP/certificate.p12"
 
-      # Notarization needs the hardened runtime (--options runtime) and a secure timestamp on
-      # each program. The signs go from the inside out, because each sign covers what is in it.
+      # The hardened runtime (-o runtime) is on for each program. The signs go from the inside
+      # out, because each sign covers what is in it. Only the updater, which loads
+      # Sparkle.framework, gets an entitlement (see sparkle.entitlements).
       - name: Sign
         run: |
-          framework=dist/Mind.app/Contents/Helpers/sparkle.app/Contents/Frameworks/Sparkle.framework
+          helper=dist/Mind.app/Contents/Helpers/sparkle.app
+          framework="$helper/Contents/Frameworks/Sparkle.framework"
           for code in "$framework/Versions/B/Autoupdate" "$framework/Versions/B/Updater.app" \
-            "$framework" dist/Mind.app/Contents/Helpers/sparkle.app dist/Mind.app; do
-            codesign --force --options runtime --timestamp --sign "Developer ID Application" "$code"
+            "$framework"; do
+            codesign --force --options runtime --sign "$SIGNING_IDENTITY" "$code"
           done
+          codesign --force --options runtime --sign "$SIGNING_IDENTITY" \
+            --entitlements crates/mind-mac/macos/sparkle.entitlements "$helper"
+          codesign --force --options runtime --sign "$SIGNING_IDENTITY" dist/Mind.app
           codesign --verify --strict --deep --verbose=2 dist/Mind.app
+          codesign --verify -R="certificate leaf[subject.CN] = \"$SIGNING_IDENTITY\"" dist/Mind.app
 
-      # Apple examines the app and records that it is safe. The staple puts that record in
-      # the app, thus macOS can check it with no internet.
-      - name: Notarize
-        env:
-          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
-          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
-          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+      # The disk image opens to Mind and a link to Applications, thus the user drags Mind there.
+      # An app that runs from Downloads runs from a read-only copy that Sparkle cannot replace.
+      - name: Make the disk image
         run: |
-          printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
-          ditto -c -k --keepParent dist/Mind.app dist/notarize.zip
-          xcrun notarytool submit dist/notarize.zip --wait \
-            --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID"
-          rm "$RUNNER_TEMP/notary.p8" dist/notarize.zip
-          xcrun stapler staple dist/Mind.app
-          spctl --assess --type execute --verbose dist/Mind.app
+          mkdir -p dist/image dist/release
+          ditto dist/Mind.app dist/image/Mind.app
+          ln -s /Applications dist/image/Applications
+          dmg="dist/release/Mind-${GITHUB_REF_NAME#v}.dmg"
+          # LZMA: a smaller image than the default, and Sparkle installs from it.
+          hdiutil create -volname Mind -srcfolder dist/image -format ULMO -quiet "$dmg"
+          mount="$(mktemp -d)"
+          hdiutil attach -nobrowse -readonly -quiet -mountpoint "$mount" "$dmg"
+          codesign --verify --strict --deep "$mount/Mind.app"
+          hdiutil detach -quiet "$mount"
 
-      # The appcast has only this version. Sparkle checks the EdDSA signature of the zip
-      # against SUPublicEDKey before it installs an update.
-      - name: Publish the release
+      # The appcast has only this version. Sparkle checks the EdDSA signature of the image
+      # against SUPublicEDKey, and the signature of the new app against the installed one.
+      - name: Publish a draft release
         env:
           GH_TOKEN: ${{ github.token }}
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
-          mkdir dist/release
-          zip="dist/release/Mind-${GITHUB_REF_NAME#v}-macos-arm64.zip"
-          ditto -c -k --keepParent dist/Mind.app "$zip"
           printf '%s' "$SPARKLE_PRIVATE_KEY" | "$SPARKLE_PRODUCTS/generate_appcast" --ed-key-file - \
             --download-url-prefix "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/" \
             -o dist/release/appcast.xml dist/release
-          gh release create "$GITHUB_REF_NAME" "$zip" dist/release/appcast.xml \
-            --title "Mind ${GITHUB_REF_NAME#v}" --generate-notes
+          gh release create "$GITHUB_REF_NAME" dist/release/*.dmg dist/release/appcast.xml \
+            --title "Mind ${GITHUB_REF_NAME#v}" --generate-notes --draft
