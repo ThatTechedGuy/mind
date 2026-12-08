@@ -98,7 +98,6 @@ pub struct PageRow {
     pub(crate) page: Page,
     pub(crate) edited_ms: i64,
     pub(crate) opened_ms: Option<i64>,
-    pub(crate) favourite: bool,
     pub(crate) highlights: Vec<Range<usize>>,
 }
 
@@ -126,7 +125,7 @@ impl PageRow {
 
     /// Whether the page is a favourite.
     pub fn favourite(&self) -> bool {
-        self.favourite
+        self.page.favourite().is_some()
     }
 
     /// The parts of the title that match the search text, as byte ranges of the title, thus a

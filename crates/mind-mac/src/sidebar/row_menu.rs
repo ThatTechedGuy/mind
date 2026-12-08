@@ -1,12 +1,14 @@
-//! What: the menu of a note in the sidebar: Rename, Move to trash, Open in new tab, and Open
-//! in new window, and at the bottom, when the note was last changed and how long its text is.
-//! It opens from the `…` button of the row, or from a double-click on the row.
+//! What: the menu of a note in the sidebar: Add to favourites (or Remove from favourites),
+//! Rename, Move to trash, Open in new tab, and Open in new window, and at the bottom, when the
+//! note was last changed and how long its text is. It opens from the `…` button of the row, or
+//! from a double-click on the row.
 //! Why: as in Notion, the commands for one note are next to the note in the list.
 //! How: the `…` button shows while the pointer is on the row, and while the menu is open. Only
 //! the row with the open menu wraps its button in a GPUI Kit popover, thus the closed rows cost
-//! no more than a button. The sidebar keeps the menu, and drops it when the menu closes. The
-//! store counts the words on its own thread, and the bottom of the menu fills in when it
-//! answers, about a millisecond later.
+//! no more than a button. The sidebar keeps the menu, and drops it when the menu closes. A
+//! favourite note has two rows, thus the menu also keeps the section of its row. The store
+//! counts the words on its own thread, and the bottom of the menu fills in when it answers,
+//! about a millisecond later.
 
 use gpui_kit::{
     Anchor, AnyElement, App, Context, DismissEvent, Entity, Focusable as _, SharedString,
@@ -25,7 +27,7 @@ use gpui_kit::{
 use jiff::{Timestamp, tz::TimeZone};
 use mind_core::{Page, PageId, PageStats, notes};
 
-use super::{Sidebar, SidebarEvent};
+use super::{Section, Sidebar, SidebarEvent};
 use crate::{
     app::actions::RenameNote,
     theme::{Palette, TEXT_SMALL, Theme, WEIGHT_MEDIUM},
@@ -35,6 +37,8 @@ use crate::{
 pub(super) struct RowMenu {
     /// The note of the row.
     pub(super) id: PageId,
+    /// The section of the row. Only this row shows the menu.
+    pub(super) section: Section,
     /// The menu. The sidebar keeps it while it is open, thus it keeps its keyboard selection
     /// from one frame to the next.
     menu: Entity<PopupMenu>,
@@ -45,8 +49,14 @@ pub(super) struct RowMenu {
 }
 
 impl Sidebar {
-    /// Opens the menu of the note `id` under the `…` button of its row.
-    pub(super) fn open_menu(&mut self, id: PageId, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the menu of the note `id` under the `…` button of its row in `section`.
+    pub(super) fn open_menu(
+        &mut self,
+        id: PageId,
+        section: Section,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(page) = self
             .library
             .read(cx)
@@ -58,9 +68,11 @@ impl Sidebar {
             return;
         };
         let palette = Theme::global(cx).palette();
+        let favourite = page.favourite().is_some();
         // The items call back into this view. A weak handle does not keep the view alive.
         let sidebar = cx.entity().downgrade();
         let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+            let favourites = sidebar.clone();
             let rename = sidebar.clone();
             let trash = sidebar.clone();
             let new_tab = (sidebar.clone(), page.clone());
@@ -69,12 +81,31 @@ impl Sidebar {
             // The width of a menu in the design standard.
             menu.min_w(px(240.))
                 .item(
+                    // As in Notion, the first item adds the note to the favourites, or removes
+                    // it when it is already there.
+                    if favourite {
+                        PopupMenuItem::new("Remove from favourites")
+                            .icon(icon(IconName::StarOff, palette))
+                    } else {
+                        PopupMenuItem::new("Add to favourites").icon(icon(IconName::Star, palette))
+                    }
+                    .on_click(move |_, _, cx| {
+                        let _ = favourites.update(cx, |this, cx| {
+                            this.library.update(cx, |library, cx| {
+                                library.set_favourite(id, !favourite, cx);
+                            });
+                        });
+                    }),
+                )
+                .separator()
+                .item(
                     PopupMenuItem::new("Rename")
                         .icon(icon(IconName::PenLine, palette))
                         // The action only shows its shortcut, ⌘⇧R. The click runs the handler.
                         .action(Box::new(RenameNote))
                         .on_click(move |_, window, cx| {
-                            let _ = rename.update(cx, |this, cx| this.start_rename(id, window, cx));
+                            let _ = rename
+                                .update(cx, |this, cx| this.start_rename(id, section, window, cx));
                         }),
                 )
                 .item(
@@ -133,6 +164,7 @@ impl Sidebar {
         });
         self.menu = Some(RowMenu {
             id,
+            section,
             menu,
             stats: None,
             _dismiss: dismiss,
@@ -140,18 +172,22 @@ impl Sidebar {
         cx.notify();
     }
 
-    /// The `…` button of the row at `index`. It shows while the pointer is on the row `group`,
-    /// and while its menu is open.
+    /// The `…` button of the row of the note `id` at `index` in `section`. It shows while the
+    /// pointer is on the row `group`, and while its menu is open.
     pub(super) fn menu_button(
         &self,
         index: usize,
-        page: &Page,
+        id: PageId,
+        section: Section,
         group: &SharedString,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let id = page.id();
-        let open_menu = self.menu.as_ref().filter(|menu| menu.id == id);
-        let button = Button::new(("row-menu", index as u64))
+        let open_menu = self
+            .menu
+            .as_ref()
+            .filter(|menu| menu.id == id && menu.section == section);
+        let (_, button_id) = section.ids();
+        let button = Button::new((button_id, index as u64))
             .ghost()
             .xsmall()
             .icon(IconName::Ellipsis);
@@ -196,7 +232,7 @@ impl Sidebar {
                 cx.stop_propagation();
                 // A click on the button of the open menu closes it: the popover does that.
                 if !menu_is_open {
-                    sidebar.open_menu(id, window, cx);
+                    sidebar.open_menu(id, section, window, cx);
                 }
             }))
             .child(button)

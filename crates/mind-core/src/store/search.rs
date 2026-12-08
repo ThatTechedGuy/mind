@@ -18,7 +18,8 @@ use rusqlite::{Connection, ToSql, types::Value};
 use super::Store;
 use crate::{
     DateField, Direction, Page, PageBatch, PageCursor, PageId, PageOrder, PageQuery, PageRow,
-    Result, search::milliseconds,
+    Result,
+    search::{milliseconds, time},
 };
 
 /// The number of rows in one batch. A search window shows about 12 rows, thus a batch fills
@@ -64,7 +65,7 @@ fn select(
     window: Option<(usize, usize)>,
 ) -> Result<Vec<PageRow>> {
     let mut sql = String::from(
-        "SELECT id, title, edited_at, opened_at, favourite_at IS NOT NULL FROM page \
+        "SELECT id, title, edited_at, opened_at, favourite_at FROM page \
          WHERE trashed_at IS NULL",
     );
     let mut values: Vec<Value> = Vec::new();
@@ -117,14 +118,15 @@ fn select(
     let rows = db
         .prepare_cached(&sql)?
         .query_map(parameters.as_slice(), |row| {
+            let favourite: Option<i64> = row.get(4)?;
             Ok(PageRow {
                 page: Page {
                     id: PageId(row.get(0)?),
                     title: row.get(1)?,
+                    favourite: favourite.map(time),
                 },
                 edited_ms: row.get(2)?,
                 opened_ms: row.get(3)?,
-                favourite: row.get(4)?,
                 highlights: Vec::new(),
             })
         })?

@@ -1,6 +1,6 @@
 //! What: a page (one note) as the list of notes shows it, and the id of a page.
-//! Why: the sidebar needs the id and the title of each note, and not the text, thus a list of
-//! many notes loads fast.
+//! Why: the sidebar needs the id, the title, and the favourite state of each note, and not the
+//! text, thus a list of many notes loads fast.
 //! How: `PageId` holds a UUIDv7. These ids sort in the order that they were made, and two devices
 //! do not make the same id, thus a later sync needs no change of ids.
 
@@ -46,11 +46,12 @@ impl PageStats {
     }
 }
 
-/// A page as the list of notes shows it: its id and its title.
+/// A page as the list of notes shows it: its id, its title, and if it is a favourite.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
     pub(crate) id: PageId,
     pub(crate) title: String,
+    pub(crate) favourite: Option<SystemTime>,
 }
 
 impl Page {
@@ -68,6 +69,18 @@ impl Page {
     /// view. It does not write to the database: `notes::rename` does that.
     pub fn set_title(&mut self, title: impl Into<String>) {
         self.title = title.into();
+    }
+
+    /// The time that the page became a favourite, or `None` when it is not a favourite. The
+    /// sidebar shows the favourites in the order of this time.
+    pub fn favourite(&self) -> Option<SystemTime> {
+        self.favourite
+    }
+
+    /// Changes the favourite state of this value, such as when the user adds the page to the
+    /// favourites in a view. It does not write to the database: `notes::set_favourite` does that.
+    pub fn set_favourite(&mut self, since: Option<SystemTime>) {
+        self.favourite = since;
     }
 
     /// The time that the page was made. A UUIDv7 holds the time that it was made, thus the
