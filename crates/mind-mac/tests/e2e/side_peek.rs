@@ -1,13 +1,17 @@
-//! What: the test of the side peek: "Open in side peek" in the menu of a note, a rename in the
-//! side peek, "Open as full page", the close button, Esc, and a note that goes to the Trash.
+//! What: the tests of the side peek: "Open in side peek" in the menu of a note, a rename in the
+//! side peek, the button that opens its note in a new tab, the close button, Esc, a note that
+//! goes to the Trash, and a drag of its edge.
 //! Why: the side peek shows a second note next to the open note. A change of its note must
-//! show in the rest of the window, and a note in the Trash must not stay on the screen.
+//! show in the rest of the window, and a note in the Trash must not stay on the screen. The
+//! user sets its width, but the note next to it must stay readable.
 //! How: it puts two notes in a temporary database, and clicks the rows, the menu, and the
 //! buttons of the side peek, as the user does. The tab and the side peek both have a title
 //! with the id "page-title", thus the test reads each title inside its own part.
 
 use futures_executor::block_on;
-use gpui_kit::{AppContext as _, ElementId, TestAppContext, Window, test::TestWindowExt as _};
+use gpui_kit::{
+    AppContext as _, ElementId, TestAppContext, Window, point, px, test::TestWindowExt as _,
+};
 use mind_core::{Database, PagesService};
 
 use crate::{
@@ -70,11 +74,13 @@ fn the_side_peek_shows_a_second_note(cx: &mut TestAppContext) {
             && label_in(window, "side-peek", "page-title").as_deref() == Some("Beta two")
     });
 
-    // "Open as full page" shows the note in the tab and closes the side peek.
+    // The full-page button shows the note in a new tab, closes the side peek, and keeps the
+    // note of the first tab.
     click("open-side-peek-full", window, cx);
     wait_until(window, cx, |window| {
         window.try_find("side-peek").is_none()
-            && label(window, ("tab", 0u32)).as_deref() == Some("Beta two")
+            && label(window, ("tab", 0u32)).as_deref() == Some("Alpha")
+            && label(window, ("tab", 1u32)).as_deref() == Some("Beta two")
             && label(window, "page-title").as_deref() == Some("Beta two")
     });
 
@@ -111,4 +117,70 @@ fn the_side_peek_shows_a_second_note(cx: &mut TestAppContext) {
         assert_eq!(label(window, ("tab", 0u32)).as_deref(), Some("Alpha"));
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_drag_of_the_edge_changes_the_width_of_the_side_peek(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    for title in ["Alpha", "Beta"] {
+        block_on(service.add(title, Vec::new())).unwrap();
+    }
+    drop(service);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 1u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    menu_item(1, OPEN_IN_SIDE_PEEK, window, cx);
+    wait_until(window, cx, |window| {
+        label_in(window, "side-peek", "page-title").as_deref() == Some("Beta")
+    });
+    let bounds = |id: &'static str, cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.find(id).bounds()
+        })
+        .unwrap()
+    };
+    // Drags the edge by `dx`, and returns the widths of the side peek and the note next to it.
+    let drag = |dx: f32, cx: &mut TestAppContext| {
+        let from = bounds("side-peek-edge", cx).center();
+        cx.update_window(window, |_, window, cx| {
+            window.drag(from, point(from.x + px(dx), from.y), cx);
+        })
+        .unwrap();
+        (
+            bounds("side-peek", cx).size.width,
+            bounds("page-content", cx).size.width,
+        )
+    };
+
+    // At first, the side peek takes half of the area under the tabs.
+    let peek = bounds("side-peek", cx).size.width;
+    let page = bounds("page-content", cx).size.width;
+    assert!((peek - page).abs() <= px(1.), "{peek:?} and {page:?}");
+
+    // A drag to the left makes the side peek wider by the length of the drag. The pointer can
+    // grab the edge up to 5 px from its line.
+    let (wider, _) = drag(-100., cx);
+    let grown = wider - peek;
+    assert!(
+        grown >= px(95.) && grown <= px(105.),
+        "the side peek grew by {grown:?}"
+    );
+
+    // The side peek and the note do not get narrower than 400 px.
+    let (_, page) = drag(-2000., cx);
+    assert_eq!(page, px(400.));
+    let (peek, _) = drag(2000., cx);
+    assert_eq!(peek, px(400.));
+
+    // The next side peek opens with the same width.
+    click("close-side-peek", window, cx);
+    menu_item(1, OPEN_IN_SIDE_PEEK, window, cx);
+    wait_until(window, cx, |window| window.try_find("side-peek").is_some());
+    assert_eq!(bounds("side-peek", cx).size.width, px(400.));
 }

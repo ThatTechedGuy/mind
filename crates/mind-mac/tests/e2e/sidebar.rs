@@ -60,6 +60,8 @@ fn each_create_button_makes_an_untitled_note(cx: &mut TestAppContext) {
     for number in 1..=30 {
         block_on(service.add(&format!("Note {number}"), Vec::new())).unwrap();
     }
+    // The database answers from its own thread.
+    cx.executor().allow_parking();
 
     let (window, _) = open_app(paths, cx);
     // The list shows the 25 newest notes, thus each new note is in its last row.
