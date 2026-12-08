@@ -9,9 +9,9 @@
 
 use futures_executor::block_on;
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
-use mind_core::{Store, notes};
+use mind_core::{Database, PagesService};
 
-use crate::common::{TempFolder, click, label, open_app, wait_until};
+use crate::support::{TempFolder, click, label, open_app, wait_until};
 
 /// Waits until the sidebar row, the tab, the bar, and the page all show `title`.
 fn wait_for_title(title: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
@@ -31,9 +31,9 @@ fn wait_for_title(title: &str, window: AnyWindowHandle, cx: &mut TestAppContext)
 fn a_new_title_shows_everywhere_and_stays(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let paths = folder.paths();
-    let store = Store::open(&paths.database).unwrap();
-    block_on(notes::add(&store, "Plans", vec!["Text.".to_owned()])).unwrap();
-    // The store answers from its own thread.
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    block_on(service.add("Plans", vec!["Text.".to_owned()])).unwrap();
+    // The database answers from its own thread.
     cx.executor().allow_parking();
     let (window, _) = open_app(paths, cx);
     wait_until(window, cx, |window| {
@@ -113,7 +113,7 @@ fn a_new_title_shows_everywhere_and_stays(cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
     cx.run_until_parked();
-    let pages = block_on(notes::list(&store)).unwrap();
+    let pages = block_on(service.list()).unwrap();
     let titles: Vec<_> = pages.iter().map(|page| page.title()).collect();
     assert_eq!(titles, ["Trip to Kyoto"]);
 }

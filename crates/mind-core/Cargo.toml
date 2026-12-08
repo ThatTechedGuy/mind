@@ -8,19 +8,19 @@ publish.workspace = true
 
 [dependencies]
 # `bundled` builds SQLite into the program, thus each Mac has the same SQLite version, with the
-# full-text search of FTS5. `functions` and `collation` let the store add SQL functions, such
+# full-text search of FTS5. `functions` and `collation` let the database add SQL functions, such
 # as `uuid7_ms` and `uuid_v7`, and orders of text, such as `reading`.
 rusqlite = { version = "0.43.0", features = ["bundled", "collation", "functions", "uuid"] }
 uuid = { workspace = true, features = ["v7"] }
 mind-editor.workspace = true
 thiserror = "2.0.21"
-# The one-shot channel that gives each result of the store thread back as a future.
+# The one-shot channel that gives each result of the database thread back as a future.
 futures-channel = "0.3.34"
 # The fuzzy match of the titles in a search, as in the file finders of Helix and fzf.
 nucleo-matcher = "0.3.1"
 
 [dev-dependencies]
-# `block_on` lets the seed example wait for the store without an app.
+# `block_on` lets the seed example wait for the database without an app.
 futures-executor = "0.3.34"
 
 [lints]

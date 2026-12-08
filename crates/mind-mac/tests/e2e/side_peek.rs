@@ -8,14 +8,14 @@
 
 use futures_executor::block_on;
 use gpui_kit::{AppContext as _, ElementId, TestAppContext, Window, test::TestWindowExt as _};
-use mind_core::{Store, notes};
+use mind_core::{Database, PagesService};
 
 use crate::{
-    common::{TempFolder, click, label, open_app, wait_until},
     row_menu::{MOVE_TO_TRASH, OPEN_IN_SIDE_PEEK, menu_item},
+    support::{TempFolder, click, label, open_app, wait_until},
 };
 
-/// Returns the label of the element `id` inside the part `part` of the page area, or `None`
+/// Returns the label of the element `id` inside the part `part` of the tabs area, or `None`
 /// when the part or the element is not on the screen.
 fn label_in(window: &mut Window, part: &'static str, id: impl Into<ElementId>) -> Option<String> {
     window.try_find(part)?;
@@ -27,12 +27,12 @@ fn label_in(window: &mut Window, part: &'static str, id: impl Into<ElementId>) -
 fn the_side_peek_shows_a_second_note(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let paths = folder.paths();
-    let store = Store::open(&paths.database).unwrap();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
     for title in ["Alpha", "Beta"] {
-        block_on(notes::add(&store, title, vec![format!("Text of {title}.")])).unwrap();
+        block_on(service.add(title, vec![format!("Text of {title}.")])).unwrap();
     }
-    drop(store);
-    // The store answers from its own thread.
+    drop(service);
+    // The database answers from its own thread.
     cx.executor().allow_parking();
     let (window, _) = open_app(paths, cx);
     wait_until(window, cx, |window| {

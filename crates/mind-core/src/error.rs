@@ -1,21 +1,21 @@
 //! What: the one error type of `mind-core`.
-//! Why: the apps match on one type and show one message, whatever part of the store failed.
+//! Why: the apps match on one type and show one message, whatever part of the database failed.
 //! How: one variant for each kind of failure that a user can see. The database error is boxed,
-//! thus only the private `store` module knows the SQLite library.
+//! thus only the private `database` module and the repositories know the SQLite library.
 
 use std::io;
 
 /// A result with the error of `mind-core`.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
-/// An error of the store or of the notes API.
+/// An error of the database or of a service.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// SQLite failed: for example, the file is not a database, or the disk is full.
     #[error("the database failed")]
     Database(#[source] Box<dyn std::error::Error + Send + Sync>),
 
-    /// The folder of the database could not be made, or the store thread could not start.
+    /// The folder of the database could not be made, or the database thread could not start.
     #[error("the system did not let the store start")]
     Io(#[from] io::Error),
 
@@ -30,7 +30,7 @@ pub enum Error {
         known: u32,
     },
 
-    /// The store thread stopped, thus it cannot do the job.
+    /// The database thread stopped, thus it cannot do the job.
     #[error("the store thread stopped")]
-    StoreStopped,
+    DatabaseStopped,
 }

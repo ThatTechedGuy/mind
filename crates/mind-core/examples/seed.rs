@@ -7,7 +7,7 @@
 use std::{env, error::Error, path::Path, process, time::Instant};
 
 use futures_executor::block_on;
-use mind_core::{Store, notes};
+use mind_core::{Database, PagesService};
 
 /// The number of paragraphs in the long note.
 const LONG_NOTE_PARAGRAPHS: usize = 10_000;
@@ -34,28 +34,22 @@ fn main() {
 
 fn seed(path: &Path) -> Result<(), Box<dyn Error>> {
     let started = Instant::now();
-    let store = Store::open(path)?;
-    let found = block_on(notes::list(&store))?.len();
+    let pages = PagesService::new(&Database::open(path)?);
+    let found = block_on(pages.list())?.len();
     if found > 0 {
         return Err(format!("{} already has {found} notes", path.display()).into());
     }
 
     let lines = |items: &[&str]| items.iter().map(|&item| item.to_owned()).collect();
-    block_on(notes::add(
-        &store,
+    block_on(pages.add(
         "Welcome to Mind",
         lines(&[
             "This note comes from the seed example.",
             "Each line here is one paragraph.",
         ]),
     ))?;
-    block_on(notes::add(
-        &store,
-        "Groceries",
-        lines(&["Milk", "Eggs", "Bread", "Coffee"]),
-    ))?;
-    block_on(notes::add(
-        &store,
+    block_on(pages.add("Groceries", lines(&["Milk", "Eggs", "Bread", "Coffee"])))?;
+    block_on(pages.add(
         "Café notes: naïve résumé 🎉",
         lines(&[
             "Accents: é è ê ë à ç ñ ø å ü.",
@@ -80,38 +74,30 @@ fn seed(path: &Path) -> Result<(), Box<dyn Error>> {
     ]);
     // A long run with no spaces, thus the line must wrap between emoji.
     emoji.push(format!("No spaces: {}", "🌊👨‍👩‍👧‍👦🇦🇺".repeat(30)));
-    block_on(notes::add(&store, "Emoji test 😀", emoji))?;
-    block_on(notes::add(
-        &store,
-        "🎉",
-        lines(&["The title is only one emoji."]),
-    ))?;
-    block_on(notes::add(
-        &store,
+    block_on(pages.add("Emoji test 😀", emoji))?;
+    block_on(pages.add("🎉", lines(&["The title is only one emoji."])))?;
+    block_on(pages.add(
         "👨‍👩‍👧‍👦 Title that starts with a joined emoji",
         lines(&["A caret at the start of the title must not stop inside the family."]),
     ))?;
-    block_on(notes::add(&store, "Empty note", Vec::new()))?;
-    block_on(notes::add(&store, "", lines(&["This note has no title."])))?;
-    block_on(notes::add(
-        &store,
+    block_on(pages.add("Empty note", Vec::new()))?;
+    block_on(pages.add("", lines(&["This note has no title."])))?;
+    block_on(pages.add(
         "A note with a very long title that does not fit in the width of the sidebar",
         lines(&["The sidebar must cut this title."]),
     ))?;
     for number in 1..=NUMBERED_NOTES {
-        block_on(notes::add(
-            &store,
+        block_on(pages.add(
             &format!("Test note {number}"),
             vec![format!("The text of test note {number}.")],
         ))?;
     }
-    block_on(notes::add(
-        &store,
+    block_on(pages.add(
         "10,000 paragraphs",
         (1..=LONG_NOTE_PARAGRAPHS).map(paragraph).collect(),
     ))?;
 
-    let total = block_on(notes::list(&store))?.len();
+    let total = block_on(pages.list())?.len();
     println!(
         "Added {total} notes to {} in {:.0?}.",
         path.display(),

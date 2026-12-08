@@ -12,7 +12,7 @@ use gpui_kit::{
     test::{TestAppContextExt as _, TestWindowExt as _},
 };
 
-use crate::common::{TempFolder, open_app};
+use crate::support::{TempFolder, open_app};
 
 #[gpui_kit::test]
 async fn shows_the_frame_meter_and_turns_it_off_and_on(cx: &mut TestAppContext) {

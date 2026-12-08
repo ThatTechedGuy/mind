@@ -10,9 +10,9 @@ use futures_executor::block_on;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, ElementId, TestAppContext, Window, test::TestWindowExt as _,
 };
-use mind_core::{Store, notes};
+use mind_core::{Database, PagesService};
 
-use crate::common::{TempFolder, click, label, open_app, wait_until};
+use crate::support::{TempFolder, click, label, open_app, wait_until};
 
 /// Opens the menu with the `…` button `button`, and clicks its first item: "Add to favourites"
 /// or "Remove from favourites".
@@ -41,11 +41,11 @@ fn favourites_are(window: &Window, titles: &[&str]) -> bool {
 fn favourites_show_in_their_section_and_stay(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let paths = folder.paths();
-    let store = Store::open(&paths.database).unwrap();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
     for title in ["Alpha", "Beta"] {
-        block_on(notes::add(&store, title, Vec::new())).unwrap();
+        block_on(service.add(title, Vec::new())).unwrap();
     }
-    // The store answers from its own thread.
+    // The database answers from its own thread.
     cx.executor().allow_parking();
     let (window, _) = open_app(paths, cx);
     wait_until(window, cx, |window| {
@@ -87,7 +87,7 @@ fn favourites_show_in_their_section_and_stay(cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
     cx.run_until_parked();
-    let pages = block_on(notes::list(&store)).unwrap();
+    let pages = block_on(service.list()).unwrap();
     let favourites: Vec<_> = pages
         .iter()
         .map(|page| (page.title(), page.favourite().is_some()))
