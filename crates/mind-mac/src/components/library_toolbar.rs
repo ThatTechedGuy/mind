@@ -43,7 +43,8 @@ pub struct LibraryTitle {
 
 impl RenderOnce for LibraryTitle {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let palette = Theme::global(cx).palette();
+        let theme = Theme::global(cx);
+        let palette = theme.palette();
         let on_create_page = self.on_create_page;
         div()
             .flex_none()
@@ -53,6 +54,7 @@ impl RenderOnce for LibraryTitle {
             .child(
                 div()
                     .px(SPACE)
+                    .font_family(theme.fonts().heading)
                     .text_size(TEXT_HEADING)
                     .line_height(LINE_HEADING)
                     .font_weight(WEIGHT_BOLD)

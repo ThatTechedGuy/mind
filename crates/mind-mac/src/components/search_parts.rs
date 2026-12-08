@@ -232,7 +232,9 @@ pub struct SearchPreview {
 
 impl RenderOnce for SearchPreview {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let palette = Theme::global(cx).palette();
+        let theme = Theme::global(cx);
+        let palette = theme.palette();
+        let fonts = theme.fonts();
         let pane = div()
             .id("search-preview")
             .flex_none()
@@ -259,6 +261,7 @@ impl RenderOnce for SearchPreview {
         pane.child(
             div()
                 .pb(SPACE)
+                .font_family(fonts.heading)
                 .text_size(TEXT_PREVIEW_TITLE)
                 .font_weight(WEIGHT_BOLD)
                 .text_color(if untitled {
@@ -274,6 +277,7 @@ impl RenderOnce for SearchPreview {
                 // makes the lines shorter to fit, and they draw over each other.
                 .flex_none()
                 .min_h(LINE_UI)
+                .font_family(fonts.body)
                 .text_size(TEXT_SMALL)
                 .line_height(LINE_UI)
                 .text_color(palette.content_secondary)

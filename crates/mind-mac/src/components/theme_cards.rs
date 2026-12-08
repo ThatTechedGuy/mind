@@ -15,7 +15,7 @@ use crate::{
     services::preferences::Preferences,
     theme::{
         Appearance, Palette, RADIUS_LARGE, SPACE, SPACE_L, SPACE_M, SPACE_XL, SPACE_XS, TEXT_SMALL,
-        TEXT_UI, THEMES, Theme, ThemeMode, ThemeSettings, ThemeVariant, WEIGHT_MEDIUM,
+        TEXT_UI, THEMES, Texture, Theme, ThemeMode, ThemeSettings, ThemeVariant, WEIGHT_MEDIUM,
     },
 };
 
@@ -152,7 +152,7 @@ fn themes_section(
             card(
                 format!("theme-{}", theme.id).into(),
                 theme.name,
-                small_app(&theme.palette).into_any_element(),
+                small_app(theme).into_any_element(),
                 theme.id == selected.id,
                 palette,
                 move |edited| select(edited, theme),
@@ -257,7 +257,7 @@ fn card(
 /// The picture of a mode: its theme. The system picture is the light theme on the left half
 /// and the dark theme on the right half.
 fn mode_picture(mode: ThemeMode, settings: ThemeSettings) -> AnyElement {
-    let (light, dark) = (&settings.light.palette, &settings.dark.palette);
+    let (light, dark) = (settings.light, settings.dark);
     match mode {
         ThemeMode::Light => small_app(light).into_any_element(),
         ThemeMode::Dark => small_app(dark).into_any_element(),
@@ -283,13 +283,16 @@ fn mode_picture(mode: ThemeMode, settings: ThemeSettings) -> AnyElement {
     }
 }
 
-/// A small picture of the app in one palette: a sidebar with rows and a page with text lines.
-fn small_app(palette: &Palette) -> Div {
+/// A small picture of the app in one theme: a sidebar with rows and a page with text lines,
+/// and the texture of the theme over them.
+fn small_app(theme: &ThemeVariant) -> Div {
+    let palette = &theme.palette;
     // A rounded bar, as wide as `width` of its parent, in place of a line of text.
     let line = |height: Pixels, width: f32, colour| {
         div().h(height).w(relative(width)).rounded_full().bg(colour)
     };
     div()
+        .relative()
         .flex_none()
         .w(PICTURE_WIDTH)
         .h_full()
@@ -325,4 +328,5 @@ fn small_app(palette: &Palette) -> Div {
                         .map(|width| line(SMALL_TEXT, width, palette.content_tertiary)),
                 ),
         )
+        .children(theme.texture.map(Texture::overlay))
 }
