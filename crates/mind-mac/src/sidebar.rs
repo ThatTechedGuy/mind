@@ -22,8 +22,8 @@ mod row_menu;
 use std::ops::Range;
 
 use gpui_kit::{
-    AnyElement, Bounds, ClickEvent, Context, Div, Entity, EventEmitter, Pixels, ScrollStrategy,
-    SharedString, Stateful, Subscription, TestSupportExt as _, UniformListScrollHandle, Window,
+    AnyElement, Bounds, ClickEvent, Context, Entity, EventEmitter, Pixels, ScrollStrategy,
+    SharedString, Subscription, TestSupportExt as _, UniformListScrollHandle, Window,
     assets::IconName,
     base::input::{Escape, InputEvent, InputState},
     canvas,
@@ -38,8 +38,8 @@ use crate::{
     app::actions::OpenSettings,
     library::Library,
     theme::{
-        Palette, RADIUS_SMALL, ROW_HEIGHT, SIDEBAR_WIDTH, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT,
-        Theme, WEIGHT_MEDIUM, WEIGHT_REGULAR,
+        RADIUS_SMALL, ROW_HEIGHT, SIDEBAR_WIDTH, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT, Theme,
+        WEIGHT_MEDIUM, WEIGHT_REGULAR,
     },
 };
 
@@ -343,35 +343,6 @@ impl Sidebar {
     }
 }
 
-/// A row at the top of the sidebar, such as "Search": an icon and a label. The caller adds
-/// what a click does, then `test_support`.
-fn top_row(
-    id: &'static str,
-    icon: IconName,
-    label: &'static str,
-    palette: &'static Palette,
-) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(ROW_HEIGHT)
-        .px(px(8.))
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .rounded(RADIUS_SMALL)
-        .font_weight(WEIGHT_MEDIUM)
-        .text_color(palette.content_secondary)
-        .cursor_pointer()
-        .hover(|style| {
-            style
-                .bg(palette.bg_hover)
-                .text_color(palette.content_primary)
-        })
-        .active(|style| style.bg(palette.bg_pressed))
-        .child(div().text_size(TEXT_BODY).child(icon))
-        .child(label)
-}
-
 // Lets the main window listen for `SidebarEvent`.
 impl EventEmitter<SidebarEvent> for Sidebar {}
 
@@ -396,15 +367,58 @@ impl Render for Sidebar {
             .px(GUTTER)
             .pb(px(8.))
             .child(
-                top_row("search", IconName::Search, "Search", palette)
+                // As in Notion, a box with a thin border and the word in muted text, thus it
+                // looks like a search field and not like a command.
+                div()
+                    .id("search")
+                    .mb(px(6.))
+                    .h(ROW_HEIGHT)
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .rounded(RADIUS_SMALL)
+                    .border_1()
+                    .border_color(palette.border_primary)
+                    .bg(palette.bg_base)
+                    .font_weight(WEIGHT_REGULAR)
+                    .text_color(palette.content_tertiary)
+                    .cursor_pointer()
+                    .hover(|style| {
+                        style
+                            .bg(palette.bg_hover)
+                            .border_color(palette.content_tertiary)
+                            .text_color(palette.content_secondary)
+                    })
+                    .active(|style| style.bg(palette.bg_pressed))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::Search)))
+                    .child(div().text_size(TEXT_BODY).child(IconName::Search))
+                    .child("Search")
                     .test_support(),
             )
             .child(
-                top_row("create-page", IconName::SquarePen, "Create page", palette)
+                div()
+                    .id("create-page")
                     // Space between this row and the "Private" header.
                     .mb(px(8.))
+                    .h(ROW_HEIGHT)
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .rounded(RADIUS_SMALL)
+                    .font_weight(WEIGHT_MEDIUM)
+                    .text_color(palette.content_secondary)
+                    .cursor_pointer()
+                    .hover(|style| {
+                        style
+                            .bg(palette.bg_hover)
+                            .text_color(palette.content_primary)
+                    })
+                    .active(|style| style.bg(palette.bg_pressed))
                     .on_click(cx.listener(|sidebar, _, _, cx| sidebar.create_page(cx)))
+                    .child(div().text_size(TEXT_BODY).child(IconName::SquarePen))
+                    .child("Create page")
                     .test_support(),
             )
             .child(
