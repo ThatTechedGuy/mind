@@ -97,6 +97,27 @@ fn changes_the_theme_in_the_settings(cx: &mut TestAppContext, restart: &mut Test
     })
     .unwrap();
     assert_eq!(fonts(cx).body, "Didot");
+
+    // The pointer on a font shows it at once, but does not save it. Escape closes the menu
+    // and shows the saved font again.
+    click("paper-font-heading", cx);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.within("popup-menu").hover(DIDOT, cx);
+    })
+    .unwrap();
+    assert_eq!(fonts(cx).heading, "Didot");
+    cx.update(|cx| {
+        assert_eq!(
+            Theme::global(cx).settings().paper_fonts.heading,
+            "Baskerville"
+        )
+    });
+    cx.update_window(window, |_, window, cx| window.press("escape", cx))
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(fonts(cx).heading, "Baskerville");
+
     click("paper-fonts-reset", cx);
     assert_eq!(fonts(cx), PAPER_FONTS);
     // This change stays for the restart at the end.

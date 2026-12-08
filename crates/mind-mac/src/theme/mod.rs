@@ -98,6 +98,9 @@ impl Default for ThemeSettings {
 pub struct Theme {
     settings: ThemeSettings,
     variant: &'static ThemeVariant,
+    /// The paper fonts that show while the pointer is on a font in a menu of the settings, or
+    /// `None`. They are not saved: a pick saves them, and a menu that closes removes them.
+    font_preview: Option<ThemeFonts>,
 }
 
 // A GPUI global is one value for the whole app. All windows use the same theme.
@@ -118,7 +121,11 @@ impl Theme {
                 WindowAppearance::Dark | WindowAppearance::VibrantDark => settings.dark,
             },
         };
-        cx.set_global(Theme { settings, variant });
+        cx.set_global(Theme {
+            settings,
+            variant,
+            font_preview: None,
+        });
         let palette = &variant.palette;
         // GPUI Kit parts, such as scroll bars, have their own theme. Keep it the same as ours.
         let kit_mode = match variant.appearance {
@@ -167,9 +174,19 @@ impl Theme {
     /// user selects.
     pub fn fonts(&self) -> ThemeFonts {
         if self.has_paper_fonts() {
-            self.settings.paper_fonts
+            self.font_preview.unwrap_or(self.settings.paper_fonts)
         } else {
             self.variant.fonts
+        }
+    }
+
+    /// Shows the paper fonts `fonts` without saving them, or the saved fonts again for `None`,
+    /// and draws all the windows again.
+    pub fn preview_fonts(fonts: Option<ThemeFonts>, cx: &mut App) {
+        let theme = cx.global_mut::<Theme>();
+        if theme.font_preview != fonts {
+            theme.font_preview = fonts;
+            cx.refresh_windows();
         }
     }
 
