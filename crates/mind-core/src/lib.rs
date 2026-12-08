@@ -10,5 +10,5 @@ mod page;
 mod store;
 
 pub use error::{Error, Result};
-pub use page::{Page, PageId};
+pub use page::{Page, PageId, PageStats};
 pub use store::Store;

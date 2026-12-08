@@ -10,6 +10,8 @@ mod empty_window;
 mod frame_meter;
 mod new_page;
 mod open_page;
+mod rename;
+mod row_menu;
 mod settings;
 mod sidebar;
 mod tabs;

@@ -37,6 +37,16 @@ const STEPS: &[&str] = &[
     "
     ALTER TABLE page ADD COLUMN trashed_at INTEGER;
     ",
+    // Version 3: the time of the last change, and the favourites. Both times are in
+    // milliseconds since 1970.
+    // `edited_at` is the time that the page was last made or changed. NULL means no change
+    // since the page was made in an older version: then the time that the page was made counts.
+    // `favourite_at` is the time that the page became a favourite. The favourites show in this
+    // order. NULL means that the page is not a favourite.
+    "
+    ALTER TABLE page ADD COLUMN edited_at INTEGER;
+    ALTER TABLE page ADD COLUMN favourite_at INTEGER;
+    ",
 ];
 
 /// The schema version that this build writes.

@@ -6,6 +6,9 @@
 //! the next. Item 0 is the title, thus the title scrolls with the text, as in Notion. Each
 //! other item is one block of the document.
 //!
+//! The title is a GPUI Kit text input. Each change of its text goes out as a `TitleEdited`
+//! event, and the page view tells the rest of the window and the store.
+//!
 //! The list gives each block that it did not measure an estimated height, thus the scrollbar
 //! shows the full note. But the list forgets the estimates when its width changes, also at the
 //! first frame. Then a block that it did not measure has no height: the scrollbar shows only
@@ -16,10 +19,15 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::{
-    AnyElement, App, Context, ListAlignment, ListState, Pixels, TestSupportExt as _, Window,
-    canvas, component::scroll::Scrollbar, div, list, prelude::*, px,
+    AnyElement, App, Context, Entity, EventEmitter, ListAlignment, ListState, Pixels, Subscription,
+    TestSupportExt as _, Window,
+    base::input::{InputEvent, InputState},
+    canvas,
+    component::scroll::Scrollbar,
+    div, list,
+    prelude::*,
+    px,
 };
-use mind_core::Page;
 use mind_editor::Document;
 
 use crate::theme::{
@@ -42,10 +50,14 @@ const TITLE_GAP: Pixels = px(12.);
 /// The space after the last block, thus it does not touch the bottom of the window.
 const BOTTOM_SPACE: Pixels = px(96.);
 
+/// The event of a change of the title text: the new title.
+#[derive(Debug, Clone)]
+pub struct TitleEdited(pub String);
+
 /// The view of one open note. The page view makes a new one for each note that opens.
 pub struct EditorView {
-    /// The id and the title of the note.
-    page: Page,
+    /// The title of the note, as the user edits it.
+    title: Entity<InputState>,
     /// The text of the note.
     document: Document,
     /// The scroll position and the measured heights of the items. The list and the scrollbar
@@ -54,20 +66,52 @@ pub struct EditorView {
     /// The width of the list when the view last gave it the estimated heights. The list
     /// forgets them when its width changes.
     estimates_width: Rc<Cell<Option<Pixels>>>,
+    /// The listener for changes of the title text.
+    _title_edits: Subscription,
 }
 
 impl EditorView {
-    /// Makes the view of `page`, with the text in `document`.
-    pub fn new(page: Page, document: Document) -> Self {
+    /// Makes the view of a note with this title and the text in `document`.
+    pub fn new(
+        title: &str,
+        document: Document,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        // As in Notion, a note with no title shows "Untitled" in a pale colour.
+        let title = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Untitled")
+                .default_value(title.to_owned())
+        });
+        let title_edits = cx.subscribe(&title, |_, title, event, cx| {
+            if let InputEvent::Change = event {
+                cx.emit(TitleEdited(title.read(cx).value().to_string()));
+                // The label of the title item shows the new text.
+                cx.notify();
+            }
+        });
         // One item for the title, and one for each block.
         let list = ListState::new(document.blocks().len() + 1, ListAlignment::Top, OVERDRAW)
             .with_uniform_item_height(BLOCK_HEIGHT_ESTIMATE);
         Self {
-            page,
+            title,
             document,
             list,
             estimates_width: Rc::default(),
+            _title_edits: title_edits,
         }
+    }
+
+    /// Shows `title` in the title input, such as after the user renamed the note in the
+    /// sidebar. When the input already shows it, the caret and the undo history stay.
+    pub fn set_title(&mut self, title: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.title.update(cx, |input, cx| {
+            if input.value() != title {
+                input.set_value(title.to_owned(), window, cx);
+            }
+        });
+        cx.notify();
     }
 
     /// Gives the estimated heights back to the list when its width changed since the last
@@ -94,33 +138,22 @@ impl EditorView {
 
     /// Makes item `index` of the list. The list calls it only for the items on the screen.
     fn item(&self, index: usize, cx: &App) -> AnyElement {
-        let palette = Theme::global(cx).palette();
         // The item fills the width of the list, and its content is in the centre, as wide as
         // the text column. `min_w_0` lets a long word wrap and not make the column wider.
         let column = div().flex_1().min_w_0().max_w(PAGE_TEXT_WIDTH);
         let content = match index.checked_sub(1) {
-            None => {
-                let title = self.page.title();
-                column
-                    .id("page-title")
-                    .pb(TITLE_GAP)
-                    .px(BLOCK_PADDING_X)
-                    .text_size(TEXT_TITLE)
-                    .line_height(LINE_TITLE)
-                    .font_weight(WEIGHT_BOLD)
-                    // As in Notion, a note with no title shows "Untitled" in a pale colour.
-                    .when(title.is_empty(), |this| {
-                        this.text_color(palette.content_tertiary)
-                    })
-                    .child(match title {
-                        "" => "Untitled".to_owned(),
-                        title => title.to_owned(),
-                    })
-                    .test_support()
-                    // The tests read the title from the label. An empty label means no title.
-                    .aria_label(title.to_owned())
-                    .into_any_element()
-            }
+            None => column
+                .id("page-title")
+                .pb(TITLE_GAP)
+                .px(BLOCK_PADDING_X)
+                .text_size(TEXT_TITLE)
+                .line_height(LINE_TITLE)
+                .font_weight(WEIGHT_BOLD)
+                .child(self.title.clone())
+                .test_support()
+                // The tests read the title from the label. An empty label means no title.
+                .aria_label(self.title.read(cx).value())
+                .into_any_element(),
             Some(block) => {
                 let text = self.document.blocks()[block].text().to_owned();
                 column
@@ -151,9 +184,15 @@ impl EditorView {
     }
 }
 
+// Lets the page view listen for `TitleEdited`.
+impl EventEmitter<TitleEdited> for EditorView {}
+
 impl Render for EditorView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
+        // The theme can have changed since the last render.
+        self.title
+            .update(cx, |input, _| input.set_editor_style(palette.input_style()));
         div()
             .id("editor")
             .relative()

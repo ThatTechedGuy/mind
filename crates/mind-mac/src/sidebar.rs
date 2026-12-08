@@ -1,78 +1,112 @@
 //! What: the sidebar on the left of the window: the "Create page" row, the list of notes, and
-//! the settings row. A click on a note opens it.
+//! the settings row. A click on a note opens it. A double-click on a note, or a click on its
+//! `…` button, opens the menu of the note.
 //! Why: as in Notion, the sidebar is where the user finds and makes the pages, and opens the
 //! settings.
-//! How: a view that asks the store for the notes, then shows one row for each note. The
-//! "Create page" row and the `+` button ask the store for a new note, and the view adds its
-//! row when the store answers. The list
-//! draws only the rows on the screen, thus a list of many notes stays fast. When the rows do not
-//! fit, a scrollbar shows while the pointer is on the list. A line separates the list from the
-//! settings row, and the rows fade out above it while more rows are below.
+//! How: a view that shows one row for each note in the library, and draws again when the
+//! library changes. The "Create page" row and the `+` button ask the store for a new note, and
+//! the view adds it to the library when the store answers. The list draws only the rows on the
+//! screen, thus a list of many notes stays fast. When the rows do not fit, a scrollbar shows
+//! while the pointer is on the list. A line separates the list from the settings row, and the
+//! rows fade out above it while more rows are below.
+//!
+//! "Rename" in the menu puts a GPUI Kit text input in the row, with all the title selected.
+//! Each change of its text goes to the library at once, thus the tabs and the pages follow
+//! while the user types. Enter ends the rename, and Esc ends it and puts back the title from
+//! before the rename. The input also closes when it loses the focus, such as on a click in
+//! another place.
+
+mod row_menu;
 
 use std::ops::Range;
 
 use gpui_kit::{
-    AnyElement, Bounds, Context, EventEmitter, Pixels, ScrollStrategy, TestSupportExt as _,
-    UniformListScrollHandle, Window,
+    AnyElement, Bounds, ClickEvent, Context, Entity, EventEmitter, Pixels, ScrollStrategy,
+    SharedString, Subscription, TestSupportExt as _, UniformListScrollHandle, Window,
     assets::IconName,
+    base::input::{Escape, InputEvent, InputState},
     canvas,
     component::scroll::{Scrollbar, ScrollbarMode},
     div, fill, linear_color_stop, linear_gradient, point,
     prelude::*,
     px, size, uniform_list,
 };
-use mind_core::{Page, PageId, Store, notes};
+use mind_core::{Page, PageId, notes};
 
 use crate::{
     app::actions::OpenSettings,
+    library::Library,
     theme::{
         RADIUS_SMALL, ROW_HEIGHT, SIDEBAR_WIDTH, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT, Theme,
-        WEIGHT_MEDIUM,
+        WEIGHT_MEDIUM, WEIGHT_REGULAR,
     },
 };
 
 /// The space at each side of the sidebar. The scrollbar is in the space on the right.
 const GUTTER: Pixels = px(8.);
 
-/// The event of a click on a note in the list: the main window opens that note.
+/// What the sidebar asks the main window to do with a note.
 #[derive(Debug, Clone)]
-pub struct OpenPage(pub Page);
+pub enum SidebarEvent {
+    /// Show the note in the active tab, after a click on its row.
+    Open(Page),
+    /// Show the note in a new tab, from the menu of its row.
+    OpenInNewTab(Page),
+    /// Show the note in a new window, from the menu of its row.
+    OpenInNewWindow(Page),
+}
+
+/// The rename of one row: the note, the input in its row, and the listener for the input.
+struct Rename {
+    id: PageId,
+    /// The title from before the rename, which Esc puts back.
+    original: String,
+    input: Entity<InputState>,
+    _events: Subscription,
+}
 
 /// The sidebar.
 pub struct Sidebar {
-    /// The store, to make new notes.
-    store: Store,
-    /// The notes, oldest first. It is empty until the store answers.
-    pages: Vec<Page>,
+    /// The notes of the app. All the windows share it.
+    library: Entity<Library>,
     /// The note of the active tab. Its row has the selected colour.
     open: Option<PageId>,
     /// The scroll position of the list. The list and its scrollbar share it.
     scroll: UniformListScrollHandle,
+    /// The row that the user renames now, if any.
+    rename: Option<Rename>,
+    /// The open menu of a row, if any.
+    menu: Option<row_menu::RowMenu>,
+    /// Draws the rows again when the library changes.
+    _library: Subscription,
 }
 
 impl Sidebar {
-    /// Makes the sidebar and starts to load the notes from `store`.
-    pub fn new(store: &Store, cx: &mut Context<Self>) -> Self {
-        // The store reads on its own thread. This task only waits for the answer, thus the
-        // window shows at once, and the rows come when the notes are ready.
-        let pages = notes::list(store);
-        cx.spawn(async move |this, cx| match pages.await {
-            Ok(pages) => {
-                // `update` fails only when the sidebar is gone. Then there is nothing to show.
-                let _ = this.update(cx, |sidebar, cx| {
-                    sidebar.pages = pages;
-                    cx.notify();
-                });
+    /// Makes the sidebar of the notes in `library`.
+    pub fn new(library: Entity<Library>, cx: &mut Context<Self>) -> Self {
+        let observer = cx.observe(&library, |sidebar, library, cx| {
+            // The note of the open menu or the rename can have gone to the Trash.
+            let pages = library.read(cx).pages();
+            let exists = |id: PageId| pages.iter().any(|page| page.id() == id);
+            if sidebar
+                .rename
+                .as_ref()
+                .is_some_and(|rename| !exists(rename.id))
+            {
+                sidebar.rename = None;
             }
-            Err(error) => eprintln!("mind: the notes did not load: {error}"),
-        })
-        // `detach` lets the task run to its end without a handle to keep it.
-        .detach();
+            if sidebar.menu.as_ref().is_some_and(|menu| !exists(menu.id)) {
+                sidebar.menu = None;
+            }
+            cx.notify();
+        });
         Self {
-            store: store.clone(),
-            pages: Vec::new(),
+            library,
             open: None,
             scroll: UniformListScrollHandle::new(),
+            rename: None,
+            menu: None,
+            _library: observer,
         }
     }
 
@@ -82,25 +116,81 @@ impl Sidebar {
         cx.notify();
     }
 
-    /// Takes the row of the note `id` out of the list, such as when the note went to the Trash.
-    pub fn remove(&mut self, id: PageId, cx: &mut Context<Self>) {
-        self.pages.retain(|page| page.id() != id);
-        if self.open == Some(id) {
-            self.open = None;
+    /// Renames the note of the active tab in its row, as "Rename" in its menu does. The list
+    /// first scrolls to the row when it is not on the screen.
+    pub fn rename_open_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.open else {
+            return;
+        };
+        let pages = self.library.read(cx).pages();
+        if let Some(index) = pages.iter().position(|page| page.id() == id) {
+            self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+        }
+        self.start_rename(id, window, cx);
+    }
+
+    /// Puts a text input with the title of the note `id` in its row, and focuses it.
+    fn start_rename(&mut self, id: PageId, window: &mut Window, cx: &mut Context<Self>) {
+        let library = self.library.read(cx);
+        let Some(page) = library.pages().iter().find(|page| page.id() == id) else {
+            return;
+        };
+        let title = page.title().to_owned();
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Untitled")
+                .default_value(title.clone())
+        });
+        let events = cx.subscribe(&input, move |sidebar, input, event, cx| match event {
+            InputEvent::Change => {
+                let title = input.read(cx).value().to_string();
+                sidebar
+                    .library
+                    .update(cx, |library, cx| library.rename(id, &title, cx));
+            }
+            // Enter, or a click in another place, ends the rename. The title is already saved.
+            InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                sidebar.rename = None;
+                cx.notify();
+            }
+            _ => {}
+        });
+        input.update(cx, |input, cx| {
+            input.focus(window, cx);
+            // As in Notion, all the title is selected, thus typing replaces it.
+            input.select_all(window, cx);
+        });
+        self.rename = Some(Rename {
+            id,
+            original: title,
+            input,
+            _events: events,
+        });
+        cx.notify();
+    }
+
+    /// Ends the rename and puts back the title from before it, in each view and in the store.
+    fn cancel_rename(&mut self, cx: &mut Context<Self>) {
+        let Some(rename) = self.rename.take() else {
+            return;
+        };
+        if rename.input.read(cx).value() != rename.original {
+            self.library.update(cx, |library, cx| {
+                library.rename(rename.id, &rename.original, cx)
+            });
         }
         cx.notify();
     }
 
     /// Makes a new note, then adds its row and scrolls the list to it.
     fn create_page(&mut self, cx: &mut Context<Self>) {
-        let page = notes::create(&self.store);
+        let page = notes::create(self.library.read(cx).store());
         cx.spawn(async move |this, cx| match page.await {
             Ok(page) => {
                 let _ = this.update(cx, |sidebar, cx| {
-                    // The list is in the order of the ids. A new note has the newest id, thus
-                    // it goes at the end, also when two clicks answer in the other order.
-                    let index = sidebar.pages.partition_point(|row| row.id() < page.id());
-                    sidebar.pages.insert(index, page);
+                    let index = sidebar
+                        .library
+                        .update(cx, |library, cx| library.add(page, cx));
                     // The list moves only when the new row is not on the screen.
                     sidebar
                         .scroll
@@ -114,9 +204,11 @@ impl Sidebar {
     }
 
     /// Makes the rows in `range`. The list calls it only for the rows on the screen.
-    fn rows(&self, range: Range<usize>, cx: &Context<Self>) -> Vec<AnyElement> {
+    fn rows(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let palette = Theme::global(cx).palette();
-        self.pages[range.clone()]
+        // A clone of the visible rows only, thus the rows below can borrow `cx`.
+        let pages = self.library.read(cx).pages()[range.clone()].to_vec();
+        pages
             .iter()
             .zip(range)
             .map(|(page, index)| {
@@ -126,9 +218,20 @@ impl Sidebar {
                     title => title.to_owned(),
                 };
                 let selected = self.open == Some(page.id());
+                let rename = self
+                    .rename
+                    .as_ref()
+                    .filter(|rename| rename.id == page.id())
+                    .map(|rename| rename.input.clone());
+                let menu_open = self.menu.as_ref().is_some_and(|menu| menu.id == page.id());
+                // Each row is its own group, thus its `…` button shows while the pointer is on
+                // this row.
+                let group = SharedString::from(format!("page-row-{index}"));
+                let menu_button = self.menu_button(index, page, &group, cx);
                 let page = page.clone();
                 div()
                     .id(("page-row", index as u64))
+                    .group(group)
                     // The list does not limit the width of a row, thus the row sets it.
                     .w_full()
                     .h(ROW_HEIGHT)
@@ -137,7 +240,9 @@ impl Sidebar {
                     .items_center()
                     .gap(px(8.))
                     .rounded(RADIUS_SMALL)
-                    .font_weight(WEIGHT_MEDIUM)
+                    // The note titles are not bold, thus the rows above and below the list
+                    // stand out from them.
+                    .font_weight(WEIGHT_REGULAR)
                     .text_color(if selected {
                         palette.content_primary
                     } else {
@@ -151,8 +256,19 @@ impl Sidebar {
                             .text_color(palette.content_primary)
                     })
                     .active(|style| style.bg(palette.bg_pressed))
-                    // The main window opens the note, then selects its row.
-                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(OpenPage(page.clone()))))
+                    .when(menu_open, |this| this.bg(palette.bg_hover))
+                    // A click opens the note: the main window opens it, then selects its row.
+                    // The second click of a double-click opens the menu. While the row has the
+                    // input, its clicks move the caret and do nothing more.
+                    .when(rename.is_none(), |row| {
+                        row.on_click(cx.listener(move |sidebar, event: &ClickEvent, window, cx| {
+                            if event.click_count() == 2 {
+                                sidebar.open_menu(page.id(), window, cx);
+                            } else {
+                                cx.emit(SidebarEvent::Open(page.clone()));
+                            }
+                        }))
+                    })
                     .test_support()
                     // The tests read the title of a row from its label.
                     .aria_label(title.clone())
@@ -163,8 +279,19 @@ impl Sidebar {
                             .text_size(TEXT_BODY)
                             .child(IconName::FileText),
                     )
-                    // `truncate` cuts a long title with "…" and keeps it on one line.
-                    .child(div().flex_1().min_w_0().truncate().child(title))
+                    .child(match rename {
+                        // The input does not use Esc, and sends it up to this element.
+                        Some(input) => div()
+                            .flex_1()
+                            .min_w_0()
+                            .on_action(cx.listener(|sidebar, _: &Escape, _, cx| {
+                                sidebar.cancel_rename(cx);
+                            }))
+                            .child(input),
+                        // `truncate` cuts a long title with "…" and keeps it on one line.
+                        None => div().flex_1().min_w_0().truncate().child(title),
+                    })
+                    .child(menu_button)
                     .into_any_element()
             })
             .collect()
@@ -213,12 +340,18 @@ impl Sidebar {
     }
 }
 
-// Lets the main window listen for `OpenPage`.
-impl EventEmitter<OpenPage> for Sidebar {}
+// Lets the main window listen for `SidebarEvent`.
+impl EventEmitter<SidebarEvent> for Sidebar {}
 
 impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
+        // The theme can have changed since the last render.
+        if let Some(rename) = &self.rename {
+            rename
+                .input
+                .update(cx, |input, _| input.set_editor_style(palette.input_style()));
+        }
         div()
             .id("sidebar")
             .flex_none()
@@ -310,7 +443,7 @@ impl Render for Sidebar {
                         // `processor` lets the list call `rows` on this view when it draws.
                         uniform_list(
                             "pages",
-                            self.pages.len(),
+                            self.library.read(cx).pages().len(),
                             cx.processor(|this, range: Range<usize>, _, cx| this.rows(range, cx)),
                         )
                         .track_scroll(&self.scroll)

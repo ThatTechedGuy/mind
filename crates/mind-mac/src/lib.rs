@@ -9,6 +9,7 @@ pub mod app;
 pub mod editor_view;
 #[cfg(feature = "frame-meter")]
 pub mod frame_meter;
+pub mod library;
 pub mod page;
 pub mod settings;
 pub mod sidebar;

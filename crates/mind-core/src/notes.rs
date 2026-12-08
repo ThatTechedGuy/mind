@@ -5,7 +5,7 @@
 
 use mind_editor::Document;
 
-use crate::{Page, PageId, Result, Store};
+use crate::{Page, PageId, PageStats, Result, Store};
 
 /// Returns all the pages that are not in the Trash, oldest first: the order of the sidebar.
 pub fn list(store: &Store) -> impl Future<Output = Result<Vec<Page>>> + use<> {
@@ -15,6 +15,18 @@ pub fn list(store: &Store) -> impl Future<Output = Result<Vec<Page>>> + use<> {
 /// Returns the page with this id, with its current title, and its text.
 pub fn open(store: &Store, id: PageId) -> impl Future<Output = Result<(Page, Document)>> + use<> {
     store.load_page(id)
+}
+
+/// Gives the page a new title. An empty title is correct: the apps show "Untitled" for it.
+/// The store does the calls in the order that they come, thus the last title stays.
+pub fn rename(store: &Store, id: PageId, title: &str) -> impl Future<Output = Result<()>> + use<> {
+    store.rename_page(id, title.to_owned())
+}
+
+/// Returns the time of the last change of the page, and the count of the words and the
+/// characters of its text, as the menu of a note shows them.
+pub fn stats(store: &Store, id: PageId) -> impl Future<Output = Result<PageStats>> + use<> {
+    store.page_stats(id)
 }
 
 /// Moves the page to the Trash. `list` does not return it after this.

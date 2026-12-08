@@ -14,7 +14,9 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Entity, Result, TitlebarOptions, WindowBounds,
     WindowOptions, point, px, size,
 };
-use mind_core::Store;
+use mind_core::{Page, Store};
+
+use crate::library::Library;
 
 /// The files that the app reads and writes. The tests give temporary paths.
 #[derive(Debug, Clone)]
@@ -79,12 +81,24 @@ pub fn open_main_window(
 ) -> Result<(AnyWindowHandle, Entity<MainWindow>)> {
     // This waits only for SQLite to open the file. The notes load later, on the store thread.
     let store = Store::open(&paths.database)?;
+    let library = cx.new(|cx| Library::new(store, cx));
+    new_window(paths, library, None, cx)
+}
+
+/// Opens one more main window on the notes in `library`. All the windows share the library,
+/// thus they share one store and show the same notes. When `page` is given, its tab shows it.
+pub(crate) fn new_window(
+    paths: Paths,
+    library: Entity<Library>,
+    page: Option<Page>,
+    cx: &mut App,
+) -> Result<(AnyWindowHandle, Entity<MainWindow>)> {
+    let mut bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
+    // As on macOS, each new window is a little lower and to the right, thus it does not hide
+    // the window under it exactly.
+    bounds.origin += point(px(28.), px(28.)) * cx.windows().len() as f32;
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(1280.), px(800.)),
-            cx,
-        ))),
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
         // As in Notion, the window has a minimum size. Below it, the sidebar and the page do
         // not both fit.
         window_min_size: Some(size(px(720.), px(480.))),
@@ -98,6 +112,6 @@ pub fn open_main_window(
         ..WindowOptions::default()
     };
     gpui_kit::open_window(options, cx, |window, cx| {
-        cx.new(|cx| MainWindow::new(paths, &store, window, cx))
+        cx.new(|cx| MainWindow::new(paths, library, page, window, cx))
     })
 }

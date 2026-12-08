@@ -3,7 +3,8 @@
 //! How: two palettes, light and dark, as constants. A global `Theme` points to the active one.
 
 use gpui_kit::{
-    App, BoxShadow, FontWeight, Global, Pixels, Rgba, Window, WindowAppearance, point, px,
+    App, BoxShadow, FontWeight, Global, Pixels, Rgba, Window, WindowAppearance,
+    base::input::InputEditorStyle, point, px,
 };
 
 /// The colours of one appearance, light or dark.
@@ -45,6 +46,20 @@ pub struct Palette {
     pub accent_pressed: Rgba,
     /// The focus ring.
     pub focus_ring: Rgba,
+}
+
+impl Palette {
+    /// The colours of a GPUI Kit text input: its placeholder, its selection, and its caret.
+    /// The text takes the colour of the element around the input.
+    pub fn input_style(&self) -> InputEditorStyle {
+        InputEditorStyle {
+            foreground: self.content_primary.into(),
+            muted_foreground: self.content_tertiary.into(),
+            selection: self.text_selection.into(),
+            caret: self.content_primary.into(),
+            ..InputEditorStyle::default()
+        }
+    }
 }
 
 /// The light palette.
@@ -268,6 +283,9 @@ impl Theme {
         kit.accent = palette.bg_hover.into();
         kit.accent_foreground = palette.content_primary.into();
         kit.danger = RED.into();
+        // The lines between the groups of a menu, and the grey of disabled menu items.
+        kit.border = palette.divider.into();
+        kit.muted_foreground = palette.content_secondary.into();
         // The kit reads some colours from tokens that it makes from the colours above.
         kit.tokens = (**kit).into();
         cx.refresh_windows();

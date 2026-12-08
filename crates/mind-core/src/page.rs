@@ -21,6 +21,31 @@ impl fmt::Display for PageId {
     }
 }
 
+/// The facts about a page that the menu of a note shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageStats {
+    pub(crate) edited: SystemTime,
+    pub(crate) words: usize,
+    pub(crate) characters: usize,
+}
+
+impl PageStats {
+    /// The time that the page was last made or changed.
+    pub fn edited(&self) -> SystemTime {
+        self.edited
+    }
+
+    /// The count of the words of the text, without the title. Words are separated by spaces.
+    pub fn words(&self) -> usize {
+        self.words
+    }
+
+    /// The count of the characters of the text, without the title. Spaces count.
+    pub fn characters(&self) -> usize {
+        self.characters
+    }
+}
+
 /// A page as the list of notes shows it: its id and its title.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
@@ -37,6 +62,12 @@ impl Page {
     /// The title of the page. It can be empty.
     pub fn title(&self) -> &str {
         &self.title
+    }
+
+    /// Changes the title of this value, such as when the user renames the page in another
+    /// view. It does not write to the database: `notes::rename` does that.
+    pub fn set_title(&mut self, title: impl Into<String>) {
+        self.title = title.into();
     }
 
     /// The time that the page was made. A UUIDv7 holds the time that it was made, thus the
