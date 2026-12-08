@@ -106,6 +106,11 @@ fn connect(path: &Path) -> Result<Connection> {
     )?;
     // `COLLATE reading` sorts titles as a person reads them: "Note 2" before "Note 10".
     db.create_collation("reading", search::reading)?;
+    // `uuid_v7()` gives a new id to each row of a query, thus one statement can copy many
+    // rows. Each call gives a different id, thus the function is not marked deterministic.
+    db.create_scalar_function("uuid_v7", 0, FunctionFlags::SQLITE_UTF8, |_| {
+        Ok(Uuid::now_v7())
+    })?;
     schema::migrate(&mut db)?;
     Ok(db)
 }

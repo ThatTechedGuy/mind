@@ -78,6 +78,13 @@ pub fn create(store: &Store) -> impl Future<Output = Result<Page>> + use<> {
     }
 }
 
+/// Makes a copy of the page and of all its text, in one transaction, and returns the copy. The
+/// title of the copy is the title followed by " (1)", or empty when the title is empty. The
+/// copy has the newest id, thus it comes last in `list`.
+pub fn duplicate(store: &Store, id: PageId) -> impl Future<Output = Result<Page>> + use<> {
+    store.duplicate_page(id)
+}
+
 /// Adds a page with this title and one paragraph for each string, in one transaction.
 /// An empty list gives one empty paragraph, because each page has at least one paragraph.
 /// Returns the id of the new page.

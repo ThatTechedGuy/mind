@@ -13,6 +13,9 @@
 //! while the pointer is on the list. A line separates the list from the settings row, and the
 //! rows fade out above it while more rows are below.
 //!
+//! "Duplicate" in the menu asks the store for a copy of the note, and adds the copy to the
+//! library when the store answers, as the "Create page" row does.
+//!
 //! "Rename" in the menu puts a GPUI Kit text input in the row, with all the title selected.
 //! Each change of its text goes to the library at once, thus the tabs and the pages follow
 //! while the user types. Enter ends the rename, and Esc ends it and puts back the title from
@@ -227,6 +230,22 @@ impl Sidebar {
     /// Makes a new note, then adds its row and scrolls the list to it.
     fn create_page(&mut self, cx: &mut Context<Self>) {
         let page = notes::create(self.library.read(cx).store());
+        self.add_page(page, cx);
+    }
+
+    /// Makes a copy of the note `id`, then adds its row and scrolls the list to it.
+    fn duplicate_page(&mut self, id: PageId, cx: &mut Context<Self>) {
+        let page = notes::duplicate(self.library.read(cx).store(), id);
+        self.add_page(page, cx);
+    }
+
+    /// Waits for the store to make the note `page`, then adds its row and scrolls the list to
+    /// it. The UI does not wait: the task runs while the window draws.
+    fn add_page(
+        &mut self,
+        page: impl Future<Output = mind_core::Result<Page>> + 'static,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn(async move |this, cx| match page.await {
             Ok(page) => {
                 let _ = this.update(cx, |sidebar, cx| {
