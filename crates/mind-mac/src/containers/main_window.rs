@@ -7,11 +7,26 @@
 //! a new window with the same library. When the tabs add a tab, or the user clicks "Search"
 //! in the sidebar, the view opens the search window over the app, and shows the page that the
 //! user picks in the active tab.
+//!
+//! The view also owns the width of the sidebar and whether it shows. A button next to the
+//! window buttons hides and shows the sidebar. A drag of the right edge of the sidebar changes
+//! its width. The tabs area gets each change, because the width of its tabs comes from it.
 
 #[cfg(feature = "frame-meter")]
 use std::path::PathBuf;
 
-use gpui_kit::{App, Entity, FocusHandle, Subscription, Window, div, prelude::*};
+use gpui_kit::{
+    App, DragMoveEvent, Entity, FocusHandle, Pixels, Subscription, Window,
+    assets::IconName,
+    component::{
+        Sizable as _,
+        button::{Button, ButtonVariants as _},
+        resizable::HandleEdge,
+    },
+    div,
+    prelude::*,
+    px,
+};
 use mind_core::{Page, PeopleService};
 
 #[cfg(feature = "frame-meter")]
@@ -21,6 +36,7 @@ use crate::{
         self, Paths,
         commands::{CloseSettings, CloseSidePeek, OpenSettings, RenameNote},
     },
+    components::resize_edge::{dragged_width, resize_edge},
     containers::{
         search_window::{SearchEvent, SearchWindow},
         settings::Settings,
@@ -28,8 +44,14 @@ use crate::{
         tabs::{TabsEvent, TabsView},
     },
     services::library::Library,
-    theme::{TEXT_UI, Theme, ThemeChoice},
+    theme::{
+        SIDEBAR_BUTTON_X, SIDEBAR_MAX_WIDTH, SIDEBAR_WIDTH, TAB_BAR_HEIGHT, TEXT_UI, Theme,
+        ThemeChoice,
+    },
 };
+
+/// The value that a drag of the edge of the sidebar carries.
+struct ResizeSidebar;
 
 /// The root view of the main window.
 pub struct MainWindow {
@@ -40,6 +62,11 @@ pub struct MainWindow {
     /// Commands go to the focused view. With no other view to focus, the window focuses this one.
     focus: FocusHandle,
     sidebar: Entity<Sidebar>,
+    /// The width of the sidebar. It stays when the sidebar is hidden, thus the sidebar comes
+    /// back with the same width.
+    sidebar_width: Pixels,
+    /// Whether the sidebar shows.
+    sidebar_open: bool,
     tabs: Entity<TabsView>,
     /// The settings while they are open. When they are closed, they do not exist.
     settings: Option<Entity<Settings>>,
@@ -88,7 +115,7 @@ impl MainWindow {
             window.focus(&this.focus, cx);
         });
         let sidebar = cx.new(|cx| Sidebar::new(library.clone(), cx));
-        let tabs = cx.new(|cx| TabsView::new(library.clone(), window, cx));
+        let tabs = cx.new(|cx| TabsView::new(library.clone(), SIDEBAR_WIDTH, window, cx));
         // `subscribe_in` gives the listener the window, which the tabs and the title input need.
         let sidebar_events = cx.subscribe_in(&sidebar, window, |this, _, event, window, cx| {
             match event.clone() {
@@ -136,6 +163,8 @@ impl MainWindow {
             library,
             focus,
             sidebar,
+            sidebar_width: SIDEBAR_WIDTH,
+            sidebar_open: true,
             tabs,
             settings: None,
             search: None,
@@ -199,12 +228,42 @@ impl MainWindow {
         .detach();
     }
 
+    /// Hides the sidebar, or shows it again.
+    fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        self.sidebar_open = !self.sidebar_open;
+        self.sidebar_changed(cx);
+    }
+
+    /// Gives the sidebar the width at the pointer, during a drag of its edge, from 240 px to
+    /// 480 px. `event` comes from the root, which starts at the left edge of the sidebar.
+    fn resize_sidebar(&mut self, event: &DragMoveEvent<ResizeSidebar>, cx: &mut Context<Self>) {
+        let width = dragged_width(HandleEdge::Trailing, event)
+            .round()
+            .clamp(SIDEBAR_WIDTH, SIDEBAR_MAX_WIDTH);
+        if width != self.sidebar_width {
+            self.sidebar_width = width;
+            self.sidebar_changed(cx);
+        }
+    }
+
+    /// Tells the tabs area where it starts now, and draws again.
+    fn sidebar_changed(&mut self, cx: &mut Context<Self>) {
+        let left = if self.sidebar_open {
+            self.sidebar_width
+        } else {
+            px(0.)
+        };
+        self.tabs.update(cx, |tabs, cx| tabs.set_left(left, cx));
+        cx.notify();
+    }
+
     fn rename_note(&mut self, _: &RenameNote, window: &mut Window, cx: &mut Context<Self>) {
-        // The sidebar shows only the newest notes. For an older note, the rename is in the
-        // title on the page.
-        let in_row = self
-            .sidebar
-            .update(cx, |sidebar, cx| sidebar.rename_open_note(window, cx));
+        // The sidebar shows only the newest notes. For an older note, or when the sidebar is
+        // hidden, the rename is in the title on the page.
+        let in_row = self.sidebar_open
+            && self
+                .sidebar
+                .update(cx, |sidebar, cx| sidebar.rename_open_note(window, cx));
         if !in_row {
             self.tabs
                 .update(cx, |view, cx| view.rename_active(window, cx));
@@ -284,8 +343,48 @@ impl Render for MainWindow {
             .text_size(TEXT_UI)
             .text_color(palette.content_primary)
             .bg(palette.bg_base)
-            .child(self.sidebar.clone())
-            .child(self.tabs.clone());
+            .on_drag_move(cx.listener(|this, event, _, cx| this.resize_sidebar(event, cx)))
+            .when(self.sidebar_open, |this| {
+                this.child(
+                    div()
+                        .relative()
+                        .flex_none()
+                        .w(self.sidebar_width)
+                        .h_full()
+                        .child(self.sidebar.clone())
+                        .child(resize_edge(
+                            "sidebar-edge",
+                            HandleEdge::Trailing,
+                            ResizeSidebar,
+                        )),
+                )
+            })
+            .child(self.tabs.clone())
+            .child(
+                // Next to the window buttons, in the middle of the height of the tab bar.
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(SIDEBAR_BUTTON_X)
+                    .h(TAB_BAR_HEIGHT)
+                    .flex()
+                    .items_center()
+                    // A click on the button must not also reach the tab bar under it, which
+                    // moves the window.
+                    .occlude()
+                    .child(
+                        Button::new("toggle-sidebar")
+                            .ghost()
+                            .small()
+                            .icon(IconName::PanelLeft)
+                            .tooltip(if self.sidebar_open {
+                                "Hide sidebar"
+                            } else {
+                                "Show sidebar"
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
+                    ),
+            );
         // `children` of an `Option` adds the meter only when it exists. It comes before the
         // settings, thus the settings draw over it.
         #[cfg(feature = "frame-meter")]

@@ -56,8 +56,7 @@ use crate::{
     },
     services::library::Library,
     theme::{
-        BORDER, ROW_HEIGHT, SIDEBAR_WIDTH, SPACE, SPACE_2XS, SPACE_XS, TAB_BAR_HEIGHT,
-        TOP_BAR_HEIGHT, Theme,
+        BORDER, ROW_HEIGHT, SPACE, SPACE_2XS, SPACE_XS, TAB_BAR_HEIGHT, TOP_BAR_HEIGHT, Theme,
     },
 };
 
@@ -447,9 +446,8 @@ impl Render for Sidebar {
         }
         div()
             .id("sidebar")
-            .flex_none()
-            .w(SIDEBAR_WIDTH)
-            .h_full()
+            // The main window gives the sidebar its width.
+            .size_full()
             .flex()
             .flex_col()
             .bg(palette.bg_chrome)
