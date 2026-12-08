@@ -19,7 +19,7 @@ use gpui_kit::{
     Subscription, TestSupportExt as _, Window,
     assets::IconName,
     component::{
-        Icon, Sizable as _,
+        Sizable as _,
         button::{Button, ButtonVariants as _},
         menu::{PopupMenu, PopupMenuItem},
         popover::Popover,
@@ -34,6 +34,7 @@ use crate::{
     app::commands::RenameNote,
     components::{
         OnClick,
+        controls::{menu_icon, trash_item},
         popup_side::{Align, PopupSide},
     },
     services::library::Library,
@@ -91,7 +92,7 @@ pub fn page_menu(
     let item = |label: &'static str, name: IconName, command: PageCommand| {
         let on_command = on_command.clone();
         PopupMenuItem::new(label)
-            .icon(icon(name, palette))
+            .icon(menu_icon(name, palette))
             .on_click(move |_, window, cx| on_command(command, window, cx))
     };
     // The width of a menu in the design standard.
@@ -100,9 +101,10 @@ pub fn page_menu(
             // As in Notion, the first item adds the note to the favourites, or removes it when
             // it is already there.
             if favourite {
-                PopupMenuItem::new("Remove from favourites").icon(icon(IconName::StarOff, palette))
+                PopupMenuItem::new("Remove from favourites")
+                    .icon(menu_icon(IconName::StarOff, palette))
             } else {
-                PopupMenuItem::new("Add to favourites").icon(icon(IconName::Star, palette))
+                PopupMenuItem::new("Add to favourites").icon(menu_icon(IconName::Star, palette))
             }
             .on_click({
                 let library = library.clone();
@@ -119,15 +121,9 @@ pub fn page_menu(
             // The action only shows its shortcut, ⌘⇧R. The click runs the handler.
             item("Rename", IconName::PenLine, PageCommand::Rename).action(Box::new(RenameNote)),
         )
-        .item(
-            // Red, as each command that deletes.
-            PopupMenuItem::new("Move to trash")
-                .icon(icon(IconName::Trash, palette))
-                .danger()
-                .on_click(move |_, _, cx| {
-                    let _ = library.update(cx, |library, cx| library.trash(id, cx));
-                }),
-        )
+        .item(trash_item(palette, move |_, _, cx| {
+            let _ = library.update(cx, |library, cx| library.trash(id, cx));
+        }))
         .separator()
         .item(item(
             "Open in new tab",
@@ -250,13 +246,6 @@ pub fn menu_button(
         })
         .child(button)
         .into_any_element()
-}
-
-/// An icon of a menu item: all of the same size, in the grey of the icons, as in Notion.
-pub fn icon(name: IconName, palette: &Palette) -> Icon {
-    Icon::new(name)
-        .size(ICON_SIZE)
-        .text_color(palette.content_secondary)
 }
 
 /// The bottom of the menu: who changed the note last, when, and the length of its text. The

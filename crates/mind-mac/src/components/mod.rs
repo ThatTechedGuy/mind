@@ -6,6 +6,7 @@
 //! `OnPick` that gives a value, such as the pick in a menu, or a plain closure that the
 //! container makes with `cx.listener`.
 
+pub mod controls;
 #[cfg(feature = "frame-meter")]
 pub mod frame_meter_switch;
 pub mod icon_picker;

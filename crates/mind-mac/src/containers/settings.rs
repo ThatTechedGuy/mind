@@ -19,7 +19,12 @@ use mind_core::PeopleService;
 use crate::components::frame_meter_switch::FrameMeterSwitch;
 use crate::{
     app::commands::CloseSettings,
-    components::{profile_form::ProfileForm, scroll_fades::scroll_fades, theme_cards::ThemeCards},
+    components::{
+        controls::{ControlStates as _, icon_button},
+        profile_form::ProfileForm,
+        scroll_fades::scroll_fades,
+        theme_cards::ThemeCards,
+    },
     theme::{
         CONTROL_HEIGHT, MODAL_HEIGHT, MODAL_WIDTH, Palette, RADIUS_LARGE, RADIUS_SMALL, ROW_HEIGHT,
         SPACE, SPACE_2XS, SPACE_M, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT, Theme, WEIGHT_MEDIUM,
@@ -246,13 +251,7 @@ impl Settings {
                     // Keep a hover style on every row, also the selected one, where it changes
                     // nothing. GPUI tracks hover only on an element with a hover style. A row that
                     // had none while selected keeps a stale "hovered" look when it is deselected.
-                    .cursor_pointer()
-                    .hover(|style| {
-                        style
-                            .bg(palette.bg_hover)
-                            .text_color(palette.content_primary)
-                    })
-                    .active(|style| style.bg(palette.bg_pressed))
+                    .control_states(palette)
                     // `notify` tells GPUI that this view changed and must draw again.
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.open_tab = tab;
@@ -267,26 +266,10 @@ impl Settings {
 
 /// The × button at the top right of the panel.
 fn close_button(palette: &Palette) -> impl IntoElement {
-    div()
-        .id("settings-close")
+    icon_button("settings-close", IconName::Close, CONTROL_HEIGHT, palette)
         .absolute()
         .top(SPACE_M)
         .right(SPACE_M)
-        .size(CONTROL_HEIGHT)
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(RADIUS_SMALL)
-        .text_size(TEXT_BODY)
-        .text_color(palette.content_secondary)
-        .cursor_pointer()
-        .hover(|style| {
-            style
-                .bg(palette.bg_hover)
-                .text_color(palette.content_primary)
-        })
-        .active(|style| style.bg(palette.bg_pressed))
         .on_click(|_, window, cx| window.dispatch_action(Box::new(CloseSettings), cx))
-        .child(IconName::Close)
         .test_support()
 }

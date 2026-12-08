@@ -14,7 +14,6 @@ use gpui_kit::{
     component::{
         Sizable as _,
         button::{Button, ButtonVariants as _},
-        menu::PopupMenuItem,
     },
     div,
     prelude::*,
@@ -26,6 +25,7 @@ use mind_core::Page;
 use crate::{
     components::{
         OnClick,
+        controls::trash_item,
         popup_side::{Align, dropdown},
     },
     theme::{MENU_WIDTH, SPACE, SPACE_XS, TOP_BAR_HEIGHT, Theme},
@@ -124,13 +124,10 @@ impl RenderOnce for PageBar {
             move |menu, _, _| {
                 let on_trash = on_trash.clone();
                 // The width of a menu in the design standard.
-                menu.min_w(MENU_WIDTH).item(
-                    // Red, as each command that deletes.
-                    PopupMenuItem::new("Move to trash")
-                        .icon(IconName::Trash)
-                        .danger()
-                        .on_click(move |_, window, cx| on_trash(window, cx)),
-                )
+                menu.min_w(MENU_WIDTH)
+                    .item(trash_item(palette, move |_, window, cx| {
+                        on_trash(window, cx)
+                    }))
             },
         ))
     }
