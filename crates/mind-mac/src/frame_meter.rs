@@ -9,9 +9,9 @@ mod recorder;
 
 use std::{path::PathBuf, sync::Arc};
 
-use gpui_kit::{Context, FontFeatures, Task, TestSupportExt as _, Window, div, prelude::*, px};
+use gpui_kit::{Context, FontFeatures, Task, TestSupportExt as _, Window, div, prelude::*};
 
-use crate::theme::{RED, TEXT_SMALL, Theme, WEIGHT_MEDIUM, small_shadow};
+use crate::theme::{CONTROL_HEIGHT, RED, SPACE_M, TEXT_SMALL, Theme, WEIGHT_MEDIUM, small_shadow};
 
 /// What the meter shows for one second.
 #[derive(Clone, Copy, PartialEq)]
@@ -71,11 +71,11 @@ impl Render for FrameMeter {
         div()
             .id("frame-meter")
             .absolute()
-            .right(px(12.))
-            .bottom(px(12.))
+            .right(SPACE_M)
+            .bottom(SPACE_M)
             // A floating pill, as the help button at the bottom right of Notion.
-            .h(px(28.))
-            .px(px(12.))
+            .h(CONTROL_HEIGHT)
+            .px(SPACE_M)
             .flex()
             .items_center()
             .rounded_full()

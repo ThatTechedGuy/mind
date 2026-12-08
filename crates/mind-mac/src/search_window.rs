@@ -16,9 +16,9 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyElement, App, Context, Entity, EventEmitter, HighlightStyle, MouseButton, ScrollStrategy,
-    SharedString, StyledText, Subscription, Task, TestSupportExt as _, UniformListScrollHandle,
-    WeakEntity, Window,
+    AnyElement, App, Context, Entity, EventEmitter, HighlightStyle, MouseButton, Pixels,
+    ScrollStrategy, SharedString, StyledText, Subscription, Task, TestSupportExt as _,
+    UniformListScrollHandle, WeakEntity, Window,
     assets::IconName,
     base::input::{Enter, Escape, InputEvent, InputState, MoveDown, MoveUp},
     component::{
@@ -37,9 +37,14 @@ use mind_core::{
 };
 
 use crate::theme::{
-    Palette, RADIUS_LARGE, RADIUS_SMALL, ROW_HEIGHT, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT, Theme,
-    WEIGHT_BOLD, WEIGHT_MEDIUM, modal_shadow,
+    LINE_UI, MENU_WIDTH, MODAL_HEIGHT, MODAL_WIDTH, Palette, RADIUS_FULL, RADIUS_LARGE,
+    RADIUS_SMALL, ROW_HEIGHT, SPACE, SPACE_2XL, SPACE_L, SPACE_XL, SPACE_XS, TEXT_BODY,
+    TEXT_PREVIEW_TITLE, TEXT_SMALL, TOP_BAR_HEIGHT, Theme, WEIGHT_BOLD, WEIGHT_MEDIUM,
+    modal_shadow,
 };
+
+/// The height of the search field at the top of the panel.
+const FIELD_HEIGHT: Pixels = px(52.);
 
 /// The number of paragraphs that the preview shows. More do not fit in the panel.
 const PREVIEW_PARAGRAPHS: usize = 30;
@@ -69,18 +74,18 @@ enum Item {
     Row(usize),
 }
 
-/// A choice of the Date filter: pages changed since this time.
+/// A choice of the Date filter: pages changed since this time. The Library uses it too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum DateChoice {
+pub(crate) enum DateChoice {
     Today,
     LastWeek,
     LastMonth,
 }
 
 impl DateChoice {
-    const ALL: [DateChoice; 3] = [Self::Today, Self::LastWeek, Self::LastMonth];
+    pub(crate) const ALL: [DateChoice; 3] = [Self::Today, Self::LastWeek, Self::LastMonth];
 
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Today => "Today",
             Self::LastWeek => "Last 7 days",
@@ -89,7 +94,7 @@ impl DateChoice {
     }
 
     /// The start of the range, from the start of today in the time zone of the Mac.
-    fn since(self, today: SystemTime) -> SystemTime {
+    pub(crate) fn since(self, today: SystemTime) -> SystemTime {
         let days = match self {
             Self::Today => 0,
             Self::LastWeek => 6,
@@ -363,7 +368,7 @@ fn group_of(time: SystemTime, today: SystemTime) -> &'static str {
 }
 
 /// The start of today in the time zone of the Mac.
-fn start_of_today() -> SystemTime {
+pub(crate) fn start_of_today() -> SystemTime {
     Timestamp::now()
         .to_zoned_datetime(TimeZone::system())
         .start_of_day()
@@ -387,7 +392,7 @@ impl Render for SearchWindow {
             .items_center()
             .bg(palette.modal_backdrop)
             // As a spotlight, the panel sits in the upper part of the window.
-            .pt(px(72.))
+            .pt(TOP_BAR_HEIGHT + SPACE_XL)
             .px(TOP_BAR_HEIGHT)
             .pb(TOP_BAR_HEIGHT)
             // Stops hover and clicks from reaching the window below.
@@ -399,8 +404,8 @@ impl Render for SearchWindow {
             .child(
                 div()
                     .id("search-window")
-                    .w(px(880.))
-                    .h(px(560.))
+                    .w(MODAL_WIDTH)
+                    .h(MODAL_HEIGHT)
                     // In a small window, the panel gets smaller to fit in the margin.
                     .max_w(relative(1.))
                     .max_h(relative(1.))
@@ -454,11 +459,11 @@ impl SearchWindow {
     fn field(&self, palette: &Palette) -> impl IntoElement {
         div()
             .flex_none()
-            .h(px(52.))
-            .px(px(16.))
+            .h(FIELD_HEIGHT)
+            .px(SPACE_L)
             .flex()
             .items_center()
-            .gap(px(10.))
+            .gap(SPACE)
             .text_size(TEXT_BODY)
             .child(
                 div()
@@ -505,7 +510,7 @@ impl SearchWindow {
             move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
                 SORTS
                     .iter()
-                    .fold(menu.min_w(px(220.)), |menu, &(order, label)| {
+                    .fold(menu.min_w(MENU_WIDTH), |menu, &(order, label)| {
                         let view = view.clone();
                         menu.item(
                             PopupMenuItem::new(label)
@@ -530,7 +535,7 @@ impl SearchWindow {
             move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
                 everyone
                     .iter()
-                    .fold(menu.min_w(px(200.)), |menu, (id, name)| {
+                    .fold(menu.min_w(MENU_WIDTH), |menu, (id, name)| {
                         let (view, id) = (view.clone(), *id);
                         let checked = current == Some(id);
                         menu.item(PopupMenuItem::new(name.clone()).checked(checked).on_click(
@@ -549,7 +554,7 @@ impl SearchWindow {
             move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
                 DateChoice::ALL
                     .iter()
-                    .fold(menu.min_w(px(200.)), |menu, &choice| {
+                    .fold(menu.min_w(MENU_WIDTH), |menu, &choice| {
                         let view = view.clone();
                         let checked = current == Some(choice);
                         menu.item(
@@ -566,11 +571,12 @@ impl SearchWindow {
         };
         div()
             .flex_none()
-            .px(px(12.))
-            .pb(px(10.))
+            // The filters are boxes, thus their edges line up with the edges of the rows below.
+            .px(SPACE)
+            .pb(SPACE)
             .flex()
             .items_center()
-            .gap(px(6.))
+            .gap(SPACE)
             .child(
                 filter("filter-sort", IconName::ArrowUpDown, sort_label, palette)
                     .when(self.query.order != PageOrder::BestMatch, |button| {
@@ -620,8 +626,8 @@ impl SearchWindow {
                 )
                 .track_scroll(&self.scroll)
                 .flex_1()
-                .px(px(8.))
-                .py(px(6.)),
+                .px(SPACE)
+                .py(SPACE_XS),
             )
             .when(
                 self.rows.is_empty()
@@ -632,7 +638,7 @@ impl SearchWindow {
                         div()
                             .absolute()
                             .w_full()
-                            .top(px(80.))
+                            .top(SPACE_2XL)
                             .flex()
                             .justify_center()
                             .text_color(Theme::global(cx).palette().content_tertiary)
@@ -651,8 +657,8 @@ impl SearchWindow {
                 if let Item::Header(name) = item {
                     return div()
                         .h(ROW_HEIGHT)
-                        .px(px(8.))
-                        .pt(px(8.))
+                        .px(SPACE)
+                        .pt(SPACE)
                         .flex()
                         .items_center()
                         .text_size(TEXT_SMALL)
@@ -680,10 +686,10 @@ impl SearchWindow {
                     .id(("search-item", index as u64))
                     .w_full()
                     .h(ROW_HEIGHT)
-                    .px(px(8.))
+                    .px(SPACE)
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(SPACE)
                     .rounded(RADIUS_SMALL)
                     .cursor_pointer()
                     .when(index == self.selected, |this| this.bg(palette.bg_hover))
@@ -719,11 +725,11 @@ impl SearchWindow {
             .w(relative(0.45))
             .h_full()
             .overflow_hidden()
-            .px(px(28.))
-            .pt(px(24.))
+            .px(SPACE_XL)
+            .pt(SPACE_XL)
             .flex()
             .flex_col()
-            .gap(px(6.))
+            .gap(SPACE)
             .bg(palette.bg_chrome)
             .border_l_1()
             .border_color(palette.divider);
@@ -741,8 +747,8 @@ impl SearchWindow {
         };
         pane.child(
             div()
-                .pb(px(8.))
-                .text_size(px(24.))
+                .pb(SPACE)
+                .text_size(TEXT_PREVIEW_TITLE)
                 .font_weight(WEIGHT_BOLD)
                 .text_color(if page.title().is_empty() {
                     palette.content_tertiary
@@ -756,9 +762,9 @@ impl SearchWindow {
                 // A line keeps the height of its wrapped text. Without `flex_none`, the column
                 // makes the lines shorter to fit, and they draw over each other.
                 .flex_none()
-                .min_h(px(20.))
+                .min_h(LINE_UI)
                 .text_size(TEXT_SMALL)
-                .line_height(px(20.))
+                .line_height(LINE_UI)
                 .text_color(palette.content_secondary)
                 .child(line.clone())
         }))
@@ -773,7 +779,7 @@ fn filter(id: &'static str, icon: IconName, label: String, palette: &Palette) ->
     Button::new(id)
         .ghost()
         .small()
-        .rounded(ButtonRounded::Size(px(999.)))
+        .rounded(ButtonRounded::Size(RADIUS_FULL))
         .border_1()
         .border_color(palette.border_primary)
         .icon(icon)
@@ -782,7 +788,7 @@ fn filter(id: &'static str, icon: IconName, label: String, palette: &Palette) ->
 }
 
 /// The title of a row, with the letters that match the search text in bold.
-fn title_text(row: &PageRow, palette: &Palette) -> AnyElement {
+pub(crate) fn title_text(row: &PageRow, palette: &Palette) -> AnyElement {
     let title = row.page().title();
     if title.is_empty() {
         return div()
@@ -802,7 +808,7 @@ fn title_text(row: &PageRow, palette: &Palette) -> AnyElement {
 
 /// The name that the menus show for a person. A person with no name yet is "You", because
 /// Mind has one user.
-fn name_of(person: &Person) -> String {
+pub(crate) fn name_of(person: &Person) -> String {
     match person.name() {
         "" => "You".to_owned(),
         name => name.to_owned(),

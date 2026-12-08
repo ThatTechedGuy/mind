@@ -16,7 +16,7 @@ use crate::common::{TempFolder, open_app};
 fn each_create_button_makes_an_untitled_note(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let paths = folder.paths();
-    // 30 rows do not fit in the window, thus the new row is below the bottom edge until the
+    // The 25 rows of the list do not fit in the window, thus the new row is below the bottom edge until the
     // list scrolls to it.
     let store = Store::open(&paths.database).unwrap();
     for number in 1..=30 {
@@ -24,7 +24,8 @@ fn each_create_button_makes_an_untitled_note(cx: &mut TestAppContext) {
     }
 
     let (window, _) = open_app(paths, cx);
-    for (button, index) in [("create-page", 30u32), ("new-page", 31)] {
+    // The list shows the 25 newest notes, thus each new note is in its last row.
+    for button in ["create-page", "new-page"] {
         cx.update_window(window, |_, window, cx| window.click(button, cx))
             .unwrap();
 
@@ -38,7 +39,7 @@ fn each_create_button_makes_an_untitled_note(cx: &mut TestAppContext) {
                 .update_window(window, |_, window, cx| {
                     window.render_frame(cx);
                     window
-                        .try_find(("page-row", index))
+                        .try_find(("page-row", 24u32))
                         .filter(|row| row.visible())
                         .map(|row| row.label().unwrap_or_default().to_owned())
                 })

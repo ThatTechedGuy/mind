@@ -21,7 +21,7 @@ use gpui_kit::{
 use mind_core::{Page, PageId};
 
 use super::{PageView, Tab};
-use crate::theme::{TOP_BAR_HEIGHT, Theme};
+use crate::theme::{SPACE_M, SPACE_XS, TOP_BAR_HEIGHT, Theme};
 
 /// The narrowest that the side peek gets.
 const MIN_WIDTH: Pixels = px(400.);
@@ -95,10 +95,10 @@ impl PageView {
                     div()
                         .flex_none()
                         .h(TOP_BAR_HEIGHT)
-                        .px(px(12.))
+                        .px(SPACE_M)
                         .flex()
                         .items_center()
-                        .gap(px(4.))
+                        .gap(SPACE_XS)
                         .child(
                             Button::new("close-side-peek")
                                 .ghost()

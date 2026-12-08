@@ -1,12 +1,14 @@
-//! What: the sidebar on the left of the window: the "Search" and "Create page" rows, the
-//! favourites, the list of notes, and the settings row. A click on a note opens it. A
+//! What: the sidebar on the left of the window: the "Search", "Create page", and "Library"
+//! rows, the favourites, the list of notes, and the settings row. A click on a note opens it. A
 //! double-click on a note, or a click on its `…` button, opens the menu of the note.
 //! Why: as in Notion, the sidebar is where the user finds and makes the pages, and opens the
 //! settings.
-//! How: a view that shows one row for each note in the library, and draws again when the
-//! library changes. When there are favourites, a "Favourites" section above the "Private"
+//! How: a view that shows one row for each of the 25 newest notes in the library, and draws
+//! again when the library changes. A "View all" row under them opens the Library, which shows
+//! all the notes. When there are favourites, a "Favourites" section above the "Private"
 //! header shows one more row for each of them. These rows look and act as the rows of the
-//! list. The "Search" row asks the main window for the search window. The "Create page" row
+//! list. The "Search" row asks the main window for the search window. "Library" and "View
+//! all" ask it to show the Library in the active tab. The "Create page" row
 //! and the `+` button ask the store for a new note, and
 //! the view adds it to the library when the store answers. The list draws only the rows on the
 //! screen, thus a list of many notes stays fast. When the rows do not fit, a scrollbar shows
@@ -27,8 +29,8 @@ mod row_menu;
 use std::ops::Range;
 
 use gpui_kit::{
-    AnyElement, Bounds, ClickEvent, Context, Entity, EventEmitter, Pixels, ScrollStrategy,
-    SharedString, Subscription, TestSupportExt as _, UniformListScrollHandle, Window,
+    AnyElement, Bounds, ClickEvent, Context, Div, Entity, EventEmitter, Pixels, ScrollStrategy,
+    SharedString, Stateful, Subscription, TestSupportExt as _, UniformListScrollHandle, Window,
     assets::IconName,
     base::input::{Escape, InputEvent, InputState},
     canvas,
@@ -42,14 +44,29 @@ use mind_core::{Page, PageId, notes};
 use crate::{
     app::actions::OpenSettings,
     library::Library,
+    library_screen::LIBRARY_ICON,
     theme::{
-        RADIUS_SMALL, ROW_HEIGHT, SIDEBAR_WIDTH, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT, Theme,
-        WEIGHT_MEDIUM, WEIGHT_REGULAR,
+        BORDER, ICON_BUTTON, Palette, RADIUS_SMALL, ROW_HEIGHT, SIDEBAR_WIDTH, SPACE, SPACE_2XS,
+        SPACE_IN_BORDER, SPACE_XS, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT, Theme, WEIGHT_MEDIUM,
+        WEIGHT_REGULAR,
     },
 };
 
 /// The space at each side of the sidebar. The scrollbar is in the space on the right.
-const GUTTER: Pixels = px(8.);
+const GUTTER: Pixels = SPACE;
+
+/// The most notes that the list shows: the newest ones. "View all" under them opens the
+/// Library, which shows all the notes.
+const SHOWN_NOTES: usize = 25;
+
+/// The height of the fade at the bottom of the list.
+const FADE_HEIGHT: Pixels = px(32.);
+
+/// The indexes in the library of the notes that the list shows, when the library has `count`
+/// notes. The list shows the newest notes, oldest first, thus a new note is always in it.
+fn shown(count: usize) -> Range<usize> {
+    count.saturating_sub(SHOWN_NOTES)..count
+}
 
 /// What the sidebar asks the main window to do.
 #[derive(Debug, Clone)]
@@ -64,6 +81,8 @@ pub enum SidebarEvent {
     OpenInNewWindow(Page),
     /// Show the note in the side peek, from the menu of its row.
     OpenInSidePeek(Page),
+    /// Show the Library in the active tab, after a click on "View all".
+    OpenLibrary,
 }
 
 /// A list of rows in the sidebar. A favourite note has a row in each list.
@@ -156,16 +175,20 @@ impl Sidebar {
     }
 
     /// Renames the note of the active tab in its row, as "Rename" in its menu does. The list
-    /// first scrolls to the row when it is not on the screen.
-    pub fn rename_open_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// first scrolls to the row when it is not on the screen. Returns false when the list does
+    /// not show the note, because it is older than the notes in the list.
+    pub fn rename_open_note(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(id) = self.open else {
-            return;
+            return false;
         };
         let pages = self.library.read(cx).pages();
-        if let Some(index) = pages.iter().position(|page| page.id() == id) {
-            self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
-        }
+        let rows = shown(pages.len());
+        let Some(row) = pages[rows].iter().position(|page| page.id() == id) else {
+            return false;
+        };
+        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
         self.start_rename(id, Section::Private, window, cx);
+        true
     }
 
     /// Puts a text input with the title of the note `id` in its row in `section`, and focuses
@@ -254,10 +277,12 @@ impl Sidebar {
                     let index = sidebar
                         .library
                         .update(cx, |library, cx| library.add(page, cx));
+                    // A new note has the newest id, thus it is always one of the shown notes.
                     // The list moves only when the new row is not on the screen.
+                    let first = shown(sidebar.library.read(cx).pages().len()).start;
                     sidebar
                         .scroll
-                        .scroll_to_item(index, ScrollStrategy::Nearest);
+                        .scroll_to_item(index - first, ScrollStrategy::Nearest);
                     cx.notify();
                 });
             }
@@ -266,15 +291,53 @@ impl Sidebar {
         .detach();
     }
 
-    /// Makes the rows in `range`. The list calls it only for the rows on the screen.
+    /// Makes the rows in `range`: the rows of the notes, and "View all" after the last one.
+    /// The list calls it only for the rows on the screen.
     fn rows(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let notes = shown(self.library.read(cx).pages().len());
+        let view_all = (range.end > notes.len()).then(|| self.view_all_row(cx));
+        let range = range.start..range.end.min(notes.len());
         // A clone of the visible rows only, thus the rows below can borrow `cx`.
-        let pages = self.library.read(cx).pages()[range.clone()].to_vec();
+        let pages = self.library.read(cx).pages()[notes][range.clone()].to_vec();
         pages
             .into_iter()
             .zip(range)
             .map(|(page, index)| self.row(page, Section::Private, index, cx))
+            .chain(view_all)
             .collect()
+    }
+
+    /// The "View all" row under the notes. It opens the Library in the active tab.
+    fn view_all_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let palette = Theme::global(cx).palette();
+        div()
+            .id("view-all")
+            .w_full()
+            .h(ROW_HEIGHT)
+            .px(SPACE)
+            .flex()
+            .items_center()
+            .gap(SPACE)
+            .rounded(RADIUS_SMALL)
+            .font_weight(WEIGHT_REGULAR)
+            .text_color(palette.content_secondary)
+            .cursor_pointer()
+            .hover(|style| {
+                style
+                    .bg(palette.bg_hover)
+                    .text_color(palette.content_primary)
+            })
+            .active(|style| style.bg(palette.bg_pressed))
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::OpenLibrary)))
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(TEXT_BODY)
+                    .child(IconName::Ellipsis),
+            )
+            .child("View all")
+            .test_support()
+            .into_any_element()
     }
 
     /// The "Favourites" header and one row for each favourite, in the order that the user
@@ -287,12 +350,12 @@ impl Sidebar {
             .id("favourites")
             .flex_none()
             // Space between the last favourite and the "Private" header.
-            .mb(px(8.))
+            .mb(SPACE)
             .child(
                 // The same style as the "Private" header.
                 div()
                     .h(ROW_HEIGHT)
-                    .px(px(8.))
+                    .px(SPACE)
                     .flex()
                     .items_center()
                     .text_size(TEXT_SMALL)
@@ -346,10 +409,10 @@ impl Sidebar {
             // The list does not limit the width of a row, thus the row sets it.
             .w_full()
             .h(ROW_HEIGHT)
-            .px(px(8.))
+            .px(SPACE)
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(SPACE)
             .rounded(RADIUS_SMALL)
             // The note titles are not bold, thus the rows above and below the list stand out
             // from them.
@@ -434,8 +497,8 @@ impl Sidebar {
                     ));
                 }
                 let line = Bounds::new(
-                    point(bounds.left(), bounds.bottom() - px(1.)),
-                    size(bounds.size.width, px(1.)),
+                    point(bounds.left(), bounds.bottom() - BORDER),
+                    size(bounds.size.width, BORDER),
                 );
                 window.paint_quad(fill(line, palette.divider));
             },
@@ -445,7 +508,7 @@ impl Sidebar {
         .bottom_0()
         .left(-GUTTER)
         .right_0()
-        .h(px(32.))
+        .h(FADE_HEIGHT)
     }
 }
 
@@ -472,21 +535,23 @@ impl Render for Sidebar {
             .flex()
             .flex_col()
             .bg(palette.bg_chrome)
-            .pt(TOP_BAR_HEIGHT)
+            // The "Create page" row is in the middle of the height of the bar of the note,
+            // thus its text is on one line with the title in the bar.
+            .pt(TOP_BAR_HEIGHT + (TOP_BAR_HEIGHT - ROW_HEIGHT) / 2.)
             .px(GUTTER)
-            .pb(px(8.))
+            .pb(SPACE)
             .child(
                 // As in Notion, a box with a thin border and the word in muted text, thus it
                 // looks like a search field and not like a command.
                 div()
                     .id("search")
-                    .mb(px(6.))
+                    .mb(SPACE)
                     .h(ROW_HEIGHT)
-                    // 7 px inside the 1 px border: the icon and text line up with the rows below.
-                    .px(px(7.))
+                    // Inside the 1 px border, thus the icon and text line up with the rows below.
+                    .px(SPACE_IN_BORDER)
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(SPACE)
                     .rounded(RADIUS_SMALL)
                     .border_1()
                     .border_color(palette.border_primary)
@@ -507,28 +572,15 @@ impl Render for Sidebar {
                     .test_support(),
             )
             .child(
-                div()
-                    .id("create-page")
-                    // Space between this row and the header below it.
-                    .mb(px(8.))
-                    .h(ROW_HEIGHT)
-                    .px(px(8.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .rounded(RADIUS_SMALL)
-                    .font_weight(WEIGHT_MEDIUM)
-                    .text_color(palette.content_secondary)
-                    .cursor_pointer()
-                    .hover(|style| {
-                        style
-                            .bg(palette.bg_hover)
-                            .text_color(palette.content_primary)
-                    })
-                    .active(|style| style.bg(palette.bg_pressed))
+                nav_row("create-page", IconName::SquarePen, "Create page", palette)
                     .on_click(cx.listener(|sidebar, _, _, cx| sidebar.create_page(cx)))
-                    .child(div().text_size(TEXT_BODY).child(IconName::SquarePen))
-                    .child("Create page")
+                    .test_support(),
+            )
+            .child(
+                nav_row("open-library", LIBRARY_ICON, "Library", palette)
+                    // Space between this row and the header below it.
+                    .mb(SPACE)
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::OpenLibrary)))
                     .test_support(),
             )
             .children(favourites)
@@ -537,8 +589,9 @@ impl Render for Sidebar {
                     // As in Notion, the `+` button shows only while the pointer is on this row.
                     .group("private-header")
                     .h(ROW_HEIGHT)
-                    .pl(px(8.))
-                    .pr(px(4.))
+                    .pl(SPACE)
+                    // The `+` button is a box, thus less space on its side.
+                    .pr(SPACE_XS)
                     .flex()
                     .items_center()
                     .justify_between()
@@ -549,7 +602,7 @@ impl Render for Sidebar {
                     .child(
                         div()
                             .id("new-page")
-                            .size(px(22.))
+                            .size(ICON_BUTTON)
                             .flex()
                             .items_center()
                             .justify_center()
@@ -585,9 +638,10 @@ impl Render for Sidebar {
                     .relative()
                     .child(
                         // `processor` lets the list call `rows` on this view when it draws.
+                        // One row more than the notes, for "View all".
                         uniform_list(
                             "pages",
-                            self.library.read(cx).pages().len(),
+                            shown(self.library.read(cx).pages().len()).len() + 1,
                             cx.processor(|this, range: Range<usize>, _, cx| this.rows(range, cx)),
                         )
                         .track_scroll(&self.scroll)
@@ -608,39 +662,54 @@ impl Render for Sidebar {
                             .styles(|styles| {
                                 styles
                                     .track(|track| track.width(GUTTER))
-                                    .thumb(|thumb| thumb.width(px(4.)).inset(px(2.)))
-                                    .thumb_hover(|thumb| thumb.width(px(6.)).inset(px(1.)))
-                                    .thumb_active(|thumb| thumb.width(px(6.)).inset(px(1.)))
+                                    .thumb(|thumb| thumb.width(SPACE_XS).inset(SPACE_2XS))
+                                    .thumb_hover(|thumb| {
+                                        thumb.width(GUTTER - BORDER * 2.).inset(BORDER)
+                                    })
+                                    .thumb_active(|thumb| {
+                                        thumb.width(GUTTER - BORDER * 2.).inset(BORDER)
+                                    })
                             }),
                     ),
             )
             .child(
-                div()
-                    .id("open-settings")
+                nav_row("open-settings", IconName::Settings, "Settings", palette)
                     // Space between the line at the bottom of the list and this row.
-                    .mt(px(4.))
-                    .h(ROW_HEIGHT)
-                    .px(px(8.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .rounded(RADIUS_SMALL)
-                    .font_weight(WEIGHT_MEDIUM)
-                    .text_color(palette.content_secondary)
-                    .cursor_pointer()
-                    .hover(|style| {
-                        style
-                            .bg(palette.bg_hover)
-                            .text_color(palette.content_primary)
-                    })
-                    .active(|style| style.bg(palette.bg_pressed))
+                    .mt(SPACE_XS)
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx))
-                    // An icon takes the text size of its parent as its size.
-                    .child(div().text_size(TEXT_BODY).child(IconName::Settings))
-                    .child("Settings")
                     .test_support(),
             )
             // Lets the tests find this element by its id. In the app, it does nothing.
             .test_support()
     }
+}
+
+/// A row that does one thing, such as "Create page", "Library", or "Settings": an icon and a
+/// label in medium weight, thus it stands out from the titles of the notes.
+fn nav_row(
+    id: &'static str,
+    icon: IconName,
+    label: &'static str,
+    palette: &'static Palette,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(ROW_HEIGHT)
+        .px(SPACE)
+        .flex()
+        .items_center()
+        .gap(SPACE)
+        .rounded(RADIUS_SMALL)
+        .font_weight(WEIGHT_MEDIUM)
+        .text_color(palette.content_secondary)
+        .cursor_pointer()
+        .hover(|style| {
+            style
+                .bg(palette.bg_hover)
+                .text_color(palette.content_primary)
+        })
+        .active(|style| style.bg(palette.bg_pressed))
+        // An icon takes the text size of its parent as its size.
+        .child(div().text_size(TEXT_BODY).child(icon))
+        .child(label)
 }

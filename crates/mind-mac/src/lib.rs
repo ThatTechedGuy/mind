@@ -10,6 +10,7 @@ pub mod editor_view;
 #[cfg(feature = "frame-meter")]
 pub mod frame_meter;
 pub mod library;
+pub mod library_screen;
 pub mod page;
 pub mod search_window;
 pub mod settings;

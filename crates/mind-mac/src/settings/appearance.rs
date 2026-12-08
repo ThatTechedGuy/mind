@@ -5,14 +5,33 @@
 //! A switch gives the side peek a background a little different from the page, or not.
 
 use gpui_kit::{
-    AnyElement, App, Div, TestSupportExt as _, Window, component::switch::Switch, div, prelude::*,
-    px, relative,
+    AnyElement, App, Div, Pixels, TestSupportExt as _, Window, component::switch::Switch, div,
+    prelude::*, px, relative,
 };
 
-use crate::theme::{DARK, LIGHT, Palette, TEXT_SMALL, TEXT_UI, Theme, ThemeChoice, WEIGHT_MEDIUM};
+use crate::theme::{
+    DARK, LIGHT, Palette, RADIUS_LARGE, SPACE, SPACE_L, SPACE_M, SPACE_XL, SPACE_XS, TEXT_SMALL,
+    TEXT_UI, Theme, ThemeChoice, WEIGHT_MEDIUM,
+};
 
-/// The width of the picture in a card, inside its 2 px border.
-const PICTURE_WIDTH: f32 = 156.;
+// The picture is a small drawing of the app, thus its sizes are its own and not those of the
+// app. Its spaces come from the spacing scale.
+
+/// The width of the picture in a card, inside its border.
+const PICTURE_WIDTH: Pixels = px(156.);
+
+/// The width of the border of a picture.
+const PICTURE_BORDER: Pixels = px(2.);
+
+/// The height of a card picture, with its border.
+const PICTURE_HEIGHT: Pixels = px(104.);
+
+/// The width of the sidebar in the picture.
+const SMALL_SIDEBAR_WIDTH: Pixels = px(44.);
+
+/// The height of a line of text in the picture, and of its title.
+const SMALL_TEXT: Pixels = px(3.);
+const SMALL_TITLE: Pixels = px(6.);
 
 /// The cards, in the order that they show: the choice, the element id, and the label.
 const CARDS: [(ThemeChoice, &str, &str); 3] = [
@@ -32,7 +51,7 @@ impl RenderOnce for Appearance {
         let current = theme.choice();
         let tinted = theme.side_peek_tinted();
         super::tab_body("Appearance", palette)
-            .child(div().pt(px(20.)).child("Theme"))
+            .child(div().pt(SPACE_XL).child("Theme"))
             .child(
                 div()
                     .text_size(TEXT_SMALL)
@@ -41,22 +60,22 @@ impl RenderOnce for Appearance {
             )
             .child(
                 div()
-                    .pt(px(16.))
+                    .pt(SPACE_L)
                     .flex()
                     // `flex_wrap` moves a card to the next row when the panel is too narrow.
                     .flex_wrap()
-                    .gap(px(16.))
+                    .gap(SPACE_L)
                     .children(CARDS.map(|(choice, id, label)| {
                         card(choice, id, label, choice == current, palette)
                     })),
             )
             .child(
                 div()
-                    .pt(px(28.))
+                    .pt(SPACE_XL)
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(16.))
+                    .gap(SPACE_L)
                     .child(
                         div().child("Side peek background").child(
                             div()
@@ -94,7 +113,7 @@ fn card(
         .group(id)
         .flex()
         .flex_col()
-        .gap(px(8.))
+        .gap(SPACE)
         .cursor_pointer()
         // `move` copies `choice` into the closure, because the closure runs after this function.
         .on_click(move |_, window, cx| Theme::apply(choice, window, cx))
@@ -102,9 +121,10 @@ fn card(
             div()
                 // A pressed state needs an id, as each element that keeps state does.
                 .id("picture")
-                .w(px(PICTURE_WIDTH + 4.))
-                .h(px(104.))
-                .rounded(px(8.))
+                // The picture and its border at each side.
+                .w(PICTURE_WIDTH + PICTURE_BORDER * 2.)
+                .h(PICTURE_HEIGHT)
+                .rounded(RADIUS_LARGE)
                 .overflow_hidden()
                 .border_2()
                 .border_color(border)
@@ -159,7 +179,7 @@ fn picture(choice: ThemeChoice) -> AnyElement {
                     .h_full()
                     .overflow_hidden()
                     // Moves the dark picture left by one half, thus this half shows its right half.
-                    .child(small_app(&DARK).ml(px(-PICTURE_WIDTH / 2.))),
+                    .child(small_app(&DARK).ml(-PICTURE_WIDTH / 2.)),
             )
             .into_any_element(),
     }
@@ -168,42 +188,43 @@ fn picture(choice: ThemeChoice) -> AnyElement {
 /// A small picture of the app in one palette: a sidebar with rows and a page with text lines.
 fn small_app(palette: &Palette) -> Div {
     // A rounded bar, as wide as `width` of its parent, in place of a line of text.
-    let line = |height: f32, width: f32, colour| {
-        div()
-            .h(px(height))
-            .w(relative(width))
-            .rounded_full()
-            .bg(colour)
+    let line = |height: Pixels, width: f32, colour| {
+        div().h(height).w(relative(width)).rounded_full().bg(colour)
     };
     div()
         .flex_none()
-        .w(px(PICTURE_WIDTH))
+        .w(PICTURE_WIDTH)
         .h_full()
         .flex()
         .bg(palette.bg_base)
         .child(
             div()
-                .w(px(44.))
+                .w(SMALL_SIDEBAR_WIDTH)
                 .h_full()
                 .flex()
                 .flex_col()
-                .gap(px(5.))
-                .px(px(8.))
-                .pt(px(18.))
+                .gap(SPACE_XS)
+                .px(SPACE)
+                .pt(SPACE_L)
                 .bg(palette.bg_chrome)
                 .border_r_1()
                 .border_color(palette.divider)
-                .children([0.8, 0.6, 0.7].map(|width| line(3., width, palette.content_tertiary))),
+                .children(
+                    [0.8, 0.6, 0.7].map(|width| line(SMALL_TEXT, width, palette.content_tertiary)),
+                ),
         )
         .child(
             div()
                 .flex_1()
                 .flex()
                 .flex_col()
-                .gap(px(6.))
-                .px(px(12.))
-                .pt(px(20.))
-                .child(line(6., 0.6, palette.content_primary))
-                .children([0.9, 0.75, 0.85].map(|width| line(3., width, palette.content_tertiary))),
+                .gap(SPACE_XS)
+                .px(SPACE_M)
+                .pt(SPACE_L)
+                .child(line(SMALL_TITLE, 0.6, palette.content_primary))
+                .children(
+                    [0.9, 0.75, 0.85]
+                        .map(|width| line(SMALL_TEXT, width, palette.content_tertiary)),
+                ),
         )
 }

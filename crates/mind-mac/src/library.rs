@@ -9,7 +9,7 @@
 
 use std::time::SystemTime;
 
-use gpui_kit::{AppContext as _, Context, EventEmitter};
+use gpui_kit::{App, AppContext as _, Context, EventEmitter};
 use mind_core::{Page, PageId, Store, notes};
 
 /// A change that the views must show.
@@ -90,6 +90,20 @@ impl Library {
         self.pages.insert(index, page);
         cx.notify();
         index
+    }
+
+    /// Makes a new empty note. When the store has made it, the note goes into the list and
+    /// `then` gets it, such as to open it or to scroll to its row.
+    pub fn create(&mut self, cx: &mut Context<Self>, then: impl FnOnce(Page, &mut App) + 'static) {
+        let page = notes::create(&self.store);
+        cx.spawn(async move |this, cx| match page.await {
+            Ok(page) => {
+                let _ = this.update(cx, |library, cx| library.add(page.clone(), cx));
+                cx.update(|cx| then(page, cx));
+            }
+            Err(error) => eprintln!("mind: the note was not made: {error}"),
+        })
+        .detach();
     }
 
     /// Gives the note `id` a new title, and tells all the views. The store does the writes in

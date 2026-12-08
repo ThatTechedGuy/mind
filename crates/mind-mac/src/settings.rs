@@ -10,8 +10,8 @@ mod diagnostics;
 mod profile;
 
 use gpui_kit::{
-    AnyElement, Context, Div, Entity, MouseButton, Stateful, Subscription, TestSupportExt as _,
-    Window,
+    AnyElement, Context, Div, Entity, MouseButton, Pixels, Stateful, Subscription,
+    TestSupportExt as _, Window,
     assets::IconName,
     base::input::{InputEvent, InputState},
     div,
@@ -23,10 +23,14 @@ use mind_core::{Store, people};
 use crate::{
     app::actions::CloseSettings,
     theme::{
-        Palette, RADIUS_LARGE, RADIUS_SMALL, ROW_HEIGHT, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT,
+        CONTROL_HEIGHT, MODAL_HEIGHT, MODAL_WIDTH, Palette, RADIUS_LARGE, RADIUS_SMALL, ROW_HEIGHT,
+        SPACE, SPACE_2XL, SPACE_2XS, SPACE_M, SPACE_XL, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT,
         Theme, WEIGHT_MEDIUM, modal_shadow,
     },
 };
+
+/// The width of the list of tabs on the left of the settings.
+const TAB_LIST_WIDTH: Pixels = px(220.);
 
 /// The settings screen. It opens on the first tab.
 pub struct Settings {
@@ -160,8 +164,8 @@ impl Render for Settings {
             .child(
                 div()
                     .id("settings")
-                    .w(px(860.))
-                    .h(px(560.))
+                    .w(MODAL_WIDTH)
+                    .h(MODAL_HEIGHT)
                     // In a small window, the panel gets smaller to fit in the margin.
                     .max_w(relative(1.))
                     .max_h(relative(1.))
@@ -194,18 +198,18 @@ impl Settings {
     fn tab_list(&self, palette: &'static Palette, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex_none()
-            .w(px(220.))
+            .w(TAB_LIST_WIDTH)
             .h_full()
             .flex()
             .flex_col()
-            .gap(px(2.))
-            .px(px(8.))
-            .pt(px(12.))
+            .gap(SPACE_2XS)
+            .px(SPACE)
+            .pt(SPACE_M)
             .bg(palette.bg_chrome)
             .child(
                 div()
                     .h(ROW_HEIGHT)
-                    .px(px(8.))
+                    .px(SPACE)
                     .flex()
                     .items_center()
                     .text_size(TEXT_SMALL)
@@ -218,10 +222,10 @@ impl Settings {
                 div()
                     .id(id)
                     .h(ROW_HEIGHT)
-                    .px(px(8.))
+                    .px(SPACE)
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(SPACE)
                     .rounded(RADIUS_SMALL)
                     .font_weight(WEIGHT_MEDIUM)
                     .text_color(if selected {
@@ -260,12 +264,11 @@ fn tab_body(title: &'static str, palette: &Palette) -> Stateful<Div> {
         .id("settings-tab-body")
         .size_full()
         .overflow_y_scroll()
-        .px(px(48.))
-        .pt(px(36.))
-        .pb(px(36.))
+        .px(SPACE_2XL)
+        .py(SPACE_XL)
         .child(
             div()
-                .pb(px(12.))
+                .pb(SPACE_M)
                 .border_b_1()
                 .border_color(palette.divider)
                 .text_size(TEXT_BODY)
@@ -279,9 +282,9 @@ fn close_button(palette: &Palette) -> impl IntoElement {
     div()
         .id("settings-close")
         .absolute()
-        .top(px(12.))
-        .right(px(12.))
-        .size(px(28.))
+        .top(SPACE_M)
+        .right(SPACE_M)
+        .size(CONTROL_HEIGHT)
         .flex()
         .items_center()
         .justify_center()

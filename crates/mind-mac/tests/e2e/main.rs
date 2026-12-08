@@ -9,6 +9,7 @@ mod favourites;
 // The app has the frame meter only in a build with the `frame-meter` feature.
 #[cfg(feature = "frame-meter")]
 mod frame_meter;
+mod library;
 mod new_page;
 mod new_tab_search;
 mod open_page;

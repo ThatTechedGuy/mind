@@ -21,7 +21,10 @@ gpui_kit::assets::icon_assets!(
         AppWindowMac,
         ArrowUpDown,
         ChevronsRight,
-        Maximize2
+        Maximize2,
+        ListFilter,
+        Clock,
+        LibraryBig
     ]
 );
 

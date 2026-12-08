@@ -101,6 +101,10 @@ impl MainWindow {
                     this.page
                         .update(cx, |view, cx| view.open_in_side_peek(page, window, cx));
                 }
+                SidebarEvent::OpenLibrary => {
+                    this.page
+                        .update(cx, |view, cx| view.open_library(window, cx));
+                }
                 SidebarEvent::OpenInNewWindow(page) => {
                     let (paths, library) = (this.paths.clone(), this.library.clone());
                     // The new window opens after this update, because GPUI updates one window
@@ -193,8 +197,15 @@ impl MainWindow {
     }
 
     fn rename_note(&mut self, _: &RenameNote, window: &mut Window, cx: &mut Context<Self>) {
-        self.sidebar
+        // The sidebar shows only the newest notes. For an older note, the rename is in the
+        // title on the page.
+        let in_row = self
+            .sidebar
             .update(cx, |sidebar, cx| sidebar.rename_open_note(window, cx));
+        if !in_row {
+            self.page
+                .update(cx, |view, cx| view.rename_active(window, cx));
+        }
     }
 
     fn open_settings(&mut self, _: &OpenSettings, window: &mut Window, cx: &mut Context<Self>) {
