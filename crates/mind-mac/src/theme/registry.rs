@@ -4,7 +4,7 @@
 //! settings, and `find` gets one by the id that the preferences file keeps.
 
 use super::{
-    fonts::{SYSTEM_FONTS, ThemeFonts},
+    fonts::{PAPER_FONTS, SYSTEM_FONTS, ThemeFonts},
     palette::{PRESSED_ALPHA, Palette, hex, rgba},
     texture::Texture,
 };
@@ -37,7 +37,7 @@ pub struct ThemeVariant {
 }
 
 /// All the themes, in the order of the settings.
-pub static THEMES: [&ThemeVariant; 10] = [
+pub static THEMES: [&ThemeVariant; 12] = [
     &MIND_LIGHT,
     &MIND_DARK,
     &NOTION_LIGHT,
@@ -48,6 +48,8 @@ pub static THEMES: [&ThemeVariant; 10] = [
     &AYU_DARK,
     &AMP_LIGHT,
     &AMP_DARK,
+    &TYPEWRITER_PAPER_LIGHT,
+    &TYPEWRITER_PAPER_DARK,
 ];
 
 /// Returns the theme with this id and appearance, or `None` when no theme has them, such as
@@ -352,8 +354,72 @@ pub static AMP_DARK: ThemeVariant = ThemeVariant {
     texture: None,
 };
 
+/// A newspaper: black ink on warm newsprint with a paper grain, and serif text. The accent is
+/// the red of a typewriter ribbon, and selected text has the yellow of a highlighter pen.
+pub static TYPEWRITER_PAPER_LIGHT: ThemeVariant = ThemeVariant {
+    id: "typewriter-paper-light",
+    name: "Typewriter Paper Light",
+    appearance: Appearance::Light,
+    palette: Palette {
+        bg_base: hex(0xF3EEE2),
+        bg_chrome: hex(0xEAE3D3),
+        bg_elevated: hex(0xF8F4EA),
+        bg_hover: rgba(43, 36, 26, 0.06),
+        bg_pressed: rgba(43, 36, 26, 0.06 + PRESSED_ALPHA),
+        sidebar_selected: rgba(43, 36, 26, 0.05),
+        text_selection: rgba(232, 196, 64, 0.42),
+        modal_backdrop: rgba(28, 24, 18, 0.55),
+        content_primary: hex(0x1F1B16),
+        content_secondary: hex(0x5F574B),
+        content_tertiary: rgba(43, 36, 26, 0.45),
+        divider: rgba(43, 36, 26, 0.16),
+        border_primary: hex(0xD3CAB6),
+        accent: RIBBON_RED,
+        on_accent: hex(0xFFFFFF),
+        accent_hover: RIBBON_RED_HOVER,
+        accent_pressed: RIBBON_RED_PRESSED,
+        focus_ring: RIBBON_RED,
+    },
+    fonts: PAPER_FONTS,
+    texture: Some(Texture::PaperGrain),
+};
+
+/// A newspaper at night: pale ink on carbon paper with the same grain, serif text, and red.
+pub static TYPEWRITER_PAPER_DARK: ThemeVariant = ThemeVariant {
+    id: "typewriter-paper-dark",
+    name: "Typewriter Paper Dark",
+    appearance: Appearance::Dark,
+    palette: Palette {
+        bg_base: hex(0x1D1B17),
+        bg_chrome: hex(0x24211C),
+        bg_elevated: hex(0x2B2822),
+        bg_hover: rgba(236, 228, 210, 0.06),
+        bg_pressed: rgba(236, 228, 210, 0.06 + PRESSED_ALPHA),
+        sidebar_selected: rgba(236, 228, 210, 0.05),
+        text_selection: rgba(214, 170, 60, 0.35),
+        modal_backdrop: rgba(8, 7, 5, 0.75),
+        content_primary: hex(0xE9E2D2),
+        content_secondary: hex(0xA9A08F),
+        content_tertiary: hex(0x7A7264),
+        divider: rgba(236, 228, 210, 0.12),
+        border_primary: hex(0x3E3930),
+        accent: RIBBON_RED,
+        on_accent: hex(0xFFFFFF),
+        accent_hover: RIBBON_RED_HOVER,
+        accent_pressed: RIBBON_RED_PRESSED,
+        focus_ring: RIBBON_RED,
+    },
+    fonts: PAPER_FONTS,
+    texture: Some(Texture::PaperGrain),
+};
+
 // The blue of Notion, the same in both Notion themes.
 const NOTION_BLUE: gpui_kit::Rgba = hex(0x2383E2);
 const NOTION_BLUE_HOVER: gpui_kit::Rgba = hex(0x0077D4);
 const NOTION_BLUE_PRESSED: gpui_kit::Rgba = hex(0x006BC7);
 const NOTION_FOCUS_RING: gpui_kit::Rgba = hex(0x2783DE);
+
+// The red of a typewriter ribbon, the same in both Typewriter Paper themes.
+const RIBBON_RED: gpui_kit::Rgba = hex(0xA8382C);
+const RIBBON_RED_HOVER: gpui_kit::Rgba = hex(0x962F24);
+const RIBBON_RED_PRESSED: gpui_kit::Rgba = hex(0x82281E);

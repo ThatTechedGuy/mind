@@ -10,7 +10,7 @@ use gpui_kit::{
     AppContext as _, ScrollDelta, TestAppContext, point, px, rgb, test::TestWindowExt as _,
 };
 use mind_core::{Database, PeopleService};
-use mind_mac::theme::{Theme, ThemeMode};
+use mind_mac::theme::{Texture, Theme, ThemeMode};
 
 use crate::support::{TempFolder, label, open_app, wait_until};
 
@@ -71,9 +71,26 @@ fn changes_the_theme_in_the_settings(cx: &mut TestAppContext, restart: &mut Test
     click("theme-dark", cx);
     assert_theme(cx, ThemeMode::Dark, "Mind Dark", 0x0F1318, true);
 
+    // A paper theme writes in serif fonts and draws the grain of newsprint over the app.
+    click("theme-typewriter-paper-dark", cx);
+    assert_theme(cx, ThemeMode::Dark, "Typewriter Paper Dark", 0x1D1B17, true);
+    cx.update(|cx| {
+        let theme = Theme::global(cx);
+        assert_eq!(theme.fonts().body, "Georgia");
+        assert_eq!(theme.fonts().heading, "Baskerville");
+        assert_eq!(theme.texture(), Some(Texture::PaperGrain));
+    });
+    cx.update_window(window, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+
     // A dark theme in dark mode shows at once.
     click("theme-gruvbox-dark", cx);
     assert_theme(cx, ThemeMode::Dark, "Gruvbox Dark", 0x282828, true);
+    cx.update(|cx| {
+        let theme = Theme::global(cx);
+        assert_eq!(theme.fonts().body, ".SystemUIFont");
+        assert_eq!(theme.texture(), None);
+    });
 
     // A light theme in dark mode changes the mode to light, thus the user sees the theme.
     click("theme-notion-light", cx);

@@ -45,8 +45,8 @@ use crate::{
     },
     services::library::Library,
     theme::{
-        SIDEBAR_BUTTON_X, SIDEBAR_MAX_WIDTH, SIDEBAR_WIDTH, TAB_BAR_HEIGHT, TEXT_UI, Theme,
-        ThemeMode,
+        SIDEBAR_BUTTON_X, SIDEBAR_MAX_WIDTH, SIDEBAR_WIDTH, TAB_BAR_HEIGHT, TEXT_UI, Texture,
+        Theme, ThemeMode,
     },
 };
 
@@ -329,6 +329,7 @@ impl Render for MainWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::global(cx);
         let palette = theme.palette();
+        let texture = theme.texture();
         let root = div()
             .id("main-window")
             .track_focus(&self.focus)
@@ -396,5 +397,7 @@ impl Render for MainWindow {
             .children(self.frame_meter.clone());
         root.children(self.search.as_ref().map(|(search, _)| search.clone()))
             .children(self.settings.clone())
+            // The texture of the theme comes last, thus it draws over all the app.
+            .children(texture.map(Texture::overlay))
     }
 }
