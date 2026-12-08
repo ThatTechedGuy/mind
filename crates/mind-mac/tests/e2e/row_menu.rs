@@ -1,10 +1,12 @@
-//! What: the test of the menu of a note in the sidebar: the time of the last change and the
-//! length of the text at its bottom, "Open in new tab", "Move to trash", and "Open in new
-//! window".
+//! What: the tests of the menu of a note in the sidebar: the time of the last change and the
+//! length of the text at its bottom, "Duplicate", "Open in new tab", "Move to trash", and
+//! "Open in new window".
 //! Why: a note that goes to the Trash must close its tabs in each window. A note in a second
-//! window must show a rename from the first window at once.
-//! How: it puts two notes in a temporary database, opens the menu from the `…` button of a row
-//! as the user does, and clicks each item. Then it reads the tabs and the rows of both windows.
+//! window must show a rename from the first window at once. A copy must have all the text of
+//! the note, and must still be there after the app closes.
+//! How: it puts notes in a temporary database, opens the menu from the `…` button of a row as
+//! the user does, and clicks each item. Then it reads the tabs, the rows, and the pages of the
+//! windows, and the database.
 
 use futures_executor::block_on;
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
@@ -12,11 +14,12 @@ use mind_core::{Store, notes};
 
 use crate::common::{TempFolder, click, label, open_app, wait_until};
 
-/// The items of the menu, by their place in it. Places 1 and 4 are the lines between the
+/// The items of the menu, by their place in it. Places 1 and 5 are the lines between the
 /// groups.
-const MOVE_TO_TRASH: usize = 3;
-const OPEN_IN_NEW_TAB: usize = 5;
-const OPEN_IN_NEW_WINDOW: usize = 6;
+const DUPLICATE: usize = 2;
+const MOVE_TO_TRASH: usize = 4;
+const OPEN_IN_NEW_TAB: usize = 6;
+const OPEN_IN_NEW_WINDOW: usize = 7;
 
 /// Opens the menu of row `row` with its `…` button, and clicks the item at `item`.
 fn menu_item(row: u32, item: usize, window: AnyWindowHandle, cx: &mut TestAppContext) {
@@ -121,5 +124,66 @@ fn the_row_menu_opens_and_trashes_notes(cx: &mut TestAppContext) {
             label(window, ("tab", 0u32)).as_deref() == Some("New tab")
                 && window.try_find(("page-row", 0u32)).is_none()
         });
+    }
+}
+
+#[gpui_kit::test]
+fn duplicate_copies_a_note_to_the_end_of_the_list(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let store = Store::open(&paths.database).unwrap();
+    let paragraphs = ["First line.", "Second line."].map(str::to_owned).to_vec();
+    let original = block_on(notes::add(&store, "Plans", paragraphs)).unwrap();
+    block_on(notes::add(&store, "Other", Vec::new())).unwrap();
+    // The store answers from its own thread.
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 1u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        label(window, "page-title").as_deref() == Some("Plans")
+    });
+
+    // The copy has the newest id, thus its row comes after the other rows. It does not open.
+    menu_item(0, DUPLICATE, window, cx);
+    wait_until(window, cx, |window| {
+        label(window, ("page-row", 2u32)).as_deref() == Some("Plans (1)")
+    });
+    assert_eq!(tabs(window, cx), ["Plans"]);
+
+    // The copy has the text of the note, in the same order.
+    click(("page-row", 2u32), window, cx);
+    wait_until(window, cx, |window| {
+        label(window, "page-title").as_deref() == Some("Plans (1)")
+    });
+    cx.update_window(window, |_, window, _| {
+        assert_eq!(
+            label(window, ("block", 0u32)).as_deref(),
+            Some("First line.")
+        );
+        assert_eq!(
+            label(window, ("block", 1u32)).as_deref(),
+            Some("Second line.")
+        );
+        assert!(window.try_find(("block", 2u32)).is_none());
+    })
+    .unwrap();
+
+    // The copy is in the file. Its blocks have new ids, thus a change to one note does not
+    // change the other.
+    cx.update_window(window, |_, window, _| window.remove_window())
+        .unwrap();
+    cx.run_until_parked();
+    let pages = block_on(notes::list(&store)).unwrap();
+    let titles: Vec<_> = pages.iter().map(|page| page.title()).collect();
+    assert_eq!(titles, ["Plans", "Other", "Plans (1)"]);
+    let (_, source) = block_on(notes::open(&store, original)).unwrap();
+    let (_, copy) = block_on(notes::open(&store, pages[2].id())).unwrap();
+    let texts: Vec<_> = copy.blocks().iter().map(|block| block.text()).collect();
+    assert_eq!(texts, ["First line.", "Second line."]);
+    for (old, new) in source.blocks().iter().zip(copy.blocks()) {
+        assert_ne!(old.id(), new.id());
     }
 }

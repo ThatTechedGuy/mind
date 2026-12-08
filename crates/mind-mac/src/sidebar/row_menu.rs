@@ -1,7 +1,7 @@
 //! What: the menu of a note in the sidebar: Add to favourites (or Remove from favourites),
-//! Rename, Move to trash, Open in new tab, and Open in new window, and at the bottom, when the
-//! note was last changed and how long its text is. It opens from the `…` button of the row, or
-//! from a double-click on the row.
+//! Duplicate, Rename, Move to trash, Open in new tab, and Open in new window, and at the bottom,
+//! when the note was last changed and how long its text is. It opens from the `…` button of the
+//! row, or from a double-click on the row.
 //! Why: as in Notion, the commands for one note are next to the note in the list.
 //! How: the `…` button shows while the pointer is on the row, and while the menu is open. Only
 //! the row with the open menu wraps its button in a GPUI Kit popover, thus the closed rows cost
@@ -73,6 +73,7 @@ impl Sidebar {
         let sidebar = cx.entity().downgrade();
         let menu = PopupMenu::build(window, cx, move |menu, _, _| {
             let favourites = sidebar.clone();
+            let duplicate = sidebar.clone();
             let rename = sidebar.clone();
             let trash = sidebar.clone();
             let new_tab = (sidebar.clone(), page.clone());
@@ -98,6 +99,13 @@ impl Sidebar {
                     }),
                 )
                 .separator()
+                .item(
+                    PopupMenuItem::new("Duplicate")
+                        .icon(icon(IconName::Copy, palette))
+                        .on_click(move |_, _, cx| {
+                            let _ = duplicate.update(cx, |this, cx| this.duplicate_page(id, cx));
+                        }),
+                )
                 .item(
                     PopupMenuItem::new("Rename")
                         .icon(icon(IconName::PenLine, palette))

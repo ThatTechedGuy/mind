@@ -148,6 +148,44 @@ impl Store {
         })
     }
 
+    /// Makes a copy of the page and of all its blocks, in one transaction, and returns the copy.
+    /// The blocks keep their order and get new ids. A title that is not empty gets " (1)".
+    pub(crate) fn duplicate_page(&self, id: PageId) -> impl Future<Output = Result<Page>> + use<> {
+        self.call(move |db: &mut Connection| {
+            let copy = PageId(Uuid::now_v7());
+            let transaction = db.transaction()?;
+            let title: String = transaction
+                .prepare_cached("SELECT title FROM page WHERE id = ?1")?
+                .query_row([id.0], |row| row.get(0))?;
+            // The copy of "Plans" is "Plans (1)". An empty title stays empty, thus the copy
+            // also shows "Untitled".
+            let title = match title.as_str() {
+                "" => title,
+                _ => format!("{title} (1)"),
+            };
+            transaction
+                // The copy is a new page, thus its time of the last change is now.
+                .prepare_cached("INSERT INTO page (id, title, edited_at) VALUES (?1, ?2, ?3)")?
+                .execute((copy.0, &title, now()))?;
+            // One statement copies all the blocks inside SQLite, thus a page of 10,000 blocks
+            // does not go through Rust one block at a time. The copy keeps the order keys.
+            transaction
+                .prepare_cached(
+                    "INSERT INTO block (id, page_id, order_key, text)
+                     SELECT uuid_v7(), ?2, order_key, text FROM block WHERE page_id = ?1
+                     ORDER BY order_key",
+                )?
+                .execute((id.0, copy.0))?;
+            transaction.commit()?;
+            // The copy is not a favourite.
+            Ok(Page {
+                id: copy,
+                title,
+                favourite: None,
+            })
+        })
+    }
+
     /// Adds a page with one block for each paragraph, in one transaction. An empty list gives
     /// one empty block.
     pub(crate) fn add_page(

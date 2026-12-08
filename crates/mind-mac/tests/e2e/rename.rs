@@ -58,9 +58,9 @@ fn a_new_title_shows_everywhere_and_stays(cx: &mut TestAppContext) {
     .unwrap();
     // The menu takes the focus after the frame that opens it, as on the Mac.
     wait_until(window, cx, |window| window.try_find("popup-menu").is_some());
-    // "Rename" is the first item after the line below "Add to favourites".
     cx.update_window(window, |_, window, cx| {
-        window.within("popup-menu").click(2usize, cx);
+        // Item 3 is "Rename": items 0 to 2 are "Add to favourites", a line, and "Duplicate".
+        window.within("popup-menu").click(3usize, cx);
         window.render_frame(cx);
         window.input("Trip", cx);
     })
