@@ -12,7 +12,8 @@
 //!
 //! "Rename" in the menu puts a GPUI Kit text input in the row, with all the title selected.
 //! Each change of its text goes to the library at once, thus the tabs and the pages follow
-//! while the user types. The input closes when it loses the focus, such as on a click in
+//! while the user types. Enter ends the rename, and Esc ends it and puts back the title from
+//! before the rename. The input also closes when it loses the focus, such as on a click in
 //! another place.
 
 mod row_menu;
@@ -23,7 +24,7 @@ use gpui_kit::{
     AnyElement, Bounds, ClickEvent, Context, Entity, EventEmitter, Pixels, ScrollStrategy,
     SharedString, Subscription, TestSupportExt as _, UniformListScrollHandle, Window,
     assets::IconName,
-    base::input::{InputEvent, InputState},
+    base::input::{Escape, InputEvent, InputState},
     canvas,
     component::scroll::{Scrollbar, ScrollbarMode},
     div, fill, linear_color_stop, linear_gradient, point,
@@ -58,6 +59,8 @@ pub enum SidebarEvent {
 /// The rename of one row: the note, the input in its row, and the listener for the input.
 struct Rename {
     id: PageId,
+    /// The title from before the rename, which Esc puts back.
+    original: String,
     input: Entity<InputState>,
     _events: Subscription,
 }
@@ -136,7 +139,7 @@ impl Sidebar {
         let input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("Untitled")
-                .default_value(title)
+                .default_value(title.clone())
         });
         let events = cx.subscribe(&input, move |sidebar, input, event, cx| match event {
             InputEvent::Change => {
@@ -145,8 +148,8 @@ impl Sidebar {
                     .library
                     .update(cx, |library, cx| library.rename(id, &title, cx));
             }
-            // A click in another place ends the rename. The title is already saved.
-            InputEvent::Blur => {
+            // Enter, or a click in another place, ends the rename. The title is already saved.
+            InputEvent::PressEnter { .. } | InputEvent::Blur => {
                 sidebar.rename = None;
                 cx.notify();
             }
@@ -159,9 +162,23 @@ impl Sidebar {
         });
         self.rename = Some(Rename {
             id,
+            original: title,
             input,
             _events: events,
         });
+        cx.notify();
+    }
+
+    /// Ends the rename and puts back the title from before it, in each view and in the store.
+    fn cancel_rename(&mut self, cx: &mut Context<Self>) {
+        let Some(rename) = self.rename.take() else {
+            return;
+        };
+        if rename.input.read(cx).value() != rename.original {
+            self.library.update(cx, |library, cx| {
+                library.rename(rename.id, &rename.original, cx)
+            });
+        }
         cx.notify();
     }
 
@@ -263,7 +280,14 @@ impl Sidebar {
                             .child(IconName::FileText),
                     )
                     .child(match rename {
-                        Some(input) => div().flex_1().min_w_0().child(input),
+                        // The input does not use Esc, and sends it up to this element.
+                        Some(input) => div()
+                            .flex_1()
+                            .min_w_0()
+                            .on_action(cx.listener(|sidebar, _: &Escape, _, cx| {
+                                sidebar.cancel_rename(cx);
+                            }))
+                            .child(input),
                         // `truncate` cuts a long title with "…" and keeps it on one line.
                         None => div().flex_1().min_w_0().truncate().child(title),
                     })

@@ -3,8 +3,9 @@
 //! Why: the new title must show in each place at once: the sidebar row, the tab, the bar, and
 //! the title on the page. It must still be there after the app closes.
 //! How: it opens a note, types at the end of the title on the page, then double-clicks the
-//! row, clicks "Rename", and types a new title. Then it presses ⌘⇧R and types again. After
-//! each, it reads all four places. Then it closes the app and reads the database.
+//! row, clicks "Rename", and types a new title. Then it presses ⌘⇧R and types again, ends
+//! with Enter, and tries Esc, which puts back the earlier title. After each, it reads all four
+//! places. Then it closes the app and reads the database.
 
 use futures_executor::block_on;
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
@@ -91,6 +92,26 @@ fn a_new_title_shows_everywhere_and_stays(cx: &mut TestAppContext) {
         window.input("Trip to Kyoto", cx);
     })
     .unwrap();
+    wait_for_title("Trip to Kyoto", window, cx);
+
+    // Enter ends the rename: more keys do not go to the title.
+    cx.update_window(window, |_, window, cx| {
+        window.press("enter", cx);
+        window.input(" more", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    wait_for_title("Trip to Kyoto", window, cx);
+
+    // Esc ends the rename and puts back the title from before it, in each place.
+    cx.update_window(window, |_, window, cx| {
+        window.press("cmd-shift-r", cx);
+        window.input("Oops", cx);
+    })
+    .unwrap();
+    wait_for_title("Oops", window, cx);
+    cx.update_window(window, |_, window, cx| window.press("escape", cx))
+        .unwrap();
     wait_for_title("Trip to Kyoto", window, cx);
 
     // The title is in the file, thus it is there after a restart.
