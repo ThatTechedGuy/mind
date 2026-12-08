@@ -57,7 +57,12 @@ fn write(path: &PathBuf, text: &str) -> io::Result<()> {
 fn parse(text: &str) -> ThemeSettings {
     let mut settings = ThemeSettings::default();
     for (key, value) in text.lines().filter_map(|line| line.split_once('=')) {
-        let value = value.trim();
+        let value = match value.trim() {
+            // The Crimson themes became the Red themes.
+            "crimson-light" => "red-light",
+            "crimson-dark" => "red-dark",
+            value => value,
+        };
         match key.trim() {
             "theme_mode" => {
                 settings.mode = match value {

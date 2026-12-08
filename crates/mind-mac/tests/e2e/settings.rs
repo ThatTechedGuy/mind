@@ -18,7 +18,11 @@ use crate::support::{TempFolder, label, open_app, wait_until};
 const DIDOT: usize = 8;
 
 #[gpui_kit::test]
-fn changes_the_theme_in_the_settings(cx: &mut TestAppContext, restart: &mut TestAppContext) {
+fn changes_the_theme_in_the_settings(
+    cx: &mut TestAppContext,
+    restart: &mut TestAppContext,
+    upgrade: &mut TestAppContext,
+) {
     let folder = TempFolder::new();
     let (window, _) = open_app(folder.paths(), cx);
 
@@ -164,8 +168,8 @@ fn changes_the_theme_in_the_settings(cx: &mut TestAppContext, restart: &mut Test
 
     // Pink and the strong red are themes as all the others.
     click("theme-dark", cx);
-    click("theme-crimson-dark", cx);
-    assert_theme(cx, ThemeMode::Dark, "Crimson Dark", 0x161212, true);
+    click("theme-red-dark", cx);
+    assert_theme(cx, ThemeMode::Dark, "Red Dark", 0x240A09, true);
     cx.update(|cx| assert_eq!(Theme::global(cx).palette().accent, rgb(0xDA1710)));
     click("theme-pink-light", cx);
     assert_theme(cx, ThemeMode::Light, "Pink Light", 0xFFF7FB, false);
@@ -177,7 +181,7 @@ fn changes_the_theme_in_the_settings(cx: &mut TestAppContext, restart: &mut Test
         assert_eq!(theme.settings().mode, ThemeMode::Light);
         assert!(!theme.is_dark());
         assert_ne!(theme.settings().light.name, "Pink Light");
-        assert_ne!(theme.settings().dark.name, "Crimson Dark");
+        assert_ne!(theme.settings().dark.name, "Red Dark");
     });
 
     // With the random theme on, each start picks other themes, and saves them.
@@ -209,6 +213,16 @@ fn changes_the_theme_in_the_settings(cx: &mut TestAppContext, restart: &mut Test
         assert!(saved.contains(&format!("light_theme = {}", settings.light.id)));
         assert!(saved.contains("random_theme = true"));
     });
+
+    // A preferences file from 0.2.0 with a Crimson theme opens with the Red theme.
+    let old = TempFolder::new();
+    std::fs::write(
+        old.paths().preferences,
+        "theme_mode = dark\ndark_theme = crimson-dark\n",
+    )
+    .unwrap();
+    open_app(old.paths(), upgrade);
+    assert_theme(upgrade, ThemeMode::Dark, "Red Dark", 0x240A09, true);
 }
 
 #[gpui_kit::test]
