@@ -2,6 +2,9 @@
 # it builds Mind.app, signs it with the Developer ID certificate, has Apple notarize it, and
 # attaches a zip of the app to a new GitHub release. macOS then opens the app with no warning.
 #
+# Mind.app has Sparkle, the updater. Each release also has appcast.xml, the list of updates.
+# The apps read it from the latest release, thus each new release updates the earlier ones.
+#
 # The repository must have these secrets:
 #   MACOS_CERTIFICATE           The "Developer ID Application" certificate and its private key,
 #                               as a .p12 file in base64.
@@ -9,6 +12,8 @@
 #   NOTARY_KEY                  An App Store Connect API key (the text of the .p8 file).
 #   NOTARY_KEY_ID               The ID of that key.
 #   NOTARY_ISSUER_ID            The issuer ID of the App Store Connect team.
+#   SPARKLE_PRIVATE_KEY         The private EdDSA key that signs each update. Its public key is
+#                               SUPublicEDKey in crates/mind-mac/macos/Info.plist.
 
 name: Release
 
@@ -27,6 +32,10 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # The Sparkle release to build, and its commit. The check of the commit makes sure that a
+  # changed tag cannot put other code in Mind.app.
+  SPARKLE_VERSION: 2.10.1
+  SPARKLE_COMMIT: ab7d71291238df6e0492143b120c9b696a35f603
 
 jobs:
   release:
@@ -42,16 +51,37 @@ jobs:
       - name: Build
         run: cargo build --release --locked -p mind-mac
 
+      # Sparkle does not ship its command-line updater, thus this builds it from source, with
+      # an identifier of Mind. It also builds generate_appcast, which writes appcast.xml.
+      - name: Build Sparkle
+        run: |
+          sparkle="$RUNNER_TEMP/sparkle"
+          git clone --quiet --depth 1 --branch "$SPARKLE_VERSION" \
+            https://github.com/sparkle-project/Sparkle.git "$sparkle"
+          test "$(git -C "$sparkle" rev-parse HEAD)" = "$SPARKLE_COMMIT"
+          for scheme in sparkle-cli generate_appcast; do
+            xcodebuild -quiet -project "$sparkle/Sparkle.xcodeproj" -scheme "$scheme" \
+              -configuration Release -derivedDataPath "$sparkle/build" \
+              -destination generic/platform=macOS CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
+              PRODUCT_BUNDLE_IDENTIFIER=com.thattechedguy.mind.updater build
+          done
+          echo "SPARKLE_PRODUCTS=$sparkle/build/Build/Products/Release" >> "$GITHUB_ENV"
+
       - name: Make Mind.app
         run: |
           version="${GITHUB_REF_NAME#v}"
           app=dist/Mind.app
-          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Helpers"
           cp target/release/mind-mac "$app/Contents/MacOS/Mind"
           cp crates/mind-mac/macos/Mind.icns "$app/Contents/Resources/"
           cp crates/mind-mac/macos/Info.plist "$app/Contents/"
           plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
           plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
+          # Mind starts this updater when it opens (see start_updater in the app).
+          ditto "$SPARKLE_PRODUCTS/sparkle.app" "$app/Contents/Helpers/sparkle.app"
+          # The XPC services are only for sandboxed apps, and Mind has no sandbox.
+          framework="$app/Contents/Helpers/sparkle.app/Contents/Frameworks/Sparkle.framework"
+          rm -rf "$framework/XPCServices" "$framework/Versions/B/XPCServices"
 
       # A temporary keychain holds the certificate for this run only. The runner is deleted
       # after the job, with the keychain.
@@ -73,12 +103,16 @@ jobs:
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           rm "$RUNNER_TEMP/certificate.p12"
 
-      # Notarization needs the hardened runtime (--options runtime) and a secure timestamp.
+      # Notarization needs the hardened runtime (--options runtime) and a secure timestamp on
+      # each program. The signs go from the inside out, because each sign covers what is in it.
       - name: Sign
         run: |
-          codesign --force --options runtime --timestamp \
-            --sign "Developer ID Application" dist/Mind.app
-          codesign --verify --strict --verbose=2 dist/Mind.app
+          framework=dist/Mind.app/Contents/Helpers/sparkle.app/Contents/Frameworks/Sparkle.framework
+          for code in "$framework/Versions/B/Autoupdate" "$framework/Versions/B/Updater.app" \
+            "$framework" dist/Mind.app/Contents/Helpers/sparkle.app dist/Mind.app; do
+            codesign --force --options runtime --timestamp --sign "Developer ID Application" "$code"
+          done
+          codesign --verify --strict --deep --verbose=2 dist/Mind.app
 
       # Apple examines the app and records that it is safe. The staple puts that record in
       # the app, thus macOS can check it with no internet.
@@ -96,10 +130,18 @@ jobs:
           xcrun stapler staple dist/Mind.app
           spctl --assess --type execute --verbose dist/Mind.app
 
+      # The appcast has only this version. Sparkle checks the EdDSA signature of the zip
+      # against SUPublicEDKey before it installs an update.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
-          zip="dist/Mind-${GITHUB_REF_NAME#v}-macos-arm64.zip"
+          mkdir dist/release
+          zip="dist/release/Mind-${GITHUB_REF_NAME#v}-macos-arm64.zip"
           ditto -c -k --keepParent dist/Mind.app "$zip"
-          gh release create "$GITHUB_REF_NAME" "$zip" --title "Mind ${GITHUB_REF_NAME#v}" --generate-notes
+          printf '%s' "$SPARKLE_PRIVATE_KEY" | "$SPARKLE_PRODUCTS/generate_appcast" --ed-key-file - \
+            --download-url-prefix "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/" \
+            -o dist/release/appcast.xml dist/release
+          gh release create "$GITHUB_REF_NAME" "$zip" dist/release/appcast.xml \
+            --title "Mind ${GITHUB_REF_NAME#v}" --generate-notes

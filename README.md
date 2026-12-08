@@ -63,6 +63,9 @@ Get the latest version from
 **Mind.app** to your Applications folder. Apple notarizes each release, thus macOS opens it
 with no warning.
 
+Mind updates itself. One time each day it looks for a new version, and it installs the new
+version when you quit, thus the next time that you open Mind, you have the newest version.
+
 Mind needs macOS 26 or later on a Mac with Apple Silicon.
 
 ## Build from source
