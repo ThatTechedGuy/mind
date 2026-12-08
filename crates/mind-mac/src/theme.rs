@@ -283,6 +283,9 @@ impl Theme {
         kit.accent = palette.bg_hover.into();
         kit.accent_foreground = palette.content_primary.into();
         kit.danger = RED.into();
+        // The lines between the groups of a menu, and the grey of disabled menu items.
+        kit.border = palette.divider.into();
+        kit.muted_foreground = palette.content_secondary.into();
         // The kit reads some colours from tokens that it makes from the colours above.
         kit.tokens = (**kit).into();
         cx.refresh_windows();

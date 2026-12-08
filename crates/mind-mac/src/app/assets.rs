@@ -12,7 +12,14 @@ use gpui_kit::{AssetSource, Result, SharedString};
 // Add the name of an icon here when the app uses one that is not in the default set.
 gpui_kit::assets::icon_assets!(
     ExtraIcons,
-    [SquarePen, Lock, Trash, PenLine, ArrowUpRight, AppWindowMac]
+    [
+        SquarePen,
+        Lock,
+        Trash,
+        PenLine,
+        SquareArrowOutUpRight,
+        AppWindowMac
+    ]
 );
 
 /// The icons of the app: the extra icons and the default icons of GPUI Kit.

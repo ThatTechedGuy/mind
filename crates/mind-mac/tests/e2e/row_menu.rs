@@ -1,5 +1,6 @@
-//! What: the test of the menu of a note in the sidebar: "Open in new tab", "Move to trash", and
-//! "Open in new window".
+//! What: the test of the menu of a note in the sidebar: the time of the last change and the
+//! length of the text at its bottom, "Open in new tab", "Move to trash", and "Open in new
+//! window".
 //! Why: a note that goes to the Trash must close its tabs in each window. A note in a second
 //! window must show a rename from the first window at once.
 //! How: it puts two notes in a temporary database, opens the menu from the `…` button of a row
@@ -42,9 +43,10 @@ fn the_row_menu_opens_and_trashes_notes(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let paths = folder.paths();
     let store = Store::open(&paths.database).unwrap();
-    for title in ["Alpha", "Beta"] {
-        block_on(notes::add(&store, title, Vec::new())).unwrap();
-    }
+    // Two paragraphs: the counts add the words and the characters of each.
+    let text = vec!["Hello world".to_owned(), "Ça va 👋🏽".to_owned()];
+    block_on(notes::add(&store, "Alpha", text)).unwrap();
+    block_on(notes::add(&store, "Beta", Vec::new())).unwrap();
     // The store answers from its own thread.
     cx.executor().allow_parking();
     let (window, _) = open_app(paths, cx);
@@ -55,6 +57,21 @@ fn the_row_menu_opens_and_trashes_notes(cx: &mut TestAppContext) {
     wait_until(window, cx, |window| {
         label(window, "page-title").as_deref() == Some("Alpha")
     });
+
+    // The bottom of the menu shows when the note was changed, and the length of its text.
+    // "👋🏽" is one emoji of two characters: a hand and a skin tone.
+    click(("row-menu", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        label(window, "menu-length").as_deref() == Some("5 words, 19 characters")
+    });
+    cx.update_window(window, |_, window, _| {
+        let edited = label(window, "menu-edited").unwrap_or_default();
+        assert!(edited.ends_with('M'), "the time of the change: {edited:?}");
+    })
+    .unwrap();
+    // A second click on the `…` button closes the menu.
+    click(("row-menu", 0u32), window, cx);
+    wait_until(window, cx, |window| window.try_find("popup-menu").is_none());
 
     // "Open in new tab" adds a tab for the note, and keeps the tab of the other note.
     menu_item(1, OPEN_IN_NEW_TAB, window, cx);

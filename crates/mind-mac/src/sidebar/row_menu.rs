@@ -1,16 +1,19 @@
 //! What: the menu of a note in the sidebar: Rename, Move to trash, Open in new tab, and Open
-//! in new window. It opens from the `…` button of the row, or from a double-click on the row.
+//! in new window, and at the bottom, when the note was last changed and how long its text is.
+//! It opens from the `…` button of the row, or from a double-click on the row.
 //! Why: as in Notion, the commands for one note are next to the note in the list.
 //! How: the `…` button shows while the pointer is on the row, and while the menu is open. Only
 //! the row with the open menu wraps its button in a GPUI Kit popover, thus the closed rows cost
-//! no more than a button. The sidebar keeps the menu, and drops it when the menu closes.
+//! no more than a button. The sidebar keeps the menu, and drops it when the menu closes. The
+//! store counts the words on its own thread, and the bottom of the menu fills in when it
+//! answers, about a millisecond later.
 
 use gpui_kit::{
     Anchor, AnyElement, App, Context, DismissEvent, Entity, Focusable as _, SharedString,
-    Subscription, WeakEntity, Window,
+    Subscription, TestSupportExt as _, WeakEntity, Window,
     assets::IconName,
     component::{
-        Sizable as _,
+        Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
         menu::{PopupMenu, PopupMenuItem},
         popover::Popover,
@@ -19,10 +22,14 @@ use gpui_kit::{
     prelude::*,
     px,
 };
-use mind_core::{Page, PageId};
+use jiff::{Timestamp, tz::TimeZone};
+use mind_core::{Page, PageId, PageStats, notes};
 
 use super::{Sidebar, SidebarEvent};
-use crate::app::actions::RenameNote;
+use crate::{
+    app::actions::RenameNote,
+    theme::{Palette, TEXT_SMALL, Theme, WEIGHT_MEDIUM},
+};
 
 /// The open menu of one row.
 pub(super) struct RowMenu {
@@ -31,6 +38,8 @@ pub(super) struct RowMenu {
     /// The menu. The sidebar keeps it while it is open, thus it keeps its keyboard selection
     /// from one frame to the next.
     menu: Entity<PopupMenu>,
+    /// The time of the last change and the length of the text, when the store has answered.
+    stats: Option<PageStats>,
     /// The listener that drops the menu when it closes.
     _dismiss: Subscription,
 }
@@ -48,6 +57,7 @@ impl Sidebar {
         else {
             return;
         };
+        let palette = Theme::global(cx).palette();
         // The items call back into this view. A weak handle does not keep the view alive.
         let sidebar = cx.entity().downgrade();
         let menu = PopupMenu::build(window, cx, move |menu, _, _| {
@@ -55,11 +65,12 @@ impl Sidebar {
             let trash = sidebar.clone();
             let new_tab = (sidebar.clone(), page.clone());
             let new_window = (sidebar.clone(), page.clone());
+            let stats = sidebar.clone();
             // The width of a menu in the design standard.
-            menu.min_w(px(220.))
+            menu.min_w(px(240.))
                 .item(
                     PopupMenuItem::new("Rename")
-                        .icon(IconName::PenLine)
+                        .icon(icon(IconName::PenLine, palette))
                         // The action only shows its shortcut, ⌘⇧R. The click runs the handler.
                         .action(Box::new(RenameNote))
                         .on_click(move |_, window, cx| {
@@ -69,7 +80,7 @@ impl Sidebar {
                 .item(
                     // Red, as each command that deletes.
                     PopupMenuItem::new("Move to trash")
-                        .icon(IconName::Trash)
+                        .icon(icon(IconName::Trash, palette))
                         .danger()
                         .on_click(move |_, _, cx| {
                             let _ = trash.update(cx, |this, cx| {
@@ -80,17 +91,42 @@ impl Sidebar {
                 .separator()
                 .item(
                     PopupMenuItem::new("Open in new tab")
-                        .icon(IconName::ArrowUpRight)
+                        .icon(icon(IconName::SquareArrowOutUpRight, palette))
                         .on_click(move |_, _, cx| emit(&new_tab, SidebarEvent::OpenInNewTab, cx)),
                 )
                 .item(
                     PopupMenuItem::new("Open in new window")
-                        .icon(IconName::AppWindowMac)
+                        .icon(icon(IconName::AppWindowMac, palette))
                         .on_click(move |_, _, cx| {
                             emit(&new_window, SidebarEvent::OpenInNewWindow, cx);
                         }),
                 )
+                .separator()
+                .item(
+                    // Text, not a command: a disabled item cannot be clicked or selected.
+                    PopupMenuItem::element(move |_, cx| {
+                        let stats = stats
+                            .upgrade()
+                            .and_then(|sidebar| sidebar.read(cx).menu.as_ref()?.stats);
+                        footer(stats, palette)
+                    })
+                    .disabled(true),
+                )
         });
+        let stats = notes::stats(self.library.read(cx).store(), id);
+        cx.spawn(async move |this, cx| match stats.await {
+            Ok(stats) => {
+                let _ = this.update(cx, |sidebar, cx| {
+                    // The menu can have closed, or can be the menu of another note now.
+                    if let Some(open) = sidebar.menu.as_mut().filter(|menu| menu.id == id) {
+                        open.stats = Some(stats);
+                        open.menu.update(cx, |_, cx| cx.notify());
+                    }
+                });
+            }
+            Err(error) => eprintln!("mind: the facts of the note did not load: {error}"),
+        })
+        .detach();
         let dismiss = cx.subscribe(&menu, |sidebar, _, _: &DismissEvent, cx| {
             sidebar.menu = None;
             cx.notify();
@@ -98,6 +134,7 @@ impl Sidebar {
         self.menu = Some(RowMenu {
             id,
             menu,
+            stats: None,
             _dismiss: dismiss,
         });
         cx.notify();
@@ -164,6 +201,77 @@ impl Sidebar {
             }))
             .child(button)
             .into_any_element()
+    }
+}
+
+/// An icon of a menu item: all of the same size, in the grey of the icons, as in Notion.
+fn icon(name: IconName, palette: &Palette) -> Icon {
+    Icon::new(name)
+        .size_4()
+        .text_color(palette.content_secondary)
+}
+
+/// The bottom of the menu: who changed the note last, when, and the length of its text. The
+/// lines keep their height while the store has not answered, thus the menu does not jump.
+fn footer(stats: Option<PageStats>, palette: &Palette) -> AnyElement {
+    let (edited, length) = match stats {
+        Some(stats) => (
+            edited_time(stats.edited()),
+            format!(
+                "{}, {}",
+                count(stats.words(), "word"),
+                count(stats.characters(), "character")
+            ),
+        ),
+        None => (String::new(), String::new()),
+    };
+    let line = || div().min_h(px(16.));
+    div()
+        .py(px(4.))
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .text_size(TEXT_SMALL)
+        .text_color(palette.content_tertiary)
+        .child(
+            line()
+                .font_weight(WEIGHT_MEDIUM)
+                .text_color(palette.content_secondary)
+                .child("Last edited"),
+        )
+        // Mind has one user, thus each change is the user's.
+        .child(line().child("You"))
+        .child(
+            line()
+                .id("menu-edited")
+                .child(edited.clone())
+                .test_support()
+                .aria_label(edited),
+        )
+        .child(
+            line()
+                .id("menu-length")
+                .child(length.clone())
+                .test_support()
+                .aria_label(length),
+        )
+        .into_any_element()
+}
+
+/// The time of the last change, in the time zone of the Mac: "Dec 5, 2026, 7:43 PM".
+fn edited_time(time: std::time::SystemTime) -> String {
+    Timestamp::try_from(time).map_or(String::new(), |time| {
+        time.to_zoned_datetime(TimeZone::system())
+            .strftime("%b %-d, %Y, %-I:%M %p")
+            .to_string()
+    })
+}
+
+/// "1 word", "2 words".
+fn count(number: usize, noun: &str) -> String {
+    match number {
+        1 => format!("1 {noun}"),
+        _ => format!("{number} {noun}s"),
     }
 }
 

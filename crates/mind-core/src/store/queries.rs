@@ -4,14 +4,14 @@
 //! thus a crash leaves all of the change or none of it. `prepare_cached` parses each SQL text
 //! one time for the life of the connection.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mind_editor::{Block, BlockId, Document};
 use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::Store;
-use crate::{Page, PageId, Result};
+use crate::{Page, PageId, PageStats, Result};
 
 impl Store {
     /// Returns all the pages that are not in the Trash, in the order that they were made.
@@ -62,17 +62,48 @@ impl Store {
         title: String,
     ) -> impl Future<Output = Result<()>> + use<> {
         self.call(move |db: &mut Connection| {
-            db.prepare_cached("UPDATE page SET title = ?2 WHERE id = ?1")?
-                .execute((id.0, &title))?;
+            db.prepare_cached("UPDATE page SET title = ?2, edited_at = ?3 WHERE id = ?1")?
+                .execute((id.0, &title, now()))?;
             Ok(())
+        })
+    }
+
+    /// Returns the time of the last change of the page, and the count of the words and the
+    /// characters of its text.
+    pub(crate) fn page_stats(&self, id: PageId) -> impl Future<Output = Result<PageStats>> + use<> {
+        self.call(move |db: &mut Connection| {
+            let edited: Option<i64> = db
+                .prepare_cached("SELECT edited_at FROM page WHERE id = ?1")?
+                .query_row([id.0], |row| row.get(0))?;
+            let edited = match edited {
+                Some(milliseconds) => UNIX_EPOCH + Duration::from_millis(milliseconds as u64),
+                // A page from an older version has no time: the time that it was made counts.
+                None => Page {
+                    id,
+                    title: String::new(),
+                }
+                .created(),
+            };
+            let (mut words, mut characters) = (0, 0);
+            let mut query = db.prepare_cached("SELECT text FROM block WHERE page_id = ?1")?;
+            let mut rows = query.query([id.0])?;
+            // The text is read one row at a time, thus a note of 10,000 blocks needs no copy.
+            while let Some(row) = rows.next()? {
+                let text = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+                words += text.split_whitespace().count();
+                characters += text.chars().count();
+            }
+            Ok(PageStats {
+                edited,
+                words,
+                characters,
+            })
         })
     }
 
     /// Moves the page to the Trash. A page that is already there keeps its first time.
     pub(crate) fn trash_page(&self, id: PageId) -> impl Future<Output = Result<()>> + use<> {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| since.as_millis() as i64);
+        let now = now();
         self.call(move |db: &mut Connection| {
             db.prepare_cached(
                 "UPDATE page SET trashed_at = ?2 WHERE id = ?1 AND trashed_at IS NULL",
@@ -96,8 +127,8 @@ impl Store {
             let id = PageId(Uuid::now_v7());
             let transaction = db.transaction()?;
             transaction
-                .prepare_cached("INSERT INTO page (id, title) VALUES (?1, ?2)")?
-                .execute((id.0, &title))?;
+                .prepare_cached("INSERT INTO page (id, title, edited_at) VALUES (?1, ?2, ?3)")?
+                .execute((id.0, &title, now()))?;
             {
                 let mut insert = transaction.prepare_cached(
                     "INSERT INTO block (id, page_id, order_key, text) VALUES (?1, ?2, ?3, ?4)",
@@ -110,6 +141,13 @@ impl Store {
             Ok(id)
         })
     }
+}
+
+/// The time now, in milliseconds since 1970: the form of the times in the database.
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as i64)
 }
 
 /// The order key of the block at `index` in a new page: 8 hexadecimal digits, from 1. Keys of
