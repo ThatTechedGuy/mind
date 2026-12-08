@@ -58,12 +58,24 @@ Mind is in early development. Next on the list:
 
 ## Download
 
-Get the latest version from
-[Releases](https://github.com/ThatTechedGuy/mind/releases/latest). Unzip it and move
-**Mind.app** to your Applications folder. Apple notarizes each release, thus macOS opens it
-with no warning.
-
 Mind needs macOS 26 or later on a Mac with Apple Silicon.
+
+1. Download `Mind-<version>.dmg` from the
+   [latest release](https://github.com/ThatTechedGuy/mind/releases/latest), open it, and drag
+   **Mind** onto the Applications folder next to it.
+2. Open Mind from Applications. macOS says that it could not verify Mind, because Apple does
+   not notarize it (that needs a paid developer account). Click **Done**.
+3. Open **System Settings › Privacy & Security**, scroll down to the message that Mind was
+   blocked, and click **Open Anyway**. You do this one time only. Or do steps 2 and 3 in
+   Terminal:
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Mind.app
+   ```
+
+Mind updates itself. One time each day it looks for a new version, and it installs the new
+version when you quit, thus the next time that you open Mind, you have the newest version.
+Updates open with no extra step, because each release has the same signature.
 
 ## Build from source
 

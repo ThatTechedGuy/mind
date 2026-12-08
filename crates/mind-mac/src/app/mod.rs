@@ -9,7 +9,7 @@ mod paths;
 
 pub use paths::Paths;
 
-use std::{process, process::Command};
+use std::{env, path::Path, process, process::Command, thread};
 
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Entity, Pixels, Point, Result, Size,
@@ -39,6 +39,7 @@ pub fn run() {
     // `|cx| { ... }` is a closure: a function with no name. GPUI calls it when the app starts.
     application.run(|cx| {
         init(cx);
+        start_updater();
         // `if let Err(error) = ...` runs the block only when the call failed.
         match open_main_window(Paths::for_user(), cx) {
             Ok((_, main)) => {
@@ -59,6 +60,33 @@ pub fn run() {
         // `detach` keeps the listener for the life of the app.
         .detach();
         cx.activate(true);
+    });
+}
+
+/// Starts Sparkle, the updater in Mind.app. Sparkle looks for a new version at most one time
+/// each day. When it finds one, it downloads it, checks its signature, and installs it after
+/// the user quits Mind, thus the next start opens the new version. A build from `cargo run`
+/// has no Sparkle, thus this does nothing there and in the tests.
+// shortcut: Mind checks only when it starts; add a timer if users keep it open for days.
+fn start_updater() {
+    let Ok(program) = env::current_exe() else {
+        return;
+    };
+    // The program is Mind.app/Contents/MacOS/Mind, thus Mind.app is 3 folders up.
+    let Some(app) = program.ancestors().nth(3).map(Path::to_owned) else {
+        return;
+    };
+    let sparkle = app.join("Contents/Helpers/sparkle.app/Contents/MacOS/sparkle");
+    if !sparkle.exists() {
+        return;
+    }
+    // `status` waits for Sparkle to stop, thus it runs on its own thread. Sparkle keeps a
+    // process to install the update after Mind quits.
+    thread::spawn(move || {
+        let _ = Command::new(sparkle)
+            .arg(app)
+            .args(["--defer-install", "--user-agent-name", "Mind"])
+            .status();
     });
 }
 

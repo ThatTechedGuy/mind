@@ -35,5 +35,13 @@
 	<true/>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
 	<true/>
+	<!-- Sparkle, the updater: where it finds the newest version, the public key that each
+	     update must be signed with, and no question to the user before the first check. -->
+	<key>SUFeedURL</key>
+	<string>https://github.com/ThatTechedGuy/mind/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>fRRAxGAuP5OyCDw8Zcz8nJ5PCagOHYZI3afkeJrpUdA=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
 </dict>
 </plist>

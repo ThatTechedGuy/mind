@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  Lets Sparkle's updater (Contents/Helpers/sparkle.app) load Sparkle.framework. Library
+	  validation accepts only libraries from the same Apple team, and a release signed with the
+	  self-signed certificate has no team, thus without this the updater stops at start
+	  ("different Team IDs"). The hardened runtime still blocks DYLD_ variables and debuggers.
+	  Mind itself loads no libraries of its own, thus it keeps library validation.
+	  Remove this file if releases get a Developer ID.
+	-->
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
+</dict>
+</plist>
