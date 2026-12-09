@@ -16,9 +16,23 @@
 
 name: Release
 
+# A tag makes a release. A push to main that changes the dependencies builds them and Sparkle,
+# and caches both, thus the next release builds only the crates of Mind. A tag can use the
+# caches of main, but not the caches of another tag. GitHub deletes a cache that no run used for
+# 7 days, thus the schedule uses the caches two times each week.
 on:
   push:
     tags: ["v*"]
+    branches: [main]
+    # GitHub does not use these paths for tags: each tag makes a release.
+    paths:
+      - Cargo.lock
+      - "**/Cargo.toml"
+      - rust-toolchain.toml
+      - .github/workflows/release.yml
+  schedule:
+    - cron: "17 4 * * 1,4"
+  workflow_dispatch:
 
 # Two pushes of the same tag must not make two releases at the same time.
 concurrency:
@@ -48,20 +62,52 @@ jobs:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
 
-      # No build cache: a cache from a tag is not available to the next tag, and the release
-      # profile (see Cargo.toml) shares nothing with the CI builds.
+      # The dependencies, built by a run on main. With them, the build takes about 3 minutes
+      # instead of 8 to 11 on GitHub's M1 Mac: the crates of Mind and the link with full LTO.
+      # An older cache also helps, because cargo builds only the dependencies that changed.
+      - name: Restore the dependencies
+        id: deps
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            target/release
+          key: release-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
+          restore-keys: release-
+
       # Only Apple Silicon and macOS 26, as in Info.plist: the runner is an arm64 Mac, and the
       # deployment target lets the linker use the newest format of the program file.
       - name: Build
+        # A run on main with a full cache match has nothing to build.
+        if: github.ref_type == 'tag' || steps.deps.outputs.cache-hit != 'true'
         env:
           MACOSX_DEPLOYMENT_TARGET: "26.0"
         run: |
           cargo build --release --locked -p mind-mac
           test "$(lipo -archs target/release/mind-mac)" = arm64
 
+      - name: Save the dependencies
+        if: github.ref_type != 'tag' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            target/release
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+
       # Sparkle does not ship its command-line updater, thus this builds it from source, with
-      # an identifier of Mind. It also builds generate_appcast, which writes appcast.xml.
+      # an identifier of Mind. It also builds generate_appcast, which writes appcast.xml. A run
+      # on main caches the result, thus a release does not build it again (about 2 minutes). A
+      # change to this file makes a new cache, because the options of the build are here.
+      - name: Restore Sparkle
+        id: sparkle
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/sparkle-products
+          key: sparkle-${{ env.SPARKLE_COMMIT }}-${{ hashFiles('.github/workflows/release.yml') }}
+
       - name: Build Sparkle
+        if: steps.sparkle.outputs.cache-hit != 'true'
         run: |
           sparkle="$RUNNER_TEMP/sparkle"
           git clone --quiet --depth 1 --branch "$SPARKLE_VERSION" \
@@ -74,9 +120,20 @@ jobs:
               CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
               PRODUCT_BUNDLE_IDENTIFIER=com.thattechedguy.mind.updater build
           done
-          echo "SPARKLE_PRODUCTS=$sparkle/build/Build/Products/Release" >> "$GITHUB_ENV"
+          ditto "$sparkle/build/Build/Products/Release" "$RUNNER_TEMP/sparkle-products"
 
+      - name: Save Sparkle
+        if: github.ref_type != 'tag' && steps.sparkle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/sparkle-products
+          key: ${{ steps.sparkle.outputs.cache-primary-key }}
+
+      - run: echo "SPARKLE_PRODUCTS=$RUNNER_TEMP/sparkle-products" >> "$GITHUB_ENV"
+
+      # The steps from here make the release, thus they run only for a tag.
       - name: Make Mind.app
+        if: github.ref_type == 'tag'
         run: |
           version="${GITHUB_REF_NAME#v}"
           app=dist/Mind.app
@@ -96,6 +153,7 @@ jobs:
       # A temporary keychain holds the certificate for this run only. The runner is deleted
       # after the job, with the keychain.
       - name: Import the certificate
+        if: github.ref_type == 'tag'
         env:
           CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -118,6 +176,7 @@ jobs:
       # out, because each sign covers what is in it. Only the updater, which loads
       # Sparkle.framework, gets an entitlement (see sparkle.entitlements).
       - name: Sign
+        if: github.ref_type == 'tag'
         run: |
           helper=dist/Mind.app/Contents/Helpers/sparkle.app
           framework="$helper/Contents/Frameworks/Sparkle.framework"
@@ -134,6 +193,7 @@ jobs:
       # The disk image opens to Mind and a link to Applications, thus the user drags Mind there.
       # An app that runs from Downloads runs from a read-only copy that Sparkle cannot replace.
       - name: Make the disk image
+        if: github.ref_type == 'tag'
         run: |
           mkdir -p dist/image dist/release
           ditto dist/Mind.app dist/image/Mind.app
@@ -149,6 +209,7 @@ jobs:
       # The appcast has only this version. Sparkle checks the EdDSA signature of the image
       # against SUPublicEDKey, and the signature of the new app against the installed one.
       - name: Publish a draft release
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
