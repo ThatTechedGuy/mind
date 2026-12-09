@@ -52,9 +52,10 @@ env:
   # changed tag cannot put other code in Mind.app.
   SPARKLE_VERSION: 2.10.1
   SPARKLE_COMMIT: ab7d71291238df6e0492143b120c9b696a35f603
-  # The release is for the M4 Pro of the owner: the M4 instructions (bf16, i8mm, bti) and the
-  # M4 instruction timing. It does not run on M1 to M3 Macs. Only the app gets this CPU: with
-  # --target, cargo builds the build scripts and proc macros for the runner, an M1, without it.
+  # The release is for the M4 Pro of the owner: the M4 instruction timing, and the compiler can
+  # use the M4 instructions (bf16, i8mm). M1 to M3 Macs are not supported. Only the app gets
+  # this CPU: with --target, cargo builds the build scripts and proc macros for the runner, an
+  # M1, without it.
   RELEASE_TARGET: aarch64-apple-darwin
   CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS: -C target-cpu=apple-m4
 

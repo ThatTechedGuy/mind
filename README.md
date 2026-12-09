@@ -58,8 +58,9 @@ Mind is in early development. Next on the list:
 
 ## Download
 
-Mind needs macOS 26 or later on a Mac with an Apple M4 chip or later. The release is built for
-the M4, and it does not open on an M1, M2, or M3 Mac. On those Macs, build Mind from source.
+Mind needs macOS 26 or later on a Mac with an Apple M4 chip or later. The release is built and
+tuned for the M4. Mind does not support M1, M2, or M3 Macs, and a release can stop on them without a
+warning. On those Macs, build Mind from source.
 
 1. Download `Mind-<version>.dmg` from the
    [latest release](https://github.com/ThatTechedGuy/mind/releases/latest), open it, and drag
