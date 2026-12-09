@@ -19,3 +19,4 @@ mod side_peek;
 mod sidebar;
 mod support;
 mod tabs;
+mod typing;

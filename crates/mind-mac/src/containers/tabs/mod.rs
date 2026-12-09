@@ -215,16 +215,22 @@ impl TabsView {
             Ok((page, document)) => {
                 // `update` fails only when the tabs area is gone. Then there is nothing to show.
                 let _ = this.update_in(cx, |this, window, cx| {
-                    let Some(tab) = find(this, id) else {
+                    if find(this, id).is_none() {
                         return;
-                    };
-                    let editor = cx
-                        .new(|cx| EditorView::new(page.title(), document, background, window, cx));
+                    }
+                    let note = this
+                        .library
+                        .update(cx, |library, cx| library.note(id, document, cx));
+                    let editor =
+                        cx.new(|cx| EditorView::new(page.title(), note, background, window, cx));
                     let title_edits =
                         cx.subscribe(&editor, move |this, _, TitleEdited(title), cx| {
                             this.library
                                 .update(cx, |library, cx| library.rename(id, title, cx));
                         });
+                    let Some(tab) = find(this, id) else {
+                        return;
+                    };
                     tab.page = Some(page);
                     tab.editor = Some(editor);
                     tab._title_edits = Some(title_edits);
