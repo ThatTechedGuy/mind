@@ -5,16 +5,17 @@
 //! future does not borrow the service, thus a view can keep it in a background task. A job
 //! that writes uses one transaction, thus a crash leaves all of the change or none of it.
 //! `prepare_cached` parses each SQL text one time for the life of the connection. The search
-//! is in `search`.
+//! is in `search`, and the load and the save of the blocks are in `blocks`.
 
 use std::time::SystemTime;
 
-use mind_editor::{Block, BlockId, Document};
-use rusqlite::{Connection, TransactionBehavior};
+use mind_editor::Document;
+use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::{
-    order_keys::{LONGEST_KEY, key_between, order_key, renumber},
+    blocks::load,
+    order_keys::order_key,
     query::{milliseconds, time},
 };
 use crate::{Database, Page, PageId, PageStats, Result};
@@ -71,13 +72,7 @@ impl PagesService {
                         row.get(2)?,
                     ))
                 })?;
-            // The `UNIQUE (page_id, order_key)` index gives the rows in order, with no sort.
-            let blocks = db
-                .prepare_cached("SELECT id, text FROM block WHERE page_id = ?1 ORDER BY order_key")?
-                .query_map([id.0], |row| {
-                    Ok(Block::new(BlockId::from_uuid(row.get(0)?), row.get(1)?))
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let blocks = load(db, id)?;
             Ok((
                 Page {
                     id,
@@ -99,102 +94,6 @@ impl PagesService {
                 .execute((id.0, &title, now()))?;
             Ok(())
         })
-    }
-
-    /// Saves the changes to the blocks of the page in one transaction, thus a crash keeps all
-    /// of the batch or none of it. `changed` holds each block that is new or has new text, in
-    /// the order of the page, with the block before it. `removed` holds the blocks that went.
-    ///
-    /// A new block gets an order key between the keys of the blocks around it, thus a new
-    /// paragraph writes one row, and the other rows do not change.
-    pub fn save_blocks(
-        &self,
-        id: PageId,
-        changed: Vec<(BlockId, String, Option<BlockId>)>,
-        removed: Vec<BlockId>,
-    ) -> impl Future<Output = Result<()>> + use<> {
-        let now = now();
-        self.db.call(move |db: &mut Connection| {
-            // The write lock at the start. A transaction that takes it at its first write
-            // fails at once, with no wait, when another program, such as the `mind` command,
-            // wrote after the transaction started to read.
-            let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let mut long_key = false;
-            {
-                let mut delete = transaction.prepare_cached("DELETE FROM block WHERE id = ?1")?;
-                for block in &removed {
-                    delete.execute([block.uuid()])?;
-                }
-                let mut update =
-                    transaction.prepare_cached("UPDATE block SET text = ?2 WHERE id = ?1")?;
-                let mut key_of =
-                    transaction.prepare_cached("SELECT order_key FROM block WHERE id = ?1")?;
-                let mut next_key = transaction.prepare_cached(
-                    "SELECT min(order_key) FROM block WHERE page_id = ?1 AND order_key > ?2",
-                )?;
-                let mut insert = transaction.prepare_cached(
-                    "INSERT INTO block (id, page_id, order_key, text) VALUES (?1, ?2, ?3, ?4)",
-                )?;
-                // The blocks come in the order of the page, thus the block before a new block
-                // already has its row.
-                for (block, text, after) in &changed {
-                    if update.execute((block.uuid(), text))? > 0 {
-                        continue;
-                    }
-                    let before: String = match after {
-                        Some(after) => key_of.query_row([after.uuid()], |row| row.get(0))?,
-                        None => String::new(),
-                    };
-                    let next: Option<String> =
-                        next_key.query_row((id.0, &before), |row| row.get(0))?;
-                    let key = key_between(&before, next.as_deref());
-                    long_key |= key.len() > LONGEST_KEY;
-                    insert.execute((block.uuid(), id.0, key, text))?;
-                }
-            }
-            // Many new paragraphs at one place, such as Enter again and again in the middle of
-            // a page, make each key a little longer. Then the page gets new short keys.
-            if long_key {
-                renumber(&transaction, id)?;
-            }
-            transaction
-                .prepare_cached("UPDATE page SET edited_at = ?2 WHERE id = ?1")?
-                .execute((id.0, now))?;
-            transaction.commit()?;
-            Ok(())
-        })
-    }
-
-    /// Saves the blocks `ids` of `document`, the text of page `id`, in one transaction: each
-    /// block that the document has gets its text, and each block that it does not have went.
-    /// An app gives the ids of the blocks that its edits changed, made, or removed since the
-    /// last save.
-    pub fn save_changes(
-        &self,
-        id: PageId,
-        document: &Document,
-        ids: Vec<BlockId>,
-    ) -> impl Future<Output = Result<()>> + use<> {
-        let blocks = document.blocks();
-        let (mut changed, mut removed) = (Vec::new(), Vec::new());
-        for block in ids {
-            match document.index_of(block) {
-                Some(index) => changed.push(index),
-                None => removed.push(block),
-            }
-        }
-        // `save_blocks` needs the order of the page, thus the block before a new block has its
-        // row first.
-        changed.sort_unstable();
-        changed.dedup();
-        let changed = changed
-            .into_iter()
-            .map(|index| {
-                let before = index.checked_sub(1).map(|before| blocks[before].id());
-                (blocks[index].id(), blocks[index].text().to_owned(), before)
-            })
-            .collect();
-        self.save_blocks(id, changed, removed)
     }
 
     /// Gives the page a new icon, such as an emoji. `None` removes the icon: the apps show the
@@ -320,12 +219,13 @@ impl PagesService {
                 )?
                 .execute((copy.0, &title, &icon, now()))?;
             // One statement copies all the blocks inside SQLite, thus a page of 10,000 blocks
-            // does not go through Rust one block at a time. The copy keeps the order keys.
+            // does not go through Rust one block at a time. The copy keeps the order keys, the
+            // kinds, and the depths.
             transaction
                 .prepare_cached(
-                    "INSERT INTO block (id, page_id, order_key, text)
-                     SELECT uuid_v7(), ?2, order_key, text FROM block WHERE page_id = ?1
-                     ORDER BY order_key",
+                    "INSERT INTO block (id, page_id, order_key, text, kind, depth)
+                     SELECT uuid_v7(), ?2, order_key, text, kind, depth FROM block
+                     WHERE page_id = ?1 ORDER BY order_key",
                 )?
                 .execute((id.0, copy.0))?;
             transaction.commit()?;
@@ -406,7 +306,7 @@ impl PagesService {
 }
 
 /// The time now, in milliseconds since 1970: the form of the times in the database.
-fn now() -> i64 {
+pub(super) fn now() -> i64 {
     milliseconds(SystemTime::now())
 }
 
@@ -442,7 +342,7 @@ mod tests {
             let block = Block::new(BlockId::new(), format!("p{step}"));
             let before = blocks[at - 1].id();
             blocks.insert(at, block.clone());
-            let changed = vec![(block.id(), block.text().to_owned(), Some(before))];
+            let changed = vec![(block.clone(), Some(before))];
             block_on(pages.save_blocks(id, changed, Vec::new())).unwrap();
         }
         let (_, saved) = block_on(pages.open(id)).unwrap();

@@ -191,6 +191,11 @@ impl EditorView {
         let document = self.note.read(cx).document();
         if caret.offset == 0 && caret.block > 0 {
             let first = &document.blocks()[caret.block - 1];
+            // shortcut: Backspace after a divider does nothing, because a join would put the
+            // text into a block that shows no text. Step 2.5 adds the op that removes it.
+            if !first.kind().has_text() {
+                return;
+            }
             let op = Op::JoinBlocks {
                 block: first.id(),
                 at: first.text().len(),

@@ -60,6 +60,9 @@ pub const TAB_BAR_BUTTON: Rems = dp(24.);
 // thus the edges of all the parts line up. `SPACE` is the unit. The other steps are halves
 // and doubles of it, and 12 px between them.
 
+/// 0 px: no space, such as above and below a block that is not a heading.
+pub const SPACE_NONE: Rems = dp(0.);
+
 /// 2 px: between the rows of one list, and between the blocks of a page.
 pub const SPACE_2XS: Rems = dp(2.);
 
@@ -154,6 +157,34 @@ pub const BLOCK_PADDING_X: Rems = dp(2.);
 
 /// The space between two blocks.
 pub const BLOCK_GAP: Rems = dp(2.);
+
+/// The indent of a block for each level of its depth: 1.5em of the body text.
+pub const BLOCK_INDENT: Rems = dp(24.);
+
+/// The width of the marker at the left of a list item or a to-do: the bullet, the number, or
+/// the checkbox.
+pub const BLOCK_MARKER_WIDTH: Rems = dp(24.);
+
+/// The width of the line at the left of a quote.
+pub const QUOTE_LINE_WIDTH: Rems = dp(3.);
+
+/// The space between the line of a quote and its text.
+pub const QUOTE_PADDING: Rems = dp(14.);
+
+/// The space above a heading 1 block.
+pub const HEADING_1_TOP: Rems = dp(32.);
+
+/// The space above a heading 2 block.
+pub const HEADING_2_TOP: Rems = dp(22.);
+
+/// The space above a heading 3 or heading 4 block.
+pub const HEADING_3_TOP: Rems = dp(16.);
+
+/// The space below a heading 1 block.
+pub const HEADING_1_BOTTOM: Rems = dp(4.);
+
+/// The space below a heading 2, 3, or 4 block.
+pub const HEADING_BOTTOM: Rems = dp(1.);
 
 // The sizes of single components and windows.
 

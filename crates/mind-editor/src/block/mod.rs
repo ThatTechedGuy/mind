@@ -1,0 +1,91 @@
+//! What: a block, one paragraph of a document, and the id of a block.
+//! Why: a page is a list of blocks. Each one must have an id that does not change, thus a
+//! change to one block saves one row, and a later sync can match the rows of two devices.
+//! How: a block holds its id, one `String`, its kind, and its depth. The page stays one flat
+//! list: the depth is the level of the indent, and the blocks after a block that are deeper
+//! are its children. The kind and the depth are small values, thus they need no allocation.
+//! `kind` holds the list of the kinds.
+
+mod kind;
+
+pub use kind::BlockKind;
+
+use uuid::Uuid;
+
+/// The id of a block. It does not change for the life of the block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BlockId(Uuid);
+
+impl Default for BlockId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl BlockId {
+    /// Makes the id of a new block.
+    pub fn new() -> Self {
+        Self(Uuid::now_v7())
+    }
+
+    /// Makes a block id from the UUID that the database keeps.
+    pub fn from_uuid(uuid: Uuid) -> Self {
+        Self(uuid)
+    }
+
+    /// The UUID of the block, for the database.
+    pub fn uuid(self) -> Uuid {
+        self.0
+    }
+}
+
+/// One block of a document: a paragraph, a heading, a list item, and the other kinds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Block {
+    id: BlockId,
+    pub(crate) text: String,
+    kind: BlockKind,
+    depth: u8,
+}
+
+impl Block {
+    /// Makes a paragraph with this id and text, with no indent.
+    pub fn new(id: BlockId, text: String) -> Self {
+        Self {
+            id,
+            text,
+            kind: BlockKind::Paragraph,
+            depth: 0,
+        }
+    }
+
+    /// The same block with this kind and this depth.
+    pub fn with_kind(self, kind: BlockKind, depth: u8) -> Self {
+        Self {
+            kind,
+            depth,
+            ..self
+        }
+    }
+
+    /// The id of the block.
+    pub fn id(&self) -> BlockId {
+        self.id
+    }
+
+    /// The text of the block. It has no line breaks. A divider has no text.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The kind of the block.
+    pub fn kind(&self) -> BlockKind {
+        self.kind
+    }
+
+    /// The level of the indent: 0 at the left edge of the page. A block is a child of the
+    /// nearest block before it with a smaller depth.
+    pub fn depth(&self) -> u8 {
+        self.depth
+    }
+}

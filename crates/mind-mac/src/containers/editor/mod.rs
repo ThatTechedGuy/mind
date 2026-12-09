@@ -43,14 +43,18 @@
 //! change, the view gives the estimates back. To measure all the blocks one time is not a fix:
 //! for 10,000 blocks, it takes one frame of about half a second when the note opens.
 //!
+//! Each block has a kind and a depth. The item draws the marker of its kind and the indent of
+//! its depth, and the caret goes past a divider, which has no text.
+//!
 //! `caret_moves` moves the caret, `editing` does the edits, `items` draws each item of the
-//! list, `text_layout` asks the layout of a block where a caret is, and `input` is the text
+//! list, `kinds` holds the look of each kind of block, `text_layout` asks the layout of a block where a caret is, and `input` is the text
 //! input of macOS.
 
 mod caret_moves;
 mod editing;
 mod input;
 mod items;
+mod kinds;
 mod text_layout;
 
 use std::{
@@ -307,7 +311,7 @@ impl Render for EditorView {
                 this.step(Caret::word_right, false, cx);
             }))
             .on_action(cx.listener(|this, _: &MoveToStart, _, cx| {
-                this.step(|_, _| Caret::default(), false, cx);
+                this.step(|_, document| Caret::document_start(document), false, cx);
             }))
             .on_action(cx.listener(|this, _: &MoveToEnd, _, cx| {
                 this.step(|_, document| Caret::document_end(document), false, cx);
@@ -334,7 +338,7 @@ impl Render for EditorView {
                 this.step(Caret::word_right, true, cx);
             }))
             .on_action(cx.listener(|this, _: &SelectToStart, _, cx| {
-                this.step(|_, _| Caret::default(), true, cx);
+                this.step(|_, document| Caret::document_start(document), true, cx);
             }))
             .on_action(cx.listener(|this, _: &SelectToEnd, _, cx| {
                 this.step(|_, document| Caret::document_end(document), true, cx);

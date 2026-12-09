@@ -2,8 +2,10 @@
 //! that the apps call, and the SQL behind it.
 //! Why: all the code of the pages is in one folder, thus a change to the pages stays here.
 //! How: `entity` and `query` hold the types. `service` is the API, with the SQL of each call.
-//! `search` holds the SQL and the matching of `PagesService::find`.
+//! `search` holds the SQL and the matching of `PagesService::find`, and `blocks` the load and
+//! the save of the blocks.
 
+mod blocks;
 mod dates;
 mod entity;
 mod order_keys;

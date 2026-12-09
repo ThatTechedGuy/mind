@@ -5,8 +5,9 @@
 //! `char` values, and the caret must not go into it.
 //! How: a block index and a byte offset in the text of that block. A move by one character
 //! goes to the next grapheme boundary of Unicode, and a move by one word to the next word
-//! boundary. At the edge of a block, a move goes on into the block next to it. The moves by
-//! line need the layout of the text on the screen, thus the view does them.
+//! boundary. At the edge of a block, a move goes on into the next block that holds text, thus
+//! it goes past a divider. The moves by line need the layout of the text on the screen, thus
+//! the view does them.
 
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation as _};
 
@@ -120,26 +121,39 @@ impl Caret {
         }
     }
 
-    /// The caret at the end of the document.
+    /// The caret at the start of the first block that holds text.
+    pub fn document_start(document: &Document) -> Self {
+        let block = match document.blocks().first() {
+            Some(first) if !first.kind().has_text() => document.text_block_after(0),
+            _ => None,
+        };
+        Self::new(block.unwrap_or(0), 0)
+    }
+
+    /// The caret at the end of the last block that holds text.
     pub fn document_end(document: &Document) -> Self {
-        let block = document.blocks().len().saturating_sub(1);
+        let last = document.blocks().len().saturating_sub(1);
+        let block = match document.blocks().last() {
+            Some(block) if !block.kind().has_text() => document.text_block_before(last),
+            _ => None,
+        }
+        .unwrap_or(last);
         Self::new(block, text(document, block).len())
     }
 
-    /// The end of the block before this one, or this caret in the first block.
+    /// The end of the text block before this one, or this caret in the first text block.
     fn previous_block_end(self, document: &Document) -> Self {
-        match self.block.checked_sub(1) {
+        match document.text_block_before(self.block) {
             Some(block) => Self::new(block, text(document, block).len()),
             None => self,
         }
     }
 
-    /// The start of the block after this one, or this caret in the last block.
+    /// The start of the text block after this one, or this caret in the last text block.
     fn next_block_start(self, document: &Document) -> Self {
-        if self.block + 1 < document.blocks().len() {
-            Self::new(self.block + 1, 0)
-        } else {
-            self
+        match document.text_block_after(self.block) {
+            Some(block) => Self::new(block, 0),
+            None => self,
         }
     }
 }
