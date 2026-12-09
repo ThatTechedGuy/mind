@@ -9,7 +9,18 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BlockId(Uuid);
 
+impl Default for BlockId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl BlockId {
+    /// Makes the id of a new block.
+    pub fn new() -> Self {
+        Self(Uuid::now_v7())
+    }
+
     /// Makes a block id from the UUID that the database keeps.
     pub fn from_uuid(uuid: Uuid) -> Self {
         Self(uuid)
