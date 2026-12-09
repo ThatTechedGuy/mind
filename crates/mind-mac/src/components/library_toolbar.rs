@@ -9,7 +9,7 @@
 //! Move to trash, which is red. Edit icon opens the icon picker in a popover under its button.
 
 use gpui_kit::{
-    App, Context, Div, Entity, SharedString, Stateful, TestSupportExt as _, Window,
+    App, ClickEvent, Context, Div, Entity, SharedString, Stateful, TestSupportExt as _, Window,
     assets::IconName,
     base::input::InputState,
     component::{
@@ -270,49 +270,15 @@ impl RenderOnce for SelectionBar {
         let palette = Theme::global(cx).palette();
         let action =
             |id: &'static str, icon: IconName, label: &'static str| bar_button(id, icon, label, cx);
-        let on_click = |callback: OnClick| {
-            move |_: &_, window: &mut Window, cx: &mut App| callback(window, cx)
-        };
         let (favourite_icon, favourite_label) = match self.favourites {
             true => (IconName::StarOff, "Remove from favourites"),
             false => (IconName::Star, "Add to favourites"),
         };
-        let edit_icon = action(
-            "library-edit-icon",
-            IconName::FaceSlightlySmiling,
-            "Edit icon",
-        );
-        let (icon_picker, on_close_icon_picker, on_edit_icon) = (
+        let edit_icon = edit_icon_button(
             self.icon_picker,
-            self.on_close_icon_picker,
             self.on_edit_icon,
-        );
-        let edit_icon = beside(
-            "library-icon-side",
-            Align::Left,
-            PICKER_POPOVER_HEIGHT,
-            move |side| {
-                match icon_picker {
-                    Some(picker) => {
-                        let close = on_close_icon_picker;
-                        // A click outside, or on the button, closes the picker.
-                        Popover::new("library-icon-popover")
-                            .anchor(side.anchor)
-                            .open(true)
-                            .on_open_change(move |open, window, cx| {
-                                if !open {
-                                    close(window, cx);
-                                }
-                            })
-                            .trigger(edit_icon)
-                            .child(picker)
-                            .into_any_element()
-                    }
-                    None => edit_icon
-                        .on_click(on_click(on_edit_icon))
-                        .into_any_element(),
-                }
-            },
+            self.on_close_icon_picker,
+            cx,
         );
         let count = format!("{} selected", self.count);
         div()
@@ -353,6 +319,46 @@ impl RenderOnce for SelectionBar {
             )
             .test_support()
     }
+}
+
+/// "Edit icon": a click opens the icon picker in a popover beside the button. While the picker
+/// is open, a click outside it, or on the button, closes it.
+fn edit_icon_button(
+    icon_picker: Option<IconPicker>,
+    on_edit_icon: OnClick,
+    on_close_icon_picker: OnClick,
+    cx: &App,
+) -> impl IntoElement {
+    let button = bar_button(
+        "library-edit-icon",
+        IconName::FaceSlightlySmiling,
+        "Edit icon",
+        cx,
+    );
+    beside(
+        "library-icon-side",
+        Align::Left,
+        PICKER_POPOVER_HEIGHT,
+        move |side| match icon_picker {
+            Some(picker) => Popover::new("library-icon-popover")
+                .anchor(side.anchor)
+                .open(true)
+                .on_open_change(move |open, window, cx| {
+                    if !open {
+                        on_close_icon_picker(window, cx);
+                    }
+                })
+                .trigger(button)
+                .child(picker)
+                .into_any_element(),
+            None => button.on_click(on_click(on_edit_icon)).into_any_element(),
+        },
+    )
+}
+
+/// Makes a click handler that calls `callback`.
+fn on_click(callback: OnClick) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    move |_, window, cx| callback(window, cx)
 }
 
 /// A button of the screen: as high as the tabs, with its corners round.

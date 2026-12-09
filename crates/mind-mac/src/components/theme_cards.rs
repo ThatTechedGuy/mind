@@ -2,8 +2,8 @@
 //! theme of each mode, the random theme, the background of the side peek, and the
 //! fonts of the Typewriter Paper themes.
 //! Why: the user selects how the app looks here.
-//! How: cards, each a small picture of the app in a theme. A click changes the theme settings,
-//! applies them, and saves them in the preferences file. A switch picks random themes at each
+//! How: cards, each a small picture of the app in a theme. A click gives the new theme settings
+//! to `on_change`, and the settings view applies them and saves them in the preferences file. A switch picks random themes at each
 //! start, and a button picks them now. A switch gives the side peek a background a little
 //! different from the page, or not. While a Typewriter Paper theme shows, a menu for each of
 //! its fonts, a switch for the sidebar font, and a reset button show.
@@ -18,8 +18,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    components::{paper_fonts::paper_fonts_section, settings_tab::settings_tab},
-    services::preferences::Preferences,
+    components::{OnPick, paper_fonts::paper_fonts_section, settings_tab::settings_tab},
     theme::{
         Appearance, Palette, RADIUS_LARGE, SPACE, SPACE_L, SPACE_M, SPACE_XL, SPACE_XS, TEXT_SMALL,
         TEXT_UI, THEMES, Texture, Theme, ThemeMode, ThemeSettings, ThemeVariant, WEIGHT_MEDIUM,
@@ -38,7 +37,10 @@ const MODES: [(ThemeMode, &str, &str); 3] = [
 
 /// The Appearance tab.
 #[derive(IntoElement)]
-pub struct ThemeCards;
+pub struct ThemeCards {
+    /// Gets the new theme settings after each change. The container applies and saves them.
+    pub on_change: OnPick<ThemeSettings>,
+}
 
 impl RenderOnce for ThemeCards {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -59,88 +61,126 @@ impl RenderOnce for ThemeCards {
                         mode_picture(mode, settings),
                         mode == settings.mode,
                         palette,
+                        &self.on_change,
                         move |edited| edited.mode = mode,
                     )
                 }),
             ))
-            .child(themes_section(Appearance::Light, settings, palette))
-            .child(themes_section(Appearance::Dark, settings, palette))
-            .children(paper_fonts.map(|fonts| paper_fonts_section(fonts, palette)))
-            .child(
-                div()
-                    .pt(SPACE_XL)
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(SPACE_L)
-                    .child(
-                        div().child("Random theme").child(
-                            div()
-                                .text_size(TEXT_SMALL)
-                                .text_color(palette.content_secondary)
-                                .child("Pick a new light theme and dark theme each time Mind starts."),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(SPACE_L)
-                            .child(
-                                div()
-                                    .id("theme-shuffle")
-                                    .px(SPACE)
-                                    .py(SPACE_XS)
-                                    .rounded(RADIUS_LARGE)
-                                    .border_1()
-                                    .border_color(palette.border_primary)
-                                    .text_size(TEXT_SMALL)
-                                    .cursor_pointer()
-                                    .hover(|style| style.bg(palette.bg_hover))
-                                    .active(|style| style.bg(palette.bg_pressed))
-                                    .on_click(|_, window, cx| {
-                                        change(window, cx, |edited| *edited = edited.shuffled());
-                                    })
-                                    .child("Shuffle now")
-                                    .test_support(),
-                            )
-                            .child(
-                                Switch::new("random-theme-switch")
-                                    .checked(settings.random)
-                                    .color(palette.accent)
-                                    .on_click(|checked, window, cx| {
-                                        let random = *checked;
-                                        change(window, cx, |edited| edited.random = random);
-                                    }),
-                            ),
-                    ),
-            )
-            .child(
-                div()
-                    .pt(SPACE_XL)
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(SPACE_L)
-                    .child(
-                        div().child("Side peek background").child(
-                            div()
-                                .text_size(TEXT_SMALL)
-                                .text_color(palette.content_secondary)
-                                .child("Give the side peek a background a little different from the page."),
-                        ),
-                    )
-                    .child(
-                        Switch::new("side-peek-tint-switch")
-                            .checked(settings.side_peek_tinted)
-                            .color(palette.accent)
-                            .on_click(|checked, window, cx| {
-                                let tinted = *checked;
-                                change(window, cx, |edited| edited.side_peek_tinted = tinted);
-                            }),
-                    ),
-            )
+            .child(themes_section(
+                Appearance::Light,
+                settings,
+                palette,
+                &self.on_change,
+            ))
+            .child(themes_section(
+                Appearance::Dark,
+                settings,
+                palette,
+                &self.on_change,
+            ))
+            .children(paper_fonts.map(|fonts| paper_fonts_section(fonts, palette, &self.on_change)))
+            .child(random_theme_row(settings, palette, &self.on_change))
+            .child(side_peek_row(settings, palette, &self.on_change))
     }
+}
+
+/// The switch of the random theme, and the button that picks random themes now.
+fn random_theme_row(
+    settings: ThemeSettings,
+    palette: &'static Palette,
+    on_change: &OnPick<ThemeSettings>,
+) -> Div {
+    div()
+        .pt(SPACE_XL)
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(SPACE_L)
+        .child(
+            div().child("Random theme").child(
+                div()
+                    .text_size(TEXT_SMALL)
+                    .text_color(palette.content_secondary)
+                    .child("Pick a new light theme and dark theme each time Mind starts."),
+            ),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(SPACE_L)
+                .child(
+                    div()
+                        .id("theme-shuffle")
+                        .px(SPACE)
+                        .py(SPACE_XS)
+                        .rounded(RADIUS_LARGE)
+                        .border_1()
+                        .border_color(palette.border_primary)
+                        .text_size(TEXT_SMALL)
+                        .cursor_pointer()
+                        .hover(|style| style.bg(palette.bg_hover))
+                        .active(|style| style.bg(palette.bg_pressed))
+                        .on_click({
+                            let on_change = on_change.clone();
+                            move |_, window, cx| {
+                                change(&on_change, window, cx, |edited| {
+                                    *edited = edited.shuffled();
+                                });
+                            }
+                        })
+                        .child("Shuffle now")
+                        .test_support(),
+                )
+                .child(
+                    Switch::new("random-theme-switch")
+                        .checked(settings.random)
+                        .color(palette.accent)
+                        .on_click({
+                            let on_change = on_change.clone();
+                            move |checked, window, cx| {
+                                let random = *checked;
+                                change(&on_change, window, cx, |edited| edited.random = random);
+                            }
+                        }),
+                ),
+        )
+}
+
+/// The switch that gives the side peek a background a little different from the page.
+fn side_peek_row(
+    settings: ThemeSettings,
+    palette: &'static Palette,
+    on_change: &OnPick<ThemeSettings>,
+) -> Div {
+    div()
+        .pt(SPACE_XL)
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(SPACE_L)
+        .child(
+            div().child("Side peek background").child(
+                div()
+                    .text_size(TEXT_SMALL)
+                    .text_color(palette.content_secondary)
+                    .child("Give the side peek a background a little different from the page."),
+            ),
+        )
+        .child(
+            Switch::new("side-peek-tint-switch")
+                .checked(settings.side_peek_tinted)
+                .color(palette.accent)
+                .on_click({
+                    let on_change = on_change.clone();
+                    move |checked, window, cx| {
+                        let tinted = *checked;
+                        change(&on_change, window, cx, |edited| {
+                            edited.side_peek_tinted = tinted;
+                        });
+                    }
+                }),
+        )
 }
 
 /// A titled row of cards, with a hint below the title.
@@ -175,6 +215,7 @@ fn themes_section(
     appearance: Appearance,
     settings: ThemeSettings,
     palette: &'static Palette,
+    on_change: &OnPick<ThemeSettings>,
 ) -> Div {
     let (title, hint, selected) = match appearance {
         Appearance::Light => (
@@ -198,6 +239,7 @@ fn themes_section(
                 small_app(theme).into_any_element(),
                 theme.id == selected.id,
                 palette,
+                on_change,
                 move |edited| select(edited, theme),
             )
         });
@@ -223,12 +265,16 @@ fn select(settings: &mut ThemeSettings, theme: &'static ThemeVariant) {
     }
 }
 
-/// Changes the theme settings, applies them, and saves them.
-pub(crate) fn change(window: &Window, cx: &mut App, edit: impl FnOnce(&mut ThemeSettings)) {
+/// Gives `on_change` the theme settings with the change of `edit`.
+pub(crate) fn change(
+    on_change: &OnPick<ThemeSettings>,
+    window: &mut Window,
+    cx: &mut App,
+    edit: impl FnOnce(&mut ThemeSettings),
+) {
     let mut settings = Theme::global(cx).settings();
     edit(&mut settings);
-    Theme::apply(settings, window.appearance(), cx);
-    Preferences::save(cx);
+    on_change(settings, window, cx);
 }
 
 /// One card: a picture and its label. A selected card has a border in the accent colour.
@@ -238,6 +284,7 @@ fn card(
     picture: AnyElement,
     selected: bool,
     palette: &'static Palette,
+    on_change: &OnPick<ThemeSettings>,
     // `'static` because the click handler runs after this function returns.
     edit: impl Fn(&mut ThemeSettings) + 'static,
 ) -> impl IntoElement {
@@ -254,7 +301,10 @@ fn card(
         .flex_col()
         .gap(SPACE)
         .cursor_pointer()
-        .on_click(move |_, window, cx| change(window, cx, &edit))
+        .on_click({
+            let on_change = on_change.clone();
+            move |_, window, cx| change(&on_change, window, cx, &edit)
+        })
         .child(
             div()
                 // A pressed state needs an id, as each element that keeps state does.

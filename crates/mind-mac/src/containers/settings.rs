@@ -15,6 +15,7 @@ use gpui_kit::{
     relative,
 };
 use mind_core::PeopleService;
+use std::rc::Rc;
 
 use crate::{
     app::commands::CloseSettings,
@@ -24,7 +25,7 @@ use crate::{
         scroll_fades::scroll_fades,
         theme_cards::ThemeCards,
     },
-    services::alert,
+    services::{alert, preferences::Preferences},
     theme::{
         CONTROL_HEIGHT, MODAL_HEIGHT, MODAL_WIDTH, Palette, RADIUS_LARGE, RADIUS_SMALL, ROW_HEIGHT,
         SPACE, SPACE_2XS, SPACE_M, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT, Theme, WEIGHT_MEDIUM,
@@ -113,7 +114,14 @@ impl Render for Settings {
                 name: self.name.clone(),
             }
             .into_any_element(),
-            Tab::Appearance => ThemeCards.into_any_element(),
+            // A component never saves, thus this view applies and saves each change.
+            Tab::Appearance => ThemeCards {
+                on_change: Rc::new(|settings, window, cx| {
+                    Theme::apply(settings, window.appearance(), cx);
+                    Preferences::save(cx);
+                }),
+            }
+            .into_any_element(),
         };
         div()
             .id("settings-backdrop")

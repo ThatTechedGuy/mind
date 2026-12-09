@@ -20,17 +20,83 @@ A rule that the iPhone app also needs goes into `mind-core` or `mind-editor`, no
 `mind-mac`. Before you add a function to `mind-mac`, ask: "Must the iPhone app do this also?"
 If yes, put it in the core, and expose it in `mind-ffi` when the iPhone app needs it.
 
+## Architecture
+
+Dependencies go in one direction only. A lower layer never uses a higher layer.
+
+- Crates: `mind-mac` and `mind-ffi` use `mind-core`, and `mind-core` uses `mind-editor`.
+  `mind-core` and `mind-editor` never use GPUI, BoltFFI, or an app crate.
+- In `mind-mac`: `app` uses `containers`, `containers` use `components` and `services`, and
+  all of them use `theme`. A component never uses a container or a service.
+- Data goes down as props and arguments. Changes go up as events (`EventEmitter`) and
+  callbacks. A child never holds a strong handle to its parent: use a `WeakEntity`.
+- State that several windows share, such as the notes and the open notes, has one owner in
+  `services` (`Library`, `Note`). A view asks the owner for a change, and the owner tells all
+  the views. A view never changes shared data directly.
+
+## Separation of concerns
+
+Each kind of work has one place:
+
+| Work | Place |
+|---|---|
+| Rules of the text: edits, carets, undo | `mind-editor` |
+| Rules of the data: SQL, saves, order keys, dates, search | `mind-core` |
+| Shared app state, disk, clipboard, alerts, preferences | `mind-mac/services` |
+| State of a view and its events | `mind-mac/containers` |
+| Drawing from props | `mind-mac/components` |
+| Colours, sizes, fonts | `mind-mac/theme` |
+
+- A view never writes SQL, builds a save, or sorts data that the core can sort.
+- A component never reads a global other than `Theme`, and never saves anything.
+- A function does one job. When you describe it with "and", split it.
+
+## SOLID, in the way of this repository
+
+Rust has no classes. These are the rules that SOLID gives here:
+
+- **Single responsibility:** each crate, module, file, type, and function has one reason to
+  change. A file with many jobs becomes a folder with one file for each job.
+- **Open for extension, closed for modification:** a new case is a new entry, not a change to
+  the callers. A new theme is a new `static` in `theme/registry`. A new edit is a new `Op`
+  variant with its exact inverse. A new command is a new action in `app/commands.rs`. Use
+  `match` with no `_` arm on these enums, thus the compiler finds each place to update.
+- **Liskov substitution:** each value of a type keeps the contract of the type. Each `Op`
+  has an exact inverse, each `Default` is a valid value, and each `PageBatch` is in the
+  order of its query.
+- **Interface segregation:** a component gets only the data that it draws and the callbacks
+  that it calls (`OnClick`, `OnPick<T>`), not an entity or a whole service.
+- **Dependency inversion:** a type gets what it needs from its caller, such as `Note::new`
+  with a `PagesService`. Do not reach for a global, except `Theme` and `Preferences`. Add a
+  trait only when a second implementation exists, such as a test fake that a test needs.
+  Never add a trait for one implementation.
+
 ## Files and structure
 
 - A file has at most 500 lines. Split a larger file by job, such as "caret moves" and "edits",
   never by line count only. A view with many jobs becomes a folder: `view/mod.rs` and one file
   for each job, each with `impl View` and `pub(super)` methods.
 - Each file starts with a `//!` comment of three lines or more: `What:`, `Why:`, and `How:`.
-- A component is a `RenderOnce` type or a function. It gets data and callbacks (`OnClick`,
-  `OnPick`) as props, and it does not keep state or call a service. Use an existing component
-  before you make a new one, such as the controls in `components/controls.rs`.
 - Do not add a trait, factory, or wrapper that has only one implementation.
 - Do not add a helper that only one place uses, unless it removes real complexity.
+
+## Components: modular and reusable
+
+- A component is a `RenderOnce` type or a function. It gets data and callbacks (`OnClick`,
+  `OnPick`) as props, and it does not keep state or call a service.
+- Reuse first. Before you make a component, look in `components/`, such as the controls in
+  `components/controls.rs`. When one is near, give it a new prop. Do not copy it.
+- When two views need the same part or the same behaviour, it goes into one place that both
+  use, such as `PageList` for the lists that load in batches and `popup_side` for the menus.
+  Two copies that must change together are a bug that waits to happen.
+- A component knows nothing about the screen that uses it. Name it and its props for what it
+  draws (`TabBar`, `UndoToast`), not for its first user.
+- Split a component when it gets big. The signs: its render function is longer than one
+  screen (about 80 lines), it draws two or more parts that can stand alone, or another view
+  needs one of its parts. Each part becomes its own component with its own props, in the
+  same file, or in a new file when the file gets near 500 lines.
+- A container with many jobs becomes a folder, as `editor/`, `tabs/`, and `library_screen/`
+  are, with one file for each job.
 
 ## Design tokens
 

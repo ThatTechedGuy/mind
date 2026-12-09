@@ -2,8 +2,8 @@
 //! themes, a switch for the sidebar font, and a reset button.
 //! Why: only the Typewriter Paper themes let the user pick fonts, thus this part shows only
 //! while one of them shows.
-//! How: free functions that make the rows. A pick changes the theme settings through
-//! `theme_cards::change`, which applies and saves them.
+//! How: free functions that make the rows. A pick gives the new theme settings to the
+//! `on_change` of the theme cards, through `theme_cards::change`.
 
 use gpui_kit::{
     Context, DismissEvent, Div, Window,
@@ -24,15 +24,19 @@ use crate::{
     },
     theme::{
         FONT_CHOICES, PAPER_FONTS, Palette, SPACE_L, SPACE_XL, TEXT_SMALL, Theme, ThemeFonts,
-        font_label,
+        ThemeSettings, font_label,
     },
 };
 
-use crate::components::theme_cards::change;
+use crate::components::{OnPick, theme_cards::change};
 
 /// The fonts of the Typewriter Paper themes: a menu for each font, a switch for the font of
 /// the sidebar, and a button that gives back the default fonts.
-pub(crate) fn paper_fonts_section(fonts: ThemeFonts, palette: &'static Palette) -> Div {
+pub(crate) fn paper_fonts_section(
+    fonts: ThemeFonts,
+    palette: &'static Palette,
+    on_change: &OnPick<ThemeSettings>,
+) -> Div {
     div()
         .pt(SPACE_XL)
         .child(
@@ -54,12 +58,18 @@ pub(crate) fn paper_fonts_section(fonts: ThemeFonts, palette: &'static Palette) 
                         .outline()
                         .small()
                         .label("Reset to default")
-                        .on_click(|_, window, cx| {
-                            change(window, cx, |edited| edited.paper_fonts = PAPER_FONTS);
+                        .on_click({
+                            let on_change = on_change.clone();
+                            move |_, window, cx| {
+                                change(&on_change, window, cx, |edited| {
+                                    edited.paper_fonts = PAPER_FONTS;
+                                });
+                            }
                         }),
                 ),
         )
         .child(font_row(
+            on_change,
             "paper-font-ui",
             "App font",
             fonts.ui,
@@ -68,12 +78,14 @@ pub(crate) fn paper_fonts_section(fonts: ThemeFonts, palette: &'static Palette) 
             },
         ))
         .child(font_row(
+            on_change,
             "paper-font-body",
             "Page text font",
             fonts.body,
             |fonts, font| fonts.body = font,
         ))
         .child(font_row(
+            on_change,
             "paper-font-heading",
             "Title font",
             fonts.heading,
@@ -84,9 +96,14 @@ pub(crate) fn paper_fonts_section(fonts: ThemeFonts, palette: &'static Palette) 
                 Switch::new("paper-system-sidebar")
                     .checked(fonts.system_sidebar)
                     .color(palette.accent)
-                    .on_click(|checked, window, cx| {
-                        let on = *checked;
-                        change(window, cx, |edited| edited.paper_fonts.system_sidebar = on);
+                    .on_click({
+                        let on_change = on_change.clone();
+                        move |checked, window, cx| {
+                            let on = *checked;
+                            change(&on_change, window, cx, |edited| {
+                                edited.paper_fonts.system_sidebar = on;
+                            });
+                        }
                     }),
             ),
         )
@@ -107,11 +124,13 @@ fn row(label: &'static str) -> Div {
 /// the app at once, and a pick saves it in the paper fonts with `set`. A menu that closes with
 /// no pick shows the saved fonts again.
 fn font_row(
+    on_change: &OnPick<ThemeSettings>,
     id: &'static str,
     label: &'static str,
     current: &'static str,
     set: fn(&mut ThemeFonts, &'static str),
 ) -> Div {
+    let on_change = on_change.clone();
     let menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
         cx.subscribe_self(|_, _: &DismissEvent, cx| Theme::preview_fonts(None, cx))
             .detach();
@@ -134,8 +153,13 @@ fn font_row(
                             .child(font_label(font))
                     })
                     .checked(font == current)
-                    .on_click(move |_, window, cx| {
-                        change(window, cx, |edited| set(&mut edited.paper_fonts, font));
+                    .on_click({
+                        let on_change = on_change.clone();
+                        move |_, window, cx| {
+                            change(&on_change, window, cx, |edited| {
+                                set(&mut edited.paper_fonts, font);
+                            });
+                        }
                     }),
                 )
             })
