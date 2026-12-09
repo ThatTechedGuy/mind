@@ -6,7 +6,8 @@
 //! the next. Item 0 is the title, thus the title scrolls with the text, as in Notion. Each
 //! other item is one block of the document.
 //!
-//! The title is a GPUI Kit text input. Each change of its text goes out as a `TitleEdited`
+//! The title is a GPUI Kit text area that grows with its lines, thus a long title wraps and
+//! is not cut off. Each change of its text goes out as a `TitleEdited`
 //! event, and the tabs view tells the rest of the window and the database.
 //!
 //! The text is a `Note`, which all the views of the note share. A key makes an `Op`, and the
@@ -67,10 +68,10 @@ use gpui_kit::{
     base::{
         actions::{SelectDown, SelectLeft, SelectRight, SelectUp},
         input::{
-            Backspace, Copy, Cut, Enter, InputEvent, InputState, MoveDown, MoveEnd, MoveHome,
-            MoveLeft, MoveRight, MoveToEnd, MoveToNextWord, MoveToPreviousWord, MoveToStart,
-            MoveUp, Paste, Redo, SelectAll, SelectToEnd, SelectToEndOfLine, SelectToNextWordEnd,
-            SelectToPreviousWordStart, SelectToStart, SelectToStartOfLine, Undo,
+            Backspace, Copy, Cut, Enter, InputEvent, MoveDown, MoveEnd, MoveHome, MoveLeft,
+            MoveRight, MoveToEnd, MoveToNextWord, MoveToPreviousWord, MoveToStart, MoveUp, Paste,
+            Redo, SelectAll, SelectToEnd, SelectToEndOfLine, SelectToNextWordEnd,
+            SelectToPreviousWordStart, SelectToStart, SelectToStartOfLine, TextareaState, Undo,
         },
     },
     canvas,
@@ -105,6 +106,9 @@ fn block_height_estimate(rem_size: Pixels) -> Pixels {
 /// before it scrolls on, and a fast scroll shows no empty space.
 const OVERDRAW: Pixels = px(400.);
 
+/// The most lines that the title shows. After that, the title scrolls inside itself.
+const TITLE_MAX_LINES: usize = 20;
+
 /// The space between the title and the first block.
 const TITLE_GAP: Rems = SPACE_M;
 
@@ -118,7 +122,7 @@ pub struct TitleEdited(pub String);
 /// The view of one open note. The tabs view makes a new one for each note that opens.
 pub struct EditorView {
     /// The title of the note, as the user edits it.
-    title: Entity<InputState>,
+    title: Entity<TextareaState>,
     /// The text of the note. All the views of the note share it.
     note: Entity<Note>,
     /// The selected text, when the user clicked in the text. Its head is the caret, where
@@ -163,9 +167,13 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        // As in Notion, a note with no title shows "Untitled" in a pale colour.
+        // As in Notion, a note with no title shows "Untitled" in a pale colour. A long title
+        // wraps, thus the input is a text area that grows with its lines. Enter does not
+        // add a line break: the title is one line of text.
         let title = cx.new(|cx| {
-            InputState::new(window, cx)
+            TextareaState::new(window, cx)
+                .auto_grow(1, TITLE_MAX_LINES)
+                .submit_on_enter(true)
                 .placeholder(UNTITLED)
                 .default_value(title.to_owned())
         });

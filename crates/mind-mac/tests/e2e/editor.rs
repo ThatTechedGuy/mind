@@ -3,6 +3,7 @@
 //! and scroll to its end.
 //! How: it puts a short note and a long note in a temporary database, clicks each row, and
 //! reads the title and the paragraphs on the page. Then it scrolls the long note to its end.
+//! A last test zooms to 150% in the smallest window, and checks that a long title wraps.
 
 use futures_executor::block_on;
 use gpui_kit::{
@@ -10,8 +11,9 @@ use gpui_kit::{
     test::TestWindowExt as _,
 };
 use mind_core::{Database, PagesService};
+use mind_mac::theme::{LINE_TITLE, WINDOW_MIN_SIZE};
 
-use crate::support::{TempFolder, click, label, open_app, wait_until};
+use crate::support::{TempFolder, click, label, open_app, text_key, wait_until};
 
 /// The number of paragraphs in the long note.
 const LONG: usize = 10_000;
@@ -113,6 +115,61 @@ fn a_click_on_a_note_shows_its_title_and_text(cx: &mut TestAppContext) {
             .unwrap(),
         None
     );
+}
+
+#[gpui_kit::test]
+fn a_long_title_wraps_and_is_not_cut_off(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    block_on(service.add("Trip to Japan", vec!["Text.".to_owned()])).unwrap();
+    drop(service);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 0u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        label(window, "page-title").as_deref() == Some("Trip to Japan")
+    });
+
+    // At 150% in the smallest window, the page is 360 px wide and the title is 60 px high.
+    // "Trip to Japan" is wider than the page, thus it must go on a second line.
+    cx.update_window(window, |_, window, cx| {
+        for _ in 0..10 {
+            window.press("cmd-=", cx);
+        }
+    })
+    .unwrap();
+    cx.simulate_window_resize(window, WINDOW_MIN_SIZE);
+    let lines = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            let line = LINE_TITLE.to_pixels(window.rem_size());
+            (window.find("page-title").bounds().size.height / line).floor()
+        })
+        .unwrap()
+    };
+    assert!(
+        lines(cx) >= 2.,
+        "the title has one line, thus it is cut off"
+    );
+
+    // The wrapped title still edits as one line of text: typing adds to it, and Enter does
+    // not put a line break in it.
+    cx.update_window(window, |_, window, cx| {
+        window.click("page-title", cx);
+        window.press(text_key("cmd-down"), cx);
+        window.input("!", cx);
+        window.press("enter", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            label(window, "page-title").as_deref(),
+            Some("Trip to Japan!")
+        );
+    })
+    .unwrap();
 }
 
 /// Scrolls the page by `y` pixels, as a trackpad does. A negative `y` scrolls down.
