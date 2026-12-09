@@ -15,7 +15,14 @@
 //! block at the caret, and Backspace at the start of a block joins it to the block before. Each block is a GPUI `StyledText`; its layout of the last frame gives
 //! the caret for a click, and the place of the caret. The view takes the keys of the GPUI Kit
 //! text inputs, thus the editing keys are the same as in the title. The text input of macOS
-//! sees the block of the caret as its text, with offsets in UTF-16.
+//! sees the block of the caret as its text, with offsets in UTF-16. While macOS composes a
+//! character, such as "é" from ⌥E and E, the view keeps the range of the marked text and
+//! underlines it. The next text from macOS replaces the marked text.
+//!
+//! The view keeps a `Selection`, and its head is the caret. A drag, a double-click (a word), a
+//! triple-click (a paragraph), Shift with the moves, and ⌘A select text. The block text shows
+//! the selection as a highlight. Typed text, Enter, and Backspace first remove the selected
+//! text.
 //!
 //! `mind-editor` moves the caret by character and by word. The moves by line need the layout
 //! on the screen, thus the view does them: ↑ and ↓ go to the same x on the line above or
@@ -38,12 +45,18 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyElement, Bounds, Context, ElementInputHandler, Entity, EntityInputHandler, EventEmitter,
-    FocusHandle, ListAlignment, ListState, MouseButton, MouseDownEvent, Pixels, Point, Rems, Rgba,
-    StyledText, Subscription, TestSupportExt as _, TextLayout, UTF16Selection, Window,
-    base::input::{
-        Backspace, Enter, InputEvent, InputState, MoveDown, MoveEnd, MoveHome, MoveLeft, MoveRight,
-        MoveToEnd, MoveToNextWord, MoveToPreviousWord, MoveToStart, MoveUp,
+    AnyElement, App, Bounds, Context, ElementInputHandler, Entity, EntityInputHandler,
+    EventEmitter, FocusHandle, HighlightStyle, ListAlignment, ListState, MouseButton,
+    MouseDownEvent, MouseMoveEvent, Pixels, Point, Rems, Rgba, StyledText, Subscription,
+    TestSupportExt as _, TextLayout, UTF16Selection, UnderlineStyle, Window,
+    base::{
+        actions::{SelectDown, SelectLeft, SelectRight, SelectUp},
+        input::{
+            Backspace, Enter, InputEvent, InputState, MoveDown, MoveEnd, MoveHome, MoveLeft,
+            MoveRight, MoveToEnd, MoveToNextWord, MoveToPreviousWord, MoveToStart, MoveUp,
+            SelectAll, SelectToEnd, SelectToEndOfLine, SelectToNextWordEnd,
+            SelectToPreviousWordStart, SelectToStart, SelectToStartOfLine,
+        },
     },
     canvas,
     component::scroll::Scrollbar,
@@ -51,7 +64,7 @@ use gpui_kit::{
     prelude::*,
     px, size,
 };
-use mind_editor::{Block, BlockId, Caret, Document, Op, utf16};
+use mind_editor::{Block, BlockId, Caret, Document, Op, Selection, utf16};
 
 use crate::{
     components::{UNTITLED, scroll_fades::scroll_fades},
@@ -94,8 +107,12 @@ pub struct EditorView {
     title: Entity<InputState>,
     /// The text of the note. All the views of the note share it.
     note: Entity<Note>,
-    /// The place where typed text goes, when the user clicked in the text.
-    caret: Option<Caret>,
+    /// The selected text, when the user clicked in the text. Its head is the caret, where
+    /// typed text goes.
+    selection: Option<Selection>,
+    /// The byte range of the marked text in the block of the caret: the text that the input
+    /// method of macOS still composes.
+    marked: Option<Range<usize>>,
     /// At a soft wrap, true when the caret is at the end of the upper line, not at the start
     /// of the lower line.
     upstream: bool,
@@ -151,7 +168,7 @@ impl EditorView {
         let note_edits = cx.subscribe(&note, |this, _, edit: &Edited, cx| {
             if edit.by != cx.entity_id() {
                 this.show_edit(&edit.op, edit.block);
-                this.caret = this.caret.map(|caret| caret.after(&edit.op, edit.block));
+                this.selection = this.selection.map(|s| s.after(&edit.op, edit.block));
                 cx.notify();
             }
         });
@@ -162,7 +179,8 @@ impl EditorView {
         Self {
             title,
             note,
-            caret: None,
+            selection: None,
+            marked: None,
             upstream: false,
             goal_x: None,
             focus: cx.focus_handle(),
@@ -175,47 +193,114 @@ impl EditorView {
         }
     }
 
-    /// Puts the caret in block `block` at the character nearest to `position`, and takes the
-    /// keyboard focus.
+    /// The caret: the head of the selection.
+    fn caret(&self) -> Option<Caret> {
+        self.selection.map(|selection| selection.head)
+    }
+
+    /// The caret in block `block` nearest to `position`, and its side of a soft wrap.
+    fn caret_at(&self, block: usize, position: Point<Pixels>, cx: &App) -> Option<(Caret, bool)> {
+        let layout = self.layouts.borrow().get(&block)?.clone();
+        let text = self.note.read(cx).document().blocks()[block].text();
+        let (offset, upstream) = caret_at(&layout, position, text);
+        Some((Caret::new(block, offset), upstream))
+    }
+
+    /// Puts the caret in block `block` at the character nearest to the click, and takes the
+    /// keyboard focus. A double-click selects a word, and a triple-click the paragraph. With
+    /// Shift, the selection goes to the click.
     fn click(
         &mut self,
         block: usize,
-        position: Point<Pixels>,
+        event: &MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(layout) = self.layouts.borrow().get(&block).cloned() else {
+        let Some((caret, upstream)) = self.caret_at(block, event.position, cx) else {
             return;
         };
-        let text = self.note.read(cx).document().blocks()[block].text();
-        let (offset, upstream) = caret_at(&layout, position, text);
-        self.move_to(Caret::new(block, offset), upstream, cx);
+        let document = self.note.read(cx).document();
+        let selection = match event.click_count {
+            1 if event.modifiers.shift => Selection {
+                head: caret,
+                ..self.selection.unwrap_or(Selection::caret(caret))
+            },
+            1 => Selection::caret(caret),
+            2 => Selection::word(caret, document),
+            _ => Selection::paragraph(block, document),
+        };
+        self.select(selection, upstream, cx);
         window.focus(&self.focus, cx);
     }
 
-    /// Puts the caret at `caret`, and scrolls its block onto the screen. `upstream` is the side
-    /// of a soft wrap.
-    fn move_to(&mut self, caret: Caret, upstream: bool, cx: &mut Context<Self>) {
-        self.caret = Some(caret);
+    /// Moves the head of the selection to the character in block `block` nearest to
+    /// `position`, as a drag of the mouse does.
+    fn drag(&mut self, block: usize, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let (Some(selection), Some((head, upstream))) =
+            (self.selection, self.caret_at(block, position, cx))
+        else {
+            return;
+        };
+        if head != selection.head {
+            self.select(Selection { head, ..selection }, upstream, cx);
+        }
+    }
+
+    /// Selects `selection`, and scrolls the block of its head onto the screen. `upstream` is
+    /// the side of a soft wrap.
+    fn select(&mut self, selection: Selection, upstream: bool, cx: &mut Context<Self>) {
+        self.selection = Some(selection);
+        self.marked = None;
         self.upstream = upstream;
         self.goal_x = None;
-        self.list.scroll_to_reveal_item(caret.block + 1);
+        self.list.scroll_to_reveal_item(selection.head.block + 1);
         cx.notify();
     }
 
-    /// Moves the caret with `step`, a move of `mind-editor`.
-    fn step(&mut self, step: fn(Caret, &Document) -> Caret, cx: &mut Context<Self>) {
-        if let Some(caret) = self.caret {
+    /// Puts the caret at `caret`. With `extend`, as with Shift, the selection goes from its
+    /// anchor to `caret`. `upstream` is the side of a soft wrap.
+    fn move_to(&mut self, caret: Caret, upstream: bool, extend: bool, cx: &mut Context<Self>) {
+        let anchor = match self.selection {
+            Some(selection) if extend => selection.anchor,
+            _ => caret,
+        };
+        self.select(
+            Selection {
+                anchor,
+                head: caret,
+            },
+            upstream,
+            cx,
+        );
+    }
+
+    /// Moves the caret with `step`, a move of `mind-editor`. With `extend`, it moves the head
+    /// of the selection.
+    fn step(&mut self, step: fn(Caret, &Document) -> Caret, extend: bool, cx: &mut Context<Self>) {
+        if let Some(caret) = self.caret() {
             let caret = step(caret, self.note.read(cx).document());
-            self.move_to(caret, false, cx);
+            self.move_to(caret, false, extend, cx);
+        }
+    }
+
+    /// Moves the caret one character to the left, or to the right when `right` is true. When
+    /// text is selected, the caret goes to the start or the end of the selection, as in
+    /// TextEdit.
+    fn move_side(&mut self, right: bool, cx: &mut Context<Self>) {
+        match self.selection {
+            Some(selection) if !selection.is_empty() => {
+                let (start, end) = selection.ordered();
+                self.move_to(if right { end } else { start }, false, false, cx);
+            }
+            _ => self.step(if right { Caret::right } else { Caret::left }, false, cx),
         }
     }
 
     /// Moves the caret to the line below, or above when `down` is false, at the same x. From
     /// the last line of the document it goes to the end, and from the first line to the start,
-    /// as in TextEdit.
-    fn move_line(&mut self, down: bool, cx: &mut Context<Self>) {
-        let Some(caret) = self.caret else {
+    /// as in TextEdit. With `extend`, it moves the head of the selection.
+    fn move_line(&mut self, down: bool, extend: bool, cx: &mut Context<Self>) {
+        let Some(caret) = self.caret() else {
             return;
         };
         let layouts = self.layouts.borrow();
@@ -251,14 +336,14 @@ impl EditorView {
             (Caret::default(), false)
         };
         drop(layouts);
-        self.move_to(target, upstream, cx);
+        self.move_to(target, upstream, extend, cx);
         self.goal_x = Some(x);
     }
 
     /// Moves the caret to the start of its line on the screen, or to the end when `end` is
-    /// true.
-    fn move_line_edge(&mut self, end: bool, cx: &mut Context<Self>) {
-        let Some(caret) = self.caret else {
+    /// true. With `extend`, it moves the head of the selection.
+    fn move_line_edge(&mut self, end: bool, extend: bool, cx: &mut Context<Self>) {
+        let Some(caret) = self.caret() else {
             return;
         };
         let Some(layout) = self.layouts.borrow().get(&caret.block).cloned() else {
@@ -274,24 +359,47 @@ impl EditorView {
             bounds.left() - px(1.)
         };
         let (offset, upstream) = caret_at(&layout, point(x, y), text);
-        self.move_to(Caret::new(caret.block, offset), upstream, cx);
+        self.move_to(Caret::new(caret.block, offset), upstream, extend, cx);
     }
 
     /// Replaces the text in `range` of the block of the caret with `new`, and puts the caret
-    /// after it. `range` is in UTF-16, as macOS gives it; `None` is the caret.
-    fn replace(&mut self, range: Option<Range<usize>>, new: &str, cx: &mut Context<Self>) {
-        let Some(caret) = self.caret else {
+    /// after it. `range` is in UTF-16, as macOS gives it; `None` is the marked text, or else
+    /// the selection. With `mark`, `new` becomes the marked text, and `selected`, a UTF-16
+    /// range in `new`, is the selection after the change.
+    fn replace(
+        &mut self,
+        range: Option<Range<usize>>,
+        new: &str,
+        mark: bool,
+        selected: Option<Range<usize>>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(mut caret) = self.caret() else {
             return;
         };
+        if range.is_none() && self.marked.is_none() {
+            caret = self.delete_selection(cx).unwrap_or(caret);
+        }
         let block = &self.note.read(cx).document().blocks()[caret.block];
         let (id, text) = (block.id(), block.text());
-        let range = range.map_or(caret.offset..caret.offset, |range| {
-            utf16::byte_offset(text, range.start)..utf16::byte_offset(text, range.end)
-        });
+        let range = match range {
+            Some(range) => {
+                utf16::byte_offset(text, range.start)..utf16::byte_offset(text, range.end)
+            }
+            None => self.marked.clone().unwrap_or(caret.offset..caret.offset),
+        };
         let old = text[range.clone()].to_owned();
         // A block has no line breaks. Enter makes a new block.
         let new: String = new.chars().filter(|c| !matches!(c, '\n' | '\r')).collect();
-        self.caret = Some(Caret::new(caret.block, range.start + new.len()));
+        let at = |offset| Caret::new(caret.block, range.start + offset);
+        let selected = selected.map_or(new.len()..new.len(), |selected| {
+            utf16::byte_offset(&new, selected.start)..utf16::byte_offset(&new, selected.end)
+        });
+        self.selection = Some(Selection {
+            anchor: at(selected.start),
+            head: at(selected.end),
+        });
+        self.marked = (mark && !new.is_empty()).then(|| range.start..range.start + new.len());
         self.upstream = false;
         let by = cx.entity_id();
         self.note.update(cx, |note, cx| {
@@ -331,7 +439,23 @@ impl EditorView {
             .note
             .update(cx, |note, cx| note.edit(op.clone(), by, cx));
         self.show_edit(&op, block);
-        self.move_to(caret, false, cx);
+        self.move_to(caret, false, false, cx);
+    }
+
+    /// Removes the selected text, and returns the caret at its place. `None` when the view has
+    /// no caret.
+    fn delete_selection(&mut self, cx: &mut Context<Self>) -> Option<Caret> {
+        let selection = self.selection?;
+        let by = cx.entity_id();
+        for op in selection.delete(self.note.read(cx).document()) {
+            let block = self
+                .note
+                .update(cx, |note, cx| note.edit(op.clone(), by, cx));
+            self.show_edit(&op, block);
+        }
+        let caret = selection.ordered().0;
+        self.selection = Some(Selection::caret(caret));
+        Some(caret)
     }
 
     /// Changes the list for `op`, which changed block `block`: a block that changed gets a
@@ -350,7 +474,7 @@ impl EditorView {
     /// Cuts the block at the caret into two blocks, and puts the caret at the start of the
     /// second, as Enter does.
     fn enter(&mut self, _: &Enter, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(caret) = self.caret else {
+        let Some(caret) = self.delete_selection(cx) else {
             return;
         };
         let block = self.note.read(cx).document().blocks()[caret.block].id();
@@ -363,11 +487,17 @@ impl EditorView {
     }
 
     /// Removes the character before the caret. At the start of a block, it joins the block to
-    /// the block before it.
+    /// the block before it. When text is selected, it removes that text.
     fn backspace(&mut self, _: &Backspace, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(caret) = self.caret else {
+        let Some(selection) = self.selection else {
             return;
         };
+        if !selection.is_empty() {
+            let caret = self.delete_selection(cx).unwrap_or(selection.head);
+            self.move_to(caret, false, false, cx);
+            return;
+        }
+        let caret = selection.head;
         let document = self.note.read(cx).document();
         if caret.offset == 0 && caret.block > 0 {
             let first = &document.blocks()[caret.block - 1];
@@ -385,13 +515,13 @@ impl EditorView {
             let text = self.note.read(cx).document().blocks()[caret.block].text();
             let utf16 = |offset| utf16::utf16_offset(text, offset);
             let range = utf16(start.offset)..utf16(caret.offset);
-            self.replace(Some(range), "", cx);
+            self.replace(Some(range), "", false, None, cx);
         }
     }
 
     /// The text of the block of the caret, which macOS sees as the text of the input.
     fn caret_text<'a>(&self, cx: &'a Context<Self>) -> Option<(Caret, &'a str)> {
-        let caret = self.caret?;
+        let caret = self.caret()?;
         let text = self.note.read(cx).document().blocks()[caret.block].text();
         Some((caret, text))
     }
@@ -439,6 +569,40 @@ impl EditorView {
         window.on_next_frame(|window, _| window.refresh());
     }
 
+    /// The highlight of block `block`, which has `len` bytes: the underline of the marked text,
+    /// or else the selected text on `selection`, the colour of the selection.
+    fn highlight(
+        &self,
+        block: usize,
+        len: usize,
+        selection: Rgba,
+    ) -> Option<(Range<usize>, HighlightStyle)> {
+        let in_caret_block = self.caret().is_some_and(|caret| caret.block == block);
+        if let Some(marked) = self.marked.clone().filter(|_| in_caret_block) {
+            let underline = UnderlineStyle {
+                thickness: px(1.),
+                ..UnderlineStyle::default()
+            };
+            return Some((
+                marked,
+                HighlightStyle {
+                    underline: Some(underline),
+                    ..HighlightStyle::default()
+                },
+            ));
+        }
+        let range = self.selection?.in_block(block, len)?;
+        (!range.is_empty()).then(|| {
+            (
+                range,
+                HighlightStyle {
+                    background_color: Some(selection.into()),
+                    ..HighlightStyle::default()
+                },
+            )
+        })
+    }
+
     /// Makes item `index` of the list. The list calls it only for the items on the screen.
     fn item(&self, index: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         // The item fills the width of the list, and its content is in the centre, as wide as
@@ -462,14 +626,22 @@ impl EditorView {
                 let text = self.note.read(cx).document().blocks()[block]
                     .text()
                     .to_owned();
-                let styled = StyledText::new(text.clone());
+                let palette = Theme::global(cx).palette();
+                let styled = StyledText::new(text.clone()).with_highlights(self.highlight(
+                    block,
+                    text.len(),
+                    palette.text_selection,
+                ));
                 let layout = styled.layout().clone();
                 self.layouts.borrow_mut().insert(block, layout.clone());
+                // A selection hides the caret, as in TextEdit.
                 let caret = self
-                    .caret
-                    .filter(|caret| caret.block == block && self.focus.is_focused(window));
+                    .selection
+                    .filter(|selection| selection.is_empty() && self.focus.is_focused(window))
+                    .map(|selection| selection.head)
+                    .filter(|caret| caret.block == block);
                 let upstream = self.upstream;
-                let color = Theme::global(cx).palette().content_primary;
+                let color = palette.content_primary;
                 column
                     .id(("block", block as u64))
                     .py(BLOCK_PADDING_Y)
@@ -480,7 +652,14 @@ impl EditorView {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            this.click(block, event.position, window, cx);
+                            this.click(block, event, window, cx);
+                        }),
+                    )
+                    .on_mouse_move(
+                        cx.listener(move |this, event: &MouseMoveEvent, window, cx| {
+                            if event.dragging() && this.focus.is_focused(window) {
+                                this.drag(block, event.position, cx);
+                            }
                         }),
                     )
                     // The caret paints after the text has its layout of this frame.
@@ -542,24 +721,61 @@ impl Render for EditorView {
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::backspace))
             .on_action(cx.listener(Self::enter))
-            .on_action(cx.listener(|this, _: &MoveLeft, _, cx| this.step(Caret::left, cx)))
-            .on_action(cx.listener(|this, _: &MoveRight, _, cx| this.step(Caret::right, cx)))
+            .on_action(cx.listener(|this, _: &MoveLeft, _, cx| this.move_side(false, cx)))
+            .on_action(cx.listener(|this, _: &MoveRight, _, cx| this.move_side(true, cx)))
             .on_action(cx.listener(|this, _: &MoveToPreviousWord, _, cx| {
-                this.step(Caret::word_left, cx);
+                this.step(Caret::word_left, false, cx);
             }))
             .on_action(cx.listener(|this, _: &MoveToNextWord, _, cx| {
-                this.step(Caret::word_right, cx);
+                this.step(Caret::word_right, false, cx);
             }))
             .on_action(cx.listener(|this, _: &MoveToStart, _, cx| {
-                this.step(|_, _| Caret::default(), cx);
+                this.step(|_, _| Caret::default(), false, cx);
             }))
             .on_action(cx.listener(|this, _: &MoveToEnd, _, cx| {
-                this.step(|_, document| Caret::document_end(document), cx);
+                this.step(|_, document| Caret::document_end(document), false, cx);
             }))
-            .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.move_line(false, cx)))
-            .on_action(cx.listener(|this, _: &MoveDown, _, cx| this.move_line(true, cx)))
-            .on_action(cx.listener(|this, _: &MoveHome, _, cx| this.move_line_edge(false, cx)))
-            .on_action(cx.listener(|this, _: &MoveEnd, _, cx| this.move_line_edge(true, cx)))
+            .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.move_line(false, false, cx)))
+            .on_action(cx.listener(|this, _: &MoveDown, _, cx| this.move_line(true, false, cx)))
+            .on_action(cx.listener(|this, _: &MoveHome, _, cx| {
+                this.move_line_edge(false, false, cx);
+            }))
+            .on_action(cx.listener(|this, _: &MoveEnd, _, cx| {
+                this.move_line_edge(true, false, cx);
+            }))
+            // Shift with a move moves only the head of the selection.
+            .on_action(cx.listener(|this, _: &SelectLeft, _, cx| {
+                this.step(Caret::left, true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectRight, _, cx| {
+                this.step(Caret::right, true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectToPreviousWordStart, _, cx| {
+                this.step(Caret::word_left, true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectToNextWordEnd, _, cx| {
+                this.step(Caret::word_right, true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectToStart, _, cx| {
+                this.step(|_, _| Caret::default(), true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectToEnd, _, cx| {
+                this.step(|_, document| Caret::document_end(document), true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectUp, _, cx| this.move_line(false, true, cx)))
+            .on_action(cx.listener(|this, _: &SelectDown, _, cx| this.move_line(true, true, cx)))
+            .on_action(cx.listener(|this, _: &SelectToStartOfLine, _, cx| {
+                this.move_line_edge(false, true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectToEndOfLine, _, cx| {
+                this.move_line_edge(true, true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
+                if this.selection.is_some() {
+                    let all = Selection::all(this.note.read(cx).document());
+                    this.select(all, false, cx);
+                }
+            }))
             .relative()
             .size_full()
             // The text style of the blocks. The items inherit it.
@@ -693,18 +909,29 @@ impl EntityInputHandler for EditorView {
         cx: &mut Context<Self>,
     ) -> Option<UTF16Selection> {
         let (caret, text) = self.caret_text(cx)?;
-        let at = utf16::utf16_offset(text, caret.offset);
+        // macOS sees only the block of the caret. A selection over many blocks is the caret.
+        let selection = self
+            .selection
+            .filter(|selection| selection.anchor.block == caret.block)
+            .unwrap_or(Selection::caret(caret));
+        let (start, end) = selection.ordered();
+        let utf16 = |caret: Caret| utf16::utf16_offset(text, caret.offset);
         Some(UTF16Selection {
-            range: at..at,
-            reversed: false,
+            range: utf16(start)..utf16(end),
+            reversed: selection.head < selection.anchor,
         })
     }
 
-    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
-        None
+    fn marked_text_range(&self, _: &mut Window, cx: &mut Context<Self>) -> Option<Range<usize>> {
+        let marked = self.marked.clone()?;
+        let (_, text) = self.caret_text(cx)?;
+        Some(utf16::utf16_offset(text, marked.start)..utf16::utf16_offset(text, marked.end))
     }
 
-    fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {}
+    fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.marked = None;
+        cx.notify();
+    }
 
     fn replace_text_in_range(
         &mut self,
@@ -713,18 +940,18 @@ impl EntityInputHandler for EditorView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.replace(range, text, cx);
+        self.replace(range, text, false, None, cx);
     }
 
     fn replace_and_mark_text_in_range(
         &mut self,
         range: Option<Range<usize>>,
         text: &str,
-        _: Option<Range<usize>>,
+        selected: Option<Range<usize>>,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.replace(range, text, cx);
+        self.replace(range, text, true, selected, cx);
     }
 
     fn bounds_for_range(

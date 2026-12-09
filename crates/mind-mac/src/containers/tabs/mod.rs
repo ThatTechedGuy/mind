@@ -315,6 +315,11 @@ impl TabsView {
         self.selected(cx);
     }
 
+    /// The editor of the note in the active tab, or `None` when the tab shows no note.
+    pub fn active_editor(&self) -> Option<&Entity<EditorView>> {
+        self.tabs[self.active].editor.as_ref()
+    }
+
     /// Scrolls the note of the active tab to its title, and selects all of the title, thus
     /// typing renames the note.
     pub fn rename_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {

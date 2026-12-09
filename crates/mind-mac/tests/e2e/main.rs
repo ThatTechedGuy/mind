@@ -3,6 +3,7 @@
 //! How: each test opens the full app in a window with no screen, sends real clicks and keys,
 //! and examines the window and the files. All the tests are one program, thus it builds fast.
 
+mod accents;
 mod caret;
 mod editor;
 mod favourites;
@@ -15,6 +16,7 @@ mod rename_popover;
 mod row_menu;
 mod scroll_fades;
 mod search_window;
+mod selection;
 mod settings;
 mod shortcuts;
 mod side_peek;

@@ -114,6 +114,29 @@ pub fn text_key(key: &str) -> &str {
         "cmd-down" => "ctrl-end",
         "alt-left" => "ctrl-left",
         "alt-right" => "ctrl-right",
+        "shift-cmd-left" => "shift-home",
+        "shift-cmd-right" => "shift-end",
+        "cmd-a" => "ctrl-a",
         other => other,
     }
+}
+
+/// Presses `keys` and types `text`, then returns the text of each block on the page.
+pub fn type_keys(
+    keys: &[&str],
+    text: &str,
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+) -> Vec<String> {
+    cx.update_window(window, |_, window, cx| {
+        for key in keys {
+            window.press(text_key(key), cx);
+        }
+        window.input(text, cx);
+        window.render_frame(cx);
+        (0u32..10)
+            .map_while(|block| label(window, ("block", block)))
+            .collect()
+    })
+    .unwrap()
 }

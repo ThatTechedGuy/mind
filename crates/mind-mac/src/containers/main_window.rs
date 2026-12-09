@@ -181,6 +181,11 @@ impl MainWindow {
         }
     }
 
+    /// The tabs area of the window.
+    pub fn tabs(&self) -> &Entity<TabsView> {
+        &self.tabs
+    }
+
     /// Opens a new window with the same library that shows `page`.
     fn open_in_new_window(&self, page: Page, cx: &mut Context<Self>) {
         let (paths, library) = (self.paths.clone(), self.library.clone());

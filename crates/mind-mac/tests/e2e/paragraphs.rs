@@ -9,30 +9,10 @@
 use std::time::Duration;
 
 use futures_executor::block_on;
-use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
+use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt as _};
 use mind_core::{Database, PagesService};
 
-use crate::support::{TempFolder, click, label, open_app, text_key, wait_until};
-
-/// Presses `keys` and types `text`, then returns the text of each block on the page.
-fn type_keys(
-    keys: &[&str],
-    text: &str,
-    window: AnyWindowHandle,
-    cx: &mut TestAppContext,
-) -> Vec<String> {
-    cx.update_window(window, |_, window, cx| {
-        for key in keys {
-            window.press(text_key(key), cx);
-        }
-        window.input(text, cx);
-        window.render_frame(cx);
-        (0u32..10)
-            .map_while(|block| label(window, ("block", block)))
-            .collect()
-    })
-    .unwrap()
-}
+use crate::support::{TempFolder, click, open_app, type_keys, wait_until};
 
 #[gpui_kit::test]
 fn enter_splits_and_backspace_joins_paragraphs(cx: &mut TestAppContext) {
