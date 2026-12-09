@@ -13,7 +13,10 @@ use mind_editor::{Block, BlockId, Document};
 use rusqlite::{Connection, TransactionBehavior};
 use uuid::Uuid;
 
-use super::query::{milliseconds, time};
+use super::{
+    order_keys::{LONGEST_KEY, key_between, order_key, renumber},
+    query::{milliseconds, time},
+};
 use crate::{Database, Page, PageId, PageStats, Result};
 
 /// The pages API. A clone is cheap and uses the same database thread.
@@ -116,6 +119,7 @@ impl PagesService {
             // fails at once, with no wait, when another program, such as the `mind` command,
             // wrote after the transaction started to read.
             let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let mut long_key = false;
             {
                 let mut delete = transaction.prepare_cached("DELETE FROM block WHERE id = ?1")?;
                 for block in &removed {
@@ -144,8 +148,14 @@ impl PagesService {
                     let next: Option<String> =
                         next_key.query_row((id.0, &before), |row| row.get(0))?;
                     let key = key_between(&before, next.as_deref());
+                    long_key |= key.len() > LONGEST_KEY;
                     insert.execute((block.uuid(), id.0, key, text))?;
                 }
+            }
+            // Many new paragraphs at one place, such as Enter again and again in the middle of
+            // a page, make each key a little longer. Then the page gets new short keys.
+            if long_key {
+                renumber(&transaction, id)?;
             }
             transaction
                 .prepare_cached("UPDATE page SET edited_at = ?2 WHERE id = ?1")?
@@ -153,6 +163,38 @@ impl PagesService {
             transaction.commit()?;
             Ok(())
         })
+    }
+
+    /// Saves the blocks `ids` of `document`, the text of page `id`, in one transaction: each
+    /// block that the document has gets its text, and each block that it does not have went.
+    /// An app gives the ids of the blocks that its edits changed, made, or removed since the
+    /// last save.
+    pub fn save_changes(
+        &self,
+        id: PageId,
+        document: &Document,
+        ids: Vec<BlockId>,
+    ) -> impl Future<Output = Result<()>> + use<> {
+        let blocks = document.blocks();
+        let (mut changed, mut removed) = (Vec::new(), Vec::new());
+        for block in ids {
+            match document.index_of(block) {
+                Some(index) => changed.push(index),
+                None => removed.push(block),
+            }
+        }
+        // `save_blocks` needs the order of the page, thus the block before a new block has its
+        // row first.
+        changed.sort_unstable();
+        changed.dedup();
+        let changed = changed
+            .into_iter()
+            .map(|index| {
+                let before = index.checked_sub(1).map(|before| blocks[before].id());
+                (blocks[index].id(), blocks[index].text().to_owned(), before)
+            })
+            .collect();
+        self.save_blocks(id, changed, removed)
     }
 
     /// Gives the page a new icon, such as an emoji. `None` removes the icon: the apps show the
@@ -368,42 +410,6 @@ fn now() -> i64 {
     milliseconds(SystemTime::now())
 }
 
-/// The order key of the block at `index` in a new page: 8 hexadecimal digits, from 1. Keys of
-/// the same length sort as text in the same order as their numbers. A key for a new block
-/// between two keys is longer: "00000001" < "000000018" < "00000002".
-fn order_key(index: usize) -> String {
-    format!("{:08x}", index + 1)
-}
-
-/// An order key between `before` and `after`, which sorts after `before` and before `after`.
-/// `None` is no block after. The keys are hexadecimal digits, compared as text. When the two
-/// keys have no key of their length between them, the new key is one digit longer.
-fn key_between(before: &str, after: Option<&str>) -> String {
-    let digit = |key: &str, index: usize| {
-        key.as_bytes()
-            .get(index)
-            .map(|&digit| (digit as char).to_digit(16).unwrap_or(0))
-    };
-    let mut after = after;
-    let mut key = String::new();
-    for index in 0.. {
-        let low = digit(before, index).unwrap_or(0);
-        // A key that ends counts as "0" after its end, and no upper key as one past "f".
-        let high = after.map_or(16, |after| digit(after, index).unwrap_or(0));
-        if high > low + 1 {
-            key.push(char::from_digit((low + high) / 2, 16).unwrap());
-            return key;
-        }
-        key.push(char::from_digit(low, 16).unwrap());
-        // From the first digit that is lower than the upper key, any digits after it give a key
-        // that sorts before the upper key.
-        if high > low {
-            after = None;
-        }
-    }
-    unreachable!("the loop returns")
-}
-
 #[cfg(test)]
 mod tests {
     use std::{env, fs};
@@ -412,6 +418,44 @@ mod tests {
     use uuid::Uuid;
 
     use crate::{Database, Page, PagesService};
+
+    /// Enter 300 times at the end of a page, and 300 times in its middle, each in its own save,
+    /// as a user writes: the paragraphs keep their order, and no order key gets long.
+    #[test]
+    fn paragraphs_added_one_by_one_keep_short_order_keys() {
+        use mind_editor::{Block, BlockId};
+        let folder = env::temp_dir().join(format!("mind-keys-{}", Uuid::now_v7()));
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("mind.db");
+        let pages = PagesService::new(&Database::open(&path).unwrap());
+        let id = block_on(pages.add("Long", vec!["first".into(), "last".into()])).unwrap();
+        let (_, document) = block_on(pages.open(id)).unwrap();
+        let mut blocks: Vec<Block> = document.blocks().to_vec();
+        for step in 0..600 {
+            // The first 300 go at the end, the next 300 each after the one before it, in front
+            // of "last".
+            let at = if step < 300 {
+                blocks.len()
+            } else {
+                step - 300 + 1
+            };
+            let block = Block::new(BlockId::new(), format!("p{step}"));
+            let before = blocks[at - 1].id();
+            blocks.insert(at, block.clone());
+            let changed = vec![(block.id(), block.text().to_owned(), Some(before))];
+            block_on(pages.save_blocks(id, changed, Vec::new())).unwrap();
+        }
+        let (_, saved) = block_on(pages.open(id)).unwrap();
+        assert_eq!(saved.blocks(), blocks.as_slice());
+        let longest: i64 = rusqlite::Connection::open(&path)
+            .unwrap()
+            .query_row("SELECT max(length(order_key)) FROM block", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert!(longest <= 16, "an order key has {longest} digits");
+        fs::remove_dir_all(folder).unwrap();
+    }
 
     /// Undo after a move of two pages to the Trash brings back both, with their favourite,
     /// and leaves the third page as it was.

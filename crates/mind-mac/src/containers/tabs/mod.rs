@@ -13,6 +13,8 @@
 //! it. A tab can also show the Library screen in place of a note. The menu of a tab closes
 //! groups of tabs, or moves the note of the tab to the side peek.
 
+mod bars;
+mod closing;
 mod side_peek;
 
 use std::{ops::Range, rc::Rc, time::Duration};
@@ -362,117 +364,6 @@ impl TabsView {
         self.selected(cx);
     }
 
-    /// Closes tab `index`, and returns it. As in a browser, the tab on its right takes its
-    /// place, or the tab on its left when it was the last. When no tab is left, an empty tab
-    /// opens.
-    fn close(&mut self, index: usize, cx: &mut Context<Self>) -> Tab {
-        let tab = self.tabs.remove(index);
-        self.remember(&tab);
-        if self.tabs.is_empty() {
-            self.tabs.push(Tab::default());
-        }
-        if index < self.active || self.active == self.tabs.len() {
-            self.active -= 1;
-        }
-        self.selected(cx);
-        tab
-    }
-
-    /// Does a command from the menu of tab `index`.
-    fn command(
-        &mut self,
-        index: usize,
-        command: TabCommand,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match command {
-            TabCommand::MoveToSidePeek => self.move_to_side_peek(index, window, cx),
-            TabCommand::CloseOthers => self.keep(index..index + 1, index, cx),
-            TabCommand::CloseLeft => self.keep(index..self.tabs.len(), index, cx),
-            TabCommand::CloseRight => self.keep(0..index + 1, index, cx),
-            TabCommand::CloseAll => self.keep(0..0, 0, cx),
-        }
-    }
-
-    /// Opens the menu of tab `index` under the tab, and focuses it, thus the arrow keys and Esc
-    /// work in it.
-    fn open_tab_menu(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let (count, note) = (self.tabs.len(), self.tabs[index].page.is_some());
-        // A weak handle does not keep this view alive.
-        let view = cx.entity().downgrade();
-        let on_command: OnTabCommand = Rc::new(move |index, command, window, cx| {
-            let _ = view.update(cx, |this, cx| this.command(index, command, window, cx));
-        });
-        // The menu opens under the tab bar, and is never taller than the space there.
-        let height = TAB_BAR_HEIGHT.to_pixels(window.rem_size());
-        let tab_bar = Bounds::new(point(px(0.), px(0.)), size(px(0.), height));
-        let side = PopupSide::of(tab_bar, Align::Left, MENU_HEIGHT, window);
-        let menu = PopupMenu::build(window, cx, move |menu, _, cx| {
-            side.fit(tab_menu(menu, index, count, note, &on_command, cx))
-        });
-        menu.focus_handle(cx).focus(window, cx);
-        let dismiss = cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
-            this.tab_menu = None;
-            cx.notify();
-        });
-        self.tab_menu = Some(TabMenu {
-            index,
-            menu,
-            _dismiss: dismiss,
-        });
-        cx.notify();
-    }
-
-    /// Keeps the tabs in `kept`, and closes the others. When the active tab closes, tab `index`
-    /// becomes active. When no tab is left, an empty tab opens.
-    fn keep(&mut self, kept: Range<usize>, index: usize, cx: &mut Context<Self>) {
-        let active = if kept.contains(&self.active) {
-            self.active
-        } else {
-            index
-        };
-        for tab in self.tabs.drain(kept.end..).collect::<Vec<_>>() {
-            self.remember(&tab);
-        }
-        for tab in self.tabs.drain(..kept.start).collect::<Vec<_>>() {
-            self.remember(&tab);
-        }
-        self.active = active.saturating_sub(kept.start);
-        if self.tabs.is_empty() {
-            self.tabs.push(Tab::default());
-        }
-        self.selected(cx);
-    }
-
-    /// Keeps what the closed `tab` showed, for ⌘⇧T. An empty tab is not kept.
-    fn remember(&mut self, tab: &Tab) {
-        match (&tab.page, &tab.library_screen) {
-            (Some(page), _) => self.closed.push(ClosedTab::Page(page.clone())),
-            (None, Some(_)) => self.closed.push(ClosedTab::Library),
-            (None, None) => {}
-        }
-    }
-
-    /// Opens the tab that closed last again, on the right of the active tab, as in a browser.
-    /// When no tab closed, it does nothing. When the tab is open again already, it becomes
-    /// active.
-    pub fn reopen_closed_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.closed.pop() else {
-            return;
-        };
-        match tab {
-            ClosedTab::Page(page) => self.open_in_new_tab(page, window, cx),
-            ClosedTab::Library => {
-                if !self.tabs.iter().any(|tab| tab.library_screen.is_some()) {
-                    self.active += 1;
-                    self.tabs.insert(self.active, Tab::default());
-                }
-                self.open_library(window, cx);
-            }
-        }
-    }
-
     /// Moves the note of the active tab to the Trash. When the database has done it, the library
     /// tells each window, and the tab closes.
     fn trash_active(&mut self, cx: &mut Context<Self>) {
@@ -501,73 +392,6 @@ impl TabsView {
         let id = self.tabs[self.active].page.as_ref().map(Page::id);
         cx.emit(TabsEvent::Selected(id));
         cx.notify();
-    }
-
-    /// The row of tabs. Its clicks call back into this view.
-    fn tab_bar(&self, cx: &mut Context<Self>) -> TabBar {
-        let tabs = self
-            .tabs
-            .iter()
-            .map(|tab| TabItem {
-                title: match tab.page.as_ref().map(|page| page.title()) {
-                    None if tab.library_screen.is_some() => "Library",
-                    None => "New tab",
-                    Some(title) => shown_title(title),
-                }
-                .to_owned(),
-                library: tab.library_screen.is_some(),
-                note: tab.page.is_some(),
-            })
-            .collect();
-        // A weak handle does not keep this view alive.
-        let (activate, close, new_tab, open_menu) = (
-            cx.entity().downgrade(),
-            cx.entity().downgrade(),
-            cx.entity().downgrade(),
-            cx.entity().downgrade(),
-        );
-        TabBar {
-            tabs,
-            active: self.active,
-            left: self.left,
-            on_activate: Rc::new(move |index, _, cx| {
-                let _ = activate.update(cx, |this, cx| this.activate(index, cx));
-            }),
-            on_close: Rc::new(move |index, _, cx| {
-                let _ = close.update(cx, |this, cx| {
-                    this.close(index, cx);
-                });
-            }),
-            on_new_tab: Rc::new(move |_, cx| {
-                let _ = new_tab.update(cx, |this, cx| this.new_tab(cx));
-            }),
-            menu: self
-                .tab_menu
-                .as_ref()
-                .map(|open| (open.index, open.menu.clone())),
-            on_open_menu: Rc::new(move |index, window, cx| {
-                let _ = open_menu.update(cx, |this, cx| this.open_tab_menu(index, window, cx));
-            }),
-        }
-    }
-
-    /// The bar of the active tab. The tab of the Library shows only "Library". A tab with no
-    /// note has an empty bar.
-    fn page_bar(&self, cx: &mut Context<Self>) -> PageBar {
-        let tab = &self.tabs[self.active];
-        let content = match (&tab.library_screen, &tab.page) {
-            (Some(_), _) => PageBarContent::Library,
-            (None, Some(page)) => PageBarContent::Page(page.clone()),
-            (None, None) => PageBarContent::Empty,
-        };
-        // The menu calls back into this view. A weak handle does not keep the view alive.
-        let view = cx.entity().downgrade();
-        PageBar {
-            content,
-            on_trash: Rc::new(move |_, cx| {
-                let _ = view.update(cx, |this, cx| this.trash_active(cx));
-            }),
-        }
     }
 }
 

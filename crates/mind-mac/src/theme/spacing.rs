@@ -82,7 +82,10 @@ pub const SPACE_XL: Rems = dp(24.);
 /// 48 px: the margin around a full screen, such as the Library or a settings tab.
 pub const SPACE_2XL: Rems = dp(48.);
 
-/// The width of a border or a divider line.
+/// The width of the caret in the text of a note.
+pub const CARET_WIDTH: Rems = dp(2.);
+
+/// The width of a border or a divider line, and of the underline of the marked text.
 pub const BORDER: Rems = dp(1.);
 
 /// The space between the edge of a box with a border, such as a tab, a field, or a button, and

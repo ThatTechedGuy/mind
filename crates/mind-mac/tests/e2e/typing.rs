@@ -8,7 +8,10 @@
 use std::{thread, time::Duration};
 
 use futures_executor::block_on;
-use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt as _};
+use gpui_kit::{
+    AppContext as _, TestAppContext, point, px,
+    test::{ClickOptions, TestWindowExt as _},
+};
 use mind_core::{Database, PageId, PagesService};
 
 use crate::support::{TempFolder, click, label, open_app, wait_until};
@@ -80,4 +83,100 @@ fn wait_for_save(service: &PagesService, id: PageId, text: &str, cx: &mut TestAp
         thread::sleep(Duration::from_millis(10));
     }
     panic!("the database does not have {text:?}");
+}
+
+#[gpui_kit::test]
+fn a_failed_save_keeps_the_text_for_the_next_save(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    let paragraphs = vec!["Milk".to_owned(), "Eggs".to_owned()];
+    let id = block_on(service.add("Groceries", paragraphs)).unwrap();
+    // The database refuses each change of text, as it does when the disk is full.
+    let db = rusqlite::Connection::open(&paths.database).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER no_text BEFORE UPDATE OF text ON block \
+         BEGIN SELECT RAISE(ABORT, 'disk is full'); END;",
+    )
+    .unwrap();
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 0u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("block", 0u32)).is_some()
+    });
+
+    // The save of the first paragraph fails, and an alert tells the user.
+    cx.update_window(window, |_, window, cx| {
+        window.click(("block", 0u32), cx);
+        window.input(" and bread", cx);
+    })
+    .unwrap();
+    cx.executor().advance_clock(Duration::from_secs(1));
+    for _ in 0..200 {
+        cx.run_until_parked();
+        if cx.has_pending_prompt() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        cx.pending_prompt().unwrap().0,
+        "Mind could not save the note"
+    );
+    cx.simulate_prompt_answer("OK");
+
+    // The disk has space again. A change in the other paragraph saves both.
+    db.execute_batch("DROP TRIGGER no_text;").unwrap();
+    cx.update_window(window, |_, window, cx| {
+        window.click(("block", 1u32), cx);
+        window.input(" and ham", cx);
+    })
+    .unwrap();
+    cx.executor().advance_clock(Duration::from_secs(1));
+    for _ in 0..100 {
+        cx.run_until_parked();
+        if saved(&service, id)[1] == "Eggs and ham" {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(saved(&service, id), ["Milk and bread", "Eggs and ham"]);
+}
+
+#[gpui_kit::test]
+fn a_click_below_the_text_puts_the_caret_at_the_end(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    let paragraphs = vec!["Milk".to_owned(), "Eggs".to_owned()];
+    block_on(service.add("Groceries", paragraphs)).unwrap();
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 0u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("block", 1u32)).is_some()
+    });
+
+    // The click is 8 px above the bottom of the space after the last paragraph, not on it.
+    cx.update_window(window, |_, window, cx| {
+        let space = window.find(("page-item", 2u64)).bounds().size;
+        let below = point(space.width / 2., space.height - px(8.));
+        window.click_with_options(
+            ("page-item", 2u64),
+            ClickOptions::new().with_offset(below),
+            cx,
+        );
+        window.input("!", cx);
+    })
+    .unwrap();
+    wait_until(window, cx, |window| {
+        label(window, ("block", 1u32)).as_deref() == Some("Eggs!")
+    });
 }

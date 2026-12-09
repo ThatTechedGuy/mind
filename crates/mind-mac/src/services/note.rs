@@ -20,6 +20,9 @@ use crate::services::alert;
 /// The time from the first change to its save. Changes in this time go in the same save.
 const SAVE_DELAY: Duration = Duration::from_millis(300);
 
+/// The message of the alert when a save fails.
+const SAVE_FAILED: &str = "Mind could not save the note";
+
 /// The event of a change of the text.
 #[derive(Debug, Clone)]
 pub struct Edited {
@@ -57,8 +60,13 @@ impl Note {
     ) -> Self {
         // When the last view closes, the timer stops with the note. Thus the changes go now.
         cx.on_release(|note, cx| {
-            if let Some(saved) = note.save() {
-                Self::alert_on_error(saved, cx);
+            if let Some((saved, _)) = note.save() {
+                cx.spawn(async move |cx| {
+                    if let Err(error) = saved.await {
+                        cx.update(|cx| alert::show(SAVE_FAILED, &error, cx));
+                    }
+                })
+                .detach();
             }
         })
         .detach();
@@ -121,55 +129,43 @@ impl Note {
         if self.save_timer.is_none() {
             self.save_timer = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(SAVE_DELAY).await;
-                let _ = this.update(cx, |note, cx| {
-                    note.save_timer = None;
-                    if let Some(saved) = note.save() {
-                        Self::alert_on_error(saved, cx);
-                    }
-                });
+                let _ = this.update(cx, |note, cx| note.save_now(cx));
             }));
         }
         block
     }
 
-    /// Sends the changes to the database thread, and returns the result of the save. The
-    /// database has the job when this returns, thus the save does not need the future. `None`
-    /// when no change waits.
-    pub fn save(&mut self) -> Option<impl Future<Output = mind_core::Result<()>> + use<>> {
+    /// Sends the changes to the database thread, and returns the result of the save with the
+    /// blocks that it saves. The database has the job when this returns, thus the save does not
+    /// need the future. `None` when no change waits.
+    pub fn save(
+        &mut self,
+    ) -> Option<(
+        impl Future<Output = mind_core::Result<()>> + use<>,
+        Vec<BlockId>,
+    )> {
         if self.unsaved.is_empty() {
             return None;
         }
         self.save_timer = None;
-        // The blocks that the document has get their text, in the order of the page, with the
-        // block before each. The other blocks went.
-        let blocks = self.document.blocks();
-        let (mut changed, mut removed) = (Vec::new(), Vec::new());
-        for id in self.unsaved.drain() {
-            match self.document.index_of(id) {
-                Some(index) => changed.push(index),
-                None => removed.push(id),
-            }
-        }
-        changed.sort_unstable();
-        let changed = changed
-            .into_iter()
-            .map(|index| {
-                let before = index.checked_sub(1).map(|before| blocks[before].id());
-                (blocks[index].id(), blocks[index].text().to_owned(), before)
-            })
-            .collect();
-        Some(self.pages_service.save_blocks(self.id, changed, removed))
+        let ids: Vec<_> = self.unsaved.drain().collect();
+        let saved = self
+            .pages_service
+            .save_changes(self.id, &self.document, ids.clone());
+        Some((saved, ids))
     }
 
-    /// Shows an alert when `saved` fails. The text stays on the screen, thus the user can copy
-    /// it.
-    fn alert_on_error(
-        saved: impl Future<Output = mind_core::Result<()>> + 'static,
-        cx: &mut gpui_kit::App,
-    ) {
-        cx.spawn(async move |cx| {
+    /// Saves the changes now. When the save fails, an alert tells the user, and the blocks wait
+    /// for the next save, thus a change after the error, such as on a disk with space again,
+    /// saves them also. The text stays on the screen, thus the user can copy it.
+    fn save_now(&mut self, cx: &mut Context<Self>) {
+        let Some((saved, ids)) = self.save() else {
+            return;
+        };
+        cx.spawn(async move |note, cx| {
             if let Err(error) = saved.await {
-                cx.update(|cx| alert::show("Mind could not save the note", &error, cx));
+                cx.update(|cx| alert::show(SAVE_FAILED, &error, cx));
+                let _ = note.update(cx, |note, _| note.unsaved.extend(ids));
             }
         })
         .detach();

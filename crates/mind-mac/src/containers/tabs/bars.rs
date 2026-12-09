@@ -1,0 +1,75 @@
+//! What: the props of the row of tabs and of the bar above the open note.
+//! Why: the two bars are components, thus the view gives them the data and the callbacks.
+//! How: methods of `TabsView` that make a `TabBar` and a `PageBar` with weak handles to
+//! the view.
+
+use super::*;
+
+impl TabsView {
+    /// The row of tabs. Its clicks call back into this view.
+    pub(super) fn tab_bar(&self, cx: &mut Context<Self>) -> TabBar {
+        let tabs = self
+            .tabs
+            .iter()
+            .map(|tab| TabItem {
+                title: match tab.page.as_ref().map(|page| page.title()) {
+                    None if tab.library_screen.is_some() => "Library",
+                    None => "New tab",
+                    Some(title) => shown_title(title),
+                }
+                .to_owned(),
+                library: tab.library_screen.is_some(),
+                note: tab.page.is_some(),
+            })
+            .collect();
+        // A weak handle does not keep this view alive.
+        let (activate, close, new_tab, open_menu) = (
+            cx.entity().downgrade(),
+            cx.entity().downgrade(),
+            cx.entity().downgrade(),
+            cx.entity().downgrade(),
+        );
+        TabBar {
+            tabs,
+            active: self.active,
+            left: self.left,
+            on_activate: Rc::new(move |index, _, cx| {
+                let _ = activate.update(cx, |this, cx| this.activate(index, cx));
+            }),
+            on_close: Rc::new(move |index, _, cx| {
+                let _ = close.update(cx, |this, cx| {
+                    this.close(index, cx);
+                });
+            }),
+            on_new_tab: Rc::new(move |_, cx| {
+                let _ = new_tab.update(cx, |this, cx| this.new_tab(cx));
+            }),
+            menu: self
+                .tab_menu
+                .as_ref()
+                .map(|open| (open.index, open.menu.clone())),
+            on_open_menu: Rc::new(move |index, window, cx| {
+                let _ = open_menu.update(cx, |this, cx| this.open_tab_menu(index, window, cx));
+            }),
+        }
+    }
+
+    /// The bar of the active tab. The tab of the Library shows only "Library". A tab with no
+    /// note has an empty bar.
+    pub(super) fn page_bar(&self, cx: &mut Context<Self>) -> PageBar {
+        let tab = &self.tabs[self.active];
+        let content = match (&tab.library_screen, &tab.page) {
+            (Some(_), _) => PageBarContent::Library,
+            (None, Some(page)) => PageBarContent::Page(page.clone()),
+            (None, None) => PageBarContent::Empty,
+        };
+        // The menu calls back into this view. A weak handle does not keep the view alive.
+        let view = cx.entity().downgrade();
+        PageBar {
+            content,
+            on_trash: Rc::new(move |_, cx| {
+                let _ = view.update(cx, |this, cx| this.trash_active(cx));
+            }),
+        }
+    }
+}

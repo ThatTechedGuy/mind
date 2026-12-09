@@ -40,8 +40,9 @@ impl History {
     /// the action: then the caller must `close` it when the action ends.
     pub fn push(&mut self, op: Op) -> bool {
         self.undone.clear();
-        self.open.push(op);
-        self.open.len() == 1
+        let starts = self.open.is_empty();
+        add(&mut self.open, op);
+        starts
     }
 
     /// Ends the current action at `now`, and makes its ops a group, or adds them to the last
@@ -57,7 +58,9 @@ impl History {
             && last_block == block
             && now.saturating_duration_since(at) < TYPING_GAP
         {
-            last.ops.extend(ops);
+            for op in ops {
+                add(&mut last.ops, op);
+            }
             last.typing = typing;
             return;
         }
@@ -93,6 +96,34 @@ impl History {
             let ops = std::mem::take(&mut self.open);
             self.done.push(Group { ops, typing: None });
         }
+    }
+}
+
+/// Adds `op` to `ops`. Text typed right after the text of the last op, or removed right before
+/// it, joins that op, thus fast typing keeps one op, not one for each character. The joined
+/// op has the same exact inverse.
+fn add(ops: &mut Vec<Op>, op: Op) {
+    match (ops.last_mut(), op) {
+        (
+            Some(Op::InsertText { block, at, text }),
+            Op::InsertText {
+                block: new_block,
+                at: new_at,
+                text: new,
+            },
+        ) if *block == new_block && new_at == *at + text.len() => text.push_str(&new),
+        (
+            Some(Op::DeleteText { block, at, text }),
+            Op::DeleteText {
+                block: new_block,
+                at: new_at,
+                text: new,
+            },
+        ) if *block == new_block && new_at + new.len() == *at => {
+            text.insert_str(0, &new);
+            *at = new_at;
+        }
+        (_, op) => ops.push(op),
     }
 }
 
@@ -135,6 +166,45 @@ mod tests {
                 .collect();
             Caret::new(block, boundaries[self.below(boundaries.len())])
         }
+    }
+
+    /// Fast typing is one op in the history, and its undo removes all the typed text.
+    #[test]
+    fn typed_text_is_one_op() {
+        let block = BlockId::new();
+        let mut document = Document::new(vec![Block::new(block, "ab".to_owned())]);
+        let mut history = History::default();
+        let start = Instant::now();
+        // "hello" typed after "a", one key at a time, then two Backspaces.
+        let mut ops: Vec<Op> = "hello"
+            .char_indices()
+            .map(|(index, letter)| Op::InsertText {
+                block,
+                at: 1 + index,
+                text: letter.to_string(),
+            })
+            .collect();
+        ops.push(Op::DeleteText {
+            block,
+            at: 5,
+            text: "o".to_owned(),
+        });
+        ops.push(Op::DeleteText {
+            block,
+            at: 4,
+            text: "l".to_owned(),
+        });
+        for (key, op) in ops.into_iter().enumerate() {
+            document.apply(&op);
+            history.push(op);
+            history.close(start + Duration::from_millis(100 * key as u64));
+        }
+        assert_eq!(document.blocks()[0].text(), "ahelb");
+        assert_eq!(history.done.len(), 1);
+        assert_eq!(history.done[0].ops.len(), 2, "{:?}", history.done[0].ops);
+        let undo = history.undo().unwrap();
+        undo.iter().for_each(|op| _ = document.apply(op));
+        assert_eq!(document.blocks()[0].text(), "ab");
     }
 
     /// Unit test 3: random edits in random groups, then undo of all gives the first document,
