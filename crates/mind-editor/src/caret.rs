@@ -1,10 +1,14 @@
-//! What: the caret, the place in a document where typed text goes.
-//! Why: Backspace removes the character before the caret. A character that a person sees, such
-//! as an emoji or a letter with an accent, can be many `char` values, and it must go as one.
+//! What: the caret, the place in a document where typed text goes, and its moves by character,
+//! by word, and to the start or the end of the document.
+//! Why: the arrow keys move the caret as in TextEdit and Notion. A character that a person
+//! sees, such as an emoji with a skin tone or a letter with a separate accent, can be many
+//! `char` values, and the caret must not go into it.
 //! How: a block index and a byte offset in the text of that block. A move by one character
-//! goes to the next grapheme boundary of Unicode.
+//! goes to the next grapheme boundary of Unicode, and a move by one word to the next word
+//! boundary. At the edge of a block, a move goes on into the block next to it. The moves by
+//! line need the layout of the text on the screen, thus the view does them.
 
-use unicode_segmentation::GraphemeCursor;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation as _};
 
 use crate::Document;
 
@@ -24,13 +28,185 @@ impl Caret {
         Self { block, offset }
     }
 
-    /// The caret one character to the left, in the same block. At the start of the block, the
-    /// caret does not move.
+    /// The caret one character to the left. At the start of a block, the end of the block
+    /// before it.
     pub fn left(self, document: &Document) -> Self {
-        let text = document.blocks()[self.block].text();
+        if self.offset == 0 {
+            return self.previous_block_end(document);
+        }
+        let text = text(document, self.block);
         let mut cursor = GraphemeCursor::new(self.offset, text.len(), true);
         // The cursor has all the text, thus it does not ask for more.
         let offset = cursor.prev_boundary(text, 0).ok().flatten().unwrap_or(0);
         Self::new(self.block, offset)
+    }
+
+    /// The caret one character to the right. At the end of a block, the start of the block
+    /// after it.
+    pub fn right(self, document: &Document) -> Self {
+        let text = text(document, self.block);
+        if self.offset == text.len() {
+            return self.next_block_start(document);
+        }
+        let mut cursor = GraphemeCursor::new(self.offset, text.len(), true);
+        let offset = cursor.next_boundary(text, 0).ok().flatten();
+        Self::new(self.block, offset.unwrap_or(text.len()))
+    }
+
+    /// The caret at the start of the word on its left, as ⌥← does. At the start of a block, it
+    /// goes into the block before it.
+    pub fn word_left(self, document: &Document) -> Self {
+        let caret = if self.offset == 0 {
+            self.previous_block_end(document)
+        } else {
+            self
+        };
+        let text = text(document, caret.block);
+        let start = words(text)
+            .map(|(start, _)| start)
+            .take_while(|&start| start < caret.offset)
+            .last();
+        Self::new(caret.block, start.unwrap_or(0))
+    }
+
+    /// The caret at the end of the word on its right, as ⌥→ does. At the end of a block, it
+    /// goes into the block after it.
+    pub fn word_right(self, document: &Document) -> Self {
+        let caret = if self.offset == text(document, self.block).len() {
+            self.next_block_start(document)
+        } else {
+            self
+        };
+        let text = text(document, caret.block);
+        let end = words(text)
+            .map(|(start, word)| start + word.len())
+            .find(|&end| end > caret.offset);
+        Self::new(caret.block, end.unwrap_or(text.len()))
+    }
+
+    /// The caret at the end of the document.
+    pub fn document_end(document: &Document) -> Self {
+        let block = document.blocks().len().saturating_sub(1);
+        Self::new(block, text(document, block).len())
+    }
+
+    /// The end of the block before this one, or this caret in the first block.
+    fn previous_block_end(self, document: &Document) -> Self {
+        match self.block.checked_sub(1) {
+            Some(block) => Self::new(block, text(document, block).len()),
+            None => self,
+        }
+    }
+
+    /// The start of the block after this one, or this caret in the last block.
+    fn next_block_start(self, document: &Document) -> Self {
+        if self.block + 1 < document.blocks().len() {
+            Self::new(self.block + 1, 0)
+        } else {
+            self
+        }
+    }
+}
+
+/// The text of block `block`.
+fn text(document: &Document, block: usize) -> &str {
+    document.blocks()[block].text()
+}
+
+/// The words of `text` with their byte offsets. A word has at least one letter or digit, thus
+/// spaces and punctuation are not words.
+fn words(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    text.split_word_bound_indices()
+        .filter(|(_, word)| word.chars().any(char::is_alphanumeric))
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::Caret;
+    use crate::{Block, BlockId, Document};
+
+    #[test]
+    fn caret_moves_keep_whole_characters_and_cross_blocks() {
+        // "é" in block 2 is "e" and a separate accent: two `char` values, one character.
+        let document = Document::new(
+            ["Café 👍🏽 ok", "", "e\u{301}x, y"]
+                .iter()
+                .enumerate()
+                .map(|(id, text)| {
+                    Block::new(
+                        BlockId::from_uuid(Uuid::from_u128(id as u128)),
+                        (*text).to_owned(),
+                    )
+                })
+                .collect(),
+        );
+        // Bytes in block 0: "Café" 0..5, " " 5, "👍🏽" 6..14, " " 14, "ok" 15..17.
+        // A case: its name, the move, the caret before, and the caret after.
+        type Case = (
+            &'static str,
+            fn(Caret, &Document) -> Caret,
+            (usize, usize),
+            (usize, usize),
+        );
+        let cases: &[Case] = &[
+            ("left over an emoji", Caret::left, (0, 14), (0, 6)),
+            ("left over é", Caret::left, (0, 5), (0, 3)),
+            ("left at the start of a block", Caret::left, (1, 0), (0, 17)),
+            (
+                "left at the start of the document",
+                Caret::left,
+                (0, 0),
+                (0, 0),
+            ),
+            ("right over an emoji", Caret::right, (0, 6), (0, 14)),
+            ("right over a separate accent", Caret::right, (2, 0), (2, 3)),
+            ("right at the end of a block", Caret::right, (0, 17), (1, 0)),
+            (
+                "right at the end of the document",
+                Caret::right,
+                (2, 7),
+                (2, 7),
+            ),
+            ("word left in a word", Caret::word_left, (0, 3), (0, 0)),
+            ("word left over an emoji", Caret::word_left, (0, 15), (0, 0)),
+            (
+                "word left at a block start",
+                Caret::word_left,
+                (2, 0),
+                (1, 0),
+            ),
+            (
+                "word left into the text before",
+                Caret::word_left,
+                (1, 0),
+                (0, 15),
+            ),
+            (
+                "word right to the end of a word",
+                Caret::word_right,
+                (0, 0),
+                (0, 5),
+            ),
+            (
+                "word right over an emoji",
+                Caret::word_right,
+                (0, 5),
+                (0, 17),
+            ),
+            ("word right over a comma", Caret::word_right, (2, 4), (2, 7)),
+            (
+                "word right at a block end",
+                Caret::word_right,
+                (0, 17),
+                (1, 0),
+            ),
+        ];
+        for (name, step, from, to) in cases {
+            let moved = step(Caret::new(from.0, from.1), &document);
+            assert_eq!((moved.block, moved.offset), *to, "{name}");
+        }
+        assert_eq!(Caret::document_end(&document), Caret::new(2, 7));
     }
 }

@@ -99,3 +99,21 @@ pub fn wait_until(
     }
     panic!("the window did not get to the expected state in 2 seconds");
 }
+
+/// The key of this OS for the macOS text key `key`, such as `home` for ⌘←. GPUI Kit binds
+/// the ⌘ and ⌥ text keys only on macOS, thus the tests also run on Linux, where the
+/// developers of Mind can run them with no Mac.
+pub fn text_key(key: &str) -> &str {
+    if cfg!(target_os = "macos") {
+        return key;
+    }
+    match key {
+        "cmd-left" => "home",
+        "cmd-right" => "end",
+        "cmd-up" => "ctrl-home",
+        "cmd-down" => "ctrl-end",
+        "alt-left" => "ctrl-left",
+        "alt-right" => "ctrl-right",
+        other => other,
+    }
+}
