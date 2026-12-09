@@ -52,6 +52,11 @@ env:
   # changed tag cannot put other code in Mind.app.
   SPARKLE_VERSION: 2.10.1
   SPARKLE_COMMIT: ab7d71291238df6e0492143b120c9b696a35f603
+  # The release is for the M4 Pro of the owner: the M4 instructions (bf16, i8mm, bti) and the
+  # M4 instruction timing. It does not run on M1 to M3 Macs. Only the app gets this CPU: with
+  # --target, cargo builds the build scripts and proc macros for the runner, an M1, without it.
+  RELEASE_TARGET: aarch64-apple-darwin
+  CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS: -C target-cpu=apple-m4
 
 jobs:
   release:
@@ -71,9 +76,10 @@ jobs:
         with:
           path: |
             ~/.cargo/registry/cache
-            target/release
-          key: release-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
-          restore-keys: release-
+            target
+          # The CPU is in the key: a cache for another CPU has no use.
+          key: release-apple-m4-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
+          restore-keys: release-apple-m4-
 
       # Only Apple Silicon and macOS 26, as in Info.plist: the runner is an arm64 Mac, and the
       # deployment target lets the linker use the newest format of the program file.
@@ -83,8 +89,8 @@ jobs:
         env:
           MACOSX_DEPLOYMENT_TARGET: "26.0"
         run: |
-          cargo build --release --locked -p mind-mac
-          test "$(lipo -archs target/release/mind-mac)" = arm64
+          cargo build --release --locked -p mind-mac --target "$RELEASE_TARGET"
+          test "$(lipo -archs "target/$RELEASE_TARGET/release/mind-mac")" = arm64
 
       - name: Save the dependencies
         if: github.ref_type != 'tag' && steps.deps.outputs.cache-hit != 'true'
@@ -92,7 +98,7 @@ jobs:
         with:
           path: |
             ~/.cargo/registry/cache
-            target/release
+            target
           key: ${{ steps.deps.outputs.cache-primary-key }}
 
       # Sparkle does not ship its command-line updater, thus this builds it from source, with
@@ -138,7 +144,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           app=dist/Mind.app
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Helpers"
-          cp target/release/mind-mac "$app/Contents/MacOS/Mind"
+          cp "target/$RELEASE_TARGET/release/mind-mac" "$app/Contents/MacOS/Mind"
           cp crates/mind-mac/macos/Mind.icns "$app/Contents/Resources/"
           cp crates/mind-mac/macos/Info.plist "$app/Contents/"
           # Sparkle offers an update only when its CFBundleVersion is higher than the installed one.

@@ -10,7 +10,7 @@
 <p align="center">
   <a href="https://github.com/ThatTechedGuy/mind/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ThatTechedGuy/mind?label=download&color=F4AC3A"></a>
   <a href="https://github.com/ThatTechedGuy/mind/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/ThatTechedGuy/mind/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="macOS 26 or later on Apple Silicon" src="https://img.shields.io/badge/macOS-26%2B%20%C2%B7%20Apple%20Silicon-1C222B">
+  <img alt="macOS 26 or later on Apple M4 or later" src="https://img.shields.io/badge/macOS-26%2B%20%C2%B7%20Apple%20M4%2B-1C222B">
 </p>
 
 <p align="center">
@@ -58,7 +58,8 @@ Mind is in early development. Next on the list:
 
 ## Download
 
-Mind needs macOS 26 or later on a Mac with Apple Silicon.
+Mind needs macOS 26 or later on a Mac with an Apple M4 chip or later. The release is built for
+the M4, and it does not open on an M1, M2, or M3 Mac. On those Macs, build Mind from source.
 
 1. Download `Mind-<version>.dmg` from the
    [latest release](https://github.com/ThatTechedGuy/mind/releases/latest), open it, and drag
