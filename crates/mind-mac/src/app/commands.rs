@@ -67,8 +67,6 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("cmd-shift-r", RenameNote, None),
         KeyBinding::new("cmd-t", NewTab, None),
         KeyBinding::new("cmd-shift-t", ReopenClosedTab, None),
-        // ⌘+ is ⌘= on most keyboards, because + is on the = key.
-        KeyBinding::new("cmd-=", ZoomIn, None),
         KeyBinding::new("cmd-+", ZoomIn, None),
         KeyBinding::new("cmd--", ZoomOut, None),
         // A text input and a menu use Esc first. They send it on only when they do nothing
