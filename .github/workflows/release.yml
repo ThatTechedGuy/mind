@@ -49,9 +49,16 @@ jobs:
       - run: rustup toolchain install
 
       # No build cache: a cache from a tag is not available to the next tag, and the release
-      # profile (thin LTO, one codegen unit) shares nothing with the CI builds.
+      # profile (see Cargo.toml) shares nothing with the CI builds.
+      # No frame meter: it is a tool for development, and its timing does work in each frame.
+      # Only Apple Silicon and macOS 26, as in Info.plist: the runner is an arm64 Mac, and the
+      # deployment target lets the linker use the newest format of the program file.
       - name: Build
-        run: cargo build --release --locked -p mind-mac
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "26.0"
+        run: |
+          cargo build --release --locked -p mind-mac --no-default-features
+          test "$(lipo -archs target/release/mind-mac)" = arm64
 
       # Sparkle does not ship its command-line updater, thus this builds it from source, with
       # an identifier of Mind. It also builds generate_appcast, which writes appcast.xml.
