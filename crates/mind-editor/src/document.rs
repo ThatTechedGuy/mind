@@ -32,7 +32,7 @@ impl Document {
     /// # Panics
     ///
     /// When the document does not have the block of the op, or the offset of the op is not at a
-    /// character boundary of the text. The editor makes each op from this document, thus a
+    /// character boundary of the text, or the block after a joined block is not `second`. The editor makes each op from this document, thus a
     /// panic is an error in the editor.
     pub fn apply(&mut self, op: &Op) -> usize {
         let index = self
@@ -44,6 +44,15 @@ impl Document {
             Op::DeleteText { at, text: old, .. } => {
                 debug_assert_eq!(&text[*at..*at + old.len()], old);
                 text.replace_range(*at..*at + old.len(), "");
+            }
+            Op::SplitBlock { at, new, .. } => {
+                let rest = text.split_off(*at);
+                self.blocks.insert(index + 1, Block::new(*new, rest));
+            }
+            Op::JoinBlocks { second: id, .. } => {
+                let second = self.blocks.remove(index + 1);
+                debug_assert_eq!(second.id(), *id);
+                self.blocks[index].text.push_str(second.text());
             }
         }
         index

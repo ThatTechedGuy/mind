@@ -10,7 +10,7 @@
 
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation as _};
 
-use crate::Document;
+use crate::{Document, Op};
 
 /// A place in a document: the index of a block and a byte offset in its text, at a character
 /// boundary.
@@ -82,6 +82,31 @@ impl Caret {
             .map(|(start, word)| start + word.len())
             .find(|&end| end > caret.offset);
         Self::new(caret.block, end.unwrap_or(text.len()))
+    }
+
+    /// The same place in the text after `op`, which changed block `block`, such as when
+    /// another view of the note made the change. Text that comes before the caret on its line
+    /// moves it.
+    pub fn after(self, op: &Op, block: usize) -> Self {
+        let Self {
+            block: at_block,
+            offset,
+        } = self;
+        match op {
+            Op::InsertText { at, text, .. } if at_block == block && offset > *at => {
+                Self::new(block, offset + text.len())
+            }
+            Op::DeleteText { at, text, .. } if at_block == block && offset > *at => {
+                Self::new(block, offset.saturating_sub(text.len()).max(*at))
+            }
+            Op::SplitBlock { at, .. } if at_block == block && offset > *at => {
+                Self::new(block + 1, offset - at)
+            }
+            Op::SplitBlock { .. } if at_block > block => Self::new(at_block + 1, offset),
+            Op::JoinBlocks { at, .. } if at_block == block + 1 => Self::new(block, at + offset),
+            Op::JoinBlocks { .. } if at_block > block + 1 => Self::new(at_block - 1, offset),
+            _ => self,
+        }
     }
 
     /// The caret at the end of the document.

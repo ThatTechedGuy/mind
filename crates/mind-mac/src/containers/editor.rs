@@ -11,7 +11,8 @@
 //!
 //! The text is a `Note`, which all the views of the note share. A key makes an `Op`, and the
 //! note does it, saves it, and tells each view which block changed. The view then measures
-//! only that block again. Each block is a GPUI `StyledText`; its layout of the last frame gives
+//! only that block again, and the blocks that a split makes or a join removes. Enter splits a
+//! block at the caret, and Backspace at the start of a block joins it to the block before. Each block is a GPUI `StyledText`; its layout of the last frame gives
 //! the caret for a click, and the place of the caret. The view takes the keys of the GPUI Kit
 //! text inputs, thus the editing keys are the same as in the title. The text input of macOS
 //! sees the block of the caret as its text, with offsets in UTF-16.
@@ -41,7 +42,7 @@ use gpui_kit::{
     FocusHandle, ListAlignment, ListState, MouseButton, MouseDownEvent, Pixels, Point, Rems, Rgba,
     StyledText, Subscription, TestSupportExt as _, TextLayout, UTF16Selection, Window,
     base::input::{
-        Backspace, InputEvent, InputState, MoveDown, MoveEnd, MoveHome, MoveLeft, MoveRight,
+        Backspace, Enter, InputEvent, InputState, MoveDown, MoveEnd, MoveHome, MoveLeft, MoveRight,
         MoveToEnd, MoveToNextWord, MoveToPreviousWord, MoveToStart, MoveUp,
     },
     canvas,
@@ -50,11 +51,11 @@ use gpui_kit::{
     prelude::*,
     px, size,
 };
-use mind_editor::{Block, Caret, Document, Op, utf16};
+use mind_editor::{Block, BlockId, Caret, Document, Op, utf16};
 
 use crate::{
     components::{UNTITLED, scroll_fades::scroll_fades},
-    services::note::{BlockChanged, Note},
+    services::note::{Edited, Note},
     theme::{
         BLOCK_GAP, BLOCK_PADDING_X, BLOCK_PADDING_Y, LINE_BODY, LINE_TITLE, PAGE_MIN_SIDE_PADDING,
         PAGE_TEXT_WIDTH, PAGE_TITLE_TOP, SPACE_2XL, SPACE_M, TEXT_BODY, TEXT_TITLE, Theme,
@@ -144,14 +145,15 @@ impl EditorView {
                 cx.notify();
             }
         });
-        // A block that changed gets a new height, and the caret stays in its text.
-        let note_edits = cx.subscribe(&note, |this, note, BlockChanged(block), cx| {
-            this.list.remeasure_items(block + 1..block + 2);
-            if let Some(caret) = this.caret.as_mut().filter(|caret| caret.block == *block) {
-                let text = note.read(cx).document().blocks()[*block].text();
-                caret.offset = text.floor_char_boundary(caret.offset);
+        // The event comes after the change, thus the view that made a change already changed
+        // its own list. The other views change their lists and keep their carets at their
+        // places in the text.
+        let note_edits = cx.subscribe(&note, |this, _, edit: &Edited, cx| {
+            if edit.by != cx.entity_id() {
+                this.show_edit(&edit.op, edit.block);
+                this.caret = this.caret.map(|caret| caret.after(&edit.op, edit.block));
+                cx.notify();
             }
-            cx.notify();
         });
         // One item for the title, and one for each block.
         let blocks = note.read(cx).document().blocks().len();
@@ -291,6 +293,7 @@ impl EditorView {
         let new: String = new.chars().filter(|c| !matches!(c, '\n' | '\r')).collect();
         self.caret = Some(Caret::new(caret.block, range.start + new.len()));
         self.upstream = false;
+        let by = cx.entity_id();
         self.note.update(cx, |note, cx| {
             if !old.is_empty() {
                 let at = range.start;
@@ -300,6 +303,7 @@ impl EditorView {
                         at,
                         text: old,
                     },
+                    by,
                     cx,
                 );
             }
@@ -311,18 +315,72 @@ impl EditorView {
                         at,
                         text: new,
                     },
+                    by,
                     cx,
                 );
             }
         });
+        self.list.remeasure_items(caret.block + 1..caret.block + 2);
+        cx.notify();
     }
 
-    /// Removes the character before the caret.
+    /// Does `op`, which this view made, and puts the caret at `caret`.
+    fn edit(&mut self, op: Op, caret: Caret, cx: &mut Context<Self>) {
+        let by = cx.entity_id();
+        let block = self
+            .note
+            .update(cx, |note, cx| note.edit(op.clone(), by, cx));
+        self.show_edit(&op, block);
+        self.move_to(caret, false, cx);
+    }
+
+    /// Changes the list for `op`, which changed block `block`: a block that changed gets a
+    /// new height, and a split or a join adds or removes an item. Item 0 is the title, thus
+    /// block `n` is item `n + 1`.
+    fn show_edit(&self, op: &Op, block: usize) {
+        let item = block + 1;
+        match op {
+            Op::SplitBlock { .. } => self.list.splice(item + 1..item + 1, 1),
+            Op::JoinBlocks { .. } => self.list.splice(item + 1..item + 2, 0),
+            Op::InsertText { .. } | Op::DeleteText { .. } => {}
+        }
+        self.list.remeasure_items(item..item + 1);
+    }
+
+    /// Cuts the block at the caret into two blocks, and puts the caret at the start of the
+    /// second, as Enter does.
+    fn enter(&mut self, _: &Enter, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(caret) = self.caret else {
+            return;
+        };
+        let block = self.note.read(cx).document().blocks()[caret.block].id();
+        let op = Op::SplitBlock {
+            block,
+            at: caret.offset,
+            new: BlockId::new(),
+        };
+        self.edit(op, Caret::new(caret.block + 1, 0), cx);
+    }
+
+    /// Removes the character before the caret. At the start of a block, it joins the block to
+    /// the block before it.
     fn backspace(&mut self, _: &Backspace, _: &mut Window, cx: &mut Context<Self>) {
         let Some(caret) = self.caret else {
             return;
         };
-        let start = caret.left(self.note.read(cx).document());
+        let document = self.note.read(cx).document();
+        if caret.offset == 0 && caret.block > 0 {
+            let first = &document.blocks()[caret.block - 1];
+            let op = Op::JoinBlocks {
+                block: first.id(),
+                at: first.text().len(),
+                second: document.blocks()[caret.block].id(),
+            };
+            let caret = Caret::new(caret.block - 1, first.text().len());
+            self.edit(op, caret, cx);
+            return;
+        }
+        let start = caret.left(document);
         if start.block == caret.block && start.offset < caret.offset {
             let text = self.note.read(cx).document().blocks()[caret.block].text();
             let utf16 = |offset| utf16::utf16_offset(text, offset);
@@ -483,6 +541,7 @@ impl Render for EditorView {
             .key_context(INPUT_CONTEXT)
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::backspace))
+            .on_action(cx.listener(Self::enter))
             .on_action(cx.listener(|this, _: &MoveLeft, _, cx| this.step(Caret::left, cx)))
             .on_action(cx.listener(|this, _: &MoveRight, _, cx| this.step(Caret::right, cx)))
             .on_action(cx.listener(|this, _: &MoveToPreviousWord, _, cx| {

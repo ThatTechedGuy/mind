@@ -98,12 +98,17 @@ impl PagesService {
         })
     }
 
-    /// Saves the new text of the `blocks` of the page, in one transaction, thus a crash keeps
-    /// all of the batch or none of it.
-    pub fn save_text(
+    /// Saves the changes to the blocks of the page in one transaction, thus a crash keeps all
+    /// of the batch or none of it. `changed` holds each block that is new or has new text, in
+    /// the order of the page, with the block before it. `removed` holds the blocks that went.
+    ///
+    /// A new block gets an order key between the keys of the blocks around it, thus a new
+    /// paragraph writes one row, and the other rows do not change.
+    pub fn save_blocks(
         &self,
         id: PageId,
-        blocks: Vec<(BlockId, String)>,
+        changed: Vec<(BlockId, String, Option<BlockId>)>,
+        removed: Vec<BlockId>,
     ) -> impl Future<Output = Result<()>> + use<> {
         let now = now();
         self.db.call(move |db: &mut Connection| {
@@ -112,10 +117,34 @@ impl PagesService {
             // wrote after the transaction started to read.
             let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             {
+                let mut delete = transaction.prepare_cached("DELETE FROM block WHERE id = ?1")?;
+                for block in &removed {
+                    delete.execute([block.uuid()])?;
+                }
                 let mut update =
                     transaction.prepare_cached("UPDATE block SET text = ?2 WHERE id = ?1")?;
-                for (block, text) in &blocks {
-                    update.execute((block.uuid(), text))?;
+                let mut key_of =
+                    transaction.prepare_cached("SELECT order_key FROM block WHERE id = ?1")?;
+                let mut next_key = transaction.prepare_cached(
+                    "SELECT min(order_key) FROM block WHERE page_id = ?1 AND order_key > ?2",
+                )?;
+                let mut insert = transaction.prepare_cached(
+                    "INSERT INTO block (id, page_id, order_key, text) VALUES (?1, ?2, ?3, ?4)",
+                )?;
+                // The blocks come in the order of the page, thus the block before a new block
+                // already has its row.
+                for (block, text, after) in &changed {
+                    if update.execute((block.uuid(), text))? > 0 {
+                        continue;
+                    }
+                    let before: String = match after {
+                        Some(after) => key_of.query_row([after.uuid()], |row| row.get(0))?,
+                        None => String::new(),
+                    };
+                    let next: Option<String> =
+                        next_key.query_row((id.0, &before), |row| row.get(0))?;
+                    let key = key_between(&before, next.as_deref());
+                    insert.execute((block.uuid(), id.0, key, text))?;
                 }
             }
             transaction
@@ -344,6 +373,35 @@ fn now() -> i64 {
 /// between two keys is longer: "00000001" < "000000018" < "00000002".
 fn order_key(index: usize) -> String {
     format!("{:08x}", index + 1)
+}
+
+/// An order key between `before` and `after`, which sorts after `before` and before `after`.
+/// `None` is no block after. The keys are hexadecimal digits, compared as text. When the two
+/// keys have no key of their length between them, the new key is one digit longer.
+fn key_between(before: &str, after: Option<&str>) -> String {
+    let digit = |key: &str, index: usize| {
+        key.as_bytes()
+            .get(index)
+            .map(|&digit| (digit as char).to_digit(16).unwrap_or(0))
+    };
+    let mut after = after;
+    let mut key = String::new();
+    for index in 0.. {
+        let low = digit(before, index).unwrap_or(0);
+        // A key that ends counts as "0" after its end, and no upper key as one past "f".
+        let high = after.map_or(16, |after| digit(after, index).unwrap_or(0));
+        if high > low + 1 {
+            key.push(char::from_digit((low + high) / 2, 16).unwrap());
+            return key;
+        }
+        key.push(char::from_digit(low, 16).unwrap());
+        // From the first digit that is lower than the upper key, any digits after it give a key
+        // that sorts before the upper key.
+        if high > low {
+            after = None;
+        }
+    }
+    unreachable!("the loop returns")
 }
 
 #[cfg(test)]

@@ -7,7 +7,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-uuid.workspace = true
+# `v7`: a new block gets an id that sorts by time, as the database makes them.
+uuid = { workspace = true, features = ["v7"] }
 # The characters that a person sees, thus Backspace removes an emoji or an accent as one.
 unicode-segmentation = "1.12.0"
 
