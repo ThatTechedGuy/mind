@@ -89,6 +89,11 @@ fn connect(path: &Path) -> Result<Connection> {
     let mut db = Connection::open(path)?;
     // SQLite checks the `REFERENCES` rules only when this is on, and only for this connection.
     db.pragma_update(None, "foreign_keys", true)?;
+    // With the write-ahead log, a commit appends to one file and does not wait for readers,
+    // thus the saves while the user types are short. A crash keeps each commit or none of it.
+    // The mode stays in the file.
+    // This pragma returns the new mode as a row.
+    db.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0))?;
     // `uuid7_ms(id)` gives the time, in milliseconds since 1970, in the first 6 bytes of a
     // UUIDv7: the time that the page was made. The migrations use it.
     db.create_scalar_function(

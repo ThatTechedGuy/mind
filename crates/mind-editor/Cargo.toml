@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 uuid.workspace = true
+# The characters that a person sees, thus Backspace removes an emoji or an accent as one.
+unicode-segmentation = "1.12.0"
 
 [lints]
 workspace = true

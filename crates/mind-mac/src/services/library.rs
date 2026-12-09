@@ -8,17 +8,20 @@
 //! observe the list, and the tabs listen for the events. The database writes on its own
 //! thread, thus no window waits for the disk. When a write fails, an alert tells the user, and
 //! the list loads again from the database.
+//!
+//! The library also keeps the open notes. Each note has one `Note` while a view shows it, thus
+//! all the views of a note edit the same text. When the app quits, each note saves its changes.
 
-use std::time::SystemTime;
+use std::{collections::HashMap, time::SystemTime};
 
-use gpui_kit::{App, Context, EventEmitter};
+use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, WeakEntity};
 use mind_core::{
     Database, Page, PageBatch, PageCursor, PageId, PageQuery, PageStats, PagesService,
     PeopleService,
 };
 use mind_editor::Document;
 
-use crate::services::alert;
+use crate::services::{alert, note::Note};
 
 /// A change that the views must show.
 #[derive(Debug, Clone)]
@@ -45,6 +48,8 @@ pub struct Library {
     favourites: Vec<PageId>,
     /// The notes that went to the Trash in the last step, for Undo.
     trashed: Vec<Page>,
+    /// The notes that a view shows. A note goes away when its last view closes.
+    open_notes: HashMap<PageId, WeakEntity<Note>>,
 }
 
 impl Library {
@@ -56,8 +61,26 @@ impl Library {
             pages: Vec::new(),
             favourites: Vec::new(),
             trashed: Vec::new(),
+            open_notes: HashMap::new(),
         };
         library.reload(cx);
+        // The app waits for the saves before it stops.
+        cx.on_app_quit(|library, cx| {
+            let saves: Vec<_> = library
+                .open_notes
+                .values()
+                .filter_map(WeakEntity::upgrade)
+                .filter_map(|note| note.update(cx, |note, _| note.save()))
+                .collect();
+            async move {
+                for saved in saves {
+                    if let Err(error) = saved.await {
+                        eprintln!("mind: the note was not saved: {error}");
+                    }
+                }
+            }
+        })
+        .detach();
         library
     }
 
@@ -130,6 +153,21 @@ impl Library {
         id: PageId,
     ) -> impl Future<Output = mind_core::Result<(Page, Document)>> + use<> {
         self.pages_service.open(id)
+    }
+
+    /// Returns the open note `id`, for a view. When no view shows the note, it is made from
+    /// `document`, which the database gave. Else `document` is older than the open note, and
+    /// the open note stays.
+    pub fn note(&mut self, id: PageId, document: Document, cx: &mut Context<Self>) -> Entity<Note> {
+        if let Some(note) = self.open_notes.get(&id).and_then(WeakEntity::upgrade) {
+            return note;
+        }
+        // Forget the notes that closed.
+        self.open_notes.retain(|_, note| note.upgrade().is_some());
+        let pages_service = self.pages_service.clone();
+        let note = cx.new(|cx| Note::new(id, document, pages_service, cx));
+        self.open_notes.insert(id, note.downgrade());
+        note
     }
 
     /// Returns the time of the last change and the counts of words and characters of the note

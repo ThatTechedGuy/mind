@@ -10,7 +10,7 @@
 use std::time::SystemTime;
 
 use mind_editor::{Block, BlockId, Document};
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use uuid::Uuid;
 
 use super::query::{milliseconds, time};
@@ -94,6 +94,34 @@ impl PagesService {
         self.db.call(move |db: &mut Connection| {
             db.prepare_cached("UPDATE page SET title = ?2, edited_at = ?3 WHERE id = ?1")?
                 .execute((id.0, &title, now()))?;
+            Ok(())
+        })
+    }
+
+    /// Saves the new text of the `blocks` of the page, in one transaction, thus a crash keeps
+    /// all of the batch or none of it.
+    pub fn save_text(
+        &self,
+        id: PageId,
+        blocks: Vec<(BlockId, String)>,
+    ) -> impl Future<Output = Result<()>> + use<> {
+        let now = now();
+        self.db.call(move |db: &mut Connection| {
+            // The write lock at the start. A transaction that takes it at its first write
+            // fails at once, with no wait, when another program, such as the `mind` command,
+            // wrote after the transaction started to read.
+            let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            {
+                let mut update =
+                    transaction.prepare_cached("UPDATE block SET text = ?2 WHERE id = ?1")?;
+                for (block, text) in &blocks {
+                    update.execute((block.uuid(), text))?;
+                }
+            }
+            transaction
+                .prepare_cached("UPDATE page SET edited_at = ?2 WHERE id = ?1")?
+                .execute((id.0, now))?;
+            transaction.commit()?;
             Ok(())
         })
     }

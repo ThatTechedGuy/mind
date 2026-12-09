@@ -14,13 +14,18 @@ impl BlockId {
     pub fn from_uuid(uuid: Uuid) -> Self {
         Self(uuid)
     }
+
+    /// The UUID of the block, for the database.
+    pub fn uuid(self) -> Uuid {
+        self.0
+    }
 }
 
 /// One paragraph of a document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Block {
     id: BlockId,
-    text: String,
+    pub(crate) text: String,
 }
 
 impl Block {

@@ -9,6 +9,13 @@
 //! The title is a GPUI Kit text input. Each change of its text goes out as a `TitleEdited`
 //! event, and the tabs view tells the rest of the window and the database.
 //!
+//! The text is a `Note`, which all the views of the note share. A key makes an `Op`, and the
+//! note does it, saves it, and tells each view which block changed. The view then measures
+//! only that block again. Each block is a GPUI `StyledText`; its layout of the last frame gives
+//! the caret for a click, and the place of the caret. The view takes the keys of the GPUI Kit
+//! text inputs, thus the editing keys are the same as in the title. The text input of macOS
+//! sees the block of the caret as its text, with offsets in UTF-16.
+//!
 //! The list gives each block that it did not measure an estimated height, thus the scrollbar
 //! shows the full note. But the list forgets the estimates when its width changes, also at the
 //! first frame. Then a block that it did not measure has no height: the scrollbar shows only
@@ -16,22 +23,29 @@
 //! change, the view gives the estimates back. To measure all the blocks one time is not a fix:
 //! for 10,000 blocks, it takes one frame of about half a second when the note opens.
 
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    ops::Range,
+    rc::Rc,
+};
 
 use gpui_kit::{
-    AnyElement, App, Context, Entity, EventEmitter, ListAlignment, ListState, Pixels, Rems, Rgba,
-    Subscription, TestSupportExt as _, Window,
-    base::input::{InputEvent, InputState},
+    AnyElement, Bounds, Context, ElementInputHandler, Entity, EntityInputHandler, EventEmitter,
+    FocusHandle, ListAlignment, ListState, MouseButton, MouseDownEvent, Pixels, Point, Rems, Rgba,
+    StyledText, Subscription, TestSupportExt as _, TextLayout, UTF16Selection, Window,
+    base::input::{Backspace, InputEvent, InputState},
     canvas,
     component::scroll::Scrollbar,
-    div, list,
+    div, fill, list,
     prelude::*,
-    px,
+    px, size,
 };
-use mind_editor::Document;
+use mind_editor::{Caret, Op, utf16};
 
 use crate::{
     components::{UNTITLED, scroll_fades::scroll_fades},
+    services::note::{BlockChanged, Note},
     theme::{
         BLOCK_GAP, BLOCK_PADDING_X, BLOCK_PADDING_Y, LINE_BODY, LINE_TITLE, PAGE_MIN_SIDE_PADDING,
         PAGE_TEXT_WIDTH, PAGE_TITLE_TOP, SPACE_2XL, SPACE_M, TEXT_BODY, TEXT_TITLE, Theme,
@@ -54,6 +68,12 @@ const OVERDRAW: Pixels = px(400.);
 /// The space between the title and the first block.
 const TITLE_GAP: Rems = SPACE_M;
 
+/// The width of the caret.
+const CARET_WIDTH: Pixels = px(2.);
+
+/// The key context of the GPUI Kit text inputs. With it, the view gets the same editing keys.
+const INPUT_CONTEXT: &str = "Input";
+
 /// The event of a change of the title text: the new title.
 #[derive(Debug, Clone)]
 pub struct TitleEdited(pub String);
@@ -62,8 +82,15 @@ pub struct TitleEdited(pub String);
 pub struct EditorView {
     /// The title of the note, as the user edits it.
     title: Entity<InputState>,
-    /// The text of the note.
-    document: Document,
+    /// The text of the note. All the views of the note share it.
+    note: Entity<Note>,
+    /// The place where typed text goes, when the user clicked in the text.
+    caret: Option<Caret>,
+    /// The keyboard focus of the text.
+    focus: FocusHandle,
+    /// The text layout of each block in the last frame, by the index of the block. It gives
+    /// the caret for a click, and the place of the caret.
+    layouts: Rc<RefCell<HashMap<usize, TextLayout>>>,
     /// The scroll position and the measured heights of the items. The list and the scrollbar
     /// share it.
     list: ListState,
@@ -75,14 +102,16 @@ pub struct EditorView {
     background: fn(&Theme) -> Rgba,
     /// The listener for changes of the title text.
     _title_edits: Subscription,
+    /// The listener for changes of the text.
+    _note_edits: Subscription,
 }
 
 impl EditorView {
-    /// Makes the view of a note with this title and the text in `document`, on the background
+    /// Makes the view of a note with this title and the text in `note`, on the background
     /// that `background` gives.
     pub fn new(
         title: &str,
-        document: Document,
+        note: Entity<Note>,
         background: fn(&Theme) -> Rgba,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -100,17 +129,116 @@ impl EditorView {
                 cx.notify();
             }
         });
+        // A block that changed gets a new height, and the caret stays in its text.
+        let note_edits = cx.subscribe(&note, |this, note, BlockChanged(block), cx| {
+            this.list.remeasure_items(block + 1..block + 2);
+            if let Some(caret) = this.caret.as_mut().filter(|caret| caret.block == *block) {
+                let text = note.read(cx).document().blocks()[*block].text();
+                caret.offset = text.floor_char_boundary(caret.offset);
+            }
+            cx.notify();
+        });
         // One item for the title, and one for each block.
-        let list = ListState::new(document.blocks().len() + 1, ListAlignment::Top, OVERDRAW)
+        let blocks = note.read(cx).document().blocks().len();
+        let list = ListState::new(blocks + 1, ListAlignment::Top, OVERDRAW)
             .with_uniform_item_height(block_height_estimate(window.rem_size()));
         Self {
             title,
-            document,
+            note,
+            caret: None,
+            focus: cx.focus_handle(),
+            layouts: Rc::default(),
             list,
             estimates_for: Rc::default(),
             background,
             _title_edits: title_edits,
+            _note_edits: note_edits,
         }
+    }
+
+    /// Puts the caret in block `block` at the character nearest to `position`, and takes the
+    /// keyboard focus.
+    fn click(
+        &mut self,
+        block: usize,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(layout) = self.layouts.borrow().get(&block).cloned() else {
+            return;
+        };
+        // `Err` is a point outside the text, such as after the end of a line. It gives the
+        // nearest index also.
+        let offset = layout
+            .index_for_position(position)
+            .unwrap_or_else(|nearest| nearest);
+        let text = self.note.read(cx).document().blocks()[block].text();
+        self.caret = Some(Caret::new(block, text.floor_char_boundary(offset)));
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// Replaces the text in `range` of the block of the caret with `new`, and puts the caret
+    /// after it. `range` is in UTF-16, as macOS gives it; `None` is the caret.
+    fn replace(&mut self, range: Option<Range<usize>>, new: &str, cx: &mut Context<Self>) {
+        let Some(caret) = self.caret else {
+            return;
+        };
+        let block = &self.note.read(cx).document().blocks()[caret.block];
+        let (id, text) = (block.id(), block.text());
+        let range = range.map_or(caret.offset..caret.offset, |range| {
+            utf16::byte_offset(text, range.start)..utf16::byte_offset(text, range.end)
+        });
+        let old = text[range.clone()].to_owned();
+        // A block has no line breaks. Enter makes a new block.
+        let new: String = new.chars().filter(|c| !matches!(c, '\n' | '\r')).collect();
+        self.caret = Some(Caret::new(caret.block, range.start + new.len()));
+        self.note.update(cx, |note, cx| {
+            if !old.is_empty() {
+                let at = range.start;
+                note.edit(
+                    Op::DeleteText {
+                        block: id,
+                        at,
+                        text: old,
+                    },
+                    cx,
+                );
+            }
+            if !new.is_empty() {
+                let at = range.start;
+                note.edit(
+                    Op::InsertText {
+                        block: id,
+                        at,
+                        text: new,
+                    },
+                    cx,
+                );
+            }
+        });
+    }
+
+    /// Removes the character before the caret.
+    fn backspace(&mut self, _: &Backspace, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(caret) = self.caret else {
+            return;
+        };
+        let start = caret.left(self.note.read(cx).document());
+        if start.offset < caret.offset {
+            let text = self.note.read(cx).document().blocks()[caret.block].text();
+            let utf16 = |offset| utf16::utf16_offset(text, offset);
+            let range = utf16(start.offset)..utf16(caret.offset);
+            self.replace(Some(range), "", cx);
+        }
+    }
+
+    /// The text of the block of the caret, which macOS sees as the text of the input.
+    fn caret_text<'a>(&self, cx: &'a Context<Self>) -> Option<(Caret, &'a str)> {
+        let caret = self.caret?;
+        let text = self.note.read(cx).document().blocks()[caret.block].text();
+        Some((caret, text))
     }
 
     /// Shows `title` in the title input, such as after the user renamed the note in the
@@ -157,7 +285,7 @@ impl EditorView {
     }
 
     /// Makes item `index` of the list. The list calls it only for the items on the screen.
-    fn item(&self, index: usize, cx: &App) -> AnyElement {
+    fn item(&self, index: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         // The item fills the width of the list, and its content is in the centre, as wide as
         // the text column. `min_w_0` lets a long word wrap and not make the column wider.
         let column = div().flex_1().min_w_0().max_w(PAGE_TEXT_WIDTH);
@@ -176,14 +304,44 @@ impl EditorView {
                 .aria_label(self.title.read(cx).value())
                 .into_any_element(),
             Some(block) => {
-                let text = self.document.blocks()[block].text().to_owned();
+                let text = self.note.read(cx).document().blocks()[block]
+                    .text()
+                    .to_owned();
+                let styled = StyledText::new(text.clone());
+                let layout = styled.layout().clone();
+                self.layouts.borrow_mut().insert(block, layout.clone());
+                let caret = self
+                    .caret
+                    .filter(|caret| caret.block == block && self.focus.is_focused(window));
+                let color = Theme::global(cx).palette().content_primary;
                 column
                     .id(("block", block as u64))
                     .py(BLOCK_PADDING_Y)
                     .px(BLOCK_PADDING_X)
                     // An empty paragraph still gets the height of one line.
                     .min_h(LINE_BODY)
-                    .child(text.clone())
+                    .child(styled)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            this.click(block, event.position, window, cx);
+                        }),
+                    )
+                    // The caret paints after the text has its layout of this frame.
+                    .when_some(caret, |this, caret| {
+                        this.child(
+                            canvas(
+                                |_, _, _| {},
+                                move |_, (), window, _| {
+                                    let top = caret_top(&layout, caret.offset);
+                                    let size = size(CARET_WIDTH, layout.line_height());
+                                    window.paint_quad(fill(Bounds::new(top, size), color));
+                                },
+                            )
+                            .absolute()
+                            .size_0(),
+                        )
+                    })
                     .test_support()
                     .aria_label(text)
                     .into_any_element()
@@ -192,7 +350,7 @@ impl EditorView {
         // The space above the title and the space after the last block are parts of the
         // items, not padding of the list. The list puts its padding inside the window edge, and
         // does not always draw a block that scrolls into it: the top block flickered.
-        let last = self.document.blocks().len();
+        let last = self.note.read(cx).document().blocks().len();
         div()
             .w_full()
             .flex()
@@ -211,6 +369,8 @@ impl EventEmitter<TitleEdited> for EditorView {}
 
 impl Render for EditorView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        let focus = self.focus.clone();
         let theme = Theme::global(cx);
         let palette = theme.palette();
         let background = (self.background)(theme);
@@ -220,6 +380,9 @@ impl Render for EditorView {
             .update(cx, |input, _| input.set_editor_style(palette.input_style()));
         div()
             .id("editor")
+            .key_context(INPUT_CONTEXT)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(Self::backspace))
             .relative()
             .size_full()
             // The text style of the blocks. The items inherit it.
@@ -232,7 +395,7 @@ impl Render for EditorView {
                 // `processor` lets the list call `item` on this view when it lays out.
                 list(
                     self.list.clone(),
-                    cx.processor(|this, index: usize, _, cx| this.item(index, cx)),
+                    cx.processor(|this, index: usize, window, cx| this.item(index, window, cx)),
                 )
                 .size_full()
                 .px(PAGE_MIN_SIDE_PADDING),
@@ -244,7 +407,11 @@ impl Render for EditorView {
                 let estimates_for = self.estimates_for.clone();
                 canvas(
                     move |_, window, _| Self::keep_estimates(&list, &estimates_for, window),
-                    |_, (), _, _| {},
+                    // The text input of macOS sends the typed text to this view while it has
+                    // the focus.
+                    move |bounds, (), window, cx| {
+                        window.handle_input(&focus, ElementInputHandler::new(bounds, view), cx);
+                    },
                 )
                 .absolute()
                 .size_0()
@@ -253,5 +420,99 @@ impl Render for EditorView {
             // As the scrollbars of macOS, it shows while the page scrolls.
             .child(Scrollbar::vertical(&self.list))
             .test_support()
+    }
+}
+
+/// The top of the caret at byte `offset` of the text with `layout`, in window coordinates.
+fn caret_top(layout: &TextLayout, offset: usize) -> Point<Pixels> {
+    // An empty text has no line, thus no position: the caret is at its start.
+    layout
+        .position_for_index(offset)
+        .unwrap_or_else(|| layout.bounds().origin)
+}
+
+// The text input of macOS: typed text, and later the marked text of accents and other
+// languages. The offsets are UTF-16 offsets in the block of the caret.
+impl EntityInputHandler for EditorView {
+    fn text_for_range(
+        &mut self,
+        range: Range<usize>,
+        adjusted_range: &mut Option<Range<usize>>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let (_, text) = self.caret_text(cx)?;
+        let range = utf16::byte_offset(text, range.start)..utf16::byte_offset(text, range.end);
+        *adjusted_range =
+            Some(utf16::utf16_offset(text, range.start)..utf16::utf16_offset(text, range.end));
+        Some(text[range].to_owned())
+    }
+
+    fn selected_text_range(
+        &mut self,
+        _: bool,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        let (caret, text) = self.caret_text(cx)?;
+        let at = utf16::utf16_offset(text, caret.offset);
+        Some(UTF16Selection {
+            range: at..at,
+            reversed: false,
+        })
+    }
+
+    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
+        None
+    }
+
+    fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {}
+
+    fn replace_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.replace(range, text, cx);
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        _: Option<Range<usize>>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.replace(range, text, cx);
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        range: Range<usize>,
+        _: Bounds<Pixels>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        let (caret, text) = self.caret_text(cx)?;
+        let layout = self.layouts.borrow().get(&caret.block)?.clone();
+        let top = caret_top(&layout, utf16::byte_offset(text, range.start));
+        Some(Bounds::new(top, size(CARET_WIDTH, layout.line_height())))
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        point: Point<Pixels>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        let (caret, text) = self.caret_text(cx)?;
+        let layout = self.layouts.borrow().get(&caret.block)?.clone();
+        let offset = layout
+            .index_for_position(point)
+            .unwrap_or_else(|nearest| nearest);
+        Some(utf16::utf16_offset(text, text.floor_char_boundary(offset)))
     }
 }
