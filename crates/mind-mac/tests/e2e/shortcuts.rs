@@ -89,8 +89,8 @@ fn command_plus_and_minus_zoom_all_of_the_app(cx: &mut TestAppContext) {
     };
     assert_eq!(sidebar(cx), px(240.));
 
-    // ⌘+ is ⌘= on the keyboard. 110% makes the 240 px sidebar 264 px.
-    press("cmd-=", window, cx);
+    // ⌘+ goes up one level. 110% makes the 240 px sidebar 264 px.
+    press("cmd-+", window, cx);
     assert_eq!(sidebar(cx), px(264.));
     let saved = std::fs::read_to_string(folder.paths().preferences).unwrap();
     assert!(saved.contains("zoom = 1.1"), "{saved}");
@@ -104,7 +104,7 @@ fn command_plus_and_minus_zoom_all_of_the_app(cx: &mut TestAppContext) {
     // At the largest zoom, 150%, in the smallest window, the sidebar and the page still fit
     // side by side, and the `+` of the tab bar stays in the window.
     for _ in 0..10 {
-        press("cmd-=", window, cx);
+        press("cmd-+", window, cx);
     }
     cx.simulate_window_resize(window, WINDOW_MIN_SIZE);
     assert_eq!(sidebar(cx), px(360.));
