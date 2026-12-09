@@ -145,20 +145,22 @@ impl EditorView {
         let bounds = layout.bounds();
         let document = self.note.read(cx).document();
         let blocks = document.blocks();
+        // The next block that holds text: the caret goes past a divider.
+        let next = if down {
+            document.text_block_after(caret.block)
+        } else {
+            document.text_block_before(caret.block)
+        };
         let (target, upstream) = if y > bounds.top() && y < bounds.bottom() {
             let text = blocks[caret.block].text();
             let (offset, upstream) = caret_at(layout, point(x, y), text);
             (Caret::new(caret.block, offset), upstream)
-        } else if down && caret.block + 1 < blocks.len() {
-            let block = caret.block + 1;
-            edge_line_caret(&layouts, block, x, true, blocks)
-        } else if !down && caret.block > 0 {
-            let block = caret.block - 1;
-            edge_line_caret(&layouts, block, x, false, blocks)
+        } else if let Some(block) = next {
+            edge_line_caret(&layouts, block, x, down, blocks)
         } else if down {
             (Caret::document_end(document), false)
         } else {
-            (Caret::default(), false)
+            (Caret::document_start(document), false)
         };
         drop(layouts);
         self.move_to(target, upstream, extend, cx);

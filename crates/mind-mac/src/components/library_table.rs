@@ -11,22 +11,22 @@
 //! asks the container to open the same menu as the `…` button, at the pointer. A click on a header sorts by its column, and a click
 //! on a row opens its note.
 
-use crate::theme::{RADIUS_CHECKBOX, TABLE_DATE_WIDTH};
 use std::time::SystemTime;
 
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, MouseButton, Rgba, Role, SharedString, TestSupportExt as _,
-    Toggled, Window, assets::IconName, div, prelude::*,
+    AnyElement, App, Div, MouseButton, Rgba, SharedString, TestSupportExt as _, Window,
+    assets::IconName, div, prelude::*,
 };
 use mind_core::{Direction, PageOrder, PageRow};
 
 use crate::{
     components::{
-        OnClick, OnPick, page_bar::time_ago, page_filters::title_text, page_row::page_icon,
+        OnClick, OnPick, controls::checkbox, page_bar::time_ago, page_filters::title_text,
+        page_row::page_icon,
     },
     theme::{
-        ICON_BUTTON, ICON_SIZE, Palette, SPACE, SPACE_XS, TABLE_ROW_HEIGHT, TEXT_SMALL, Theme,
-        WEIGHT_REGULAR,
+        ICON_BUTTON, ICON_SIZE, Palette, SPACE, SPACE_XS, TABLE_DATE_WIDTH, TABLE_ROW_HEIGHT,
+        Theme, WEIGHT_REGULAR,
     },
 };
 
@@ -142,7 +142,7 @@ impl RenderOnce for LibraryTable {
                 self.select_all != Some(false),
                 HEADER_GROUP.into(),
                 palette,
-                self.on_select_all,
+                Some(self.on_select_all),
             ))
             .child(header(Column::Title, "Title").flex_1().test_support())
             .child(date_header(Column::Edited, "Last edited time").test_support())
@@ -256,7 +256,7 @@ pub fn library_row(row: LibraryRow) -> AnyElement {
             selecting,
             row_group(index),
             palette,
-            on_check,
+            Some(on_check),
         ))
         .child(
             div()
@@ -281,56 +281,6 @@ pub fn library_row(row: LibraryRow) -> AnyElement {
             cx.stop_propagation();
             on_context_menu(window, cx);
         })
-        .into_any_element()
-}
-
-/// A checkbox: `Some(checked)`, or `None` when only some of the rows are checked. A clear box
-/// shows only while the pointer is on `group`, unless `shown`. A click calls `on_toggle`, and
-/// does not reach the row.
-fn checkbox(
-    id: impl Into<ElementId>,
-    state: Option<bool>,
-    shown: bool,
-    group: SharedString,
-    palette: &Palette,
-    on_toggle: OnClick,
-) -> AnyElement {
-    let (mark, toggled) = match state {
-        Some(true) => (Some(IconName::Check), Toggled::True),
-        Some(false) => (None, Toggled::False),
-        None => (Some(IconName::Minus), Toggled::Mixed),
-    };
-    div()
-        .id(id)
-        .flex_none()
-        .size(ICON_SIZE)
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(RADIUS_CHECKBOX)
-        .cursor_pointer()
-        .map(|this| match mark {
-            // As in Notion, a checked box has the accent fill, with a mark in the colour for text on it.
-            Some(_) => this.bg(palette.accent).text_color(palette.on_accent),
-            None => this
-                .border_1()
-                .border_color(palette.content_tertiary)
-                .hover(|style| style.bg(palette.bg_hover)),
-        })
-        // A clear box, not a hidden one, keeps its place, thus the title does not move.
-        .when(!shown && mark.is_none(), |this| {
-            this.opacity(0.)
-                .group_hover(group, |style| style.opacity(1.))
-        })
-        .on_click(move |_, window, cx| {
-            cx.stop_propagation();
-            on_toggle(window, cx);
-        })
-        // An icon takes the text size of its parent as its size.
-        .children(mark.map(|mark| div().text_size(TEXT_SMALL).child(mark)))
-        .test_support()
-        .role(Role::CheckBox)
-        .aria_toggled(toggled)
         .into_any_element()
 }
 

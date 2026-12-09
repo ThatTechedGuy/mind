@@ -67,7 +67,7 @@ impl Selection {
     /// All the text of the document.
     pub fn all(document: &Document) -> Self {
         Self {
-            anchor: Caret::default(),
+            anchor: Caret::document_start(document),
             head: Caret::document_end(document),
         }
     }

@@ -1,5 +1,6 @@
 //! What: the small controls that many views share: the pointer states of a control, a button
-//! with only an icon, a button of a bar, the icon of a menu item, and the "Move to trash" item.
+//! with only an icon, a button of a bar, the icon of a menu item, the "Move to trash" item, and
+//! a checkbox.
 //! Why: each view drew these parts itself, and the copies went out of step: the bar of the
 //! selected Library rows had a grey "Move to trash", while the menus had a red one. One copy
 //! of each part keeps all the views the same.
@@ -8,7 +9,8 @@
 //! gives GPUI Kit, and a button with `destructive`, which takes the same `RED`.
 
 use gpui_kit::{
-    App, ClickEvent, Div, Stateful, Window,
+    AnyElement, App, ClickEvent, Div, ElementId, Role, SharedString, Stateful, TestSupportExt as _,
+    Toggled, Window,
     assets::IconName,
     component::{
         Icon,
@@ -19,8 +21,12 @@ use gpui_kit::{
     prelude::*,
 };
 
-use crate::theme::{
-    CONTROL_HEIGHT, ICON_SIZE, Palette, RADIUS_SMALL, RED, SPACE, SPACE_XS, TEXT_BODY, Theme,
+use crate::{
+    components::OnClick,
+    theme::{
+        CONTROL_HEIGHT, ICON_SIZE, Palette, RADIUS_CHECKBOX, RADIUS_SMALL, RED, SPACE, SPACE_XS,
+        TEXT_BODY, TEXT_SMALL, Theme,
+    },
 };
 
 /// The pointer states of a control: a pointer cursor, the hover fill with primary text, and
@@ -116,4 +122,55 @@ pub fn trash_item(
         .icon(menu_icon(IconName::Trash, palette))
         .danger()
         .on_click(on_click)
+}
+
+/// A checkbox: `Some(checked)`, or `None` when only some of the rows are checked. A clear box
+/// shows only while the pointer is on `group`, unless `shown`. A click calls `on_toggle`, and
+/// does not reach the row under it. With no `on_toggle`, the box only shows its state.
+pub fn checkbox(
+    id: impl Into<ElementId>,
+    state: Option<bool>,
+    shown: bool,
+    group: SharedString,
+    palette: &Palette,
+    on_toggle: Option<OnClick>,
+) -> AnyElement {
+    let (mark, toggled) = match state {
+        Some(true) => (Some(IconName::Check), Toggled::True),
+        Some(false) => (None, Toggled::False),
+        None => (Some(IconName::Minus), Toggled::Mixed),
+    };
+    div()
+        .id(id)
+        .flex_none()
+        .size(ICON_SIZE)
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(RADIUS_CHECKBOX)
+        .map(|this| match mark {
+            // As in Notion, a checked box has the accent fill, with a mark in the colour for text on it.
+            Some(_) => this.bg(palette.accent).text_color(palette.on_accent),
+            None => this
+                .border_1()
+                .border_color(palette.content_tertiary)
+                .hover(|style| style.bg(palette.bg_hover)),
+        })
+        // A clear box, not a hidden one, keeps its place, thus the title does not move.
+        .when(!shown && mark.is_none(), |this| {
+            this.opacity(0.)
+                .group_hover(group, |style| style.opacity(1.))
+        })
+        .when_some(on_toggle, |this, on_toggle| {
+            this.cursor_pointer().on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                on_toggle(window, cx);
+            })
+        })
+        // An icon takes the text size of its parent as its size.
+        .children(mark.map(|mark| div().text_size(TEXT_SMALL).child(mark)))
+        .test_support()
+        .role(Role::CheckBox)
+        .aria_toggled(toggled)
+        .into_any_element()
 }

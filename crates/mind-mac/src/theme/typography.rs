@@ -28,6 +28,34 @@ pub const TEXT_BODY: Rems = dp(16.);
 /// The line height of the text of a page.
 pub const LINE_BODY: Rems = dp(24.);
 
+/// The bullet of a list item: 1.5 times the text of a page, as in Notion. At the size of
+/// the text, the bullets are too small, and the circle of the second level looks like a dot.
+pub const TEXT_BULLET: Rems = dp(24.);
+
+/// A heading 1 block of a page.
+pub const TEXT_HEADING_1: Rems = dp(30.);
+
+/// The line height of a heading 1 block.
+pub const LINE_HEADING_1: Rems = dp(39.);
+
+/// A heading 2 block of a page.
+pub const TEXT_HEADING_2: Rems = dp(24.);
+
+/// The line height of a heading 2 block.
+pub const LINE_HEADING_2: Rems = dp(31.2);
+
+/// A heading 3 block of a page.
+pub const TEXT_HEADING_3: Rems = dp(20.);
+
+/// The line height of a heading 3 block.
+pub const LINE_HEADING_3: Rems = dp(26.);
+
+/// A heading 4 block of a page.
+pub const TEXT_HEADING_4: Rems = dp(18.);
+
+/// The line height of a heading 4 block.
+pub const LINE_HEADING_4: Rems = dp(23.4);
+
 /// A heading of a screen, such as "Library".
 pub const TEXT_HEADING: Rems = dp(30.);
 
@@ -48,6 +76,9 @@ pub const WEIGHT_REGULAR: FontWeight = FontWeight(450.);
 
 /// The weight of labels and row text.
 pub const WEIGHT_MEDIUM: FontWeight = FontWeight(550.);
+
+/// The weight of the heading blocks of a page.
+pub const WEIGHT_SEMIBOLD: FontWeight = FontWeight(650.);
 
 /// The weight of the title of a page.
 pub const WEIGHT_BOLD: FontWeight = FontWeight(750.);

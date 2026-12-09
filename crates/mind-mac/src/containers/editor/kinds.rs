@@ -1,0 +1,107 @@
+//! What: how each kind of block looks in the editor: its text size, line height, weight, and
+//! the space around it, and the line of a divider.
+//! Why: the item of the list draws all the kinds. One `match` with no `_` arm keeps the look
+//! of each kind in one place, thus a new kind is one new arm, and the compiler finds it.
+//! How: `KindStyle` holds the tokens of a kind from the theme. `divider` draws the line of a
+//! divider block, which has no text.
+
+use gpui_kit::{AnyElement, Div, FontWeight, Rems, div, prelude::*};
+use mind_editor::BlockKind;
+
+use crate::theme::{
+    BORDER, HEADING_1_BOTTOM, HEADING_1_TOP, HEADING_2_TOP, HEADING_3_TOP, HEADING_BOTTOM,
+    LINE_BODY, LINE_HEADING_1, LINE_HEADING_2, LINE_HEADING_3, LINE_HEADING_4, Palette, SPACE_NONE,
+    TEXT_BODY, TEXT_HEADING_1, TEXT_HEADING_2, TEXT_HEADING_3, TEXT_HEADING_4, WEIGHT_REGULAR,
+    WEIGHT_SEMIBOLD,
+};
+
+/// The look of the text of a kind of block.
+pub(super) struct KindStyle {
+    /// The size of the text.
+    pub size: Rems,
+    /// The height of one line, also of an empty block.
+    pub line: Rems,
+    /// The weight of the text.
+    pub weight: FontWeight,
+    /// True for a heading, which uses the heading font of the theme.
+    pub heading: bool,
+    /// The space above the block.
+    pub top: Rems,
+    /// The space below the block.
+    pub bottom: Rems,
+}
+
+impl KindStyle {
+    /// The look of a block of `kind`, from the design standard.
+    pub fn of(kind: BlockKind) -> Self {
+        let heading = |size, line, top, bottom| Self {
+            size,
+            line,
+            weight: WEIGHT_SEMIBOLD,
+            heading: true,
+            top,
+            bottom,
+        };
+        match kind {
+            BlockKind::Heading1 => heading(
+                TEXT_HEADING_1,
+                LINE_HEADING_1,
+                HEADING_1_TOP,
+                HEADING_1_BOTTOM,
+            ),
+            BlockKind::Heading2 => heading(
+                TEXT_HEADING_2,
+                LINE_HEADING_2,
+                HEADING_2_TOP,
+                HEADING_BOTTOM,
+            ),
+            BlockKind::Heading3 => heading(
+                TEXT_HEADING_3,
+                LINE_HEADING_3,
+                HEADING_3_TOP,
+                HEADING_BOTTOM,
+            ),
+            BlockKind::Heading4 => heading(
+                TEXT_HEADING_4,
+                LINE_HEADING_4,
+                HEADING_3_TOP,
+                HEADING_BOTTOM,
+            ),
+            BlockKind::Paragraph
+            | BlockKind::BulletItem
+            | BlockKind::NumberedItem
+            | BlockKind::Todo { .. }
+            | BlockKind::Quote
+            | BlockKind::Divider => Self {
+                size: TEXT_BODY,
+                line: LINE_BODY,
+                weight: WEIGHT_REGULAR,
+                heading: false,
+                top: SPACE_NONE,
+                bottom: SPACE_NONE,
+            },
+        }
+    }
+
+    /// Gives `element` the text style of the kind.
+    pub fn apply(&self, element: Div, heading_font: &'static str) -> Div {
+        element
+            .when(self.heading, |this| this.font_family(heading_font))
+            .text_size(self.size)
+            .line_height(self.line)
+            .font_weight(self.weight)
+            .min_h(self.line)
+    }
+}
+
+/// The line of a divider: a thin line in the middle of one line of body text, as wide as the
+/// text column.
+pub(super) fn divider(palette: &Palette) -> AnyElement {
+    div()
+        .flex_1()
+        .h(LINE_BODY)
+        .flex()
+        .items_center()
+        .child(div().w_full().h(BORDER).bg(palette.divider))
+        .into_any_element()
+}

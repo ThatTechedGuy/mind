@@ -113,6 +113,15 @@ const STEPS: &[&str] = &[
     "
     ALTER TABLE page ADD COLUMN icon TEXT;
     ",
+    // Version 6: the kind and the depth of each block. `kind` is the code of
+    // `BlockKind::code`, such as 1 for a heading 1. 0 is a paragraph, thus the blocks of older
+    // versions stay paragraphs. `depth` is the level of the indent, 0 at the left edge. The
+    // page stays one flat list in the order of `order_key`: the blocks after a block that are
+    // deeper are its children.
+    "
+    ALTER TABLE block ADD COLUMN kind INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE block ADD COLUMN depth INTEGER NOT NULL DEFAULT 0;
+    ",
 ];
 
 /// The schema version that this build writes.
@@ -146,11 +155,12 @@ mod tests {
     use std::{env, fs};
 
     use futures_executor::block_on;
+    use mind_editor::BlockKind;
     use rusqlite::Connection;
     use uuid::Uuid;
 
     use super::STEPS;
-    use crate::{Database, PageQuery, PagesService, PeopleService};
+    use crate::{Database, PageId, PageQuery, PagesService, PeopleService};
 
     /// Opens a file of schema version 3, as Mind 0.3 left it: pages with no time of the last
     /// change, no author, and no search index. Version 4 must fill all three.
@@ -210,6 +220,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!(mine, 2);
+
+        // An old block opens as a paragraph with no indent.
+        let (_, document) = block_on(pages.open(PageId::from(tent))).unwrap();
+        let block = &document.blocks()[0];
+        assert_eq!((block.kind(), block.depth()), (BlockKind::Paragraph, 0));
 
         drop((pages, db));
         let _ = fs::remove_dir_all(folder);

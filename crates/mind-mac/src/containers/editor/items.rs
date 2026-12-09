@@ -1,9 +1,18 @@
 //! What: the items of the list of the editor: the title, and each block with its selection,
 //! its marked text, and the caret.
 //! Why: the list asks for an item only when it comes on the screen, thus one function makes it.
-//! How: methods of `EditorView` that the list calls through `cx.processor`.
+//! How: methods of `EditorView` that the list calls through `cx.processor`. A block item is
+//! a row: the space of its depth, its marker, and its text in the style of its kind, from
+//! `kinds`. A divider has no text, thus it draws only its line and takes no caret.
 
-use super::*;
+use gpui_kit::Div;
+use mind_editor::BlockKind;
+
+use super::{
+    kinds::{KindStyle, divider},
+    *,
+};
+use crate::{components::block_marker::block_marker, theme::BLOCK_INDENT};
 
 impl EditorView {
     /// The highlight of block `block`, which has `len` bytes: the underline of the marked text,
@@ -41,6 +50,109 @@ impl EditorView {
         })
     }
 
+    /// Makes the item of block `block` in `column`: the space of its depth, its marker, and
+    /// its text with the selection and the caret.
+    fn block_item(
+        &self,
+        block: usize,
+        column: Div,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = Theme::global(cx);
+        let palette = theme.palette();
+        let document = self.note.read(cx).document();
+        let data = &document.blocks()[block];
+        let (kind, depth) = (data.kind(), data.depth());
+        let style = KindStyle::of(kind);
+        // One copy of the text for the frame. The text element and the label share it.
+        let text = SharedString::from(data.text().to_owned());
+        let number = match kind {
+            BlockKind::NumberedItem => document.list_number(block),
+            _ => 0,
+        };
+        let row = column
+            .id(("block", block as u64))
+            .flex()
+            .mt(style.top)
+            .mb(style.bottom)
+            .py(BLOCK_PADDING_Y)
+            .px(BLOCK_PADDING_X)
+            .child(div().flex_none().w(BLOCK_INDENT * f32::from(depth)))
+            .children(block_marker(
+                block, kind, depth, number, style.line, palette,
+            ));
+        if !kind.has_text() {
+            // shortcut: a click on a divider does nothing. Step 2.7 selects the block.
+            return row
+                .child(divider(palette))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .test_support()
+                .aria_label(text)
+                .into_any_element();
+        }
+        let checked = kind == BlockKind::Todo { checked: true };
+        let styled = StyledText::new(text.clone()).with_highlights(self.highlight(
+            block,
+            text.len(),
+            palette.text_selection,
+            BORDER.to_pixels(window.rem_size()),
+        ));
+        let layout = styled.layout().clone();
+        self.layouts.borrow_mut().insert(block, layout.clone());
+        // A selection hides the caret, as in TextEdit.
+        let caret = self
+            .selection
+            .filter(|selection| selection.is_empty() && self.focus.is_focused(window))
+            .map(|selection| selection.head)
+            .filter(|caret| caret.block == block);
+        let upstream = self.upstream;
+        let color = palette.content_primary;
+        // `min_w_0` lets a long word wrap and not make the row wider.
+        let body = style
+            .apply(div().flex_1().min_w_0(), theme.fonts().heading)
+            // As in Notion, a done to-do is grey and struck through.
+            .when(checked, |this| {
+                this.text_color(palette.content_tertiary).line_through()
+            })
+            .child(styled)
+            // The caret paints after the text has its layout of this frame.
+            .when_some(caret, |this, caret| {
+                this.child(
+                    canvas(
+                        |_, _, _| {},
+                        move |_, (), window, _| {
+                            let top = caret_top(&layout, caret.offset, upstream);
+                            let width = CARET_WIDTH.to_pixels(window.rem_size());
+                            let size = size(width, layout.line_height());
+                            window.paint_quad(fill(Bounds::new(top, size), color));
+                        },
+                    )
+                    .absolute()
+                    .size_0(),
+                )
+            });
+        row.child(body)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    // The space below the last block must not also get the click.
+                    cx.stop_propagation();
+                    this.click(block, event, window, cx);
+                }),
+            )
+            .on_mouse_move(
+                cx.listener(move |this, event: &MouseMoveEvent, window, cx| {
+                    if event.dragging() && this.focus.is_focused(window) {
+                        this.drag(block, event.position, cx);
+                    }
+                }),
+            )
+            .test_support()
+            .aria_label(text)
+            .into_any_element()
+    }
+
     /// Makes item `index` of the list. The list calls it only for the items on the screen.
     pub(super) fn item(&self, index: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         // The item fills the width of the list, and its content is in the centre, as wide as
@@ -60,72 +172,7 @@ impl EditorView {
                 // The tests read the title from the label. An empty label means no title.
                 .aria_label(self.title.read(cx).value())
                 .into_any_element(),
-            Some(block) => {
-                // One copy of the text for the frame. The text element and the label share it.
-                let text = SharedString::from(
-                    self.note.read(cx).document().blocks()[block]
-                        .text()
-                        .to_owned(),
-                );
-                let palette = Theme::global(cx).palette();
-                let styled = StyledText::new(text.clone()).with_highlights(self.highlight(
-                    block,
-                    text.len(),
-                    palette.text_selection,
-                    BORDER.to_pixels(window.rem_size()),
-                ));
-                let layout = styled.layout().clone();
-                self.layouts.borrow_mut().insert(block, layout.clone());
-                // A selection hides the caret, as in TextEdit.
-                let caret = self
-                    .selection
-                    .filter(|selection| selection.is_empty() && self.focus.is_focused(window))
-                    .map(|selection| selection.head)
-                    .filter(|caret| caret.block == block);
-                let upstream = self.upstream;
-                let color = palette.content_primary;
-                column
-                    .id(("block", block as u64))
-                    .py(BLOCK_PADDING_Y)
-                    .px(BLOCK_PADDING_X)
-                    // An empty paragraph still gets the height of one line.
-                    .min_h(LINE_BODY)
-                    .child(styled)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            // The space below the last block must not also get the click.
-                            cx.stop_propagation();
-                            this.click(block, event, window, cx);
-                        }),
-                    )
-                    .on_mouse_move(
-                        cx.listener(move |this, event: &MouseMoveEvent, window, cx| {
-                            if event.dragging() && this.focus.is_focused(window) {
-                                this.drag(block, event.position, cx);
-                            }
-                        }),
-                    )
-                    // The caret paints after the text has its layout of this frame.
-                    .when_some(caret, |this, caret| {
-                        this.child(
-                            canvas(
-                                |_, _, _| {},
-                                move |_, (), window, _| {
-                                    let top = caret_top(&layout, caret.offset, upstream);
-                                    let width = CARET_WIDTH.to_pixels(window.rem_size());
-                                    let size = size(width, layout.line_height());
-                                    window.paint_quad(fill(Bounds::new(top, size), color));
-                                },
-                            )
-                            .absolute()
-                            .size_0(),
-                        )
-                    })
-                    .test_support()
-                    .aria_label(text)
-                    .into_any_element()
-            }
+            Some(block) => self.block_item(block, column, window, cx),
         };
         // The space above the title and the space after the last block are parts of the
         // items, not padding of the list. The list puts its padding inside the window edge, and

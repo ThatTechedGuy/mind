@@ -1,0 +1,119 @@
+//! What: the kind of a block, such as a heading or a to-do, with its name and its code.
+//! Why: each part of Mind that knows the kinds, such as the menus, the save, and the drawing,
+//! must use the same list. A new kind is then one new variant, and the compiler shows each
+//! `match` that must change.
+//! How: one enum. `BlockKind::ALL` is the list that the menus show. `code` and `from_code`
+//! give the number that the database keeps. A code never changes after a release, because the
+//! files of older versions keep it.
+
+/// The kind of a block. It sets how the block looks and how it acts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum BlockKind {
+    /// A plain paragraph of text.
+    #[default]
+    Paragraph,
+    /// The largest heading.
+    Heading1,
+    /// The second size of heading.
+    Heading2,
+    /// The third size of heading.
+    Heading3,
+    /// The smallest heading.
+    Heading4,
+    /// An item of a bulleted list.
+    BulletItem,
+    /// An item of a numbered list. The view counts the items to give the number.
+    NumberedItem,
+    /// A to-do with a checkbox.
+    Todo {
+        /// True when the to-do is done.
+        checked: bool,
+    },
+    /// A quote, with a line at its left.
+    Quote,
+    /// A line across the page. It has no text, thus the caret goes past it.
+    Divider,
+}
+
+impl BlockKind {
+    /// All the kinds, in the order of the menus. A new to-do is not checked.
+    pub const ALL: [Self; 10] = [
+        Self::Paragraph,
+        Self::Heading1,
+        Self::Heading2,
+        Self::Heading3,
+        Self::Heading4,
+        Self::BulletItem,
+        Self::NumberedItem,
+        Self::Todo { checked: false },
+        Self::Quote,
+        Self::Divider,
+    ];
+
+    /// The name of the kind in the menus, as in Notion.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Paragraph => "Text",
+            Self::Heading1 => "Heading 1",
+            Self::Heading2 => "Heading 2",
+            Self::Heading3 => "Heading 3",
+            Self::Heading4 => "Heading 4",
+            Self::BulletItem => "Bulleted list",
+            Self::NumberedItem => "Numbered list",
+            Self::Todo { .. } => "To-do list",
+            Self::Quote => "Quote",
+            Self::Divider => "Divider",
+        }
+    }
+
+    /// True when a block of this kind holds text and can hold the caret.
+    pub fn has_text(self) -> bool {
+        match self {
+            Self::Divider => false,
+            Self::Paragraph
+            | Self::Heading1
+            | Self::Heading2
+            | Self::Heading3
+            | Self::Heading4
+            | Self::BulletItem
+            | Self::NumberedItem
+            | Self::Todo { .. }
+            | Self::Quote => true,
+        }
+    }
+
+    /// The number that the database keeps for this kind. A checked to-do has its own code.
+    pub fn code(self) -> u8 {
+        match self {
+            Self::Paragraph => 0,
+            Self::Heading1 => 1,
+            Self::Heading2 => 2,
+            Self::Heading3 => 3,
+            Self::Heading4 => 4,
+            Self::BulletItem => 5,
+            Self::NumberedItem => 6,
+            Self::Todo { checked: false } => 7,
+            Self::Todo { checked: true } => 8,
+            Self::Quote => 9,
+            Self::Divider => 10,
+        }
+    }
+
+    /// The kind with this code, or `None` for a code that this version does not know.
+    pub fn from_code(code: u8) -> Option<Self> {
+        Some(match code {
+            0 => Self::Paragraph,
+            1 => Self::Heading1,
+            2 => Self::Heading2,
+            3 => Self::Heading3,
+            4 => Self::Heading4,
+            5 => Self::BulletItem,
+            6 => Self::NumberedItem,
+            7 => Self::Todo { checked: false },
+            8 => Self::Todo { checked: true },
+            9 => Self::Quote,
+            10 => Self::Divider,
+            _ => return None,
+        })
+    }
+}
