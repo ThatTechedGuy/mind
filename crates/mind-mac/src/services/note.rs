@@ -6,13 +6,14 @@
 //! note. A view gives it an `Op`, and it tells all the views the op and the block that it
 //! changed. The first change after a save starts a timer of 300 ms. Then one transaction saves
 //! all the blocks that changed, came, or went in that time. When the last view closes, or the app quits, the changes that wait
-//! go to the database at once.
+//! go to the database at once. The note also keeps the undo history, thus ⌘Z in any view of the
+//! note undoes the last change to it.
 
 use std::{collections::HashSet, time::Duration};
 
 use gpui_kit::{Context, EntityId, EventEmitter, Task};
 use mind_core::{PageId, PagesService};
-use mind_editor::{BlockId, Document, Op};
+use mind_editor::{BlockId, Document, History, Op};
 
 use crate::services::alert;
 
@@ -38,6 +39,8 @@ pub struct Note {
     document: Document,
     /// The blocks that changed, came, or went since the last save.
     unsaved: HashSet<BlockId>,
+    /// The undo history. All the views of the note share it, as they share the text.
+    history: History,
     /// The timer of the next save, while changes wait.
     save_timer: Option<Task<()>>,
     /// The pages service that saves the text.
@@ -63,6 +66,7 @@ impl Note {
             id,
             document,
             unsaved: HashSet::new(),
+            history: History::default(),
             save_timer: None,
             pages_service,
         }
@@ -73,9 +77,39 @@ impl Note {
         &self.document
     }
 
-    /// Does `op`, which the view `by` made, tells the views, and saves the change within
-    /// 300 ms. Returns the index of the block that the op changed.
+    /// Does `op`, which the view `by` made, keeps it for undo, tells the views, and saves the
+    /// change within 300 ms. Returns the index of the block that the op changed.
+    ///
+    /// All the ops of one user action, such as a key or a paste, are one undo group. The
+    /// action ends when GPUI is done with its event, thus the views need not say when it ends.
     pub fn edit(&mut self, op: Op, by: EntityId, cx: &mut Context<Self>) -> usize {
+        if self.history.push(op.clone()) {
+            let note = cx.weak_entity();
+            cx.defer(move |cx| {
+                let now = cx.background_executor().now();
+                let _ = note.update(cx, |note, _| note.history.close(now));
+            });
+        }
+        self.apply(op, by, cx)
+    }
+
+    /// Undoes the last undo group, or with `redo`, does the last undone group again. Returns
+    /// each op that it did, with the index of the block that the op changed.
+    pub fn undo(&mut self, redo: bool, by: EntityId, cx: &mut Context<Self>) -> Vec<(Op, usize)> {
+        let ops = if redo {
+            self.history.redo()
+        } else {
+            self.history.undo()
+        };
+        ops.unwrap_or_default()
+            .into_iter()
+            .map(|op| (op.clone(), self.apply(op, by, cx)))
+            .collect()
+    }
+
+    /// Does `op`, tells the views, and saves the change within 300 ms. Returns the index of the
+    /// block that the op changed.
+    fn apply(&mut self, op: Op, by: EntityId, cx: &mut Context<Self>) -> usize {
         let block = self.document.apply(&op);
         self.unsaved.insert(op.block());
         match op {

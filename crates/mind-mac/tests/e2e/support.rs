@@ -12,10 +12,12 @@ use std::{
     time::Duration,
 };
 
+use futures_executor::block_on;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, Window,
     test::TestWindowExt as _,
 };
+use mind_core::{PageId, PagesService};
 use mind_mac::{
     app::{self, Paths},
     containers::main_window::MainWindow,
@@ -100,6 +102,20 @@ pub fn wait_until(
     panic!("the window did not get to the expected state in 2 seconds");
 }
 
+/// Waits until the database has `texts` as the text of the blocks of note `id`. The caller
+/// first closes the window or advances the clock past the save delay.
+pub fn wait_for_saved(service: &PagesService, id: PageId, texts: &[&str]) {
+    for _ in 0..100 {
+        let (_, document) = block_on(service.open(id)).unwrap();
+        let saved: Vec<_> = document.blocks().iter().map(|block| block.text()).collect();
+        if saved == texts {
+            return;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the database does not have the text {texts:?}");
+}
+
 /// The key of this OS for the macOS text key `key`, such as `home` for ⌘←. GPUI Kit binds
 /// the ⌘ and ⌥ text keys only on macOS, thus the tests also run on Linux, where the
 /// developers of Mind can run them with no Mac.
@@ -117,11 +133,17 @@ pub fn text_key(key: &str) -> &str {
         "shift-cmd-left" => "shift-home",
         "shift-cmd-right" => "shift-end",
         "cmd-a" => "ctrl-a",
+        "cmd-c" => "ctrl-c",
+        "cmd-x" => "ctrl-x",
+        "cmd-v" => "ctrl-v",
+        "cmd-z" => "ctrl-z",
+        "shift-cmd-z" => "ctrl-y",
         other => other,
     }
 }
 
-/// Presses `keys` and types `text`, then returns the text of each block on the page.
+/// Presses `keys` and types `text`, then returns the text of each block on the page. An empty
+/// `text` types nothing, thus a selection stays.
 pub fn type_keys(
     keys: &[&str],
     text: &str,
@@ -132,7 +154,9 @@ pub fn type_keys(
         for key in keys {
             window.press(text_key(key), cx);
         }
-        window.input(text, cx);
+        if !text.is_empty() {
+            window.input(text, cx);
+        }
         window.render_frame(cx);
         (0u32..10)
             .map_while(|block| label(window, ("block", block)))

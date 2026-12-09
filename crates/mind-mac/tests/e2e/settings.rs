@@ -24,6 +24,9 @@ fn changes_the_theme_in_the_settings(
     upgrade: &mut TestAppContext,
 ) {
     let folder = TempFolder::new();
+    // The store thread can answer while the test runs, such as when other tests make the
+    // computer slow.
+    cx.executor().allow_parking();
     let (window, _) = open_app(folder.paths(), cx);
 
     // A click sends a command. GPUI runs it after the update, thus each click is its own update.

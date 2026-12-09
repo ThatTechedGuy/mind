@@ -84,6 +84,17 @@ impl Caret {
         Self::new(caret.block, end.unwrap_or(text.len()))
     }
 
+    /// The caret at the end of the change of `op`, which changed block `block`, as an undo
+    /// puts it: after inserted text, at removed text or a join, and at the start of the new
+    /// block of a split.
+    pub fn end_of(op: &Op, block: usize) -> Self {
+        match op {
+            Op::InsertText { at, text, .. } => Self::new(block, at + text.len()),
+            Op::DeleteText { at, .. } | Op::JoinBlocks { at, .. } => Self::new(block, *at),
+            Op::SplitBlock { .. } => Self::new(block + 1, 0),
+        }
+    }
+
     /// The same place in the text after `op`, which changed block `block`, such as when
     /// another view of the note made the change. Text that comes before the caret on its line
     /// moves it.
