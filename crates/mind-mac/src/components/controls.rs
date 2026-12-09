@@ -46,7 +46,7 @@ impl<E: StatefulInteractiveElement + Styled> ControlStates for E {}
 pub fn icon_button(
     id: impl Into<gpui_kit::ElementId>,
     icon: IconName,
-    size: gpui_kit::Pixels,
+    size: gpui_kit::Rems,
     palette: &Palette,
 ) -> Stateful<Div> {
     div()
@@ -68,7 +68,8 @@ pub fn icon_button(
 /// as high as the tabs, in grey, with primary text on hover. Add `.custom(destructive(cx))` for
 /// a command that deletes.
 pub fn bar_button(id: &'static str, icon: IconName, label: &'static str, cx: &App) -> Button {
-    let palette = Theme::global(cx).palette();
+    let theme = Theme::global(cx);
+    let palette = theme.palette();
     // The colours come from the variant, not from `text_color`: a text colour on the button
     // would win over the variant, and `destructive` could not make the button red.
     Button::new(id)
@@ -77,7 +78,7 @@ pub fn bar_button(id: &'static str, icon: IconName, label: &'static str, cx: &Ap
                 .foreground(palette.content_secondary.into())
                 .hover_foreground(palette.content_primary.into()),
         )
-        .rounded(ButtonRounded::Size(RADIUS_SMALL))
+        .rounded(ButtonRounded::Size(theme.to_px(RADIUS_SMALL)))
         .icon(icon)
         .label(label)
         .h(CONTROL_HEIGHT)

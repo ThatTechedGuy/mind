@@ -1,5 +1,5 @@
 //! What: the search window that opens over the app when the user adds a tab with `+`, or clicks
-//! "Search" in the sidebar: a search field, the Sort, Created by, and Date filters, a "New page"
+//! "Search" in the sidebar: a search field, the Sort and Date filters, a "New page"
 //! row, the recent pages, and a preview of the selected page on the right.
 //! Why: as in the Notion app, a new tab starts with a quick way to open a page, or to make one,
 //! in that tab, and the sidebar has the same way to find a page for the current tab.
@@ -21,19 +21,19 @@ use gpui_kit::{
     prelude::*,
     relative, uniform_list,
 };
-use mind_core::{
-    DateField, DateRange, Page, PageCursor, PageId, PageOrder, PageQuery, PageRow, PagesService,
-    PeopleService, Person,
-};
+use mind_core::{DateChoice, Page, PageId, PageOrder, PageQuery, Recency};
 
 use crate::{
     components::{
-        page_filters::{DAY, DateChoice, name_of, people_choices, start_of_today, title_text},
+        page_filters::title_text,
         scroll_fades::scroll_fades,
         search_parts::{
             SearchField, SearchFilters, SearchItem, SearchPreview, group_header, search_item,
         },
+        shown_title,
     },
+    containers::page_list::{LOAD_FAILED, PageList},
+    services::library::Library,
     theme::{
         MODAL_HEIGHT, MODAL_WIDTH, RADIUS_LARGE, SPACE, SPACE_2XL, SPACE_XL, SPACE_XS,
         TOP_BAR_HEIGHT, Theme, modal_shadow,
@@ -70,8 +70,8 @@ enum Item {
 
 /// The search window.
 pub struct SearchWindow {
-    /// The pages service, to find the pages and to read the previews.
-    pages: PagesService,
+    /// The notes of the app, to find the pages and to read the previews.
+    library: Entity<Library>,
     /// The search field.
     input: Entity<InputState>,
     /// The last query sent to the database. Its text is the text of the field.
@@ -79,21 +79,14 @@ pub struct SearchWindow {
     /// The choice of the Date filter. The query gets its range when it is sent, thus "Today"
     /// is today also after midnight.
     date: Option<DateChoice>,
-    /// The rows that the database returned for the query, in its order.
-    rows: Vec<PageRow>,
+    /// The rows that the database returned for the query, which load in batches.
+    list: PageList,
     /// The items of the list: the "New page" row, the group names, and the rows.
     items: Vec<Item>,
-    /// The cursor of the next batch, while more rows match.
-    next: Option<PageCursor>,
-    /// The query or the next batch that the database is doing. To drop it cancels it, thus an
-    /// answer for an old query never shows.
-    loading: Option<Task<()>>,
     /// The index of the selected item. It is never a group name.
     selected: usize,
     /// The scroll position of the list.
     scroll: UniformListScrollHandle,
-    /// The people, for the Created by filter.
-    people: Vec<Person>,
     /// The page of the preview and its first paragraphs.
     preview: Option<(PageId, Rc<[String]>)>,
     /// The load of the preview. To drop it cancels it.
@@ -106,8 +99,7 @@ impl SearchWindow {
     /// Makes the window with `hint` in its empty field, focuses the field, and asks the database
     /// for the recent pages.
     pub fn new(
-        pages: PagesService,
-        people: &PeopleService,
+        library: Entity<Library>,
         hint: &'static str,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -120,29 +112,15 @@ impl SearchWindow {
                 this.search(cx);
             }
         });
-        let everyone = people.list();
-        cx.spawn(async move |this, cx| match everyone.await {
-            Ok(everyone) => {
-                let _ = this.update(cx, |this, cx| {
-                    this.people = everyone;
-                    cx.notify();
-                });
-            }
-            Err(error) => eprintln!("mind: the people did not load: {error}"),
-        })
-        .detach();
         let mut this = Self {
-            pages,
+            library,
             input,
             query: PageQuery::default(),
             date: None,
-            rows: Vec::new(),
+            list: PageList::default(),
             items: vec![Item::NewPage],
-            next: None,
-            loading: None,
             selected: 0,
             scroll: UniformListScrollHandle::new(),
-            people: Vec::new(),
             preview: None,
             _preview_loading: None,
             _input_events: input_events,
@@ -151,61 +129,54 @@ impl SearchWindow {
         this
     }
 
+    /// The query with the range of the Date filter at this time, thus "Today" is today also
+    /// after midnight.
+    fn query(&self) -> PageQuery {
+        PageQuery {
+            date: self.date.map(|choice| choice.range(SystemTime::now())),
+            ..self.query.clone()
+        }
+    }
+
     /// Sends the query again from its first row. The list keeps the old rows until the new
     /// rows come, thus it does not flash while the user types.
     fn search(&mut self, cx: &mut Context<Self>) {
-        let mut query = self.query.clone();
-        query.date = self.date.map(|choice| DateRange {
-            field: DateField::Edited,
-            from: choice.since(start_of_today()),
-            to: None,
-        });
-        let batch = self.pages.find(query, None);
-        self.loading = Some(cx.spawn(async move |this, cx| match batch.await {
-            Ok(batch) => {
-                let _ = this.update(cx, |this, cx| {
-                    this.loading = None;
-                    this.rows = batch.rows;
-                    this.next = batch.next;
-                    this.group();
-                    // As in Notion, the first page is selected, thus Enter opens the best
-                    // match at once.
-                    let first = this
-                        .items
-                        .iter()
-                        .position(|item| matches!(item, Item::Row(_)));
-                    this.select(first.unwrap_or(0), cx);
-                    this.scroll.scroll_to_item(0, ScrollStrategy::Top);
-                });
-            }
-            Err(error) => eprintln!("mind: the search failed: {error}"),
-        }));
+        let batch = self.library.read(cx).find(self.query(), None);
+        self.list.load(
+            batch,
+            true,
+            |this| &mut this.list,
+            |this, cx| {
+                this.group();
+                // As in Notion, the first page is selected, thus Enter opens the best match at
+                // once.
+                let first = this
+                    .items
+                    .iter()
+                    .position(|item| matches!(item, Item::Row(_)));
+                this.select(first.unwrap_or(0), cx);
+                this.scroll.scroll_to_item(0, ScrollStrategy::Top);
+            },
+            cx,
+        );
     }
 
     /// Asks the database for the next batch, when more rows match and no answer is on the way.
     fn load_more(&mut self, cx: &mut Context<Self>) {
-        let (Some(next), None) = (self.next, &self.loading) else {
+        let Some(next) = self.list.next() else {
             return;
         };
-        let mut query = self.query.clone();
-        query.date = self.date.map(|choice| DateRange {
-            field: DateField::Edited,
-            from: choice.since(start_of_today()),
-            to: None,
-        });
-        let batch = self.pages.find(query, Some(next));
-        self.loading = Some(cx.spawn(async move |this, cx| match batch.await {
-            Ok(batch) => {
-                let _ = this.update(cx, |this, cx| {
-                    this.loading = None;
-                    this.rows.extend(batch.rows);
-                    this.next = batch.next;
-                    this.group();
-                    cx.notify();
-                });
-            }
-            Err(error) => eprintln!("mind: the next rows did not load: {error}"),
-        }));
+        let batch = self.library.read(cx).find(self.query(), Some(next));
+        self.list.load(
+            batch,
+            false,
+            |this| &mut this.list,
+            |this, cx| {
+                this.group();
+                cx.notify();
+            },
+            cx,
+        );
     }
 
     /// Makes the items from the rows. With no search text and the default order, the rows go
@@ -214,11 +185,11 @@ impl SearchWindow {
         self.items.clear();
         self.items.push(Item::NewPage);
         let grouped = self.query.text.trim().is_empty() && self.query.order == PageOrder::BestMatch;
-        let today = start_of_today();
+        let now = SystemTime::now();
         let mut last = None;
-        for (index, row) in self.rows.iter().enumerate() {
+        for (index, row) in self.list.rows.iter().enumerate() {
             if grouped {
-                let group = group_of(row.last_visit(), today);
+                let group = group_name(Recency::of(row.last_visit(), now));
                 if last != Some(group) {
                     self.items.push(Item::Header(group));
                     last = Some(group);
@@ -238,9 +209,9 @@ impl SearchWindow {
         self.selected = index;
         self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
         if let Some(Item::Row(row)) = self.items.get(index) {
-            let id = self.rows[*row].page().id();
+            let id = self.list.rows[*row].page().id();
             if self.preview.as_ref().map(|(shown, _)| *shown) != Some(id) {
-                let lines = self.pages.preview(id, PREVIEW_PARAGRAPHS);
+                let lines = self.library.read(cx).preview(id, PREVIEW_PARAGRAPHS);
                 self._preview_loading = Some(cx.spawn(async move |this, cx| {
                     if let Ok(lines) = lines.await {
                         let _ = this.update(cx, |this, cx| {
@@ -273,7 +244,7 @@ impl SearchWindow {
     fn confirm(&mut self, index: usize, cx: &mut Context<Self>) {
         match self.items.get(index) {
             Some(Item::NewPage) => cx.emit(SearchEvent::CreatePage),
-            Some(Item::Row(row)) => cx.emit(SearchEvent::Open(self.rows[*row].page().clone())),
+            Some(Item::Row(row)) => cx.emit(SearchEvent::Open(self.list.rows[*row].page().clone())),
             Some(Item::Header(_)) | None => {}
         }
     }
@@ -294,14 +265,14 @@ impl SearchWindow {
     }
 }
 
-/// Returns the name of the group of a page that the user last opened or changed at `time`.
-fn group_of(time: SystemTime, today: SystemTime) -> &'static str {
-    match time {
-        time if time >= today => "Today",
-        time if time >= today - DAY => "Yesterday",
-        time if time >= today - DAY * 7 => "Past week",
-        time if time >= today - DAY * 30 => "Past 30 days",
-        _ => "Older",
+/// The name of a group of recent pages.
+fn group_name(recency: Recency) -> &'static str {
+    match recency {
+        Recency::Today => "Today",
+        Recency::Yesterday => "Yesterday",
+        Recency::PastWeek => "Past week",
+        Recency::PastMonth => "Past 30 days",
+        Recency::Older => "Older",
     }
 }
 
@@ -388,27 +359,13 @@ impl SearchWindow {
     /// The row of filters under the field. Each pick changes the query and sends it again.
     fn filters(&self, cx: &mut Context<Self>) -> SearchFilters {
         let view = cx.entity().downgrade();
-        let created_by = self.query.created_by.and_then(|id| {
-            self.people
-                .iter()
-                .find(|person| person.id() == id)
-                .map(|person| (id, name_of(person)))
-        });
         SearchFilters {
             order: self.query.order,
-            created_by,
             date: self.date,
-            people: people_choices(&self.people),
             on_sort: Rc::new({
                 let view = view.clone();
                 move |order, window, cx| {
                     Self::refine(&view, window, cx, |this| this.query.order = order)
-                }
-            }),
-            on_created_by: Rc::new({
-                let view = view.clone();
-                move |person, window, cx| {
-                    Self::refine(&view, window, cx, |this| this.query.created_by = person)
                 }
             }),
             on_date: Rc::new(move |date, window, cx| {
@@ -450,9 +407,9 @@ impl SearchWindow {
                 Theme::global(cx).palette().bg_elevated,
             ))
             .when(
-                self.rows.is_empty()
-                    && self.loading.is_none()
-                    && !self.query.text.trim().is_empty(),
+                self.list.rows.is_empty()
+                    && !self.list.is_loading()
+                    && (self.list.failed() || !self.query.text.trim().is_empty()),
                 |list| {
                     list.child(
                         div()
@@ -462,7 +419,11 @@ impl SearchWindow {
                             .flex()
                             .justify_center()
                             .text_color(Theme::global(cx).palette().content_tertiary)
-                            .child("No results"),
+                            .child(if self.list.failed() {
+                                LOAD_FAILED
+                            } else {
+                                "No results"
+                            }),
                     )
                 },
             )
@@ -477,11 +438,8 @@ impl SearchWindow {
                 let (icon, title, label): (IconName, AnyElement, String) = match self.items[index] {
                     Item::Header(name) => return group_header(name, palette),
                     Item::Row(row) => {
-                        let row = &self.rows[row];
-                        let label = match row.page().title() {
-                            "" => "Untitled".to_owned(),
-                            title => title.to_owned(),
-                        };
+                        let row = &self.list.rows[row];
+                        let label = shown_title(row.page().title()).to_owned();
                         (IconName::FileText, title_text(row, palette), label)
                     }
                     Item::NewPage => (
@@ -519,7 +477,7 @@ impl SearchWindow {
     fn preview(&self) -> SearchPreview {
         let page = match self.items.get(self.selected) {
             Some(Item::Row(row)) => {
-                let page = self.rows[*row].page();
+                let page = self.list.rows[*row].page();
                 let lines = match &self.preview {
                     Some((id, lines)) if *id == page.id() => lines.clone(),
                     _ => Rc::from([]),

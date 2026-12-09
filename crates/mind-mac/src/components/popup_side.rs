@@ -7,8 +7,9 @@
 //! its side, thus a long menu scrolls and the window does not move it. `Beside` measures its
 //! trigger at each frame, thus the side is ready when the popup opens.
 
+use crate::theme::MENU_HEIGHT;
 use gpui_kit::{
-    Anchor, AnyElement, App, Bounds, Context, ElementId, Pixels, StyleRefinement, Window,
+    Anchor, AnyElement, App, Bounds, Context, ElementId, Pixels, Rems, StyleRefinement, Window,
     base::StyledExt as _,
     canvas,
     component::{
@@ -29,10 +30,6 @@ const EDGE: Pixels = px(12.);
 
 /// The border and the padding of a menu around its items. `max_h` limits only the items.
 const MENU_FRAME: Pixels = px(10.);
-
-/// The height that most menus need. A menu opens below its trigger when the space below is at
-/// least this, or at least the space above.
-pub const MENU_HEIGHT: Pixels = px(320.);
 
 /// The side of its trigger where a popup opens, and the most height that it can have there.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -55,7 +52,8 @@ pub enum Align {
 
 impl PopupSide {
     /// The side for a popup of the usual height `needed` that opens from `trigger`.
-    pub fn of(trigger: Bounds<Pixels>, align: Align, needed: Pixels, window: &Window) -> Self {
+    pub fn of(trigger: Bounds<Pixels>, align: Align, needed: Rems, window: &Window) -> Self {
+        let needed = needed.to_pixels(window.rem_size());
         let below = window.viewport_size().height - trigger.bottom() - EDGE;
         let above = trigger.top() - EDGE;
         let up = below < needed && above > below;
@@ -77,10 +75,8 @@ impl PopupSide {
     /// holds it, and the menu fits beside that box.
     pub fn at_pointer(align: Align, window: &Window) -> Self {
         let pointer = window.mouse_position();
-        let trigger = Bounds::new(
-            point(pointer.x, pointer.y - ROW_HEIGHT),
-            size(px(0.), ROW_HEIGHT * 2.),
-        );
+        let row = ROW_HEIGHT.to_pixels(window.rem_size());
+        let trigger = Bounds::new(point(pointer.x, pointer.y - row), size(px(0.), row * 2.));
         Self::of(trigger, align, MENU_HEIGHT, window)
     }
 
@@ -96,7 +92,7 @@ impl PopupSide {
 pub struct Beside {
     id: ElementId,
     align: Align,
-    needed: Pixels,
+    needed: Rems,
     style: StyleRefinement,
     build: Box<dyn FnOnce(PopupSide) -> AnyElement>,
 }
@@ -106,7 +102,7 @@ pub struct Beside {
 pub fn beside<E: IntoElement>(
     id: impl Into<ElementId>,
     align: Align,
-    needed: Pixels,
+    needed: Rems,
     build: impl FnOnce(PopupSide) -> E + 'static,
 ) -> Beside {
     Beside {

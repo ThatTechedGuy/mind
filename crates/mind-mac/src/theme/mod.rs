@@ -20,7 +20,7 @@ pub use spacing::*;
 pub use texture::*;
 pub use typography::*;
 
-use gpui_kit::{App, Global, Rgba, WindowAppearance};
+use gpui_kit::{App, Global, Pixels, Rems, Rgba, WindowAppearance};
 
 /// Which of the two themes of the user shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -52,6 +52,8 @@ pub struct ThemeSettings {
     pub random: bool,
     /// The fonts of the Typewriter Paper themes. The user can change only these fonts.
     pub paper_fonts: ThemeFonts,
+    /// The zoom of the app, one of `ZOOM_LEVELS`: 1.0 is 100%.
+    pub zoom: f32,
 }
 
 impl ThemeSettings {
@@ -89,6 +91,7 @@ impl Default for ThemeSettings {
             side_peek_tinted: true,
             random: false,
             paper_fonts: PAPER_FONTS,
+            zoom: 1.,
         }
     }
 }
@@ -216,6 +219,44 @@ impl Theme {
         } else {
             palette.bg_base
         }
+    }
+
+    /// Returns the zoom of the app: 1.0 is 100%.
+    pub fn zoom(&self) -> f32 {
+        self.settings.zoom
+    }
+
+    /// Returns the size of a rem at the zoom of the app. The main window gives it to GPUI, thus
+    /// each size in rems follows the zoom.
+    pub fn rem_size(&self) -> Pixels {
+        REM_SIZE * self.settings.zoom
+    }
+
+    /// Returns `size` in pixels at the zoom of the app, for the parts that take pixels, such as
+    /// the width of a menu or a size in a calculation.
+    pub fn to_px(&self, size: Rems) -> Pixels {
+        size.to_pixels(self.rem_size())
+    }
+
+    /// Returns the zoom `steps` levels of `ZOOM_LEVELS` from the zoom now. At the first or the
+    /// last level, it stays.
+    pub fn zoom_step(&self, steps: isize) -> f32 {
+        let now = ZOOM_LEVELS
+            .iter()
+            .position(|level| *level >= self.settings.zoom)
+            .unwrap_or(ZOOM_LEVELS.len() - 1);
+        ZOOM_LEVELS[now.saturating_add_signed(steps).min(ZOOM_LEVELS.len() - 1)]
+    }
+
+    /// Sets the zoom, and draws all the windows again. Returns `true` when it changed.
+    pub fn set_zoom(zoom: f32, cx: &mut App) -> bool {
+        let theme = cx.global_mut::<Theme>();
+        if theme.settings.zoom == zoom {
+            return false;
+        }
+        theme.settings.zoom = zoom;
+        cx.refresh_windows();
+        true
     }
 
     /// Returns `true` when the theme that shows is dark.

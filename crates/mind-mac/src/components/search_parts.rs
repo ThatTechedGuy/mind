@@ -5,6 +5,7 @@
 //! How: components and functions with props. Each click and each pointer move calls a callback
 //! of the window. A filter that is set shows its value in blue, as in Notion.
 
+use crate::theme::SEARCH_FIELD_HEIGHT;
 use std::rc::Rc;
 
 use gpui_kit::{
@@ -18,14 +19,13 @@ use gpui_kit::{
     },
     div,
     prelude::*,
-    px, relative,
+    relative,
 };
-use mind_core::{PageOrder, PersonId};
+use mind_core::{DateChoice, PageOrder};
 
 use crate::{
     components::{
-        OnClick, OnPick,
-        page_filters::{self, DateChoice},
+        OnClick, OnPick, page_filters,
         popup_side::{Align, dropdown},
     },
     theme::{
@@ -33,9 +33,6 @@ use crate::{
         TEXT_BODY, TEXT_PREVIEW_TITLE, TEXT_SMALL, Theme, WEIGHT_BOLD, WEIGHT_MEDIUM,
     },
 };
-
-/// The height of the search field at the top of the panel.
-const FIELD_HEIGHT: gpui_kit::Pixels = px(52.);
 
 /// The search field with its icon.
 #[derive(IntoElement)]
@@ -49,7 +46,7 @@ impl RenderOnce for SearchField {
         let palette = Theme::global(cx).palette();
         div()
             .flex_none()
-            .h(FIELD_HEIGHT)
+            .h(SEARCH_FIELD_HEIGHT)
             .px(SPACE_L)
             .flex()
             .items_center()
@@ -72,28 +69,23 @@ impl RenderOnce for SearchField {
     }
 }
 
-/// The row of filters under the field: Sort, Created by, and Date.
+/// The row of filters under the field: Sort and Date.
 #[derive(IntoElement)]
 pub struct SearchFilters {
     /// The order of the list.
     pub order: PageOrder,
-    /// The person of the Created by filter, with the name that the button shows.
-    pub created_by: Option<(PersonId, String)>,
     /// The choice of the Date filter.
     pub date: Option<DateChoice>,
-    /// The people of the Created by filter, with the names that the menu shows.
-    pub people: Vec<(PersonId, String)>,
     /// Picks an order in Sort.
     pub on_sort: OnPick<PageOrder>,
-    /// Picks or clears a person of the Created by filter.
-    pub on_created_by: OnPick<Option<PersonId>>,
     /// Picks or clears a choice of the Date filter.
     pub on_date: OnPick<Option<DateChoice>>,
 }
 
 impl RenderOnce for SearchFilters {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let palette = Theme::global(cx).palette();
+        let theme = *Theme::global(cx);
+        let palette = theme.palette();
         let sort_label = match self.order {
             PageOrder::BestMatch => "Sort".to_owned(),
             order => format!(
@@ -101,27 +93,16 @@ impl RenderOnce for SearchFilters {
                 page_filters::sort_label(order).unwrap_or("Best match")
             ),
         };
-        let person_label = self
-            .created_by
-            .as_ref()
-            .map_or("Created by".to_owned(), |(_, name)| {
-                format!("Created by: {name}")
-            });
-        let date_label = self
-            .date
-            .map_or("Date".to_owned(), |date| format!("Date: {}", date.label()));
+        let date_label = self.date.map_or("Date".to_owned(), |date| {
+            format!("Date: {}", page_filters::date_label(date))
+        });
         let (order, on_sort) = (self.order, self.on_sort);
-        let sort_menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-            page_filters::sort_items(page_filters::menu(menu), order, &on_sort)
-        };
-        let current = self.created_by.as_ref().map(|(id, _)| *id);
-        let (people, on_created_by) = (self.people, self.on_created_by);
-        let person_menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-            page_filters::person_items(page_filters::menu(menu), &people, current, &on_created_by)
+        let sort_menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
+            page_filters::sort_items(page_filters::menu(menu, cx), order, &on_sort)
         };
         let (date, on_date) = (self.date, self.on_date);
-        let date_menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-            page_filters::date_items(page_filters::menu(menu), date, &on_date)
+        let date_menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
+            page_filters::date_items(page_filters::menu(menu, cx), date, &on_date)
         };
         div()
             .flex_none()
@@ -133,7 +114,7 @@ impl RenderOnce for SearchFilters {
             .gap(SPACE)
             .child(dropdown(
                 "filter-sort",
-                filter("filter-sort", IconName::ArrowUpDown, sort_label, palette)
+                filter("filter-sort", IconName::ArrowUpDown, sort_label, theme)
                     .when(order != PageOrder::BestMatch, |button| {
                         button.text_color(palette.accent)
                     }),
@@ -141,22 +122,8 @@ impl RenderOnce for SearchFilters {
                 sort_menu,
             ))
             .child(dropdown(
-                "filter-created-by",
-                filter(
-                    "filter-created-by",
-                    IconName::CircleUser,
-                    person_label,
-                    palette,
-                )
-                .when(current.is_some(), |button| {
-                    button.text_color(palette.accent)
-                }),
-                Align::Left,
-                person_menu,
-            ))
-            .child(dropdown(
                 "filter-date",
-                filter("filter-date", IconName::Calendar, date_label, palette)
+                filter("filter-date", IconName::Calendar, date_label, theme)
                     .when(date.is_some(), |button| button.text_color(palette.accent)),
                 Align::Left,
                 date_menu,
@@ -260,11 +227,7 @@ impl RenderOnce for SearchPreview {
             return pane.into_any_element();
         };
         let untitled = title.is_empty();
-        let title = if untitled {
-            "Untitled".to_owned()
-        } else {
-            title
-        };
+        let title = super::shown_title(&title).to_owned();
         pane.child(
             div()
                 .pb(SPACE)
@@ -297,11 +260,12 @@ impl RenderOnce for SearchPreview {
 }
 
 /// A filter button: an icon, the label, and a ▾.
-fn filter(id: &'static str, icon: IconName, label: String, palette: &Palette) -> Button {
+fn filter(id: &'static str, icon: IconName, label: String, theme: Theme) -> Button {
+    let palette = theme.palette();
     Button::new(id)
         .ghost()
         .small()
-        .rounded(ButtonRounded::Size(RADIUS_FULL))
+        .rounded(ButtonRounded::Size(theme.to_px(RADIUS_FULL)))
         .border_1()
         .border_color(palette.border_primary)
         .icon(icon)

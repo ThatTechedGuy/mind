@@ -32,7 +32,7 @@ mod row_menu;
 use std::{ops::Range, rc::Rc};
 
 use gpui_kit::{
-    AnyElement, Context, Entity, EventEmitter, ScrollStrategy, SharedString, Subscription,
+    AnyElement, App, Context, Entity, EventEmitter, ScrollStrategy, SharedString, Subscription,
     TestSupportExt as _, UniformListScrollHandle, Window,
     assets::IconName,
     base::input::{InputEvent, InputState},
@@ -46,9 +46,10 @@ use mind_core::{Page, PageId};
 use crate::{
     app::{assets::LIBRARY_ICON, commands::OpenSettings},
     components::{
-        OnClick,
+        OnClick, UNTITLED,
         page_row::page_icon,
         scroll_fades::scroll_fades,
+        shown_title,
         sidebar_parts::{
             GUTTER, NoteRow, bottom_line, favourites_header, nav_row, private_header, search_box,
             view_all_row,
@@ -220,7 +221,7 @@ impl Sidebar {
         self.popover = None;
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Untitled")
+                .placeholder(UNTITLED)
                 .default_value(title.clone())
         });
         let events = cx.subscribe(&input, move |sidebar, input, event, cx| match event {
@@ -265,43 +266,38 @@ impl Sidebar {
         cx.notify();
     }
 
-    /// Makes a new note, then adds its row and scrolls the list to it.
+    /// Makes a new note, then scrolls the list to its row.
     fn create_page(&mut self, cx: &mut Context<Self>) {
-        let page = self.library.read(cx).pages_service().create();
-        self.add_page(page, cx);
+        let then = self.scroll_to_new_row(cx);
+        self.library
+            .update(cx, |library, cx| library.create(cx, then));
     }
 
-    /// Makes a copy of the note `id`, then adds its row and scrolls the list to it.
+    /// Makes a copy of the note `id`, then scrolls the list to its row.
     fn duplicate_page(&mut self, id: PageId, cx: &mut Context<Self>) {
-        let page = self.library.read(cx).pages_service().duplicate(id);
-        self.add_page(page, cx);
+        let then = self.scroll_to_new_row(cx);
+        self.library
+            .update(cx, |library, cx| library.duplicate(id, cx, then));
     }
 
-    /// Waits for the database to make the note `page`, then adds its row and scrolls the list to
-    /// it. The UI does not wait: the task runs while the window draws.
-    fn add_page(
-        &mut self,
-        page: impl Future<Output = mind_core::Result<Page>> + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        cx.spawn(async move |this, cx| match page.await {
-            Ok(page) => {
-                let _ = this.update(cx, |sidebar, cx| {
-                    let index = sidebar
-                        .library
-                        .update(cx, |library, cx| library.add(page, cx));
-                    // A new note has the newest id, thus it is always one of the shown notes.
-                    // The list moves only when the new row is not on the screen.
-                    let first = shown(sidebar.library.read(cx).pages().len()).start;
-                    sidebar
-                        .scroll
-                        .scroll_to_item(index - first, ScrollStrategy::Nearest);
-                    cx.notify();
-                });
-            }
-            Err(error) => eprintln!("mind: the note was not made: {error}"),
-        })
-        .detach();
+    /// Returns the step after a new note is in the library: scroll the list to its row. The
+    /// list moves only when the row is not on the screen.
+    fn scroll_to_new_row(&self, cx: &mut Context<Self>) -> impl FnOnce(Page, &mut App) + 'static {
+        let sidebar = cx.entity().downgrade();
+        move |page, cx| {
+            let _ = sidebar.update(cx, |sidebar, cx| {
+                let library = sidebar.library.read(cx);
+                // A new note has the newest id, thus it is always one of the shown notes.
+                let Some(index) = library.position(page.id()) else {
+                    return;
+                };
+                let first = shown(library.pages().len()).start;
+                sidebar
+                    .scroll
+                    .scroll_to_item(index - first, ScrollStrategy::Nearest);
+                cx.notify();
+            });
+        }
     }
 
     /// Makes the rows in `range`: the rows of the notes, and "View all" after the last one.
@@ -359,10 +355,7 @@ impl Sidebar {
         let (row_id, _) = section.ids();
         let id = page.id();
         // As in Notion, a note with no title shows "Untitled".
-        let title = match page.title() {
-            "" => "Untitled".to_owned(),
-            title => title.to_owned(),
-        };
+        let title = shown_title(page.title()).to_owned();
         let selected = self.open == Some(id);
         // The row keeps the hover colour while its menu or its rename popover is open.
         let open_above = self
@@ -429,7 +422,7 @@ impl EventEmitter<SidebarEvent> for Sidebar {}
 
 impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::global(cx);
+        let theme = *Theme::global(cx);
         let palette = theme.palette();
         let font = theme.fonts().sidebar();
         // The theme can have changed since the last render.
@@ -517,15 +510,20 @@ impl Render for Sidebar {
                             // The track fills the gutter. The thumb gets wider on hover, but
                             // stays in the gutter.
                             .styles(|styles| {
+                                let (gutter, wide, border) = (
+                                    theme.to_px(GUTTER),
+                                    theme.to_px(GUTTER - BORDER * 2.),
+                                    theme.to_px(BORDER),
+                                );
                                 styles
-                                    .track(|track| track.width(GUTTER))
-                                    .thumb(|thumb| thumb.width(SPACE_XS).inset(SPACE_2XS))
-                                    .thumb_hover(|thumb| {
-                                        thumb.width(GUTTER - BORDER * 2.).inset(BORDER)
+                                    .track(|track| track.width(gutter))
+                                    .thumb(|thumb| {
+                                        thumb
+                                            .width(theme.to_px(SPACE_XS))
+                                            .inset(theme.to_px(SPACE_2XS))
                                     })
-                                    .thumb_active(|thumb| {
-                                        thumb.width(GUTTER - BORDER * 2.).inset(BORDER)
-                                    })
+                                    .thumb_hover(|thumb| thumb.width(wide).inset(border))
+                                    .thumb_active(|thumb| thumb.width(wide).inset(border))
                             }),
                     ),
             )

@@ -6,7 +6,7 @@
 //! other column and an emoji can never look like a line icon. A line icon takes the text
 //! colour of the element around it, as the other icons of the app do.
 
-use gpui_kit::{App, Pixels, SharedString, Window, assets::IconName, div, prelude::*, svg};
+use gpui_kit::{App, Rems, SharedString, Window, assets::IconName, div, prelude::*, svg};
 
 /// The start of the stored value of a line icon.
 const LINE_ICON: &str = "icon:";
@@ -148,12 +148,12 @@ pub fn line_icon_value(icon: IconName) -> String {
 #[derive(IntoElement)]
 pub struct NoteIcon {
     value: SharedString,
-    size: Pixels,
+    size: Rems,
 }
 
 impl NoteIcon {
     /// The icon with the stored value `value`, an emoji or a line icon.
-    pub fn new(value: impl Into<SharedString>, size: Pixels) -> Self {
+    pub fn new(value: impl Into<SharedString>, size: Rems) -> Self {
         Self {
             value: value.into(),
             size,

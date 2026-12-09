@@ -1,0 +1,20 @@
+# BoltFFI makes the Swift package of the iPhone app from this crate:
+# `boltffi pack apple --release` writes it to dist/apple. Only the iPhone app uses it, thus only
+# the Apple target is on.
+
+[package]
+name = "mind-ffi"
+
+[targets.apple]
+enabled = true
+output = "dist/apple"
+include_macos = false
+
+[targets.apple.swift]
+module_name = "MindCore"
+
+[targets.android]
+enabled = false
+
+[targets.wasm]
+enabled = false

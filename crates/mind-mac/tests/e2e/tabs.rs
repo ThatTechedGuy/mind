@@ -197,12 +197,22 @@ fn move_to_trash_removes_the_note(cx: &mut TestAppContext) {
     .unwrap();
 
     // The note is in the Trash in the file, thus it does not come back after a restart.
-    cx.update_window(window, |_, window, _| window.remove_window())
-        .unwrap();
-    cx.run_until_parked();
-    let pages = block_on(service.list()).unwrap();
-    let titles: Vec<_> = pages.iter().map(|page| page.title()).collect();
-    assert_eq!(titles, ["Keep"]);
+    let titles = || -> Vec<String> {
+        block_on(service.list())
+            .unwrap()
+            .iter()
+            .map(|page| page.title().to_owned())
+            .collect()
+    };
+    assert_eq!(titles(), ["Keep"]);
+
+    // Undo in the bar at the bottom brings the note back, in the sidebar and in the file.
+    click("undo", window, cx);
+    wait_until(window, cx, |window| {
+        label(window, ("page-row", 1u32)).as_deref() == Some("Throw away")
+            && window.try_find("undo-toast").is_none()
+    });
+    assert_eq!(titles(), ["Keep", "Throw away"]);
 }
 
 #[gpui_kit::test]

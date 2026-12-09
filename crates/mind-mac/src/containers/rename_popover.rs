@@ -28,12 +28,15 @@ use mind_core::PageId;
 
 use crate::{
     components::{
-        icon_picker::{IconPicker, PICKER_POPOVER_HEIGHT, PICKER_WIDTH, PickerTab},
+        UNTITLED,
+        icon_picker::{IconPicker, PickerTab},
         page_row::page_icon,
         popup_side::{Align, beside},
     },
     services::library::Library,
-    theme::{RADIUS_SMALL, ROW_HEIGHT, SPACE, SPACE_XS, Theme},
+    theme::{
+        PICKER_POPOVER_HEIGHT, PICKER_WIDTH, RADIUS_SMALL, ROW_HEIGHT, SPACE, SPACE_XS, Theme,
+    },
 };
 
 /// The content of the rename popover of one note.
@@ -70,7 +73,7 @@ impl RenamePopover {
     ) -> Self {
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Untitled")
+                .placeholder(UNTITLED)
                 .default_value(title.clone())
         });
         let events = cx.subscribe(&input, move |this, input, event, cx| match event {

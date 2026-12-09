@@ -9,8 +9,9 @@
 //! closes it, and a button that shows its note in a new tab. Esc also closes it. Its background
 //! is a little different from the page, unless the user turns that off in the settings.
 
+use crate::theme::SIDE_PEEK_MIN_WIDTH;
 use gpui_kit::{
-    Context, DragMoveEvent, Pixels, TestSupportExt as _, Window,
+    Context, DragMoveEvent, TestSupportExt as _, Window,
     assets::IconName,
     component::{
         Sizable as _,
@@ -19,7 +20,7 @@ use gpui_kit::{
     },
     div,
     prelude::*,
-    px, relative,
+    relative,
 };
 use mind_core::{Page, PageId};
 
@@ -28,9 +29,6 @@ use crate::{
     components::resize_edge::{dragged_width, resize_edge},
     theme::{SPACE_M, SPACE_XS, TOP_BAR_HEIGHT, Theme},
 };
-
-/// The narrowest that the side peek, and the note next to it, get.
-const MIN_WIDTH: Pixels = px(400.);
 
 /// The part of the tabs area that the side peek takes before the user drags its edge.
 pub(super) const DEFAULT_SHARE: f32 = 0.5;
@@ -105,9 +103,10 @@ impl TabsView {
         cx: &mut Context<Self>,
     ) {
         let area = event.bounds.size.width;
+        let min = Theme::global(cx).to_px(SIDE_PEEK_MIN_WIDTH);
         let width = dragged_width(HandleEdge::Leading, event)
-            .min(area - MIN_WIDTH)
-            .max(MIN_WIDTH);
+            .min(area - min)
+            .max(min);
         self.peek_share = width / area;
         cx.notify();
     }
@@ -129,7 +128,7 @@ impl TabsView {
                 .relative()
                 .flex_none()
                 .w(relative(self.peek_share))
-                .min_w(MIN_WIDTH)
+                .min_w(SIDE_PEEK_MIN_WIDTH)
                 .h_full()
                 .flex()
                 .flex_col()

@@ -7,8 +7,6 @@
 //! container makes with `cx.listener`.
 
 pub mod controls;
-#[cfg(feature = "frame-meter")]
-pub mod frame_meter_switch;
 pub mod icon_picker;
 pub mod library_table;
 pub mod library_toolbar;
@@ -25,6 +23,7 @@ pub mod settings_tab;
 pub mod sidebar_parts;
 pub mod tab_bar;
 pub mod theme_cards;
+pub mod undo_toast;
 
 use std::rc::Rc;
 
@@ -36,3 +35,11 @@ pub type OnClick = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// A callback that gives a value to the container, such as the pick in a menu.
 pub type OnPick<T> = Rc<dyn Fn(T, &mut Window, &mut App)>;
+
+/// The word for a note with no title. Each list, tab, and placeholder shows it.
+pub const UNTITLED: &str = "Untitled";
+
+/// The title of a note as the views show it: "Untitled" for an empty title.
+pub fn shown_title(title: &str) -> &str {
+    if title.is_empty() { UNTITLED } else { title }
+}

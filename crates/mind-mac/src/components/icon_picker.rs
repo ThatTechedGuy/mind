@@ -5,9 +5,9 @@
 //! How: a component that draws the open tab, in groups, each with its name above it. A click
 //! on a tab or a cell calls a callback of the container, which keeps the open tab.
 
+use crate::theme::{PICKER_HEIGHT, PICKER_WIDTH};
 use gpui_kit::{
-    AnyElement, App, Pixels, ScrollHandle, SharedString, TestSupportExt as _, Window, div,
-    prelude::*, px,
+    AnyElement, App, ScrollHandle, SharedString, TestSupportExt as _, Window, div, prelude::*,
 };
 
 use crate::{
@@ -55,16 +55,6 @@ const EMOJI: &[(&str, &[&str])] = &[
         &["✅", "❌", "⚡", "💯", "❗", "❓", "💬", "🔔", "🏁", "🚩"],
     ),
 ];
-
-/// The width of the picker: one line of ten cells of `ROW_HEIGHT`.
-pub const PICKER_WIDTH: Pixels = px(30. * 10.);
-
-/// The most that the groups take in height: 12 lines of icons with their group names. A longer
-/// tab scrolls.
-const PICKER_HEIGHT: Pixels = px(360.);
-
-/// The height of a popover with the whole picker: the groups, the tabs, and the padding.
-pub const PICKER_POPOVER_HEIGHT: Pixels = px(460.);
 
 /// A tab of the icon picker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

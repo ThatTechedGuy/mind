@@ -9,11 +9,12 @@ mod paths;
 
 pub use paths::Paths;
 
+use crate::theme::{REM_SIZE, TRAFFIC_LIGHTS, WINDOW_MIN_SIZE, WINDOW_SIZE};
 use std::{env, path::Path, process, process::Command, thread};
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Pixels, Point, Result, Size,
-    TitlebarOptions, WindowBounds, WindowOptions, point, px, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Result, TitlebarOptions, WindowBounds,
+    WindowOptions, point,
 };
 use mind_core::{Database, Page, PeopleService};
 
@@ -22,17 +23,6 @@ use crate::{
     services::{library::Library, preferences::Preferences},
     theme::{TOP_BAR_HEIGHT, Theme},
 };
-
-/// The size of a new window.
-const WINDOW_SIZE: Size<Pixels> = size(px(1280.), px(800.));
-
-/// The smallest size of a window. As in Notion, below it the sidebar and the page do not both
-/// fit.
-const WINDOW_MIN_SIZE: Size<Pixels> = size(px(720.), px(480.));
-
-/// The place of the window buttons of macOS, from the top left corner of the window. With it,
-/// the 14 px high buttons are in the middle of the tab bar, and line up with the tabs.
-const TRAFFIC_LIGHTS: Point<Pixels> = point(px(14.), px(11.));
 
 /// Starts the app and opens the main window. It returns when the user quits.
 pub fn run() {
@@ -50,6 +40,10 @@ pub fn run() {
             }
             Err(error) => {
                 eprintln!("mind: the window did not open: {error:#}");
+                startup_alert(&format!(
+                    "{error:#}\n\nYour notes are in {}.",
+                    Paths::for_user().database.display()
+                ));
                 process::exit(1);
             }
         }
@@ -63,6 +57,24 @@ pub fn run() {
         .detach();
         cx.activate(true);
     });
+}
+
+/// Shows a native alert with `detail` before the app quits, such as when the database does not
+/// open. The app has no window then, thus AppleScript shows the alert. The text goes as an
+/// argument, thus no character in it can change the script.
+fn startup_alert(detail: &str) {
+    let _ = Command::new("osascript")
+        .args([
+            "-e",
+            "on run argv",
+            "-e",
+            "display alert (item 1 of argv) message (item 2 of argv) as critical",
+            "-e",
+            "end run",
+            "Mind could not open your notes",
+            detail,
+        ])
+        .status();
 }
 
 /// Starts Sparkle, the updater in Mind.app. Sparkle looks for a new version at most one time
@@ -156,7 +168,8 @@ pub(crate) fn new_window(
     let mut bounds = Bounds::centered(None, WINDOW_SIZE, cx);
     // As on macOS, each new window is a little lower and to the right, thus it does not hide
     // the window under it exactly.
-    bounds.origin += point(TOP_BAR_HEIGHT, TOP_BAR_HEIGHT) * cx.windows().len() as f32;
+    let step = TOP_BAR_HEIGHT.to_pixels(REM_SIZE);
+    bounds.origin += point(step, step) * cx.windows().len() as f32;
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(WINDOW_MIN_SIZE),

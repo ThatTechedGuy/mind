@@ -9,6 +9,8 @@ use crate::support::{TempFolder, open_app};
 #[gpui_kit::test]
 fn shows_the_sidebar_and_the_page(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
+    // The database loads the notes on its own thread, also while this test draws.
+    cx.executor().allow_parking();
     let (window, _) = open_app(folder.paths(), cx);
 
     // The sidebar is on the left, 240 px wide, and the page is next to it.

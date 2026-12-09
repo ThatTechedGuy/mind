@@ -1,20 +1,17 @@
 //! What: the Profile tab of the settings: the name of the user.
-//! Why: Mind shows this name for the pages that the user made, such as in the Created by
-//! filter of the search window.
+//! Why: Mind keeps this name as the author of the pages that the user makes.
 //! How: one text field. The settings view saves each change of it to the database, and each page
 //! points to the user, thus all the pages show the new name at once.
 
+use crate::theme::PROFILE_FIELD_WIDTH;
 use gpui_kit::{
-    App, Entity, Pixels, TestSupportExt as _, Window, base::input::InputState, div, prelude::*, px,
+    App, Entity, TestSupportExt as _, Window, base::input::InputState, div, prelude::*,
 };
 
 use crate::{
     components::settings_tab::settings_tab,
     theme::{CONTROL_HEIGHT, RADIUS_SMALL, SPACE_IN_BORDER, SPACE_M, SPACE_XL, TEXT_SMALL, Theme},
 };
-
-/// The width of the name field.
-const FIELD_WIDTH: Pixels = px(280.);
 
 /// The Profile tab.
 #[derive(IntoElement)]
@@ -38,7 +35,7 @@ impl RenderOnce for ProfileForm {
                 div()
                     .id("profile-name")
                     .mt(SPACE_M)
-                    .w(FIELD_WIDTH)
+                    .w(PROFILE_FIELD_WIDTH)
                     .h(CONTROL_HEIGHT)
                     .px(SPACE_IN_BORDER)
                     .flex()

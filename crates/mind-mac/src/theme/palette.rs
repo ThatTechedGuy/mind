@@ -50,6 +50,14 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// The fill of a selected row in a table: the accent, pale enough for the text on it.
+    pub fn selected_row(&self) -> Rgba {
+        Rgba {
+            a: 0.12,
+            ..self.accent
+        }
+    }
+
     /// The colours of a GPUI Kit text input: its placeholder, its selection, and its caret.
     /// The text takes the colour of the element around the input.
     pub fn input_style(&self) -> InputEditorStyle {
@@ -67,16 +75,8 @@ impl Palette {
 /// as "Move to trash", and warnings use it.
 pub const RED: Rgba = hex(0xCF5148);
 
-/// The shadow of a small floating item, such as the frame meter.
-// A `fn`, not a `const`, because a list (`Vec`) cannot be made at compile time.
-pub fn small_shadow() -> Vec<BoxShadow> {
-    vec![
-        shadow(0x42230308, 4., 12., 0.),
-        shadow(0x42230308, 1., 2., 0.),
-    ]
-}
-
 /// The shadow of a modal: a wide soft shadow and a near one.
+// A `fn`, not a `const`, because a list (`Vec`) cannot be made at compile time.
 pub fn modal_shadow() -> Vec<BoxShadow> {
     vec![
         shadow(0x1b150030, 24., 72., -24.),

@@ -17,41 +17,37 @@
 //! tabs does a command for all of them. A change of the tab, the order, or a filter clears the
 //! selection, and a note that goes to the Trash leaves it.
 
+mod row_menu;
+mod selection;
+
 use std::{collections::HashSet, ops::Range, rc::Rc, time::SystemTime};
 
 use gpui_kit::{
-    AnyElement, App, Context, Entity, EventEmitter, Focusable as _, Pixels, Point, ScrollHandle,
-    ScrollStrategy, Subscription, Task, TestSupportExt as _, UniformListScrollHandle, WeakEntity,
-    Window, anchored,
+    AnyElement, App, Context, Entity, EventEmitter, Pixels, Point, ScrollHandle, ScrollStrategy,
+    Subscription, TestSupportExt as _, UniformListScrollHandle, WeakEntity, Window,
     assets::IconName,
-    base::{
-        POPUP_PRIORITY,
-        input::{InputEvent, InputState},
-    },
+    base::input::{InputEvent, InputState},
     component::scroll::{Scrollbar, ScrollbarMode},
-    deferred, div,
+    div,
     prelude::*,
-    px, uniform_list,
+    uniform_list,
 };
-use mind_core::{
-    DateField, DateRange, Direction, Page, PageCursor, PageId, PageOrder, PageQuery, PageRow,
-    PagesService, Person, PersonId,
-};
+use mind_core::{DateChoice, Direction, Page, PageId, PageOrder, PageQuery};
 
 use crate::{
     components::{
         OnClick,
-        icon_picker::{IconPicker, PickerTab},
+        icon_picker::PickerTab,
         library_table::{LibraryRow, LibraryTable, TableBody, library_row, row_group},
-        library_toolbar::{LibraryTitle, LibraryToolbar, SectionTab, SectionTabs, SelectionBar},
-        page_filters::{DateChoice, people_choices, start_of_today},
+        library_toolbar::{LibraryTitle, LibraryToolbar, SectionTab, SectionTabs},
         scroll_fades::scroll_fades,
     },
+    containers::page_list::{LOAD_FAILED, PageList},
     containers::{
-        page_menu::{self, OnPageCommand, OpenPageMenu, PageCommand},
+        page_menu::{self, OpenPageMenu},
         rename_popover::OpenRenamePopover,
     },
-    services::library::Library,
+    services::library::{Library, LibraryEvent},
     theme::{PAGE_WIDTH, SPACE_2XL, SPACE_L, TABLE_ROW_HEIGHT, Theme},
 };
 
@@ -119,8 +115,6 @@ impl Section {
 
 /// The Library screen.
 pub struct LibraryScreen {
-    /// The pages service, to find the notes.
-    pages: PagesService,
     /// The notes of the app, to make a new note.
     library: Entity<Library>,
     /// The selected tab.
@@ -133,17 +127,8 @@ pub struct LibraryScreen {
     /// The choice of the Date filter. The query gets its range when it is sent, thus "Today"
     /// is today also after midnight.
     date: Option<DateChoice>,
-    /// The choice of the Created by filter.
-    created_by: Option<PersonId>,
-    /// The people, for the Created by filter.
-    people: Vec<Person>,
-    /// The rows that the database returned, in the order of the query.
-    rows: Vec<PageRow>,
-    /// The cursor of the next batch, while more rows match.
-    next: Option<PageCursor>,
-    /// The query or the next batch that the database is doing. To drop it cancels it, thus an
-    /// answer for an old query never shows.
-    loading: Option<Task<()>>,
+    /// The rows of the table, which load in batches.
+    list: PageList,
     /// The scroll position of the table. The table and its scrollbar share it.
     scroll: UniformListScrollHandle,
     /// The notes of the selected rows.
@@ -162,62 +147,72 @@ pub struct LibraryScreen {
     icon_picker_scroll: ScrollHandle,
     /// The listener for changes of the search text.
     _search_events: Subscription,
-    /// Asks for the rows again when a note changes, such as a rename in the sidebar.
+    /// The favourites at the last change of the library, to see when they change.
+    favourites: Vec<PageId>,
+    /// Updates the rows when a note changes, such as a rename in the sidebar.
     _library: Subscription,
+    /// Takes the rows of notes that go to the Trash out, and loads again when notes come back.
+    _library_events: Subscription,
 }
 
 impl LibraryScreen {
     /// Makes the screen of the notes in `library`. It shows all the notes first, because the
     /// user comes from "View all".
     pub fn new(library: Entity<Library>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let pages = library.read(cx).pages_service().clone();
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search pages"));
         let search_events = cx.subscribe(&search, |this, _, event, cx| {
             if let InputEvent::Change = event {
                 this.find(cx);
             }
         });
-        // shortcut: each change of a note asks for the first batch again, thus rows after the
-        // first 50 load again as the user scrolls; update the rows in place if this shows.
+        // A change of a note, such as a rename or a new icon, updates its row in place, thus
+        // the rows that loaded and the scroll position stay, and no query runs at each key of
+        // a rename. Only a note that comes back, or a new favourite in Favorites, asks the
+        // database again, because only the database knows where the row goes.
         let observer = cx.observe(&library, |this, library, cx| {
-            // A note that went to the Trash leaves the selection and closes its popover.
             let library = library.read(cx);
-            this.selected.retain(|id| library.page(*id).is_some());
-            if this
-                .popover
-                .as_ref()
-                .is_some_and(|popover| library.page(popover.key).is_none())
-            {
-                this.popover = None;
+            for row in &mut this.list.rows {
+                if let Some(page) = library.page(row.page().id())
+                    && page != row.page()
+                {
+                    row.set_page(page.clone());
+                }
             }
-            if this.selected.is_empty() {
-                this.icon_picker = None;
+            let favourites: Vec<_> = library.favourites().map(Page::id).collect();
+            let favourites_changed = favourites != this.favourites;
+            this.favourites = favourites;
+            if this.section == Section::Favorites && favourites_changed {
+                this.find(cx);
             }
-            this.find(cx);
+            cx.notify();
         });
-        let everyone = library.read(cx).people_service().list();
-        cx.spawn(async move |this, cx| match everyone.await {
-            Ok(everyone) => {
-                let _ = this.update(cx, |this, cx| {
-                    this.people = everyone;
-                    cx.notify();
-                });
+        let events = cx.subscribe(&library, |this, _, event, cx| match event {
+            // The rows of the notes leave the table, the selection, and the popover.
+            LibraryEvent::Trashed(ids) => {
+                this.list.rows.retain(|row| !ids.contains(&row.page().id()));
+                this.selected.retain(|id| !ids.contains(id));
+                if this
+                    .popover
+                    .as_ref()
+                    .is_some_and(|popover| ids.contains(&popover.key))
+                {
+                    this.popover = None;
+                }
+                if this.selected.is_empty() {
+                    this.icon_picker = None;
+                }
+                cx.notify();
             }
-            Err(error) => eprintln!("mind: the people did not load: {error}"),
-        })
-        .detach();
+            LibraryEvent::Restored => this.find(cx),
+            LibraryEvent::Renamed(..) => {}
+        });
         let mut this = Self {
-            pages,
             library,
             section: Section::Private,
             search,
             order: None,
             date: None,
-            created_by: None,
-            people: Vec::new(),
-            rows: Vec::new(),
-            next: None,
-            loading: None,
+            list: PageList::default(),
             scroll: UniformListScrollHandle::new(),
             selected: HashSet::new(),
             menu: None,
@@ -227,7 +222,9 @@ impl LibraryScreen {
             icon_picker: None,
             icon_picker_scroll: ScrollHandle::new(),
             _search_events: search_events,
+            favourites: Vec::new(),
             _library: observer,
+            _library_events: events,
         };
         this.find(cx);
         this
@@ -244,12 +241,7 @@ impl LibraryScreen {
                 (_, None) => PageOrder::BestMatch,
             },
             text,
-            date: self.date.map(|choice| DateRange {
-                field: DateField::Edited,
-                from: choice.since(start_of_today()),
-                to: None,
-            }),
-            created_by: self.created_by,
+            date: self.date.map(|choice| choice.range(SystemTime::now())),
             favourites_only: self.section == Section::Favorites,
         }
     }
@@ -258,37 +250,19 @@ impl LibraryScreen {
     /// until the new rows come, thus it does not flash while the user types. The tabs call it
     /// when the Library shows again, thus the times of the last visit are new.
     pub fn find(&mut self, cx: &mut Context<Self>) {
-        let batch = self.pages.find(self.query(cx), None);
-        self.loading = Some(cx.spawn(async move |this, cx| match batch.await {
-            Ok(batch) => {
-                let _ = this.update(cx, |this, cx| {
-                    this.loading = None;
-                    this.rows = batch.rows;
-                    this.next = batch.next;
-                    cx.notify();
-                });
-            }
-            Err(error) => eprintln!("mind: the pages did not load: {error}"),
-        }));
+        let batch = self.library.read(cx).find(self.query(cx), None);
+        self.list
+            .load(batch, true, |this| &mut this.list, |_, cx| cx.notify(), cx);
     }
 
     /// Asks the database for the next batch, when more rows match and no answer is on the way.
     fn load_more(&mut self, cx: &mut Context<Self>) {
-        let (Some(next), None) = (self.next, &self.loading) else {
+        let Some(next) = self.list.next() else {
             return;
         };
-        let batch = self.pages.find(self.query(cx), Some(next));
-        self.loading = Some(cx.spawn(async move |this, cx| match batch.await {
-            Ok(batch) => {
-                let _ = this.update(cx, |this, cx| {
-                    this.loading = None;
-                    this.rows.extend(batch.rows);
-                    this.next = batch.next;
-                    cx.notify();
-                });
-            }
-            Err(error) => eprintln!("mind: the next pages did not load: {error}"),
-        }));
+        let batch = self.library.read(cx).find(self.query(cx), Some(next));
+        self.list
+            .load(batch, false, |this| &mut this.list, |_, cx| cx.notify(), cx);
     }
 
     /// Changes the query with `change`, asks for the rows again, and scrolls to the top. The
@@ -325,117 +299,13 @@ impl LibraryScreen {
         })
     }
 
-    /// The commands of the menu of the note `id`, which this view does.
-    fn on_command(id: PageId, cx: &mut Context<Self>) -> OnPageCommand {
-        let view = cx.entity().downgrade();
-        Rc::new(move |command, window, cx| {
-            let _ = view.update(cx, |this, cx| this.run(command, id, window, cx));
-        })
-    }
-
-    /// Does `command` of the menu of the note `id`.
-    fn run(
-        &mut self,
-        command: PageCommand,
-        id: PageId,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(page) = self.library.read(cx).page(id).cloned() else {
-            return;
-        };
-        let event = match command {
-            // The copy shows in the table when the library has it.
-            PageCommand::Duplicate => {
-                self.library
-                    .update(cx, |library, cx| library.duplicate(id, cx));
-                return;
-            }
-            PageCommand::Rename => {
-                self.popover = OpenRenamePopover::new(
-                    id,
-                    id,
-                    &self.library,
-                    |this: &mut Self| &mut this.popover,
-                    window,
-                    cx,
-                );
-                cx.notify();
-                return;
-            }
-            PageCommand::OpenInNewTab => LibraryScreenEvent::OpenInNewTab(page),
-            PageCommand::OpenInNewWindow => LibraryScreenEvent::OpenInNewWindow(page),
-            PageCommand::OpenInSidePeek => LibraryScreenEvent::OpenInSidePeek(page),
-        };
-        cx.emit(event);
-    }
-
-    /// Opens the menu of the note `id` under the `…` button of its row.
-    fn open_menu(&mut self, id: PageId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(page) = self.library.read(cx).page(id).cloned() else {
-            return;
-        };
-        let on_command = Self::on_command(id, cx);
-        self.menu = Some(OpenPageMenu::new(
-            id,
-            &page,
-            &self.library,
-            on_command,
-            |this: &mut Self| &mut this.menu,
-            window,
-            cx,
-        ));
-        cx.notify();
-    }
-
-    /// Opens the menu of the note `id` at the pointer, after a right-click on its row. The menu
-    /// opens below the pointer, or above it when the space below is too small.
-    fn open_pointer_menu(&mut self, id: PageId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(page) = self.library.read(cx).page(id).cloned() else {
-            return;
-        };
-        let on_command = Self::on_command(id, cx);
-        let menu = OpenPageMenu::new(
-            id,
-            &page,
-            &self.library,
-            on_command,
-            |this: &mut Self| &mut this.pointer_menu,
-            window,
-            cx,
-        );
-        // The focused menu takes the arrow keys and Esc.
-        menu.menu.focus_handle(cx).focus(window, cx);
-        self.menu = None;
-        self.pointer_menu = Some(menu);
-        self.pointer_menu_at = window.mouse_position();
-        cx.notify();
-    }
-
-    /// The menu that a right-click opened, at the pointer, over the rest of the window.
-    fn pointer_menu(&self) -> Option<impl IntoElement> {
-        let open = self.pointer_menu.as_ref()?;
-        Some(
-            div().absolute().child(
-                deferred(
-                    anchored()
-                        .position(self.pointer_menu_at)
-                        .anchor(open.side.anchor)
-                        .snap_to_window_with_margin(px(8.))
-                        .child(open.menu.clone()),
-                )
-                .with_priority(POPUP_PRIORITY),
-            ),
-        )
-    }
-
     /// Makes the rows in `range`. The table calls it only for the rows on the screen.
     fn row_elements(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let palette = Theme::global(cx).palette();
         let now = SystemTime::now();
         let view = cx.entity().downgrade();
         let selecting = !self.selected.is_empty();
-        self.rows[range.clone()]
+        self.list.rows[range.clone()]
             .iter()
             .zip(range)
             .map(|(row, index)| {
@@ -490,135 +360,6 @@ impl LibraryScreen {
             .collect()
     }
 
-    /// Selects the row of the note `id`, or takes it out of the selection.
-    fn toggle(&mut self, id: PageId, cx: &mut Context<Self>) {
-        if !self.selected.remove(&id) {
-            self.selected.insert(id);
-        }
-        if self.selected.is_empty() {
-            self.icon_picker = None;
-        }
-        cx.notify();
-    }
-
-    /// The state of the checkbox of the header: `Some(true)` when all the rows are selected,
-    /// `Some(false)` when none is, and `None` when some are.
-    fn select_all_state(&self) -> Option<bool> {
-        if self.selected.is_empty() {
-            Some(false)
-        } else if self
-            .rows
-            .iter()
-            .all(|row| self.selected.contains(&row.page().id()))
-        {
-            Some(true)
-        } else {
-            None
-        }
-    }
-
-    /// Selects all the rows that loaded, or none when all of them are selected.
-    fn toggle_all(&mut self, cx: &mut Context<Self>) {
-        if self.select_all_state() == Some(true) {
-            self.selected.clear();
-            self.icon_picker = None;
-        } else {
-            self.selected
-                .extend(self.rows.iter().map(|row| row.page().id()));
-        }
-        cx.notify();
-    }
-
-    /// The selected notes, in the order of the table, as the library has them now.
-    fn selected_pages(&self, cx: &App) -> Vec<Page> {
-        let library = self.library.read(cx);
-        self.rows
-            .iter()
-            .map(|row| row.page().id())
-            .filter(|id| self.selected.contains(id))
-            .filter_map(|id| library.page(id).cloned())
-            .collect()
-    }
-
-    /// Adds the selected notes to the favourites, or removes them when all are favourites.
-    fn favourite_selected(&mut self, cx: &mut Context<Self>) {
-        let pages = self.selected_pages(cx);
-        let favourite = !pages.iter().all(|page| page.favourite().is_some());
-        self.library.update(cx, |library, cx| {
-            for page in &pages {
-                library.set_favourite(page.id(), favourite, cx);
-            }
-        });
-    }
-
-    /// Gives the selected notes the icon `icon`, or removes their icons with `None`, and closes
-    /// the picker.
-    fn set_selected_icon(&mut self, icon: Option<String>, cx: &mut Context<Self>) {
-        let ids: Vec<PageId> = self.selected.iter().copied().collect();
-        self.library.update(cx, |library, cx| {
-            for id in ids {
-                library.set_icon(id, icon.clone(), cx);
-            }
-        });
-        self.icon_picker = None;
-        cx.notify();
-    }
-
-    /// Moves the selected notes to the Trash, and clears the selection.
-    fn trash_selected(&mut self, cx: &mut Context<Self>) {
-        let ids: Vec<PageId> = self.selected.drain().collect();
-        self.icon_picker = None;
-        self.library.update(cx, |library, cx| {
-            for id in ids {
-                library.trash(id, cx);
-            }
-        });
-        cx.notify();
-    }
-
-    /// The bar of the selected rows.
-    fn selection_bar(&self, cx: &mut Context<Self>) -> SelectionBar {
-        let favourites = self
-            .selected_pages(cx)
-            .iter()
-            .all(|page| page.favourite().is_some());
-        let view = cx.entity().downgrade();
-        let icon_picker = self.icon_picker.map(|tab| {
-            let (tab_view, pick_view) = (view.clone(), view);
-            IconPicker {
-                tab,
-                scroll: self.icon_picker_scroll.clone(),
-                on_tab: Rc::new(move |tab, _, cx| {
-                    let _ = tab_view.update(cx, |this, cx| {
-                        this.icon_picker = Some(tab);
-                        cx.notify();
-                    });
-                }),
-                on_pick: Rc::new(move |icon, _, cx| {
-                    let _ = pick_view.update(cx, |this, cx| this.set_selected_icon(icon, cx));
-                }),
-            }
-        });
-        SelectionBar {
-            count: self.selected.len(),
-            favourites,
-            icon_picker,
-            on_open_in_tabs: Self::callback(cx, |this, _, cx| {
-                cx.emit(LibraryScreenEvent::OpenInTabs(this.selected_pages(cx)));
-            }),
-            on_favourite: Self::callback(cx, |this, _, cx| this.favourite_selected(cx)),
-            on_edit_icon: Self::callback(cx, |this, _, cx| {
-                this.icon_picker = Some(PickerTab::default());
-                cx.notify();
-            }),
-            on_close_icon_picker: Self::callback(cx, |this, _, cx| {
-                this.icon_picker = None;
-                cx.notify();
-            }),
-            on_trash: Self::callback(cx, |this, _, cx| this.trash_selected(cx)),
-        }
-    }
-
     /// The tabs Recents, Favorites, and Private.
     fn section_tabs(&self, cx: &mut Context<Self>) -> SectionTabs {
         let view = cx.entity().downgrade();
@@ -643,23 +384,18 @@ impl LibraryScreen {
     /// The search field, Sort, and Filter. A pick in a menu changes the query.
     fn toolbar(&self, cx: &mut Context<Self>) -> LibraryToolbar {
         let view = cx.entity().downgrade();
-        let (sort, date, created_by) = (view.clone(), view.clone(), view);
+        let (sort, date) = (view.clone(), view);
         LibraryToolbar {
             search: self.search.clone(),
             order: self.query(cx).order,
             picked_order: self.order,
             recents: self.section == Section::Recents,
             date: self.date,
-            created_by: self.created_by,
-            people: people_choices(&self.people),
             on_sort: Rc::new(move |order, _, cx| {
                 Self::refine(&sort, cx, |this| this.order = Some(order));
             }),
             on_date: Rc::new(move |choice, _, cx| {
                 Self::refine(&date, cx, |this| this.date = choice);
-            }),
-            on_created_by: Rc::new(move |person, _, cx| {
-                Self::refine(&created_by, cx, |this| this.created_by = person);
             }),
         }
     }
@@ -669,7 +405,7 @@ impl LibraryScreen {
         let order = self.query(cx).order;
         let view = cx.entity().downgrade();
         let palette = Theme::global(cx).palette();
-        let body = if !self.rows.is_empty() {
+        let body = if !self.list.rows.is_empty() {
             TableBody::Rows(
                 div()
                     .size_full()
@@ -679,9 +415,9 @@ impl LibraryScreen {
                         // draws. One item more than the rows: the space after the last row.
                         uniform_list(
                             "library-rows",
-                            self.rows.len() + 1,
+                            self.list.rows.len() + 1,
                             cx.processor(|this, range: Range<usize>, _, cx| {
-                                let count = this.rows.len();
+                                let count = this.list.rows.len();
                                 if range.end + LOAD_AHEAD >= count {
                                     this.load_more(cx);
                                 }
@@ -705,13 +441,12 @@ impl LibraryScreen {
                     .mode(ScrollbarMode::Hover)
                     .into_any_element(),
             )
-        } else if self.loading.is_some() {
+        } else if self.list.failed() {
+            TableBody::Empty(LOAD_FAILED)
+        } else if self.list.is_loading() {
             // While the first answer is on the way, the table is empty and shows no text.
             TableBody::Loading
-        } else if !self.search.read(cx).value().trim().is_empty()
-            || self.date.is_some()
-            || self.created_by.is_some()
-        {
+        } else if !self.search.read(cx).value().trim().is_empty() || self.date.is_some() {
             TableBody::Empty("No results")
         } else {
             TableBody::Empty(self.section.empty())
@@ -780,7 +515,7 @@ impl Render for LibraryScreen {
                     .child(self.toolbar(cx))
                     .child(self.table(cx)),
             )
-            .children(self.pointer_menu())
+            .children(self.pointer_menu(cx))
             .test_support()
     }
 }

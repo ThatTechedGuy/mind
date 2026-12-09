@@ -26,9 +26,10 @@ use crate::{
     components::{
         OnClick,
         controls::trash_item,
+        page_filters,
         popup_side::{Align, dropdown},
     },
-    theme::{MENU_WIDTH, SPACE, SPACE_XS, TOP_BAR_HEIGHT, Theme},
+    theme::{SPACE, SPACE_XS, TOP_BAR_HEIGHT, Theme},
 };
 
 /// What the active tab shows.
@@ -78,10 +79,7 @@ impl RenderOnce for PageBar {
             }
             PageBarContent::Page(page) => page,
         };
-        let title = match page.title() {
-            "" => "Untitled",
-            title => title,
-        };
+        let title = super::shown_title(page.title());
         let created = format!("Created {}", time_ago(page.created(), SystemTime::now()));
         let on_trash = self.on_trash;
         row.child(
@@ -121,13 +119,11 @@ impl RenderOnce for PageBar {
                 .small()
                 .icon(IconName::Ellipsis),
             Align::Right,
-            move |menu, _, _| {
+            move |menu, _, cx| {
                 let on_trash = on_trash.clone();
-                // The width of a menu in the design standard.
-                menu.min_w(MENU_WIDTH)
-                    .item(trash_item(palette, move |_, window, cx| {
-                        on_trash(window, cx)
-                    }))
+                page_filters::menu(menu, cx).item(trash_item(palette, move |_, window, cx| {
+                    on_trash(window, cx)
+                }))
             },
         ))
     }

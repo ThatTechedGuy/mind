@@ -3,7 +3,7 @@
 //! How: one folder for each kind of code. `app` starts the app and opens its windows. `theme`
 //! holds the colours and sizes. `containers` hold state and call the services: the window and
 //! its parts. `components` draw only what they get, as props. `services` do the work that is
-//! not drawing: the shared list of notes and the frame recorder.
+//! not drawing: the shared list of notes, the alerts, and the preferences.
 
 // The GPUI derive macros write `gpui::` paths. This alias gives that name to GPUI Kit.
 extern crate gpui_kit as gpui;

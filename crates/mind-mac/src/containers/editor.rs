@@ -19,7 +19,7 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::{
-    AnyElement, App, Context, Entity, EventEmitter, ListAlignment, ListState, Pixels, Rgba,
+    AnyElement, App, Context, Entity, EventEmitter, ListAlignment, ListState, Pixels, Rems, Rgba,
     Subscription, TestSupportExt as _, Window,
     base::input::{InputEvent, InputState},
     canvas,
@@ -31,7 +31,7 @@ use gpui_kit::{
 use mind_editor::Document;
 
 use crate::{
-    components::scroll_fades::scroll_fades,
+    components::{UNTITLED, scroll_fades::scroll_fades},
     theme::{
         BLOCK_GAP, BLOCK_PADDING_X, BLOCK_PADDING_Y, LINE_BODY, LINE_TITLE, PAGE_MIN_SIDE_PADDING,
         PAGE_TEXT_WIDTH, PAGE_TITLE_TOP, SPACE_2XL, SPACE_M, TEXT_BODY, TEXT_TITLE, Theme,
@@ -41,9 +41,10 @@ use crate::{
 
 /// The height that the list gives a block before it measures it: one line of text with the
 /// padding and the gap. With it, the scrollbar has a good size from the first frame. The list
-/// puts the real height in its place when the block comes on the screen.
-fn block_height_estimate() -> Pixels {
-    LINE_BODY + BLOCK_PADDING_Y * 2. + BLOCK_GAP
+/// puts the real height in its place when the block comes on the screen. `rem_size` gives the
+/// zoom.
+fn block_height_estimate(rem_size: Pixels) -> Pixels {
+    (LINE_BODY + BLOCK_PADDING_Y * 2. + BLOCK_GAP).to_pixels(rem_size)
 }
 
 /// The height above and below the screen that the list also lays out. Then a block is ready
@@ -51,7 +52,7 @@ fn block_height_estimate() -> Pixels {
 const OVERDRAW: Pixels = px(400.);
 
 /// The space between the title and the first block.
-const TITLE_GAP: Pixels = SPACE_M;
+const TITLE_GAP: Rems = SPACE_M;
 
 /// The event of a change of the title text: the new title.
 #[derive(Debug, Clone)]
@@ -66,9 +67,9 @@ pub struct EditorView {
     /// The scroll position and the measured heights of the items. The list and the scrollbar
     /// share it.
     list: ListState,
-    /// The width of the list when the view last gave it the estimated heights. The list
-    /// forgets them when its width changes.
-    estimates_width: Rc<Cell<Option<Pixels>>>,
+    /// The width of the list and the size of a rem when the view last gave it the estimated
+    /// heights. The list forgets them when its width changes, and a new zoom changes them.
+    estimates_for: Rc<Cell<Option<(Pixels, Pixels)>>>,
     /// Gives the background behind the view, which the fades at its edges have. The tabs and
     /// the side peek can have different backgrounds.
     background: fn(&Theme) -> Rgba,
@@ -89,7 +90,7 @@ impl EditorView {
         // As in Notion, a note with no title shows "Untitled" in a pale colour.
         let title = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Untitled")
+                .placeholder(UNTITLED)
                 .default_value(title.to_owned())
         });
         let title_edits = cx.subscribe(&title, |_, title, event, cx| {
@@ -101,12 +102,12 @@ impl EditorView {
         });
         // One item for the title, and one for each block.
         let list = ListState::new(document.blocks().len() + 1, ListAlignment::Top, OVERDRAW)
-            .with_uniform_item_height(block_height_estimate());
+            .with_uniform_item_height(block_height_estimate(window.rem_size()));
         Self {
             title,
             document,
             list,
-            estimates_width: Rc::default(),
+            estimates_for: Rc::default(),
             background,
             _title_edits: title_edits,
         }
@@ -132,21 +133,22 @@ impl EditorView {
         });
     }
 
-    /// Gives the estimated heights back to the list when its width changed since the last
-    /// time. It runs in each frame, after the list laid out its items.
+    /// Gives the estimated heights back to the list when its width or the zoom changed since
+    /// the last time. It runs in each frame, after the list laid out its items.
     fn keep_estimates(
         list: &ListState,
-        estimates_width: &Cell<Option<Pixels>>,
+        estimates_for: &Cell<Option<(Pixels, Pixels)>>,
         window: &mut Window,
     ) {
-        let width = list.viewport_bounds().size.width;
-        if estimates_width.replace(Some(width)) == Some(width) {
+        let now = (list.viewport_bounds().size.width, window.rem_size());
+        if estimates_for.replace(Some(now)) == Some(now) {
             return;
         }
-        // The list forgot all its heights at the new width, thus nothing more is lost. The
-        // reset also moves the list to the top, thus the view puts it back.
+        // At a new width, the list forgot all its heights, thus nothing more is lost. At a new
+        // zoom, all its heights are wrong. The reset also moves the list to the top, thus the
+        // view puts it back.
         let top = list.logical_scroll_top();
-        list.reset_with_uniform_height(list.item_count(), block_height_estimate());
+        list.reset_with_uniform_height(list.item_count(), block_height_estimate(now.1));
         list.scroll_to(top);
         // After a reset, the list ignores the scroll wheel until it lays out again, and an
         // idle window does not lay out. This frame is already drawing, thus a refresh now does
@@ -239,9 +241,9 @@ impl Render for EditorView {
             // list has its width of this frame.
             .child({
                 let list = self.list.clone();
-                let estimates_width = self.estimates_width.clone();
+                let estimates_for = self.estimates_for.clone();
                 canvas(
-                    move |_, window, _| Self::keep_estimates(&list, &estimates_width, window),
+                    move |_, window, _| Self::keep_estimates(&list, &estimates_for, window),
                     |_, (), _, _| {},
                 )
                 .absolute()

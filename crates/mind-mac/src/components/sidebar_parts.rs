@@ -7,7 +7,7 @@
 //! with its state.
 
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Div, Entity, Pixels, SharedString, TestSupportExt as _, Window,
+    AnyElement, App, ClickEvent, Div, Entity, Rems, SharedString, TestSupportExt as _, Window,
     assets::IconName,
     base::input::{Escape, InputState},
     div,
@@ -26,7 +26,7 @@ use crate::{
 };
 
 /// The space at each side of the sidebar. The scrollbar is in the space on the right.
-pub const GUTTER: Pixels = SPACE;
+pub const GUTTER: Rems = SPACE;
 
 /// The search box at the top. As in Notion, a box with a thin border and the word in muted
 /// text, thus it looks like a search field and not like a command.

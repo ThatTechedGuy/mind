@@ -5,7 +5,8 @@
 //! How: it opens a note, types at the end of the title on the page, then double-clicks the
 //! row and types a new title. Then it presses ⌘⇧R and types again, ends
 //! with Enter, and tries Esc, which puts back the earlier title. After each, it reads all four
-//! places. Then it closes the app and reads the database.
+//! places. Then it closes the app and reads the database. A last test makes the database
+//! refuse the title, and checks that the user sees an alert and the saved title.
 
 use futures_executor::block_on;
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
@@ -116,4 +117,49 @@ fn a_new_title_shows_everywhere_and_stays(cx: &mut TestAppContext) {
     let pages = block_on(service.list()).unwrap();
     let titles: Vec<_> = pages.iter().map(|page| page.title()).collect();
     assert_eq!(titles, ["Trip to Kyoto"]);
+}
+
+#[gpui_kit::test]
+fn a_title_that_is_not_saved_shows_an_alert_and_goes_back(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    block_on(service.add("Plans", vec!["Text.".to_owned()])).unwrap();
+    // The database refuses each new title, as it does when the disk is full.
+    rusqlite::Connection::open(&paths.database)
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER no_titles BEFORE UPDATE OF title ON page \
+             BEGIN SELECT RAISE(ABORT, 'disk is full'); END;",
+        )
+        .unwrap();
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 0u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    wait_for_title("Plans", window, cx);
+
+    // Each key is one save that fails, but the user sees one alert.
+    cx.update_window(window, |_, window, cx| {
+        window.click("page-title", cx);
+        window.input(" for May", cx);
+    })
+    .unwrap();
+    for _ in 0..200 {
+        cx.run_until_parked();
+        if cx.has_pending_prompt() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let (message, detail) = cx.pending_prompt().unwrap();
+    assert_eq!(message, "Mind could not save the title");
+    assert!(detail.contains("disk is full"), "the detail is: {detail}");
+    cx.simulate_prompt_answer("OK");
+    assert!(!cx.has_pending_prompt());
+
+    // All the places show the title that the database has.
+    wait_for_title("Plans", window, cx);
 }

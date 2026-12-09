@@ -4,19 +4,18 @@
 //! It keeps the open tab, thus a click on a tab draws the panel again at once.
 //! A click outside the panel or on its close button closes it.
 
+use crate::theme::SETTINGS_TAB_LIST_WIDTH;
 use gpui_kit::{
-    AnyElement, Context, Entity, MouseButton, Pixels, ScrollHandle, Subscription,
-    TestSupportExt as _, Window,
+    AnyElement, Context, Entity, MouseButton, ScrollHandle, Subscription, TestSupportExt as _,
+    Window,
     assets::IconName,
     base::input::{InputEvent, InputState},
     div,
     prelude::*,
-    px, relative,
+    relative,
 };
 use mind_core::PeopleService;
 
-#[cfg(feature = "frame-meter")]
-use crate::components::frame_meter_switch::FrameMeterSwitch;
 use crate::{
     app::commands::CloseSettings,
     components::{
@@ -25,15 +24,13 @@ use crate::{
         scroll_fades::scroll_fades,
         theme_cards::ThemeCards,
     },
+    services::alert,
     theme::{
         CONTROL_HEIGHT, MODAL_HEIGHT, MODAL_WIDTH, Palette, RADIUS_LARGE, RADIUS_SMALL, ROW_HEIGHT,
         SPACE, SPACE_2XS, SPACE_M, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT, Theme, WEIGHT_MEDIUM,
         modal_shadow,
     },
 };
-
-/// The width of the list of tabs on the left of the settings.
-const TAB_LIST_WIDTH: Pixels = px(220.);
 
 /// The settings screen. It opens on the first tab.
 pub struct Settings {
@@ -42,9 +39,6 @@ pub struct Settings {
     scroll: ScrollHandle,
     /// The name of the user, as the Profile tab edits it.
     name: Entity<InputState>,
-    /// Whether the frame meter is on. The main window keeps it up to date.
-    #[cfg(feature = "frame-meter")]
-    frame_meter_on: bool,
     /// The listener that saves each change of the name.
     _name_edits: Subscription,
 }
@@ -75,9 +69,9 @@ impl Settings {
                 // The label of the field shows the new name.
                 cx.notify();
                 let saved = people.set_my_name(&input.read(cx).value());
-                cx.background_spawn(async move {
+                cx.spawn(async move |_, cx| {
                     if let Err(error) = saved.await {
-                        eprintln!("mind: the name was not saved: {error}");
+                        cx.update(|cx| alert::show("Mind could not save your name", &error, cx));
                     }
                 })
                 .detach();
@@ -87,24 +81,8 @@ impl Settings {
             open_tab: Tab::default(),
             scroll: ScrollHandle::new(),
             name,
-            #[cfg(feature = "frame-meter")]
-            frame_meter_on: false,
             _name_edits: name_edits,
         }
-    }
-
-    /// Returns the settings with the switch of the frame meter in the state `on`.
-    #[cfg(feature = "frame-meter")]
-    pub fn with_frame_meter_on(mut self, on: bool) -> Self {
-        self.frame_meter_on = on;
-        self
-    }
-
-    /// Shows the new state of the frame meter on its switch.
-    #[cfg(feature = "frame-meter")]
-    pub fn set_frame_meter_on(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.frame_meter_on = on;
-        cx.notify();
     }
 }
 
@@ -114,8 +92,6 @@ enum Tab {
     #[default]
     Profile,
     Appearance,
-    #[cfg(feature = "frame-meter")]
-    Diagnostics,
 }
 
 /// The tabs, in the order that they show: the tab, the element id, the label, and the icon.
@@ -126,13 +102,6 @@ const TABS: &[(Tab, &str, &str, IconName)] = &[
         "tab-appearance",
         "Appearance",
         IconName::Palette,
-    ),
-    #[cfg(feature = "frame-meter")]
-    (
-        Tab::Diagnostics,
-        "tab-diagnostics",
-        "Diagnostics",
-        IconName::Cpu,
     ),
 ];
 
@@ -145,11 +114,6 @@ impl Render for Settings {
             }
             .into_any_element(),
             Tab::Appearance => ThemeCards.into_any_element(),
-            #[cfg(feature = "frame-meter")]
-            Tab::Diagnostics => FrameMeterSwitch {
-                frame_meter_on: self.frame_meter_on,
-            }
-            .into_any_element(),
         };
         div()
             .id("settings-backdrop")
@@ -212,7 +176,7 @@ impl Settings {
     fn tab_list(&self, palette: &'static Palette, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex_none()
-            .w(TAB_LIST_WIDTH)
+            .w(SETTINGS_TAB_LIST_WIDTH)
             .h_full()
             .flex()
             .flex_col()

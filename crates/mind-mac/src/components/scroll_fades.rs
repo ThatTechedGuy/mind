@@ -7,14 +7,12 @@
 //! or the last item. Each area also has space after its last item, thus the item does not
 //! touch the edge.
 
+use crate::theme::FADE_HEIGHT;
 use gpui_kit::{
     AnyElement, AvailableSpace, Pixels, Rgba, TestSupportExt as _, canvas,
     component::scroll::ScrollbarHandle, div, linear_color_stop, linear_gradient, point, prelude::*,
     px, size,
 };
-
-/// The height of a fade.
-pub const FADE_HEIGHT: Pixels = px(32.);
 
 /// A scroll position nearer than this to an edge is at the edge. Thus a part of a pixel that
 /// stays after a scroll does not show a fade.
@@ -34,16 +32,17 @@ pub fn scroll_fades<H: ScrollbarHandle + Clone>(
         // has the scroll position of this frame, also while the user scrolls.
         move |bounds, window, cx| {
             let scrolled = -scroll.offset().y;
+            let fade_height = FADE_HEIGHT.to_pixels(window.rem_size());
             let end = scroll.content_size().height - scroll.viewport_bounds().size.height;
             let mut fades = Vec::new();
             if scrolled > AT_EDGE {
                 fades.push((fade("scroll-fade-top", 180., colour), bounds.origin));
             }
             if scrolled < end - AT_EDGE {
-                let origin = point(bounds.left(), bounds.bottom() - FADE_HEIGHT);
+                let origin = point(bounds.left(), bounds.bottom() - fade_height);
                 fades.push((fade("scroll-fade-bottom", 0., colour), origin));
             }
-            let space = size(bounds.size.width, FADE_HEIGHT).map(AvailableSpace::Definite);
+            let space = size(bounds.size.width, fade_height).map(AvailableSpace::Definite);
             for (fade, origin) in &mut fades {
                 fade.prepaint_as_root(*origin, space, window, cx);
             }

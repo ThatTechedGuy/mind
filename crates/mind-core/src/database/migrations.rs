@@ -140,3 +140,78 @@ pub(super) fn migrate(db: &mut Connection) -> Result<()> {
     transaction.commit()?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{env, fs};
+
+    use futures_executor::block_on;
+    use rusqlite::Connection;
+    use uuid::Uuid;
+
+    use super::STEPS;
+    use crate::{Database, PageQuery, PagesService, PeopleService};
+
+    /// Opens a file of schema version 3, as Mind 0.3 left it: pages with no time of the last
+    /// change, no author, and no search index. Version 4 must fill all three.
+    #[test]
+    fn a_version_3_database_opens_with_its_pages_searchable() {
+        let folder = env::temp_dir().join(format!("mind-migration-{}", Uuid::now_v7()));
+        let path = folder.join("mind.db");
+        fs::create_dir_all(&folder).unwrap();
+        let tent = Uuid::now_v7();
+        {
+            let db = Connection::open(&path).unwrap();
+            for script in &STEPS[..3] {
+                db.execute_batch(script).unwrap();
+            }
+            db.pragma_update(None, "user_version", 3).unwrap();
+            db.execute(
+                "INSERT INTO page (id, title) VALUES (?1, 'Trip'), (?2, 'Groceries')",
+                (tent, Uuid::now_v7()),
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO block (id, page_id, order_key, text) \
+                 VALUES (?1, ?2, '00000001', 'Pack the tent and two lamps')",
+                (Uuid::now_v7(), tent),
+            )
+            .unwrap();
+        }
+
+        let db = Database::open(&path).unwrap();
+        let pages = PagesService::new(&db);
+        // The full-text index has the text of the old blocks.
+        let found = block_on(pages.find(
+            PageQuery {
+                text: "lamp".into(),
+                ..PageQuery::default()
+            },
+            None,
+        ))
+        .unwrap();
+        let titles: Vec<&str> = found.rows.iter().map(|row| row.page().title()).collect();
+        assert_eq!(titles, ["Trip"]);
+        // The time of the last change is the time that the page was made. A UUIDv7 holds whole milliseconds, thus the two times are equal.
+        let trip = found.rows[0].page();
+        assert_eq!(
+            block_on(pages.stats(trip.id())).unwrap().edited(),
+            trip.created()
+        );
+        // The person who uses this Mac made both pages.
+        block_on(PeopleService::new(&db).me()).unwrap();
+        let mine: i64 = Connection::open(&path)
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM page \
+                 WHERE created_by = (SELECT id FROM person WHERE me = 1)",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(mine, 2);
+
+        drop((pages, db));
+        let _ = fs::remove_dir_all(folder);
+    }
+}

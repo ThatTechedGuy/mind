@@ -1,63 +1,101 @@
-//! What: the pages service: what the apps of Mind can do with pages.
-//! Why: the views see pages, not tables. Thus the tables can change and the views do not.
-//! How: each method gives one job to the repository, which sends it to the database thread,
-//! and returns a future at once. The future does not borrow the service, thus a view can keep
-//! it in a background task.
+//! What: the pages service: what the apps of Mind can do with pages, and the SQL of each call.
+//! Why: the views see pages, not tables. The types of the public API hide the tables, thus the
+//! tables can change and the apps do not.
+//! How: each method sends one job to the database thread and returns a future at once. The
+//! future does not borrow the service, thus a view can keep it in a background task. A job
+//! that writes uses one transaction, thus a crash leaves all of the change or none of it.
+//! `prepare_cached` parses each SQL text one time for the life of the connection. The search
+//! is in `search`.
 
-use mind_editor::Document;
+use std::time::SystemTime;
 
-use super::repository::PagesRepository;
-use crate::{Database, Page, PageBatch, PageCursor, PageId, PageQuery, PageStats, Result};
+use mind_editor::{Block, BlockId, Document};
+use rusqlite::Connection;
+use uuid::Uuid;
+
+use super::query::{milliseconds, time};
+use crate::{Database, Page, PageId, PageStats, Result};
 
 /// The pages API. A clone is cheap and uses the same database thread.
 #[derive(Debug, Clone)]
 pub struct PagesService {
-    repository: PagesRepository,
+    pub(super) db: Database,
 }
 
 impl PagesService {
     /// Makes the service of the pages in `db`.
     pub fn new(db: &Database) -> Self {
-        Self {
-            repository: PagesRepository { db: db.clone() },
-        }
+        Self { db: db.clone() }
     }
 
-    /// Returns all the pages that are not in the Trash, oldest first: the order of the sidebar.
+    /// Returns all the pages that are not in the Trash, in the order that they were made.
     pub fn list(&self) -> impl Future<Output = Result<Vec<Page>>> + use<> {
-        self.repository.list()
+        self.db.call(|db: &mut Connection| {
+            // UUIDv7 ids sort in the order that they were made.
+            let mut query = db.prepare_cached(
+                "SELECT id, title, favourite_at, icon FROM page WHERE trashed_at IS NULL \
+                 ORDER BY id",
+            )?;
+            let pages = query
+                .query_map([], |row| {
+                    Ok(Page {
+                        id: PageId(row.get(0)?),
+                        title: row.get(1)?,
+                        favourite: row.get::<_, Option<i64>>(2)?.map(time),
+                        icon: row.get(3)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(pages)
+        })
     }
 
-    /// Returns one batch of the pages that match `query`, from the start or from `after`. Give
-    /// the `next` cursor of a batch back, with the same query, to get the batch after it.
-    pub fn find(
-        &self,
-        query: PageQuery,
-        after: Option<PageCursor>,
-    ) -> impl Future<Output = Result<PageBatch>> + use<> {
-        self.repository.find(query, after)
-    }
-
-    /// Returns the text of the first `count` paragraphs of the page, for a preview. It does not
-    /// count as an open.
-    pub fn preview(
-        &self,
-        id: PageId,
-        count: usize,
-    ) -> impl Future<Output = Result<Vec<String>>> + use<> {
-        self.repository.preview(id, count)
-    }
-
-    /// Returns the page with this id, with its current title, and its text. The page counts as
-    /// opened now, thus it goes to the top of the recent pages.
+    /// Returns the page with this id and its blocks, in their order on the page, and keeps the
+    /// time of this open for the lists of recent pages.
     pub fn open(&self, id: PageId) -> impl Future<Output = Result<(Page, Document)>> + use<> {
-        self.repository.open(id)
+        let now = now();
+        self.db.call(move |db: &mut Connection| {
+            db.prepare_cached("UPDATE page SET opened_at = ?2 WHERE id = ?1")?
+                .execute((id.0, now))?;
+            // The jobs run one after the other on one connection, thus no write comes between
+            // the two reads, and they need no transaction.
+            let (title, favourite, icon) = db
+                .prepare_cached("SELECT title, favourite_at, icon FROM page WHERE id = ?1")?
+                .query_row([id.0], |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get::<_, Option<i64>>(1)?.map(time),
+                        row.get(2)?,
+                    ))
+                })?;
+            // The `UNIQUE (page_id, order_key)` index gives the rows in order, with no sort.
+            let blocks = db
+                .prepare_cached("SELECT id, text FROM block WHERE page_id = ?1 ORDER BY order_key")?
+                .query_map([id.0], |row| {
+                    Ok(Block::new(BlockId::from_uuid(row.get(0)?), row.get(1)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok((
+                Page {
+                    id,
+                    title,
+                    favourite,
+                    icon,
+                },
+                Document::new(blocks),
+            ))
+        })
     }
 
     /// Gives the page a new title. An empty title is correct: the apps show "Untitled" for it.
     /// The database does the calls in the order that they come, thus the last title stays.
     pub fn rename(&self, id: PageId, title: &str) -> impl Future<Output = Result<()>> + use<> {
-        self.repository.rename(id, title.to_owned())
+        let title = title.to_owned();
+        self.db.call(move |db: &mut Connection| {
+            db.prepare_cached("UPDATE page SET title = ?2, edited_at = ?3 WHERE id = ?1")?
+                .execute((id.0, &title, now()))?;
+            Ok(())
+        })
     }
 
     /// Gives the page a new icon, such as an emoji. `None` removes the icon: the apps show the
@@ -68,34 +106,144 @@ impl PagesService {
         id: PageId,
         icon: Option<&str>,
     ) -> impl Future<Output = Result<()>> + use<> {
-        self.repository.set_icon(id, icon.map(str::to_owned))
+        let icon = icon.map(str::to_owned);
+        self.db.call(move |db: &mut Connection| {
+            db.prepare_cached("UPDATE page SET icon = ?2, edited_at = ?3 WHERE id = ?1")?
+                .execute((id.0, &icon, now()))?;
+            Ok(())
+        })
     }
 
     /// Returns the time of the last change of the page, and the count of the words and the
-    /// characters of its text, as the menu of a note shows them.
+    /// characters of its text.
     pub fn stats(&self, id: PageId) -> impl Future<Output = Result<PageStats>> + use<> {
-        self.repository.stats(id)
+        self.db.call(move |db: &mut Connection| {
+            // Schema version 4 gave each page a time of the last change, thus it is never NULL.
+            let edited = time(
+                db.prepare_cached("SELECT edited_at FROM page WHERE id = ?1")?
+                    .query_row([id.0], |row| row.get(0))?,
+            );
+            let (mut words, mut characters) = (0, 0);
+            let mut query = db.prepare_cached("SELECT text FROM block WHERE page_id = ?1")?;
+            let mut rows = query.query([id.0])?;
+            // The text is read one row at a time, thus a note of 10,000 blocks needs no copy.
+            while let Some(row) = rows.next()? {
+                let text = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+                words += text.split_whitespace().count();
+                characters += text.chars().count();
+            }
+            Ok(PageStats {
+                edited,
+                words,
+                characters,
+            })
+        })
     }
 
-    /// Moves the page to the Trash. `list` does not return it after this.
-    pub fn trash(&self, id: PageId) -> impl Future<Output = Result<()>> + use<> {
-        self.repository.trash(id)
+    /// Moves the pages to the Trash, in one transaction. A page that is already there keeps
+    /// its first time.
+    pub fn trash(&self, ids: Vec<PageId>) -> impl Future<Output = Result<()>> + use<> {
+        let now = now();
+        self.db.call(move |db: &mut Connection| {
+            let transaction = db.transaction()?;
+            {
+                let mut trash = transaction.prepare_cached(
+                    "UPDATE page SET trashed_at = ?2 WHERE id = ?1 AND trashed_at IS NULL",
+                )?;
+                for id in ids {
+                    trash.execute((id.0, now))?;
+                }
+            }
+            transaction.commit()?;
+            Ok(())
+        })
+    }
+
+    /// Takes the pages out of the Trash, in one transaction, such as for Undo after a move to
+    /// the Trash. They come back with their text, icon, and favourite.
+    pub fn restore(&self, ids: Vec<PageId>) -> impl Future<Output = Result<()>> + use<> {
+        self.db.call(move |db: &mut Connection| {
+            let transaction = db.transaction()?;
+            {
+                let mut restore = transaction
+                    .prepare_cached("UPDATE page SET trashed_at = NULL WHERE id = ?1")?;
+                for id in ids {
+                    restore.execute([id.0])?;
+                }
+            }
+            transaction.commit()?;
+            Ok(())
+        })
     }
 
     /// Adds the page to the favourites, or removes it from them. A page that is already a
-    /// favourite keeps its first time, thus its place in the list of favourites.
+    /// favourite keeps its first time.
     pub fn set_favourite(
         &self,
         id: PageId,
         favourite: bool,
     ) -> impl Future<Output = Result<()>> + use<> {
-        self.repository.set_favourite(id, favourite)
+        let now = now();
+        self.db.call(move |db: &mut Connection| {
+            if favourite {
+                db.prepare_cached(
+                    "UPDATE page SET favourite_at = ?2 WHERE id = ?1 AND favourite_at IS NULL",
+                )?
+                .execute((id.0, now))?;
+            } else {
+                db.prepare_cached("UPDATE page SET favourite_at = NULL WHERE id = ?1")?
+                    .execute([id.0])?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Makes a copy of the page and of all its blocks, in one transaction, and returns the copy.
+    /// The blocks keep their order and get new ids. A title that is not empty gets " (1)". The
+    /// copy keeps the icon, as in Notion.
+    pub fn duplicate(&self, id: PageId) -> impl Future<Output = Result<Page>> + use<> {
+        self.db.call(move |db: &mut Connection| {
+            let copy = PageId(Uuid::now_v7());
+            let transaction = db.transaction()?;
+            let (title, icon): (String, Option<String>) = transaction
+                .prepare_cached("SELECT title, icon FROM page WHERE id = ?1")?
+                .query_row([id.0], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            // The copy of "Plans" is "Plans (1)". An empty title stays empty, thus the copy
+            // also shows "Untitled".
+            let title = match title.as_str() {
+                "" => title,
+                _ => format!("{title} (1)"),
+            };
+            transaction
+                // The copy is a new page, thus its time of the last change is now.
+                .prepare_cached(
+                    "INSERT INTO page (id, title, icon, edited_at) VALUES (?1, ?2, ?3, ?4)",
+                )?
+                .execute((copy.0, &title, &icon, now()))?;
+            // One statement copies all the blocks inside SQLite, thus a page of 10,000 blocks
+            // does not go through Rust one block at a time. The copy keeps the order keys.
+            transaction
+                .prepare_cached(
+                    "INSERT INTO block (id, page_id, order_key, text)
+                     SELECT uuid_v7(), ?2, order_key, text FROM block WHERE page_id = ?1
+                     ORDER BY order_key",
+                )?
+                .execute((id.0, copy.0))?;
+            transaction.commit()?;
+            // The copy is not a favourite.
+            Ok(Page {
+                id: copy,
+                title,
+                favourite: None,
+                icon,
+            })
+        })
     }
 
     /// Makes a new empty page with no title, in one transaction, and returns it. Its id is the
     /// newest, thus it comes last in `list`.
     pub fn create(&self) -> impl Future<Output = Result<Page>> + use<> {
-        let id = self.repository.add(String::new(), Vec::new());
+        let id = self.add("", Vec::new());
         async move {
             Ok(Page {
                 id: id.await?,
@@ -106,21 +254,105 @@ impl PagesService {
         }
     }
 
-    /// Makes a copy of the page and of all its text, in one transaction, and returns the copy.
-    /// The title of the copy is the title followed by " (1)", or empty when the title is empty.
-    /// The copy has the newest id, thus it comes last in `list`.
-    pub fn duplicate(&self, id: PageId) -> impl Future<Output = Result<Page>> + use<> {
-        self.repository.duplicate(id)
-    }
-
     /// Adds a page with this title and one paragraph for each string, in one transaction.
     /// An empty list gives one empty paragraph, because each page has at least one paragraph.
     /// Returns the id of the new page.
     pub fn add(
         &self,
         title: &str,
-        paragraphs: Vec<String>,
+        mut paragraphs: Vec<String>,
     ) -> impl Future<Output = Result<PageId>> + use<> {
-        self.repository.add(title.to_owned(), paragraphs)
+        let title = title.to_owned();
+        if paragraphs.is_empty() {
+            paragraphs.push(String::new());
+        }
+        self.db.call(move |db: &mut Connection| {
+            let id = PageId(Uuid::now_v7());
+            let transaction = db.transaction()?;
+            transaction
+                .prepare_cached(
+                    "INSERT INTO page (id, title, edited_at, created_by) \
+                     VALUES (?1, ?2, ?3, (SELECT id FROM person WHERE me = 1))",
+                )?
+                .execute((id.0, &title, now()))?;
+            {
+                let mut insert = transaction.prepare_cached(
+                    "INSERT INTO block (id, page_id, order_key, text) VALUES (?1, ?2, ?3, ?4)",
+                )?;
+                for (index, text) in paragraphs.iter().enumerate() {
+                    insert.execute((Uuid::now_v7(), id.0, order_key(index), text))?;
+                }
+            }
+            transaction.commit()?;
+            Ok(id)
+        })
+    }
+
+    /// Returns the text of the first `count` blocks of the page, for a preview.
+    pub fn preview(
+        &self,
+        id: PageId,
+        count: usize,
+    ) -> impl Future<Output = Result<Vec<String>>> + use<> {
+        self.db.call(move |db: &mut Connection| {
+            let lines = db
+                .prepare_cached(
+                    "SELECT text FROM block WHERE page_id = ?1 ORDER BY order_key LIMIT ?2",
+                )?
+                .query_map((id.0, count as i64), |row| row.get(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(lines)
+        })
+    }
+}
+
+/// The time now, in milliseconds since 1970: the form of the times in the database.
+fn now() -> i64 {
+    milliseconds(SystemTime::now())
+}
+
+/// The order key of the block at `index` in a new page: 8 hexadecimal digits, from 1. Keys of
+/// the same length sort as text in the same order as their numbers. A key for a new block
+/// between two keys is longer: "00000001" < "000000018" < "00000002".
+fn order_key(index: usize) -> String {
+    format!("{:08x}", index + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{env, fs};
+
+    use futures_executor::block_on;
+    use uuid::Uuid;
+
+    use crate::{Database, Page, PagesService};
+
+    /// Undo after a move of two pages to the Trash brings back both, with their favourite,
+    /// and leaves the third page as it was.
+    #[test]
+    fn restore_brings_back_the_pages_that_went_to_the_trash() {
+        let folder = env::temp_dir().join(format!("mind-restore-{}", Uuid::now_v7()));
+        fs::create_dir_all(&folder).unwrap();
+        let pages = PagesService::new(&Database::open(folder.join("mind.db")).unwrap());
+        let [a, b, _] = ["A", "B", "C"]
+            .map(|title| block_on(pages.add(title, vec![format!("text of {title}")])).unwrap());
+        block_on(pages.set_favourite(b, true)).unwrap();
+        let titles = || -> Vec<String> {
+            block_on(pages.list())
+                .unwrap()
+                .iter()
+                .map(|page| page.title().to_owned())
+                .collect()
+        };
+
+        block_on(pages.trash(vec![a, b])).unwrap();
+        assert_eq!(titles(), ["C"]);
+
+        block_on(pages.restore(vec![a, b])).unwrap();
+        assert_eq!(titles(), ["A", "B", "C"]);
+        let listed = block_on(pages.list()).unwrap();
+        assert_eq!(Page::favourite_order(&listed), [b]);
+        assert_eq!(block_on(pages.preview(a, 1)).unwrap(), ["text of A"]);
+        fs::remove_dir_all(folder).unwrap();
     }
 }

@@ -759,6 +759,79 @@ dependencies = [
 ]
 
 [[package]]
+name = "boltffi"
+version = "0.32.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d4bbf1f91fbca6c95160c074a3613ce1838a7aa94edda887f438184542afae2a"
+dependencies = [
+ "boltffi_core",
+ "boltffi_macros",
+]
+
+[[package]]
+name = "boltffi_ast"
+version = "0.32.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "856c8eefa3e83271bdda9f076f19d15057ef470e960710db1ed4b5e4796731f5"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "boltffi_binding"
+version = "0.32.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e7c25d101d8272073169720bbf6ee96c001737beac806de47e4f056c974e497"
+dependencies = [
+ "boltffi_ast",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "boltffi_core"
+version = "0.32.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "19cda46b9b745164198f41fa29df747350604d5efeb90e69ae84123cf658016e"
+dependencies = [
+ "boltffi_macros",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "boltffi_macros"
+version = "0.32.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5ae70eb02d91aa8b41111c8995502ec251595accee6d3c24b8abf815b9367664"
+dependencies = [
+ "boltffi_ast",
+ "boltffi_binding",
+ "boltffi_scan",
+ "proc-macro-crate",
+ "proc-macro2",
+ "quote",
+ "serde",
+ "serde_json",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "boltffi_scan"
+version = "0.32.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47a231bd41a320751e8520b1b4acc52355e5790fa2faaf599a499368dc7e31d6"
+dependencies = [
+ "boltffi_ast",
+ "proc-macro2",
+ "quote",
+ "serde",
+ "serde_json",
+ "syn 2.0.119",
+ "walkdir",
+]
+
+[[package]]
 name = "borsh"
 version = "1.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2354,7 +2427,6 @@ dependencies = [
  "gpui-pre-shared-string",
  "gpui-pre-sum-tree",
  "gpui-pre-util",
- "hdrhistogram",
  "heapless",
  "icu_segmenter",
  "image",
@@ -2714,7 +2786,6 @@ dependencies = [
  "gpui-pre-shared-string",
  "gpui-pre-sum-tree",
  "gpui-pre-util",
- "hdrhistogram",
  "heapless",
  "icu_segmenter",
  "image",
@@ -3301,16 +3372,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a596f1b20ed2cc5ecac41a164aaebc7258057060f06c0cf7a2ba3991ee7990fb"
 dependencies = [
  "hashbrown 0.17.2",
-]
-
-[[package]]
-name = "hdrhistogram"
-version = "7.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f49d1053f4708f0af3cf9fc5bffc7e68a914a3c45becb231c80068c9c3f78bea"
-dependencies = [
- "byteorder",
- "num-traits",
 ]
 
 [[package]]
@@ -4308,10 +4369,12 @@ version = "0.0.0"
 dependencies = [
  "futures-channel",
  "futures-executor",
+ "jiff",
  "mind-editor",
  "nucleo-matcher",
  "rusqlite",
  "thiserror 2.0.21",
+ "unicode-segmentation",
  "uuid",
 ]
 
@@ -4319,6 +4382,16 @@ dependencies = [
 name = "mind-editor"
 version = "0.0.0"
 dependencies = [
+ "uuid",
+]
+
+[[package]]
+name = "mind-ffi"
+version = "0.0.0"
+dependencies = [
+ "boltffi",
+ "futures-executor",
+ "mind-core",
  "uuid",
 ]
 
@@ -4332,6 +4405,7 @@ dependencies = [
  "jiff",
  "mind-core",
  "mind-editor",
+ "rusqlite",
 ]
 
 [[package]]

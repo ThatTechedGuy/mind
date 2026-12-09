@@ -6,13 +6,6 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
-[features]
-default = ["frame-meter"]
-# The frame meter, and the frame timing of GPUI Fast that it reads. The timing does work in
-# each frame, even when the meter is off. Build with `--no-default-features` for no meter
-# code and no frame timing at all.
-frame-meter = ["gpui-kit/profiler"]
-
 [dependencies]
 gpui-kit.workspace = true
 # The pixel buffer of a texture tile. GPUI takes its images in this type. No decoders.
@@ -25,6 +18,8 @@ mind-editor.workspace = true
 gpui-kit = { workspace = true, features = ["test-support"] }
 # `block_on` lets a test put notes in the database before the window opens.
 futures-executor = "0.3.34"
+# A test makes the database refuse a write, as a full disk does.
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 
 [lints]
 workspace = true

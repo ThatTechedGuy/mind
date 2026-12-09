@@ -8,8 +8,12 @@
 //! different from the page, or not. While a Typewriter Paper theme shows, a menu for each of
 //! its fonts, a switch for the sidebar font, and a reset button show.
 
+use crate::theme::{
+    THEME_PICTURE_BORDER, THEME_PICTURE_HEIGHT, THEME_PICTURE_SIDEBAR, THEME_PICTURE_TEXT,
+    THEME_PICTURE_TITLE, THEME_PICTURE_WIDTH,
+};
 use gpui_kit::{
-    AnyElement, App, Context, DismissEvent, Div, Pixels, SharedString, TestSupportExt as _, Window,
+    AnyElement, App, Context, DismissEvent, Div, Rems, SharedString, TestSupportExt as _, Window,
     component::{
         Sizable as _,
         button::Button,
@@ -18,7 +22,7 @@ use gpui_kit::{
     },
     div,
     prelude::*,
-    px, relative,
+    relative,
 };
 
 use crate::{
@@ -37,22 +41,6 @@ use crate::{
 
 // The picture is a small drawing of the app, thus its sizes are its own and not those of the
 // app. Its spaces come from the spacing scale.
-
-/// The width of the picture in a card, inside its border.
-const PICTURE_WIDTH: Pixels = px(156.);
-
-/// The width of the border of a picture.
-const PICTURE_BORDER: Pixels = px(2.);
-
-/// The height of a card picture, with its border.
-const PICTURE_HEIGHT: Pixels = px(104.);
-
-/// The width of the sidebar in the picture.
-const SMALL_SIDEBAR_WIDTH: Pixels = px(44.);
-
-/// The height of a line of text in the picture, and of its title.
-const SMALL_TEXT: Pixels = px(3.);
-const SMALL_TITLE: Pixels = px(6.);
 
 /// The mode cards, in the order that they show: the mode, the element id, and the label.
 const MODES: [(ThemeMode, &str, &str); 3] = [
@@ -335,7 +323,7 @@ fn font_row(
             .detach();
         FONT_CHOICES
             .into_iter()
-            .fold(page_filters::menu(menu), |menu, font| {
+            .fold(page_filters::menu(menu, cx), |menu, font| {
                 menu.item(
                     PopupMenuItem::element(move |_, _| {
                         div()
@@ -403,8 +391,8 @@ fn card(
                 // A pressed state needs an id, as each element that keeps state does.
                 .id("picture")
                 // The picture and its border at each side.
-                .w(PICTURE_WIDTH + PICTURE_BORDER * 2.)
-                .h(PICTURE_HEIGHT)
+                .w(THEME_PICTURE_WIDTH + THEME_PICTURE_BORDER * 2.)
+                .h(THEME_PICTURE_HEIGHT)
                 .rounded(RADIUS_LARGE)
                 .overflow_hidden()
                 .border_2()
@@ -463,7 +451,7 @@ fn mode_picture(mode: ThemeMode, settings: ThemeSettings) -> AnyElement {
                     .h_full()
                     .overflow_hidden()
                     // Moves the dark picture left by one half, thus this half shows its right half.
-                    .child(small_app(dark).ml(-PICTURE_WIDTH / 2.)),
+                    .child(small_app(dark).ml(-THEME_PICTURE_WIDTH / 2.)),
             )
             .into_any_element(),
     }
@@ -474,19 +462,19 @@ fn mode_picture(mode: ThemeMode, settings: ThemeSettings) -> AnyElement {
 fn small_app(theme: &ThemeVariant) -> Div {
     let palette = &theme.palette;
     // A rounded bar, as wide as `width` of its parent, in place of a line of text.
-    let line = |height: Pixels, width: f32, colour| {
+    let line = |height: Rems, width: f32, colour| {
         div().h(height).w(relative(width)).rounded_full().bg(colour)
     };
     div()
         .relative()
         .flex_none()
-        .w(PICTURE_WIDTH)
+        .w(THEME_PICTURE_WIDTH)
         .h_full()
         .flex()
         .bg(palette.bg_base)
         .child(
             div()
-                .w(SMALL_SIDEBAR_WIDTH)
+                .w(THEME_PICTURE_SIDEBAR)
                 .h_full()
                 .flex()
                 .flex_col()
@@ -497,7 +485,8 @@ fn small_app(theme: &ThemeVariant) -> Div {
                 .border_r_1()
                 .border_color(palette.divider)
                 .children(
-                    [0.8, 0.6, 0.7].map(|width| line(SMALL_TEXT, width, palette.content_tertiary)),
+                    [0.8, 0.6, 0.7]
+                        .map(|width| line(THEME_PICTURE_TEXT, width, palette.content_tertiary)),
                 ),
         )
         .child(
@@ -508,10 +497,10 @@ fn small_app(theme: &ThemeVariant) -> Div {
                 .gap(SPACE_XS)
                 .px(SPACE_M)
                 .pt(SPACE_L)
-                .child(line(SMALL_TITLE, 0.6, palette.content_primary))
+                .child(line(THEME_PICTURE_TITLE, 0.6, palette.content_primary))
                 .children(
                     [0.9, 0.75, 0.85]
-                        .map(|width| line(SMALL_TEXT, width, palette.content_tertiary)),
+                        .map(|width| line(THEME_PICTURE_TEXT, width, palette.content_tertiary)),
                 ),
         )
         .children(theme.texture.map(Texture::overlay))

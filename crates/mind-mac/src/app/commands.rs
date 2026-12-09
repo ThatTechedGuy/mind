@@ -1,8 +1,14 @@
 //! What: the commands of the app, their keyboard shortcuts, and the menu bar.
 //! Why: one list of commands lets a shortcut, a menu item, a click, and a test do the same thing.
-//! How: each command is an action type. A view that handles it registers a listener.
+//! How: each command is an action type. A view that handles it registers a listener. The
+//! commands of the whole app, such as the zoom, have a global listener here.
 
-use gpui_kit::{App, KeyBinding, Menu, MenuItem};
+use gpui_kit::{
+    App, KeyBinding, Menu, MenuItem, OsAction,
+    base::input::{Copy, Cut, Paste, Redo, SelectAll, Undo},
+};
+
+use crate::{services::preferences::Preferences, theme::Theme};
 
 // This macro makes one empty type for each name. GPUI sends a value of the type to the
 // focused view, then up to its parents, until one of them handles it.
@@ -11,6 +17,12 @@ gpui_kit::actions!(
     [
         /// Quits the app.
         Quit,
+        /// Hides the app.
+        Hide,
+        /// Hides the other apps.
+        HideOthers,
+        /// Shows the other apps again.
+        ShowAll,
         /// Opens the settings.
         OpenSettings,
         /// Closes the settings.
@@ -19,38 +31,118 @@ gpui_kit::actions!(
         RenameNote,
         /// Closes the side peek.
         CloseSidePeek,
-        /// Turns the frame meter off, or on again.
-        #[cfg(feature = "frame-meter")]
-        ToggleFrameMeter,
+        /// Adds a tab and opens the search for it, as the `+` of the tab bar does.
+        NewTab,
+        /// Opens the tab that closed last again.
+        ReopenClosedTab,
+        /// Closes the window.
+        CloseWindow,
+        /// Hides the sidebar, or shows it again.
+        ToggleSidebar,
+        /// Makes all of the app bigger.
+        ZoomIn,
+        /// Makes all of the app smaller.
+        ZoomOut,
+        /// Sets the zoom back to 100%.
+        ActualSize,
+        /// Minimizes the window to the Dock.
+        Minimize,
+        /// Fills the screen with the window, or gives it its size again.
+        ZoomWindow,
     ]
 );
 
 /// Registers the global commands, the key bindings, and the menus.
 pub fn init(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.on_action(|_: &Hide, cx| cx.hide());
+    cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
+    cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
+    cx.on_action(|_: &ZoomIn, cx| zoom(Theme::global(cx).zoom_step(1), cx));
+    cx.on_action(|_: &ZoomOut, cx| zoom(Theme::global(cx).zoom_step(-1), cx));
+    cx.on_action(|_: &ActualSize, cx| zoom(1., cx));
     // Add a shortcut only when the owner approves it.
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-shift-r", RenameNote, None),
+        KeyBinding::new("cmd-t", NewTab, None),
+        KeyBinding::new("cmd-shift-t", ReopenClosedTab, None),
+        // ⌘+ is ⌘= on most keyboards, because + is on the = key.
+        KeyBinding::new("cmd-=", ZoomIn, None),
+        KeyBinding::new("cmd-+", ZoomIn, None),
+        KeyBinding::new("cmd--", ZoomOut, None),
         // A text input and a menu use Esc first. They send it on only when they do nothing
         // with it.
         KeyBinding::new("escape", CloseSidePeek, None),
     ]);
-    let menus = [Menu {
-        name: "Mind".into(),
-        items: vec![
-            MenuItem::action("Settings…", OpenSettings),
-            MenuItem::separator(),
-            MenuItem::action("Quit Mind", Quit),
-        ],
+    cx.set_menus(menus());
+}
+
+/// Sets the zoom of all the windows, and saves it.
+fn zoom(zoom: f32, cx: &mut App) {
+    if Theme::set_zoom(zoom, cx) {
+        Preferences::save(cx);
+    }
+}
+
+/// The menu bar of macOS. A menu item shows the shortcut of its command, when it has one.
+fn menus() -> Vec<Menu> {
+    let menu = |name: &'static str, items| Menu {
+        name: name.into(),
+        items,
         disabled: false,
-    }];
-    // `chain` adds the View menu after the Mind menu.
-    #[cfg(feature = "frame-meter")]
-    let menus = menus.into_iter().chain([Menu {
-        name: "View".into(),
-        items: vec![MenuItem::action("Frame Meter", ToggleFrameMeter)],
-        disabled: false,
-    }]);
-    cx.set_menus(menus);
+    };
+    vec![
+        menu(
+            "Mind",
+            vec![
+                MenuItem::action("Settings…", OpenSettings),
+                MenuItem::separator(),
+                MenuItem::action("Hide Mind", Hide),
+                MenuItem::action("Hide Others", HideOthers),
+                MenuItem::action("Show All", ShowAll),
+                MenuItem::separator(),
+                MenuItem::action("Quit Mind", Quit),
+            ],
+        ),
+        menu(
+            "File",
+            vec![
+                MenuItem::action("New Tab", NewTab),
+                MenuItem::action("Reopen Closed Tab", ReopenClosedTab),
+                MenuItem::separator(),
+                MenuItem::action("Close Window", CloseWindow),
+            ],
+        ),
+        // The text inputs handle these commands. The OS action lets macOS send them also.
+        menu(
+            "Edit",
+            vec![
+                MenuItem::os_action("Undo", Undo, OsAction::Undo),
+                MenuItem::os_action("Redo", Redo, OsAction::Redo),
+                MenuItem::separator(),
+                MenuItem::os_action("Cut", Cut, OsAction::Cut),
+                MenuItem::os_action("Copy", Copy, OsAction::Copy),
+                MenuItem::os_action("Paste", Paste, OsAction::Paste),
+                MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+            ],
+        ),
+        menu(
+            "View",
+            vec![
+                MenuItem::action("Toggle Sidebar", ToggleSidebar),
+                MenuItem::separator(),
+                MenuItem::action("Zoom In", ZoomIn),
+                MenuItem::action("Zoom Out", ZoomOut),
+                MenuItem::action("Actual Size", ActualSize),
+            ],
+        ),
+        menu(
+            "Window",
+            vec![
+                MenuItem::action("Minimize", Minimize),
+                MenuItem::action("Zoom", ZoomWindow),
+            ],
+        ),
+    ]
 }

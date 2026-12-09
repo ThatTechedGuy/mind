@@ -20,18 +20,18 @@ use gpui_kit::{
     div,
     prelude::*,
 };
-use mind_core::{PageOrder, PersonId};
+use mind_core::{DateChoice, PageOrder};
 
 use crate::{
     components::{
         OnClick, OnPick,
         controls::{bar_button, destructive},
-        icon_picker::{IconPicker, PICKER_POPOVER_HEIGHT},
-        page_filters::{self, DateChoice},
+        icon_picker::IconPicker,
+        page_filters,
         popup_side::{Align, beside, dropdown},
     },
     theme::{
-        CONTROL_HEIGHT, LINE_HEADING, MENU_WIDTH, Palette, RADIUS_FULL, RADIUS_SMALL, SPACE,
+        CONTROL_HEIGHT, LINE_HEADING, PICKER_POPOVER_HEIGHT, RADIUS_FULL, RADIUS_SMALL, SPACE,
         SPACE_IN_BORDER, SPACE_XS, TEXT_BODY, TEXT_HEADING, Theme, WEIGHT_BOLD, WEIGHT_MEDIUM,
     },
 };
@@ -158,52 +158,40 @@ pub struct LibraryToolbar {
     pub recents: bool,
     /// The choice of the Date filter.
     pub date: Option<DateChoice>,
-    /// The choice of the Created by filter.
-    pub created_by: Option<PersonId>,
-    /// The people of the Created by filter, with the names that the menu shows.
-    pub people: Vec<(PersonId, String)>,
     /// Picks an order in Sort.
     pub on_sort: OnPick<PageOrder>,
     /// Picks or clears a choice of the Date filter.
     pub on_date: OnPick<Option<DateChoice>>,
-    /// Picks or clears a person of the Created by filter.
-    pub on_created_by: OnPick<Option<PersonId>>,
 }
 
 impl RenderOnce for LibraryToolbar {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let palette = Theme::global(cx).palette();
+        let theme = *Theme::global(cx);
+        let palette = theme.palette();
         let sort_label = match self.picked_order {
             _ if self.recents => "Sort: Last opened".to_owned(),
             None => "Sort".to_owned(),
             Some(order) => page_filters::sort_label(order)
                 .map_or("Sort".to_owned(), |label| format!("Sort: {label}")),
         };
-        let filters = usize::from(self.date.is_some()) + usize::from(self.created_by.is_some());
+        let filters = usize::from(self.date.is_some());
         let filter_label = match filters {
             0 => "Filter".to_owned(),
             count => format!("Filter: {count}"),
         };
         let (order, on_sort) = (self.order, self.on_sort);
-        let sort_menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-            page_filters::sort_items(page_filters::menu(menu), order, &on_sort)
+        let sort_menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
+            page_filters::sort_items(page_filters::menu(menu, cx), order, &on_sort)
         };
-        let (date, created_by, people) = (self.date, self.created_by, self.people);
-        let (on_date, on_created_by) = (self.on_date, self.on_created_by);
-        let filter_menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-            let menu = page_filters::date_items(
-                menu.min_w(MENU_WIDTH).label("Last edited"),
+        let (date, on_date) = (self.date, self.on_date);
+        let filter_menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
+            page_filters::date_items(
+                page_filters::menu(menu, cx).label("Last edited"),
                 date,
                 &on_date,
-            );
-            page_filters::person_items(
-                menu.separator().label("Created by"),
-                &people,
-                created_by,
-                &on_created_by,
             )
         };
-        let sort_button = tool_button("library-sort", IconName::ArrowUpDown, sort_label, palette);
+        let sort_button = tool_button("library-sort", IconName::ArrowUpDown, sort_label, theme);
         div()
             .flex_none()
             .flex()
@@ -247,13 +235,8 @@ impl RenderOnce for LibraryToolbar {
             })
             .child(dropdown(
                 "library-filter",
-                tool_button(
-                    "library-filter",
-                    IconName::ListFilter,
-                    filter_label,
-                    palette,
-                )
-                .when(filters > 0, |button| button.text_color(palette.accent)),
+                tool_button("library-filter", IconName::ListFilter, filter_label, theme)
+                    .when(filters > 0, |button| button.text_color(palette.accent)),
                 // The menu ends at the right edge of the column, as the button does.
                 Align::Right,
                 filter_menu,
@@ -387,10 +370,11 @@ fn control(id: &'static str) -> Stateful<Div> {
 /// Sort or Filter: a button with a border, an icon, and a label, which opens a menu. It is a
 /// GPUI Kit button, because only a button can open a menu. Its size and colours are set here,
 /// thus it is the same as the other boxes of the screen.
-fn tool_button(id: &'static str, icon: IconName, label: String, palette: &Palette) -> Button {
+fn tool_button(id: &'static str, icon: IconName, label: String, theme: Theme) -> Button {
+    let palette = theme.palette();
     Button::new(id)
         .ghost()
-        .rounded(ButtonRounded::Size(RADIUS_SMALL))
+        .rounded(ButtonRounded::Size(theme.to_px(RADIUS_SMALL)))
         .icon(icon)
         .label(label)
         .h(CONTROL_HEIGHT)

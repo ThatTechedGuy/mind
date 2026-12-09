@@ -4,10 +4,9 @@
 //! How: one module for each view. `main_window` is the root, and it places the others.
 
 pub mod editor;
-#[cfg(feature = "frame-meter")]
-pub mod frame_meter;
 pub mod library_screen;
 pub mod main_window;
+pub mod page_list;
 pub mod page_menu;
 pub mod rename_popover;
 pub mod search_window;

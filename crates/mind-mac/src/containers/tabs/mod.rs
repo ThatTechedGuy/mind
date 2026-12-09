@@ -18,16 +18,17 @@ mod side_peek;
 use std::{ops::Range, rc::Rc, time::Duration};
 
 use gpui_kit::{
-    Bounds, Context, DismissEvent, Entity, EventEmitter, Focusable as _, Pixels, Rgba,
-    Subscription, Task, TestSupportExt as _, Window, component::menu::PopupMenu, div, point,
-    prelude::*, px, size,
+    Bounds, Context, DismissEvent, Entity, EventEmitter, Focusable as _, Rems, Rgba, Subscription,
+    Task, TestSupportExt as _, Window, component::menu::PopupMenu, div, point, prelude::*, px,
+    size,
 };
 use mind_core::{Page, PageId};
 
 use crate::{
     components::{
         page_bar::{PageBar, PageBarContent},
-        popup_side::{Align, MENU_HEIGHT, PopupSide},
+        popup_side::{Align, PopupSide},
+        shown_title,
         tab_bar::{OnTabCommand, TabBar, TabCommand, TabItem, tab_menu},
     },
     containers::{
@@ -35,7 +36,7 @@ use crate::{
         library_screen::{LibraryScreen, LibraryScreenEvent},
     },
     services::library::{Library, LibraryEvent},
-    theme::{TAB_BAR_HEIGHT, TEXT_BODY, Theme},
+    theme::{MENU_HEIGHT, TAB_BAR_HEIGHT, TEXT_BODY, Theme},
 };
 
 /// What the tabs area tells the main window.
@@ -66,6 +67,13 @@ struct Tab {
     _library_screen_events: Option<Subscription>,
 }
 
+/// What a tab that closed showed, thus ⌘⇧T can open it again.
+#[derive(Debug, Clone)]
+enum ClosedTab {
+    Page(Page),
+    Library,
+}
+
 /// The open menu of one tab.
 struct TabMenu {
     /// The index of the tab.
@@ -92,9 +100,12 @@ pub struct TabsView {
     peek_share: f32,
     /// The open menu of a tab, when there is one.
     tab_menu: Option<TabMenu>,
+    /// The tabs that closed, the last one at the end, for ⌘⇧T. A note that goes to the Trash
+    /// leaves the list.
+    closed: Vec<ClosedTab>,
     /// The left edge of the tabs area in the window: the width of the sidebar, or 0 when it is
     /// hidden. The row of tabs needs it for the width of the tabs.
-    left: Pixels,
+    left: Rems,
     /// Draws the bar again each 30 seconds, thus a time such as "5m ago" stays correct.
     _clock: Task<()>,
     /// The listener for renames and for notes that go to the Trash.
@@ -105,21 +116,27 @@ impl TabsView {
     /// Makes the tabs area with one empty tab, `left` from the left edge of the window.
     pub fn new(
         library: Entity<Library>,
-        left: Pixels,
+        left: Rems,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         // `subscribe_in` gives the listener the window, which the title input needs.
         let events = cx.subscribe_in(&library, window, |this, _, event, window, cx| match event {
             LibraryEvent::Renamed(id, title) => this.rename(*id, title, window, cx),
-            LibraryEvent::Trashed(id) => {
-                if let Some(index) = this.tab_of(*id) {
-                    this.close(index, cx);
+            LibraryEvent::Trashed(ids) => {
+                for id in ids {
+                    if let Some(index) = this.tab_of(*id) {
+                        this.close(index, cx);
+                    }
+                    if this.peek_of(*id).is_some() {
+                        this.close_side_peek(cx);
+                    }
                 }
-                if this.peek_of(*id).is_some() {
-                    this.close_side_peek(cx);
-                }
+                this.closed.retain(
+                    |tab| !matches!(tab, ClosedTab::Page(page) if ids.contains(&page.id())),
+                );
             }
+            LibraryEvent::Restored => {}
         });
         let clock = cx.spawn(async move |this, cx| {
             loop {
@@ -143,6 +160,7 @@ impl TabsView {
             peek: None,
             peek_share: side_peek::DEFAULT_SHARE,
             tab_menu: None,
+            closed: Vec::new(),
             left,
             _clock: clock,
             _library: events,
@@ -151,7 +169,7 @@ impl TabsView {
 
     /// Moves the left edge of the tabs area to `left`, after the sidebar opens, closes, or gets
     /// a new width.
-    pub fn set_left(&mut self, left: Pixels, cx: &mut Context<Self>) {
+    pub fn set_left(&mut self, left: Rems, cx: &mut Context<Self>) {
         self.left = left;
         cx.notify();
     }
@@ -191,7 +209,7 @@ impl TabsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<()> {
-        let note = self.library.read(cx).pages_service().open(id);
+        let note = self.library.read(cx).open(id);
         // `spawn_in` gives the task the window, which the title input needs.
         cx.spawn_in(window, async move |this, cx| match note.await {
             Ok((page, document)) => {
@@ -317,7 +335,7 @@ impl TabsView {
 
     /// Adds an empty tab on the right of the active tab, as in Notion, makes it active, and asks
     /// for the search window.
-    fn new_tab(&mut self, cx: &mut Context<Self>) {
+    pub fn new_tab(&mut self, cx: &mut Context<Self>) {
         self.tabs.insert(self.active + 1, Tab::default());
         self.activate(self.active + 1, cx);
         cx.emit(TabsEvent::NewTab);
@@ -338,6 +356,7 @@ impl TabsView {
     /// opens.
     fn close(&mut self, index: usize, cx: &mut Context<Self>) -> Tab {
         let tab = self.tabs.remove(index);
+        self.remember(&tab);
         if self.tabs.is_empty() {
             self.tabs.push(Tab::default());
         }
@@ -375,10 +394,11 @@ impl TabsView {
             let _ = view.update(cx, |this, cx| this.command(index, command, window, cx));
         });
         // The menu opens under the tab bar, and is never taller than the space there.
-        let tab_bar = Bounds::new(point(px(0.), px(0.)), size(px(0.), TAB_BAR_HEIGHT));
+        let height = TAB_BAR_HEIGHT.to_pixels(window.rem_size());
+        let tab_bar = Bounds::new(point(px(0.), px(0.)), size(px(0.), height));
         let side = PopupSide::of(tab_bar, Align::Left, MENU_HEIGHT, window);
-        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
-            side.fit(tab_menu(menu, index, count, note, &on_command))
+        let menu = PopupMenu::build(window, cx, move |menu, _, cx| {
+            side.fit(tab_menu(menu, index, count, note, &on_command, cx))
         });
         menu.focus_handle(cx).focus(window, cx);
         let dismiss = cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
@@ -401,13 +421,45 @@ impl TabsView {
         } else {
             index
         };
-        self.tabs.truncate(kept.end);
-        self.tabs.drain(..kept.start);
+        for tab in self.tabs.drain(kept.end..).collect::<Vec<_>>() {
+            self.remember(&tab);
+        }
+        for tab in self.tabs.drain(..kept.start).collect::<Vec<_>>() {
+            self.remember(&tab);
+        }
         self.active = active.saturating_sub(kept.start);
         if self.tabs.is_empty() {
             self.tabs.push(Tab::default());
         }
         self.selected(cx);
+    }
+
+    /// Keeps what the closed `tab` showed, for ⌘⇧T. An empty tab is not kept.
+    fn remember(&mut self, tab: &Tab) {
+        match (&tab.page, &tab.library_screen) {
+            (Some(page), _) => self.closed.push(ClosedTab::Page(page.clone())),
+            (None, Some(_)) => self.closed.push(ClosedTab::Library),
+            (None, None) => {}
+        }
+    }
+
+    /// Opens the tab that closed last again, on the right of the active tab, as in a browser.
+    /// When no tab closed, it does nothing. When the tab is open again already, it becomes
+    /// active.
+    pub fn reopen_closed_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.closed.pop() else {
+            return;
+        };
+        match tab {
+            ClosedTab::Page(page) => self.open_in_new_tab(page, window, cx),
+            ClosedTab::Library => {
+                if !self.tabs.iter().any(|tab| tab.library_screen.is_some()) {
+                    self.active += 1;
+                    self.tabs.insert(self.active, Tab::default());
+                }
+                self.open_library(window, cx);
+            }
+        }
     }
 
     /// Moves the note of the active tab to the Trash. When the database has done it, the library
@@ -416,7 +468,8 @@ impl TabsView {
         let Some(id) = self.tabs[self.active].page.as_ref().map(Page::id) else {
             return;
         };
-        self.library.update(cx, |library, cx| library.trash(id, cx));
+        self.library
+            .update(cx, |library, cx| library.trash(vec![id], cx));
     }
 
     /// Returns the index of the tab that shows the note `id`.
@@ -448,8 +501,7 @@ impl TabsView {
                 title: match tab.page.as_ref().map(|page| page.title()) {
                     None if tab.library_screen.is_some() => "Library",
                     None => "New tab",
-                    Some("") => "Untitled",
-                    Some(title) => title,
+                    Some(title) => shown_title(title),
                 }
                 .to_owned(),
                 library: tab.library_screen.is_some(),

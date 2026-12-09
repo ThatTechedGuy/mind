@@ -5,9 +5,6 @@
 
 mod editor;
 mod favourites;
-// The app has the frame meter only in a build with the `frame-meter` feature.
-#[cfg(feature = "frame-meter")]
-mod frame_meter;
 mod library_rows;
 mod library_screen;
 mod main_window;
@@ -17,6 +14,7 @@ mod row_menu;
 mod scroll_fades;
 mod search_window;
 mod settings;
+mod shortcuts;
 mod side_peek;
 mod sidebar;
 mod support;

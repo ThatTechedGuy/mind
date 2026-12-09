@@ -74,7 +74,7 @@ pub fn page_menu(
     let id = page.id();
     let favourite = page.favourite().is_some();
     let stats = Rc::new(Cell::new(None));
-    let loading = library.read(cx).pages_service().stats(id);
+    let loading = library.read(cx).stats(id);
     cx.spawn({
         let stats = stats.clone();
         async move |menu, cx| match loading.await {
@@ -96,7 +96,7 @@ pub fn page_menu(
             .on_click(move |_, window, cx| on_command(command, window, cx))
     };
     // The width of a menu in the design standard.
-    menu.min_w(MENU_WIDTH_WIDE)
+    menu.min_w(Theme::global(cx).to_px(MENU_WIDTH_WIDE))
         .item(
             // As in Notion, the first item adds the note to the favourites, or removes it when
             // it is already there.
@@ -122,7 +122,7 @@ pub fn page_menu(
             item("Rename", IconName::PenLine, PageCommand::Rename).action(Box::new(RenameNote)),
         )
         .item(trash_item(palette, move |_, _, cx| {
-            let _ = library.update(cx, |library, cx| library.trash(id, cx));
+            let _ = library.update(cx, |library, cx| library.trash(vec![id], cx));
         }))
         .separator()
         .item(item(

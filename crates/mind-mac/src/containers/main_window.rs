@@ -2,8 +2,8 @@
 //! right.
 //! Why: the commands that apply to the whole window, such as the settings, need one owner, and
 //! the sidebar and the tabs need one view that joins them.
-//! How: the view handles those commands, draws its two parts in a row, and the settings and the
-//! frame meter over them. When the sidebar tells it to open a note, it tells the tabs, or opens
+//! How: the view handles those commands, draws its two parts in a row, and the settings over
+//! them. When the sidebar tells it to open a note, it tells the tabs, or opens
 //! a new window with the same library. When the tabs add a tab, or the user clicks "Search"
 //! in the sidebar, the view opens the search window over the app, and shows the page that the
 //! user picks in the active tab.
@@ -12,11 +12,10 @@
 //! window buttons hides and shows the sidebar. A drag of the right edge of the sidebar changes
 //! its width. The tabs area gets each change, because the width of its tabs comes from it.
 
-#[cfg(feature = "frame-meter")]
-use std::path::PathBuf;
+use std::{rc::Rc, time::Duration};
 
 use gpui_kit::{
-    App, DragMoveEvent, Entity, FocusHandle, Pixels, Subscription, Window,
+    App, DragMoveEvent, Entity, FocusHandle, Rems, Subscription, Task, Window,
     assets::IconName,
     component::{
         Sizable as _,
@@ -25,30 +24,37 @@ use gpui_kit::{
     },
     div,
     prelude::*,
-    px,
+    rems,
 };
 use mind_core::{Page, PeopleService};
 
-#[cfg(feature = "frame-meter")]
-use crate::{app::commands::ToggleFrameMeter, containers::frame_meter::FrameMeter};
 use crate::{
     app::{
         self, Paths,
-        commands::{CloseSettings, CloseSidePeek, OpenSettings, RenameNote},
+        commands::{
+            CloseSettings, CloseSidePeek, CloseWindow, Minimize, NewTab, OpenSettings, RenameNote,
+            ReopenClosedTab, ToggleSidebar, ZoomWindow,
+        },
     },
-    components::resize_edge::{dragged_width, resize_edge},
+    components::{
+        resize_edge::{dragged_width, resize_edge},
+        undo_toast::UndoToast,
+    },
     containers::{
         search_window::{SearchEvent, SearchWindow},
         settings::Settings,
         sidebar::{Sidebar, SidebarEvent},
         tabs::{TabsEvent, TabsView},
     },
-    services::library::Library,
+    services::library::{Library, LibraryEvent},
     theme::{
         SIDEBAR_BUTTON_X, SIDEBAR_MAX_WIDTH, SIDEBAR_WIDTH, TAB_BAR_HEIGHT, TEXT_UI, Texture,
         Theme, ThemeMode,
     },
 };
+
+/// How long the Undo bar shows after a move to the Trash.
+const UNDO_TIME: Duration = Duration::from_secs(8);
 
 /// The value that a drag of the edge of the sidebar carries.
 struct ResizeSidebar;
@@ -64,7 +70,7 @@ pub struct MainWindow {
     sidebar: Entity<Sidebar>,
     /// The width of the sidebar. It stays when the sidebar is hidden, thus the sidebar comes
     /// back with the same width.
-    sidebar_width: Pixels,
+    sidebar_width: Rems,
     /// Whether the sidebar shows.
     sidebar_open: bool,
     tabs: Entity<TabsView>,
@@ -72,12 +78,11 @@ pub struct MainWindow {
     settings: Option<Entity<Settings>>,
     /// The search window of a new tab while it is open, and the listener for its events.
     search: Option<(Entity<SearchWindow>, Subscription)>,
-    /// The log of the frame meter.
-    #[cfg(feature = "frame-meter")]
-    frame_log: PathBuf,
-    /// The frame meter while it is on. When it is off, it does not exist.
-    #[cfg(feature = "frame-meter")]
-    frame_meter: Option<Entity<FrameMeter>>,
+    /// The text of the Undo bar after a move to the Trash in this window, and the timer that
+    /// hides it. To drop the timer stops it.
+    undo: Option<(String, Task<()>)>,
+    /// The listener for moves to the Trash, for the Undo bar.
+    _library_events: Subscription,
     /// The listener for changes of the macOS appearance. To drop it stops the listener,
     /// thus the view keeps it. The `_` tells Rust that no code reads it.
     _appearance: Subscription,
@@ -90,8 +95,7 @@ pub struct MainWindow {
 }
 
 impl MainWindow {
-    /// Makes the view of the notes in `library`, turns on the frame meter, and focuses the
-    /// window. When `page` is given, its tab shows it.
+    /// Makes the view of the notes in `library`, and focuses the window. When `page` is given, its tab shows it.
     pub fn new(
         paths: Paths,
         library: Entity<Library>,
@@ -146,6 +150,15 @@ impl MainWindow {
                 TabsEvent::NewTab => this.open_search("Open in new tab…", window, cx),
                 TabsEvent::OpenInNewWindow(page) => this.open_in_new_window(page.clone(), cx),
             });
+        let library_events =
+            cx.subscribe_in(&library, window, |this, _, event, window, cx| match event {
+                LibraryEvent::Trashed(ids) => this.show_undo(ids.len(), window, cx),
+                LibraryEvent::Restored => {
+                    this.undo = None;
+                    cx.notify();
+                }
+                LibraryEvent::Renamed(..) => {}
+            });
         if let Some(note) = page {
             tabs.update(cx, |view, cx| view.open(note, window, cx));
         }
@@ -159,11 +172,8 @@ impl MainWindow {
             tabs,
             settings: None,
             search: None,
-            // `cx.new` makes a view that GPUI owns. The window keeps a handle to it.
-            #[cfg(feature = "frame-meter")]
-            frame_meter: Some(cx.new(|cx| FrameMeter::new(paths.frame_log.clone(), window, cx))),
-            #[cfg(feature = "frame-meter")]
-            frame_log: paths.frame_log,
+            undo: None,
+            _library_events: library_events,
             _appearance: appearance,
             _focus_lost: focus_lost,
             _sidebar_events: sidebar_events,
@@ -182,6 +192,28 @@ impl MainWindow {
         });
     }
 
+    /// Shows the Undo bar for a move of `count` notes to the Trash, for some seconds. Only the
+    /// window of the user shows it: all the windows share the library, thus all get the event.
+    fn show_undo(&mut self, count: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let here = window.window_handle();
+        if cx.active_window().is_some_and(|active| active != here) {
+            return;
+        }
+        let message = match count {
+            1 => "Moved to the Trash".to_owned(),
+            count => format!("Moved {count} pages to the Trash"),
+        };
+        let hide = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(UNDO_TIME).await;
+            let _ = this.update(cx, |this, cx| {
+                this.undo = None;
+                cx.notify();
+            });
+        });
+        self.undo = Some((message, hide));
+        cx.notify();
+    }
+
     /// The people service of the notes that this window shows.
     pub(crate) fn people_service<'a>(&self, cx: &'a App) -> &'a PeopleService {
         self.library.read(cx).people_service()
@@ -191,12 +223,8 @@ impl MainWindow {
     /// shows in the active tab: the new tab after `+`, or the current tab after "Search" in
     /// the sidebar.
     fn open_search(&mut self, hint: &'static str, window: &mut Window, cx: &mut Context<Self>) {
-        let library = self.library.read(cx);
-        let (pages, people) = (
-            library.pages_service().clone(),
-            library.people_service().clone(),
-        );
-        let search = cx.new(|cx| SearchWindow::new(pages, &people, hint, window, cx));
+        let library = self.library.clone();
+        let search = cx.new(|cx| SearchWindow::new(library, hint, window, cx));
         let events = cx.subscribe_in(&search, window, |this, _, event, window, cx| {
             match event.clone() {
                 SearchEvent::Open(page) => {
@@ -215,19 +243,15 @@ impl MainWindow {
 
     /// Makes a new note, adds it to the sidebar, and shows it in the active tab.
     fn create_page_in_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let page = self.library.read(cx).pages_service().create();
-        // `spawn_in` gives the task the window, which the title input of the page needs.
-        cx.spawn_in(window, async move |this, cx| match page.await {
-            Ok(page) => {
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.library
-                        .update(cx, |library, cx| library.add(page.clone(), cx));
-                    this.tabs.update(cx, |view, cx| view.open(page, window, cx));
+        let (handle, tabs) = (window.window_handle(), self.tabs.downgrade());
+        self.library.update(cx, |library, cx| {
+            library.create(cx, move |page, cx| {
+                // The title input of the page needs the window.
+                let _ = handle.update(cx, |_, window, cx| {
+                    let _ = tabs.update(cx, |view, cx| view.open(page, window, cx));
                 });
-            }
-            Err(error) => eprintln!("mind: the note was not made: {error}"),
-        })
-        .detach();
+            });
+        });
     }
 
     /// Hides the sidebar, or shows it again.
@@ -239,9 +263,12 @@ impl MainWindow {
     /// Gives the sidebar the width at the pointer, during a drag of its edge, from 240 px to
     /// 480 px. `event` comes from the root, which starts at the left edge of the sidebar.
     fn resize_sidebar(&mut self, event: &DragMoveEvent<ResizeSidebar>, cx: &mut Context<Self>) {
+        let theme = Theme::global(cx);
         let width = dragged_width(HandleEdge::Trailing, event)
             .round()
-            .clamp(SIDEBAR_WIDTH, SIDEBAR_MAX_WIDTH);
+            .clamp(theme.to_px(SIDEBAR_WIDTH), theme.to_px(SIDEBAR_MAX_WIDTH));
+        // The width is kept in rems, thus the sidebar keeps its share of the app at each zoom.
+        let width = rems(width / theme.rem_size());
         if width != self.sidebar_width {
             self.sidebar_width = width;
             self.sidebar_changed(cx);
@@ -253,7 +280,7 @@ impl MainWindow {
         let left = if self.sidebar_open {
             self.sidebar_width
         } else {
-            px(0.)
+            rems(0.)
         };
         self.tabs.update(cx, |tabs, cx| tabs.set_left(left, cx));
         cx.notify();
@@ -274,14 +301,7 @@ impl MainWindow {
 
     fn open_settings(&mut self, _: &OpenSettings, window: &mut Window, cx: &mut Context<Self>) {
         let people = self.library.read(cx).people_service().clone();
-        #[cfg(feature = "frame-meter")]
-        let meter_on = self.frame_meter.is_some();
-        self.settings = Some(cx.new(|cx| {
-            let settings = Settings::new(people, window, cx);
-            #[cfg(feature = "frame-meter")]
-            let settings = settings.with_frame_meter_on(meter_on);
-            settings
-        }));
+        self.settings = Some(cx.new(|cx| Settings::new(people, window, cx)));
         // `notify` tells GPUI that this view changed and must draw again.
         cx.notify();
     }
@@ -289,6 +309,20 @@ impl MainWindow {
     fn close_settings(&mut self, _: &CloseSettings, _: &mut Window, cx: &mut Context<Self>) {
         self.settings = None;
         cx.notify();
+    }
+
+    fn new_tab(&mut self, _: &NewTab, _: &mut Window, cx: &mut Context<Self>) {
+        self.tabs.update(cx, |tabs, cx| tabs.new_tab(cx));
+    }
+
+    fn reopen_closed_tab(
+        &mut self,
+        _: &ReopenClosedTab,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.tabs
+            .update(cx, |tabs, cx| tabs.reopen_closed_tab(window, cx));
     }
 
     fn close_side_peek(&mut self, _: &CloseSidePeek, _: &mut Window, cx: &mut Context<Self>) {
@@ -300,36 +334,16 @@ impl MainWindow {
             cx.propagate();
         }
     }
-
-    #[cfg(feature = "frame-meter")]
-    fn toggle_frame_meter(
-        &mut self,
-        _: &ToggleFrameMeter,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // `take` moves the meter out and leaves `None`. To drop the meter turns it off.
-        self.frame_meter = match self.frame_meter.take() {
-            Some(_) => None,
-            None => {
-                let log = self.frame_log.clone();
-                Some(cx.new(|cx| FrameMeter::new(log, window, cx)))
-            }
-        };
-        let on = self.frame_meter.is_some();
-        if let Some(settings) = &self.settings {
-            settings.update(cx, |settings, cx| settings.set_frame_meter_on(on, cx));
-        }
-        cx.notify();
-    }
 }
 
 // GPUI calls `render` each time the view must draw again. It returns a tree of elements.
 impl Render for MainWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::global(cx);
         let palette = theme.palette();
         let texture = theme.texture();
+        // Each size of the app is in rems, thus the rem of the zoom scales all of it.
+        window.set_rem_size(theme.rem_size());
         let root = div()
             .id("main-window")
             .track_focus(&self.focus)
@@ -338,6 +352,12 @@ impl Render for MainWindow {
             .on_action(cx.listener(Self::close_settings))
             .on_action(cx.listener(Self::rename_note))
             .on_action(cx.listener(Self::close_side_peek))
+            .on_action(cx.listener(Self::new_tab))
+            .on_action(cx.listener(Self::reopen_closed_tab))
+            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
+            .on_action(|_: &CloseWindow, window, _| window.remove_window())
+            .on_action(|_: &Minimize, window, _| window.minimize_window())
+            .on_action(|_: &ZoomWindow, window, _| window.zoom_window())
             .relative()
             .size_full()
             .flex()
@@ -389,14 +409,17 @@ impl Render for MainWindow {
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
                     ),
             );
-        // `children` of an `Option` adds the meter only when it exists. It comes before the
-        // settings, thus the settings draw over it.
-        #[cfg(feature = "frame-meter")]
-        let root = root
-            .on_action(cx.listener(Self::toggle_frame_meter))
-            .children(self.frame_meter.clone());
         root.children(self.search.as_ref().map(|(search, _)| search.clone()))
             .children(self.settings.clone())
+            .children(self.undo.as_ref().map(|(message, _)| {
+                let library = self.library.downgrade();
+                UndoToast {
+                    message: message.clone(),
+                    on_undo: Rc::new(move |_, cx| {
+                        let _ = library.update(cx, |library, cx| library.restore_trashed(cx));
+                    }),
+                }
+            }))
             // The texture of the theme comes last, thus it draws over all the app.
             .children(texture.map(Texture::overlay))
     }

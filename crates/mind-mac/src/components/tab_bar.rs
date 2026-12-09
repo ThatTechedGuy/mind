@@ -20,8 +20,8 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    App, Entity, MouseButton, MouseDownEvent, Pixels, Rgba, SharedString, TestSupportExt as _,
-    Window, anchored,
+    App, Entity, MouseButton, MouseDownEvent, Pixels, Rems, Rgba, SharedString,
+    TestSupportExt as _, Window, anchored,
     assets::IconName,
     base::POPUP_PRIORITY,
     component::menu::{PopupMenu, PopupMenuItem},
@@ -32,11 +32,11 @@ use gpui_kit::{
 
 use crate::{
     app::assets::LIBRARY_ICON,
-    components::{OnClick, controls::icon_button},
+    components::{OnClick, controls::icon_button, page_filters},
     theme::{
-        BORDER, ICON_BUTTON, ICON_SIZE, LINE_UI, MENU_WIDTH, Palette, SPACE, SPACE_L, SPACE_XS,
-        TAB_BAR_BUTTON, TAB_BAR_HEIGHT, TAB_CLOSE_MIN_WIDTH, TAB_MAX_WIDTH, TAB_MIN_WIDTH,
-        TEXT_TAB, Theme, WEIGHT_REGULAR, WINDOW_CONTROLS_WIDTH,
+        BORDER, ICON_BUTTON, ICON_SIZE, LINE_UI, SIDEBAR_BUTTON_SPACE, SIDEBAR_BUTTON_X, SPACE,
+        SPACE_L, SPACE_XS, TAB_BAR_BUTTON, TAB_BAR_HEIGHT, TAB_CLOSE_MIN_WIDTH, TAB_MAX_WIDTH,
+        TAB_MIN_WIDTH, TEXT_TAB, Theme, WEIGHT_REGULAR,
     },
 };
 
@@ -79,7 +79,7 @@ pub struct TabBar {
     /// The index of the active tab.
     pub active: usize,
     /// The left edge of the row in the window: the width of the sidebar, or 0 when it is hidden.
-    pub left: Pixels,
+    pub left: Rems,
     /// Makes the tab at the index active.
     pub on_activate: OnTab,
     /// Closes the tab at the index.
@@ -94,14 +94,21 @@ pub struct TabBar {
 
 impl RenderOnce for TabBar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let palette = Theme::global(cx).palette();
+        let theme = Theme::global(cx);
+        let palette = theme.palette();
         // The row has the window less the sidebar. The window buttons, when the sidebar does not
         // hold them, the `+` button, and the space at its two sides take a part of the row.
-        let inset = (WINDOW_CONTROLS_WIDTH - self.left).max(px(0.));
-        let room = window.viewport_size().width - self.left - inset - TAB_BAR_BUTTON - SPACE * 2.;
+        let controls = SIDEBAR_BUTTON_X + theme.to_px(SIDEBAR_BUTTON_SPACE);
+        let left = theme.to_px(self.left);
+        let inset = (controls - left).max(px(0.));
+        let room = window.viewport_size().width
+            - left
+            - inset
+            - theme.to_px(TAB_BAR_BUTTON)
+            - theme.to_px(SPACE) * 2.;
         let width = (room / self.tabs.len() as f32)
             .floor()
-            .clamp(TAB_MIN_WIDTH, TAB_MAX_WIDTH);
+            .clamp(theme.to_px(TAB_MIN_WIDTH), theme.to_px(TAB_MAX_WIDTH));
         div()
             .id("tab-bar")
             .relative()
@@ -133,7 +140,7 @@ impl RenderOnce for TabBar {
                         self.tabs
                             .iter()
                             .enumerate()
-                            .map(|(index, tab)| self.tab(index, tab, width, palette)),
+                            .map(|(index, tab)| self.tab(index, tab, width, *theme)),
                     ),
             )
             .child(
@@ -187,9 +194,10 @@ impl TabBar {
         index: usize,
         tab: &TabItem,
         width: Pixels,
-        palette: &'static Palette,
+        theme: Theme,
         // `use<>`: the tab borrows nothing, thus the row can make the next tab.
     ) -> impl IntoElement + use<> {
+        let palette = theme.palette();
         let active = index == self.active;
         let title = tab.title.as_str();
         // The hover colour is clear, thus it is put on the colour of the row. A fade must end
@@ -201,9 +209,9 @@ impl TabBar {
             palette.bg_chrome
         };
         // As in Notion, the padding is a quarter of the width, between 8 and 16 px.
-        let padding = (width / 4.).clamp(SPACE, SPACE_L);
+        let padding = (width / 4.).clamp(theme.to_px(SPACE), theme.to_px(SPACE_L));
         // The × button has the same space to the right edge as to the top and bottom edges.
-        let close_inset = (TAB_BAR_HEIGHT - ICON_BUTTON) / 2.;
+        let close_inset = theme.to_px(TAB_BAR_HEIGHT - ICON_BUTTON) / 2.;
         // The × shows while the pointer is anywhere on this tab, thus each tab is its own group.
         let group = SharedString::from(format!("tab-{index}"));
         div()
@@ -285,22 +293,23 @@ impl TabBar {
                         .group_hover(group.clone(), |style| style.bg(fade(hover, 1.))),
                 )
             })
-            .when(active || width > TAB_CLOSE_MIN_WIDTH, |this| {
+            .when(active || width > theme.to_px(TAB_CLOSE_MIN_WIDTH), |this| {
                 // The × sits on a box of the colour of the tab, which fades in over the title.
-                let solid = ICON_BUTTON + close_inset * 2.;
+                let solid = theme.to_px(ICON_BUTTON) + close_inset * 2.;
+                let space = theme.to_px(SPACE_L);
                 this.child(
                     div()
                         .absolute()
                         .top_0()
                         .bottom_0()
                         .right_0()
-                        .pl(SPACE_L + close_inset)
+                        .pl(space + close_inset)
                         .pr(close_inset)
                         .flex()
                         .items_center()
                         .bg(fade(
                             if active { palette.bg_base } else { hover },
-                            SPACE_L / (SPACE_L + solid),
+                            space / (space + solid),
                         ))
                         // Opacity 0, not `invisible`, keeps the button in its place and lets it
                         // get the click.
@@ -342,7 +351,7 @@ impl TabBar {
                             .child(
                                 deferred(
                                     anchored()
-                                        .snap_to_window_with_margin(px(8.))
+                                        .snap_to_window_with_margin(theme.to_px(SPACE))
                                         .child(menu.clone()),
                                 )
                                 .with_priority(POPUP_PRIORITY),
@@ -363,6 +372,7 @@ pub fn tab_menu(
     count: usize,
     note: bool,
     on_command: &OnTabCommand,
+    cx: &App,
 ) -> PopupMenu {
     let item = |label: &'static str, command: TabCommand, enabled: bool| {
         let on_command = on_command.clone();
@@ -370,7 +380,7 @@ pub fn tab_menu(
             .disabled(!enabled)
             .on_click(move |_, window, cx| on_command(index, command, window, cx))
     };
-    menu.min_w(MENU_WIDTH)
+    page_filters::menu(menu, cx)
         .item(item("Move to side peek", TabCommand::MoveToSidePeek, note))
         .separator()
         .item(item("Close other tabs", TabCommand::CloseOthers, count > 1))

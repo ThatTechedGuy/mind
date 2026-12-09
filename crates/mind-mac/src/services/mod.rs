@@ -1,9 +1,8 @@
 //! What: the services of the Mac app: work that is not drawing.
 //! Why: the containers share this work, and it stays out of the views.
-//! How: `library` is the list of notes that all the windows share. `preferences` keeps the
-//! settings of the user in a file. `frame_recorder` reads the frame times for the frame meter.
+//! How: `library` is the list of notes that all the windows share. `alert` tells the user about
+//! a change that was not saved. `preferences` keeps the settings of the user in a file.
 
-#[cfg(feature = "frame-meter")]
-pub mod frame_recorder;
+pub mod alert;
 pub mod library;
 pub mod preferences;

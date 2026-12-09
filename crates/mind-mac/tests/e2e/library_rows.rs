@@ -180,6 +180,20 @@ fn library_rows_have_the_note_menu_and_bulk_commands(cx: &mut TestAppContext) {
     });
     assert_eq!(tabs(window, cx), ["Library"]);
 
+    // Undo brings the three back in one step, with their favourite and icon. Note 28 went to
+    // the Trash in an earlier step, thus it stays there.
+    click("undo", window, cx);
+    wait_until(window, cx, |window| {
+        let mut top: Vec<_> = (0u32..3)
+            .filter_map(|row| label(window, ("library-row", row)))
+            .collect();
+        top.sort();
+        top == ["Note 27", "Note 29", "Note 30"]
+            && (0u32..3)
+                .all(|row| label(window, ("library-row-icon", row)).as_deref() == Some("🚀"))
+            && window.try_find(("favourite-row", 2u32)).is_some()
+    });
+
     // The checkbox of the header selects all the rows, and a second click none.
     cx.update_window(window, |_, window, cx| {
         window.hover("library-header-title", cx);
@@ -188,7 +202,7 @@ fn library_rows_have_the_note_menu_and_bulk_commands(cx: &mut TestAppContext) {
     })
     .unwrap();
     wait_until(window, cx, |window| {
-        label(window, "library-selection-count").as_deref() == Some("26 selected")
+        label(window, "library-selection-count").as_deref() == Some("29 selected")
     });
     click("library-select-all", window, cx);
     wait_until(window, cx, |window| {
@@ -205,7 +219,7 @@ fn library_rows_have_the_note_menu_and_bulk_commands(cx: &mut TestAppContext) {
             );
             window.render_frame(cx);
             let bottom = window.find("library-body").bounds().bottom();
-            let last = (0u32..26)
+            let last = (0u32..29)
                 .filter_map(|row| window.try_find(("library-row", row)))
                 .map(|row| row.bounds().bottom())
                 .chain(

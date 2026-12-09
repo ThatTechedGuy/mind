@@ -15,6 +15,20 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PageId(pub(crate) Uuid);
 
+// An app that keeps ids in its own types, such as the iPhone app, turns them into UUIDs and
+// back.
+impl From<Uuid> for PageId {
+    fn from(id: Uuid) -> Self {
+        Self(id)
+    }
+}
+
+impl From<PageId> for Uuid {
+    fn from(id: PageId) -> Self {
+        id.0
+    }
+}
+
 impl fmt::Display for PageId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(f)
@@ -97,6 +111,18 @@ impl Page {
         self.icon = icon;
     }
 
+    /// The ids of the favourites among `pages`, in the order that the user added them: the
+    /// order of the Favourites section. Two pages with the same time keep the order of their
+    /// ids, thus each app shows the same order.
+    pub fn favourite_order(pages: &[Page]) -> Vec<PageId> {
+        let mut favourites: Vec<(SystemTime, PageId)> = pages
+            .iter()
+            .filter_map(|page| Some((page.favourite?, page.id)))
+            .collect();
+        favourites.sort();
+        favourites.into_iter().map(|(_, id)| id).collect()
+    }
+
     /// The time that the page was made. A UUIDv7 holds the time that it was made, thus the
     /// database needs no column for it.
     pub fn created(&self) -> SystemTime {
@@ -104,5 +130,39 @@ impl Page {
             let (seconds, nanoseconds) = time.to_unix();
             UNIX_EPOCH + Duration::new(seconds, nanoseconds)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    use uuid::Uuid;
+
+    use super::{Page, PageId};
+
+    fn page(id: u128, favourite: Option<u64>) -> Page {
+        Page {
+            id: PageId(Uuid::from_u128(id)),
+            title: String::new(),
+            favourite: favourite.map(|seconds| UNIX_EPOCH + Duration::from_secs(seconds)),
+            icon: None,
+        }
+    }
+
+    #[test]
+    fn favourites_go_in_the_order_that_the_user_added_them() {
+        // Page 1 was made first but became a favourite last. Page 4 is not a favourite.
+        let pages = [
+            page(1, Some(30)),
+            page(2, Some(10)),
+            page(3, Some(20)),
+            page(4, None),
+        ];
+        let ids: Vec<u128> = Page::favourite_order(&pages)
+            .iter()
+            .map(|id| id.0.as_u128())
+            .collect();
+        assert_eq!(ids, [2, 3, 1]);
     }
 }

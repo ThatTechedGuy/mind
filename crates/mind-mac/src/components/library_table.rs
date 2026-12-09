@@ -11,11 +11,12 @@
 //! asks the container to open the same menu as the `…` button, at the pointer. A click on a header sorts by its column, and a click
 //! on a row opens its note.
 
+use crate::theme::{RADIUS_CHECKBOX, TABLE_DATE_WIDTH};
 use std::time::SystemTime;
 
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, MouseButton, Pixels, Rgba, Role, SharedString,
-    TestSupportExt as _, Toggled, Window, assets::IconName, div, prelude::*, px,
+    AnyElement, App, Div, ElementId, MouseButton, Rgba, Role, SharedString, TestSupportExt as _,
+    Toggled, Window, assets::IconName, div, prelude::*,
 };
 use mind_core::{Direction, PageOrder, PageRow};
 
@@ -28,9 +29,6 @@ use crate::{
         WEIGHT_REGULAR,
     },
 };
-
-/// The width of each time column of the table.
-const DATE_WIDTH: Pixels = px(140.);
 
 /// The group of the header, thus its checkbox shows while the pointer is on it.
 const HEADER_GROUP: &str = "library-header";
@@ -133,7 +131,7 @@ impl RenderOnce for LibraryTable {
                 .child(div().truncate().child(label))
                 .children(arrow.map(|arrow| div().size(ICON_SIZE).flex_none().child(arrow)))
         };
-        let date_header = |column, label| header(column, label).flex_none().w(DATE_WIDTH);
+        let date_header = |column, label| header(column, label).flex_none().w(TABLE_DATE_WIDTH);
         let header = table_row(palette.divider)
             .id(HEADER_GROUP)
             .group(HEADER_GROUP)
@@ -227,16 +225,13 @@ pub fn library_row(row: LibraryRow) -> AnyElement {
         on_check,
     } = row;
     // The tests read the title of a row from its label.
-    let label = match row.page().title() {
-        "" => "Untitled".to_owned(),
-        title => title.to_owned(),
-    };
+    let label = super::shown_title(row.page().title()).to_owned();
     let time = |id: &'static str, time: Option<SystemTime>| {
         let text = time.map(|time| time_ago(time, now)).unwrap_or_default();
         div()
             .id((id, index as u64))
             .flex_none()
-            .w(DATE_WIDTH)
+            .w(TABLE_DATE_WIDTH)
             .truncate()
             .text_color(palette.content_secondary)
             .child(text.clone())
@@ -249,7 +244,7 @@ pub fn library_row(row: LibraryRow) -> AnyElement {
         .cursor_pointer()
         .map(|this| match (checked, menu_open) {
             // A selected row keeps its blue, also under the pointer, as in Notion.
-            (true, _) => this.bg(selected_fill(palette)),
+            (true, _) => this.bg(palette.selected_row()),
             (false, true) => this.bg(palette.bg_hover),
             (false, false) => this.hover(|style| style.bg(palette.bg_hover)),
         })
@@ -312,7 +307,7 @@ fn checkbox(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(3.))
+        .rounded(RADIUS_CHECKBOX)
         .cursor_pointer()
         .map(|this| match mark {
             // As in Notion, a checked box has the accent fill, with a mark in the colour for text on it.
@@ -337,14 +332,6 @@ fn checkbox(
         .role(Role::CheckBox)
         .aria_toggled(toggled)
         .into_any_element()
-}
-
-/// The fill of a selected row: the accent blue, pale enough for the text on it.
-fn selected_fill(palette: &Palette) -> Rgba {
-    Rgba {
-        a: 0.12,
-        ..palette.accent
-    }
 }
 
 /// A row of the table, or its header: the cells in a line, with a line under them.

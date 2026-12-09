@@ -14,6 +14,11 @@ rusqlite = { version = "0.43.0", features = ["bundled", "collation", "functions"
 uuid = { workspace = true, features = ["v7"] }
 mind-editor.workspace = true
 thiserror = "2.0.21"
+# The calendar days of the Date filter and of the groups of recent pages, in the time zone of
+# the device.
+jiff = "1.1.0"
+# The characters that a person sees, to put the bold of a search match on the right letters.
+unicode-segmentation = "1.12.0"
 # The one-shot channel that gives each result of the database thread back as a future.
 futures-channel = "0.3.34"
 # The fuzzy match of the titles in a search, as in the file finders of Helix and fzf.

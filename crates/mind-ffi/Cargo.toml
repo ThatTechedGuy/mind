@@ -1,0 +1,22 @@
+[package]
+name = "mind-ffi"
+description = "The API of mind-core for the iPhone app: Swift types and async methods, made by BoltFFI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# `staticlib` for the XCFramework of the iPhone app, `lib` for the tests.
+crate-type = ["staticlib", "lib"]
+
+[dependencies]
+boltffi = "0.32.1"
+mind-core.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+futures-executor = "0.3.34"
+
+[lints]
+workspace = true

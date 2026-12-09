@@ -15,10 +15,11 @@ use nucleo_matcher::{
     pattern::{AtomKind, CaseMatching, Normalization, Pattern},
 };
 use rusqlite::{Connection, ToSql, types::Value};
+use unicode_segmentation::UnicodeSegmentation as _;
 
 use super::{
     query::{milliseconds, time},
-    repository::PagesRepository,
+    service::PagesService,
 };
 use crate::{
     DateField, Direction, Page, PageBatch, PageCursor, PageId, PageOrder, PageQuery, PageRow,
@@ -33,9 +34,10 @@ const BATCH: usize = 50;
 /// same text as the expression of the `page_recent` index, or SQLite does not use the index.
 const RECENT: &str = "max(edited_at, coalesce(opened_at, 0))";
 
-impl PagesRepository {
-    /// Returns the batch of rows that starts at `after`.
-    pub(crate) fn find(
+impl PagesService {
+    /// Returns one batch of the pages that match `query`, from the start or from `after`. Give
+    /// the `next` cursor of a batch back, with the same query, to get the batch after it.
+    pub fn find(
         &self,
         query: PageQuery,
         after: Option<PageCursor>,
@@ -83,10 +85,6 @@ fn select(
             values.push(Value::Integer(milliseconds(to)));
             sql += &format!(" AND {column} < ?{}", values.len());
         }
-    }
-    if let Some(person) = query.created_by {
-        values.push(Value::Blob(person.0.as_bytes().to_vec()));
-        sql += &format!(" AND created_by = ?{}", values.len());
     }
     if query.favourites_only {
         sql += " AND favourite_at IS NOT NULL";
@@ -213,20 +211,21 @@ fn pages_with_word(db: &Connection, word: &str) -> Result<HashSet<PageId>> {
     Ok(ids)
 }
 
-/// Turns the character indices of a match into byte ranges of `title`. Next indices join into
-/// one range.
+/// Turns the letter indices of a match into byte ranges of `title`. The matcher counts the
+/// letters that a person sees (graphemes), thus "❤️" is one letter. Next indices join into one
+/// range.
 fn byte_ranges(title: &str, indices: &mut Vec<u32>) -> Vec<Range<usize>> {
     // Each word of the text gives its own indices, thus they can repeat and be out of order.
     indices.sort_unstable();
     indices.dedup();
     let mut wanted = indices.iter().copied().peekable();
     let mut ranges: Vec<Range<usize>> = Vec::new();
-    for (index, (start, character)) in title.char_indices().enumerate() {
+    for (index, (start, letter)) in title.grapheme_indices(true).enumerate() {
         if wanted.peek() != Some(&(index as u32)) {
             continue;
         }
         wanted.next();
-        let end = start + character.len_utf8();
+        let end = start + letter.len();
         match ranges.last_mut() {
             Some(last) if last.end == start => last.end = end,
             _ => ranges.push(start..end),
@@ -244,5 +243,12 @@ mod tests {
         // "é" is 2 bytes, thus the last "f", character 5, is at byte 6.
         assert_eq!(byte_ranges("café f", &mut vec![5, 0, 1, 0]), [0..2, 6..7]);
         assert_eq!(byte_ranges("éa", &mut vec![0, 1]), vec![0..3]);
+    }
+
+    #[test]
+    fn byte_ranges_count_an_emoji_with_a_modifier_as_one_letter() {
+        // The matcher counts what a person sees: "❤️" is one letter, but two chars (the heart
+        // and a variation selector) and 6 bytes. "Plan" is letters 2 to 5, at bytes 7 to 11.
+        assert_eq!(byte_ranges("❤️ Plan", &mut vec![2, 3, 4, 5]), vec![7..11]);
     }
 }

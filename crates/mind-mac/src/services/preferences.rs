@@ -1,6 +1,6 @@
 //! What: the preferences of the user that stay after a restart: the theme mode, the light and
-//! dark themes, the random theme, the background of the side peek, and the fonts of the
-//! Typewriter Paper themes.
+//! dark themes, the random theme, the background of the side peek, the fonts of the
+//! Typewriter Paper themes, and the zoom.
 //! Why: the user sets them one time, not at each start.
 //! How: a small text file of `key = value` lines, next to the database. The app reads it one
 //! time at the start, and writes it again after each change. A missing or broken file, an
@@ -10,7 +10,7 @@ use std::{fs, io, path::PathBuf};
 
 use gpui_kit::{App, Global};
 
-use crate::theme::{Appearance, Theme, ThemeMode, ThemeSettings, find, font_choice};
+use crate::theme::{Appearance, Theme, ThemeMode, ThemeSettings, ZOOM_LEVELS, find, font_choice};
 
 /// The preferences file. A global, thus each window saves to the same file.
 pub struct Preferences {
@@ -83,6 +83,12 @@ fn parse(text: &str) -> ThemeSettings {
             "paper_body_font" => font(value, &mut settings.paper_fonts.body),
             "paper_heading_font" => font(value, &mut settings.paper_fonts.heading),
             "paper_system_sidebar" => settings.paper_fonts.system_sidebar = value == "true",
+            // Only a zoom of `ZOOM_LEVELS`, thus a hand edit cannot break the layout.
+            "zoom" => {
+                if let Some(zoom) = value.parse().ok().filter(|zoom| ZOOM_LEVELS.contains(zoom)) {
+                    settings.zoom = zoom;
+                }
+            }
             _ => {}
         }
     }
@@ -107,7 +113,7 @@ fn format(settings: ThemeSettings) -> String {
     format!(
         "theme_mode = {mode}\nlight_theme = {}\ndark_theme = {}\nside_peek_tinted = {}\n\
          random_theme = {}\npaper_ui_font = {}\npaper_body_font = {}\n\
-         paper_heading_font = {}\npaper_system_sidebar = {}\n",
+         paper_heading_font = {}\npaper_system_sidebar = {}\nzoom = {}\n",
         settings.light.id,
         settings.dark.id,
         settings.side_peek_tinted,
@@ -116,5 +122,6 @@ fn format(settings: ThemeSettings) -> String {
         fonts.body,
         fonts.heading,
         fonts.system_sidebar,
+        settings.zoom,
     )
 }
