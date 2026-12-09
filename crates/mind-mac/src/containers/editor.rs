@@ -16,6 +16,12 @@
 //! text inputs, thus the editing keys are the same as in the title. The text input of macOS
 //! sees the block of the caret as its text, with offsets in UTF-16.
 //!
+//! `mind-editor` moves the caret by character and by word. The moves by line need the layout
+//! on the screen, thus the view does them: ↑ and ↓ go to the same x on the line above or
+//! below, also in the next block, and ⌘← and ⌘→ go to the ends of the line on the screen.
+//! At a soft wrap, one offset is the end of a line and the start of the next. The view keeps
+//! which of the two the caret is at, as TextEdit does.
+//!
 //! The list gives each block that it did not measure an estimated height, thus the scrollbar
 //! shows the full note. But the list forgets the estimates when its width changes, also at the
 //! first frame. Then a block that it did not measure has no height: the scrollbar shows only
@@ -34,14 +40,17 @@ use gpui_kit::{
     AnyElement, Bounds, Context, ElementInputHandler, Entity, EntityInputHandler, EventEmitter,
     FocusHandle, ListAlignment, ListState, MouseButton, MouseDownEvent, Pixels, Point, Rems, Rgba,
     StyledText, Subscription, TestSupportExt as _, TextLayout, UTF16Selection, Window,
-    base::input::{Backspace, InputEvent, InputState},
+    base::input::{
+        Backspace, InputEvent, InputState, MoveDown, MoveEnd, MoveHome, MoveLeft, MoveRight,
+        MoveToEnd, MoveToNextWord, MoveToPreviousWord, MoveToStart, MoveUp,
+    },
     canvas,
     component::scroll::Scrollbar,
-    div, fill, list,
+    div, fill, list, point,
     prelude::*,
     px, size,
 };
-use mind_editor::{Caret, Op, utf16};
+use mind_editor::{Block, Caret, Document, Op, utf16};
 
 use crate::{
     components::{UNTITLED, scroll_fades::scroll_fades},
@@ -86,6 +95,12 @@ pub struct EditorView {
     note: Entity<Note>,
     /// The place where typed text goes, when the user clicked in the text.
     caret: Option<Caret>,
+    /// At a soft wrap, true when the caret is at the end of the upper line, not at the start
+    /// of the lower line.
+    upstream: bool,
+    /// The x of the caret when ↑ or ↓ started. The next ↑ or ↓ goes to it, thus the caret
+    /// keeps its column over a short line.
+    goal_x: Option<Pixels>,
     /// The keyboard focus of the text.
     focus: FocusHandle,
     /// The text layout of each block in the last frame, by the index of the block. It gives
@@ -146,6 +161,8 @@ impl EditorView {
             title,
             note,
             caret: None,
+            upstream: false,
+            goal_x: None,
             focus: cx.focus_handle(),
             layouts: Rc::default(),
             list,
@@ -168,15 +185,94 @@ impl EditorView {
         let Some(layout) = self.layouts.borrow().get(&block).cloned() else {
             return;
         };
-        // `Err` is a point outside the text, such as after the end of a line. It gives the
-        // nearest index also.
-        let offset = layout
-            .index_for_position(position)
-            .unwrap_or_else(|nearest| nearest);
         let text = self.note.read(cx).document().blocks()[block].text();
-        self.caret = Some(Caret::new(block, text.floor_char_boundary(offset)));
+        let (offset, upstream) = caret_at(&layout, position, text);
+        self.move_to(Caret::new(block, offset), upstream, cx);
         window.focus(&self.focus, cx);
+    }
+
+    /// Puts the caret at `caret`, and scrolls its block onto the screen. `upstream` is the side
+    /// of a soft wrap.
+    fn move_to(&mut self, caret: Caret, upstream: bool, cx: &mut Context<Self>) {
+        self.caret = Some(caret);
+        self.upstream = upstream;
+        self.goal_x = None;
+        self.list.scroll_to_reveal_item(caret.block + 1);
         cx.notify();
+    }
+
+    /// Moves the caret with `step`, a move of `mind-editor`.
+    fn step(&mut self, step: fn(Caret, &Document) -> Caret, cx: &mut Context<Self>) {
+        if let Some(caret) = self.caret {
+            let caret = step(caret, self.note.read(cx).document());
+            self.move_to(caret, false, cx);
+        }
+    }
+
+    /// Moves the caret to the line below, or above when `down` is false, at the same x. From
+    /// the last line of the document it goes to the end, and from the first line to the start,
+    /// as in TextEdit.
+    fn move_line(&mut self, down: bool, cx: &mut Context<Self>) {
+        let Some(caret) = self.caret else {
+            return;
+        };
+        let layouts = self.layouts.borrow();
+        // The block of the caret is on the screen: each move scrolls it on.
+        let Some(layout) = layouts.get(&caret.block) else {
+            return;
+        };
+        let top = caret_top(layout, caret.offset, self.upstream);
+        let x = self.goal_x.unwrap_or(top.x);
+        let line = layout.line_height();
+        // The middle of the line above or below.
+        let y = if down {
+            top.y + line * 1.5
+        } else {
+            top.y - line * 0.5
+        };
+        let bounds = layout.bounds();
+        let document = self.note.read(cx).document();
+        let blocks = document.blocks();
+        let (target, upstream) = if y > bounds.top() && y < bounds.bottom() {
+            let text = blocks[caret.block].text();
+            let (offset, upstream) = caret_at(layout, point(x, y), text);
+            (Caret::new(caret.block, offset), upstream)
+        } else if down && caret.block + 1 < blocks.len() {
+            let block = caret.block + 1;
+            edge_line_caret(&layouts, block, x, true, blocks)
+        } else if !down && caret.block > 0 {
+            let block = caret.block - 1;
+            edge_line_caret(&layouts, block, x, false, blocks)
+        } else if down {
+            (Caret::document_end(document), false)
+        } else {
+            (Caret::default(), false)
+        };
+        drop(layouts);
+        self.move_to(target, upstream, cx);
+        self.goal_x = Some(x);
+    }
+
+    /// Moves the caret to the start of its line on the screen, or to the end when `end` is
+    /// true.
+    fn move_line_edge(&mut self, end: bool, cx: &mut Context<Self>) {
+        let Some(caret) = self.caret else {
+            return;
+        };
+        let Some(layout) = self.layouts.borrow().get(&caret.block).cloned() else {
+            return;
+        };
+        let text = self.note.read(cx).document().blocks()[caret.block].text();
+        let top = caret_top(&layout, caret.offset, self.upstream);
+        let y = top.y + layout.line_height() / 2.;
+        let bounds = layout.bounds();
+        let x = if end {
+            bounds.right() + px(1.)
+        } else {
+            bounds.left() - px(1.)
+        };
+        let (offset, upstream) = caret_at(&layout, point(x, y), text);
+        self.move_to(Caret::new(caret.block, offset), upstream, cx);
     }
 
     /// Replaces the text in `range` of the block of the caret with `new`, and puts the caret
@@ -194,6 +290,7 @@ impl EditorView {
         // A block has no line breaks. Enter makes a new block.
         let new: String = new.chars().filter(|c| !matches!(c, '\n' | '\r')).collect();
         self.caret = Some(Caret::new(caret.block, range.start + new.len()));
+        self.upstream = false;
         self.note.update(cx, |note, cx| {
             if !old.is_empty() {
                 let at = range.start;
@@ -226,7 +323,7 @@ impl EditorView {
             return;
         };
         let start = caret.left(self.note.read(cx).document());
-        if start.offset < caret.offset {
+        if start.block == caret.block && start.offset < caret.offset {
             let text = self.note.read(cx).document().blocks()[caret.block].text();
             let utf16 = |offset| utf16::utf16_offset(text, offset);
             let range = utf16(start.offset)..utf16(caret.offset);
@@ -313,6 +410,7 @@ impl EditorView {
                 let caret = self
                     .caret
                     .filter(|caret| caret.block == block && self.focus.is_focused(window));
+                let upstream = self.upstream;
                 let color = Theme::global(cx).palette().content_primary;
                 column
                     .id(("block", block as u64))
@@ -333,7 +431,7 @@ impl EditorView {
                             canvas(
                                 |_, _, _| {},
                                 move |_, (), window, _| {
-                                    let top = caret_top(&layout, caret.offset);
+                                    let top = caret_top(&layout, caret.offset, upstream);
                                     let size = size(CARET_WIDTH, layout.line_height());
                                     window.paint_quad(fill(Bounds::new(top, size), color));
                                 },
@@ -369,6 +467,8 @@ impl EventEmitter<TitleEdited> for EditorView {}
 
 impl Render for EditorView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The list asks for the blocks on the screen again in this frame.
+        self.layouts.borrow_mut().clear();
         let view = cx.entity();
         let focus = self.focus.clone();
         let theme = Theme::global(cx);
@@ -383,6 +483,24 @@ impl Render for EditorView {
             .key_context(INPUT_CONTEXT)
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::backspace))
+            .on_action(cx.listener(|this, _: &MoveLeft, _, cx| this.step(Caret::left, cx)))
+            .on_action(cx.listener(|this, _: &MoveRight, _, cx| this.step(Caret::right, cx)))
+            .on_action(cx.listener(|this, _: &MoveToPreviousWord, _, cx| {
+                this.step(Caret::word_left, cx);
+            }))
+            .on_action(cx.listener(|this, _: &MoveToNextWord, _, cx| {
+                this.step(Caret::word_right, cx);
+            }))
+            .on_action(cx.listener(|this, _: &MoveToStart, _, cx| {
+                this.step(|_, _| Caret::default(), cx);
+            }))
+            .on_action(cx.listener(|this, _: &MoveToEnd, _, cx| {
+                this.step(|_, document| Caret::document_end(document), cx);
+            }))
+            .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.move_line(false, cx)))
+            .on_action(cx.listener(|this, _: &MoveDown, _, cx| this.move_line(true, cx)))
+            .on_action(cx.listener(|this, _: &MoveHome, _, cx| this.move_line_edge(false, cx)))
+            .on_action(cx.listener(|this, _: &MoveEnd, _, cx| this.move_line_edge(true, cx)))
             .relative()
             .size_full()
             // The text style of the blocks. The items inherit it.
@@ -423,12 +541,73 @@ impl Render for EditorView {
     }
 }
 
-/// The top of the caret at byte `offset` of the text with `layout`, in window coordinates.
-fn caret_top(layout: &TextLayout, offset: usize) -> Point<Pixels> {
+/// The offset in `text`, which has `layout`, of the character boundary nearest to `at`.
+fn offset_at(layout: &TextLayout, at: Point<Pixels>, text: &str) -> usize {
+    // `Err` is a point outside the text, such as after the end of a line. It gives the nearest
+    // offset also.
+    let offset = layout
+        .index_for_position(at)
+        .unwrap_or_else(|nearest| nearest);
+    text.floor_char_boundary(offset)
+}
+
+/// The caret nearest to `at` in `text`, which has `layout`, and its side of a soft wrap: true
+/// when `at` is on the line that the wrap ends.
+fn caret_at(layout: &TextLayout, at: Point<Pixels>, text: &str) -> (usize, bool) {
+    let offset = offset_at(layout, at, text);
+    let upstream =
+        wraps_at(layout, offset) && at.y < caret_top(layout, offset, true).y + layout.line_height();
+    (offset, upstream)
+}
+
+/// Whether the text of `layout` wraps at `offset`: the end of one line on the screen and the
+/// start of the next.
+fn wraps_at(layout: &TextLayout, offset: usize) -> bool {
+    layout.line_layouts().iter().any(|line| {
+        line.wrap_boundaries.iter().any(|wrap| {
+            line.unwrapped_layout.runs[wrap.run_ix].glyphs[wrap.glyph_ix].index == offset
+        })
+    })
+}
+
+/// The caret at `x` on the first line of block `block`, or on its last line when `first` is
+/// false. A block that is not on the screen has no layout: then its start or its end.
+fn edge_line_caret(
+    layouts: &HashMap<usize, TextLayout>,
+    block: usize,
+    x: Pixels,
+    first: bool,
+    blocks: &[Block],
+) -> (Caret, bool) {
+    let text = blocks[block].text();
+    let Some(layout) = layouts.get(&block) else {
+        return (Caret::new(block, if first { 0 } else { text.len() }), false);
+    };
+    let bounds = layout.bounds();
+    let half = layout.line_height() / 2.;
+    let y = if first {
+        bounds.top() + half
+    } else {
+        bounds.bottom() - half
+    };
+    let (offset, upstream) = caret_at(layout, point(x, y), text);
+    (Caret::new(block, offset), upstream)
+}
+
+/// The top of the caret at byte `offset` of the text with `layout`, in window coordinates. At
+/// a soft wrap, `upstream` puts it at the end of the upper line, else at the start of the
+/// lower line.
+fn caret_top(layout: &TextLayout, offset: usize, upstream: bool) -> Point<Pixels> {
     // An empty text has no line, thus no position: the caret is at its start.
-    layout
+    let top = layout
         .position_for_index(offset)
-        .unwrap_or_else(|| layout.bounds().origin)
+        .unwrap_or_else(|| layout.bounds().origin);
+    // The layout gives the end of the upper line.
+    if !upstream && wraps_at(layout, offset) {
+        point(layout.bounds().left(), top.y + layout.line_height())
+    } else {
+        top
+    }
 }
 
 // The text input of macOS: typed text, and later the marked text of accents and other
@@ -498,7 +677,7 @@ impl EntityInputHandler for EditorView {
     ) -> Option<Bounds<Pixels>> {
         let (caret, text) = self.caret_text(cx)?;
         let layout = self.layouts.borrow().get(&caret.block)?.clone();
-        let top = caret_top(&layout, utf16::byte_offset(text, range.start));
+        let top = caret_top(&layout, utf16::byte_offset(text, range.start), false);
         Some(Bounds::new(top, size(CARET_WIDTH, layout.line_height())))
     }
 
@@ -510,9 +689,6 @@ impl EntityInputHandler for EditorView {
     ) -> Option<usize> {
         let (caret, text) = self.caret_text(cx)?;
         let layout = self.layouts.borrow().get(&caret.block)?.clone();
-        let offset = layout
-            .index_for_position(point)
-            .unwrap_or_else(|nearest| nearest);
-        Some(utf16::utf16_offset(text, text.floor_char_boundary(offset)))
+        Some(utf16::utf16_offset(text, offset_at(&layout, point, text)))
     }
 }
