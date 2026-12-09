@@ -1,16 +1,17 @@
 //! What: the selection, the text between two places in a document, which the next edit
 //! replaces.
 //! Why: the user selects text with the mouse and the keys, and the selection can go over many
-//! blocks. Typed text, Backspace, and later cut and paste replace all of it.
+//! blocks. Typed text, Backspace, cut, and paste replace all of it, and copy reads it.
 //! How: an anchor, where the selection started, and a head, which moves. The head is the
 //! caret. When the two are at the same place, the selection is empty. The removal of a
-//! selection is a list of `Op` values, thus the note saves it as any other edit.
+//! selection, and a paste, are lists of `Op` values, thus the note saves them as any other
+//! edit. A paste makes a new block for each line.
 
 use std::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::{Caret, Document, Op};
+use crate::{BlockId, Caret, Document, Op};
 
 /// The text between two places in a document. The anchor stays, and the head moves.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -136,5 +137,52 @@ impl Selection {
             });
         }
         ops
+    }
+
+    /// The selected text as plain text, as copy puts it on the clipboard: the text of each
+    /// block, with a line break between two blocks.
+    pub fn text(self, document: &Document) -> String {
+        let (start, end) = self.ordered();
+        let blocks = &document.blocks()[start.block..=end.block];
+        let texts: Vec<_> = (start.block..)
+            .zip(blocks)
+            .map(|(index, block)| {
+                let text = block.text();
+                &text[self.in_block(index, text.len()).unwrap_or(0..0)]
+            })
+            .collect();
+        texts.join("\n")
+    }
+
+    /// The ops that replace the selected text with `text`, as paste does, and the caret after
+    /// the pasted text. Each line of `text` after the first starts a new block.
+    pub fn paste(self, text: &str, document: &Document) -> (Vec<Op>, Caret) {
+        let mut ops = self.delete(document);
+        // The removal keeps the first block and the text before the selection.
+        let mut caret = self.ordered().0;
+        let mut block = document.blocks()[caret.block].id();
+        for (index, line) in text.split('\n').enumerate() {
+            if index > 0 {
+                let new = BlockId::new();
+                ops.push(Op::SplitBlock {
+                    block,
+                    at: caret.offset,
+                    new,
+                });
+                block = new;
+                caret = Caret::new(caret.block + 1, 0);
+            }
+            // Windows ends a line with "\r\n".
+            let line = line.strip_suffix('\r').unwrap_or(line);
+            if !line.is_empty() {
+                ops.push(Op::InsertText {
+                    block,
+                    at: caret.offset,
+                    text: line.to_owned(),
+                });
+                caret.offset += line.len();
+            }
+        }
+        (ops, caret)
     }
 }

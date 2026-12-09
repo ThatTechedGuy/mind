@@ -24,6 +24,11 @@
 //! the selection as a highlight. Typed text, Enter, and Backspace first remove the selected
 //! text.
 //!
+//! ⌘C puts the selected text on the clipboard as plain text, with a line break between two
+//! paragraphs, and ⌘X also removes it. ⌘V puts each line of the clipboard text into its own
+//! paragraph. ⌘Z and ⇧⌘Z use the undo history of the note. The keys of the GPUI Kit text
+//! inputs send these actions, thus the view handles them, and the title input keeps its own.
+//!
 //! `mind-editor` moves the caret by character and by word. The moves by line need the layout
 //! on the screen, thus the view does them: ↑ and ↓ go to the same x on the line above or
 //! below, also in the next block, and ⌘← and ⌘→ go to the ends of the line on the screen.
@@ -45,17 +50,17 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, ElementInputHandler, Entity, EntityInputHandler,
-    EventEmitter, FocusHandle, HighlightStyle, ListAlignment, ListState, MouseButton,
-    MouseDownEvent, MouseMoveEvent, Pixels, Point, Rems, Rgba, StyledText, Subscription,
-    TestSupportExt as _, TextLayout, UTF16Selection, UnderlineStyle, Window,
+    AnyElement, App, Bounds, ClipboardItem, Context, ElementInputHandler, Entity,
+    EntityInputHandler, EventEmitter, FocusHandle, HighlightStyle, ListAlignment, ListState,
+    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Rems, Rgba, StyledText,
+    Subscription, TestSupportExt as _, TextLayout, UTF16Selection, UnderlineStyle, Window,
     base::{
         actions::{SelectDown, SelectLeft, SelectRight, SelectUp},
         input::{
-            Backspace, Enter, InputEvent, InputState, MoveDown, MoveEnd, MoveHome, MoveLeft,
-            MoveRight, MoveToEnd, MoveToNextWord, MoveToPreviousWord, MoveToStart, MoveUp,
-            SelectAll, SelectToEnd, SelectToEndOfLine, SelectToNextWordEnd,
-            SelectToPreviousWordStart, SelectToStart, SelectToStartOfLine,
+            Backspace, Copy, Cut, Enter, InputEvent, InputState, MoveDown, MoveEnd, MoveHome,
+            MoveLeft, MoveRight, MoveToEnd, MoveToNextWord, MoveToPreviousWord, MoveToStart,
+            MoveUp, Paste, Redo, SelectAll, SelectToEnd, SelectToEndOfLine, SelectToNextWordEnd,
+            SelectToPreviousWordStart, SelectToStart, SelectToStartOfLine, Undo,
         },
     },
     canvas,
@@ -446,16 +451,62 @@ impl EditorView {
     /// no caret.
     fn delete_selection(&mut self, cx: &mut Context<Self>) -> Option<Caret> {
         let selection = self.selection?;
+        let ops = selection.delete(self.note.read(cx).document());
+        self.apply(ops, cx);
+        let caret = selection.ordered().0;
+        self.selection = Some(Selection::caret(caret));
+        Some(caret)
+    }
+
+    /// Does `ops`, which this view made, in their order.
+    fn apply(&mut self, ops: Vec<Op>, cx: &mut Context<Self>) {
         let by = cx.entity_id();
-        for op in selection.delete(self.note.read(cx).document()) {
+        for op in ops {
             let block = self
                 .note
                 .update(cx, |note, cx| note.edit(op.clone(), by, cx));
             self.show_edit(&op, block);
         }
-        let caret = selection.ordered().0;
-        self.selection = Some(Selection::caret(caret));
-        Some(caret)
+    }
+
+    /// Puts the selected text on the clipboard as plain text. With `cut`, it also removes the
+    /// text.
+    fn copy(&mut self, cut: bool, cx: &mut Context<Self>) {
+        let Some(selection) = self.selection.filter(|selection| !selection.is_empty()) else {
+            return;
+        };
+        let text = selection.text(self.note.read(cx).document());
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        if cut && let Some(caret) = self.delete_selection(cx) {
+            self.move_to(caret, false, false, cx);
+        }
+    }
+
+    /// Replaces the selection with the text on the clipboard. Each line of the text after the
+    /// first becomes a new paragraph.
+    fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
+        let (Some(selection), Some(text)) = (
+            self.selection,
+            cx.read_from_clipboard().and_then(|item| item.text()),
+        ) else {
+            return;
+        };
+        let (ops, caret) = selection.paste(&text, self.note.read(cx).document());
+        self.apply(ops, cx);
+        self.move_to(caret, false, false, cx);
+    }
+
+    /// Undoes the last change to the note, or with `redo`, does the last undone change again.
+    /// The caret goes to the place of the change. The title input has its own undo.
+    fn undo(&mut self, redo: bool, cx: &mut Context<Self>) {
+        let by = cx.entity_id();
+        let done = self.note.update(cx, |note, cx| note.undo(redo, by, cx));
+        for (op, block) in &done {
+            self.show_edit(op, *block);
+        }
+        if let Some((op, block)) = done.last() {
+            self.move_to(Caret::end_of(op, *block), false, false, cx);
+        }
     }
 
     /// Changes the list for `op`, which changed block `block`: a block that changed gets a
@@ -721,6 +772,11 @@ impl Render for EditorView {
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::backspace))
             .on_action(cx.listener(Self::enter))
+            .on_action(cx.listener(Self::paste))
+            .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(false, cx)))
+            .on_action(cx.listener(|this, _: &Cut, _, cx| this.copy(true, cx)))
+            .on_action(cx.listener(|this, _: &Undo, _, cx| this.undo(false, cx)))
+            .on_action(cx.listener(|this, _: &Redo, _, cx| this.undo(true, cx)))
             .on_action(cx.listener(|this, _: &MoveLeft, _, cx| this.move_side(false, cx)))
             .on_action(cx.listener(|this, _: &MoveRight, _, cx| this.move_side(true, cx)))
             .on_action(cx.listener(|this, _: &MoveToPreviousWord, _, cx| {

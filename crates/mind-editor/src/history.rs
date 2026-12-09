@@ -1,0 +1,202 @@
+//! What: the undo history of a document: the groups of ops that ⌘Z undoes and ⇧⌘Z does
+//! again.
+//! Why: one user action, such as a paste over a selection, is many ops, and ⌘Z must undo all
+//! of them. Fast typing is many actions, and ⌘Z must undo the typed text as one, as in TextEdit.
+//! How: the note gives each op that it does to `push`. When the action ends, `close` makes its
+//! ops one group. A typing action in one block within `TYPING_GAP` of the typing before it goes
+//! into the same group. Each op has an exact inverse, thus an undo does the inverses of a group
+//! in the opposite order. A new action removes the groups that an undo took back.
+
+use std::time::{Duration, Instant};
+
+use crate::{BlockId, Op};
+
+/// The longest pause in fast typing. Typing after a longer pause starts a new group.
+const TYPING_GAP: Duration = Duration::from_secs(1);
+
+/// One group of ops that one undo removes.
+#[derive(Debug)]
+struct Group {
+    /// The ops, in the order that they were done.
+    ops: Vec<Op>,
+    /// When the group only typed text in one block: the block, and the time of the last
+    /// typing. Typing in the same block soon after goes into this group.
+    typing: Option<(BlockId, Instant)>,
+}
+
+/// The undo history of a document.
+#[derive(Debug, Default)]
+pub struct History {
+    /// The groups that undo can remove, the last at the end.
+    done: Vec<Group>,
+    /// The groups that undo removed, which redo can do again, the last undo at the end.
+    undone: Vec<Vec<Op>>,
+    /// The ops of the action that did not end yet.
+    open: Vec<Op>,
+}
+
+impl History {
+    /// Adds `op`, which the document did, to the current action. Returns true when it starts
+    /// the action: then the caller must `close` it when the action ends.
+    pub fn push(&mut self, op: Op) -> bool {
+        self.undone.clear();
+        self.open.push(op);
+        self.open.len() == 1
+    }
+
+    /// Ends the current action at `now`, and makes its ops a group, or adds them to the last
+    /// group when both only typed in the same block with no long pause.
+    pub fn close(&mut self, now: Instant) {
+        if self.open.is_empty() {
+            return;
+        }
+        let ops = std::mem::take(&mut self.open);
+        let typing = typing_block(&ops).map(|block| (block, now));
+        if let (Some((block, _)), Some(last)) = (typing, self.done.last_mut())
+            && let Some((last_block, at)) = last.typing
+            && last_block == block
+            && now.saturating_duration_since(at) < TYPING_GAP
+        {
+            last.ops.extend(ops);
+            last.typing = typing;
+            return;
+        }
+        self.done.push(Group { ops, typing });
+    }
+
+    /// Takes back the last group, and returns the ops that undo it, in their order. `None`
+    /// when no group is left.
+    pub fn undo(&mut self) -> Option<Vec<Op>> {
+        self.close_for_undo();
+        let group = self.done.pop()?;
+        let inverse = group.ops.iter().rev().map(Op::inverse).collect();
+        self.undone.push(group.ops);
+        Some(inverse)
+    }
+
+    /// Does the last undone group again, and returns its ops, in their order. `None` when no
+    /// undo is left to take back.
+    pub fn redo(&mut self) -> Option<Vec<Op>> {
+        self.close_for_undo();
+        let ops = self.undone.pop()?;
+        // Typing after a redo starts a new group.
+        self.done.push(Group {
+            ops: ops.clone(),
+            typing: None,
+        });
+        Some(ops)
+    }
+
+    /// Makes an action that did not end a group of its own, thus undo and redo see it.
+    fn close_for_undo(&mut self) {
+        if !self.open.is_empty() {
+            let ops = std::mem::take(&mut self.open);
+            self.done.push(Group { ops, typing: None });
+        }
+    }
+}
+
+/// The block of `ops` when they only put text into one block or remove text from it.
+fn typing_block(ops: &[Op]) -> Option<BlockId> {
+    let block = ops.first()?.block();
+    ops.iter()
+        .all(|op| {
+            matches!(op, Op::InsertText { .. } | Op::DeleteText { .. }) && op.block() == block
+        })
+        .then_some(block)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Block, Caret, Document, Selection};
+
+    /// A small random number generator, thus the test needs no crate and gives the same
+    /// numbers each run.
+    struct Random(u64);
+
+    impl Random {
+        fn below(&mut self, n: usize) -> usize {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 33) as usize % n.max(1)
+        }
+
+        /// A random caret at a character boundary of `document`.
+        fn caret(&mut self, document: &Document) -> Caret {
+            let block = self.below(document.blocks().len());
+            let text = document.blocks()[block].text();
+            let boundaries: Vec<_> = text
+                .char_indices()
+                .map(|(offset, _)| offset)
+                .chain([text.len()])
+                .collect();
+            Caret::new(block, boundaries[self.below(boundaries.len())])
+        }
+    }
+
+    /// Unit test 3: random edits in random groups, then undo of all gives the first document,
+    /// and redo of all gives the last.
+    #[test]
+    fn undo_of_all_gives_the_first_document() {
+        let words = ["a", "é", "👍🏽", "word ", "x\ny", "", "\n"];
+        for seed in 0..200 {
+            let mut random = Random(seed);
+            let texts = ["One é", "", "Two 👍🏽 three"];
+            let blocks = texts.map(|text| Block::new(BlockId::new(), text.to_owned()));
+            let first = Document::new(blocks.to_vec());
+            let mut document = first.clone();
+            let mut history = History::default();
+            let mut now = Instant::now();
+            for _ in 0..30 {
+                let anchor = random.caret(&document);
+                let head = random.caret(&document);
+                let selection = Selection { anchor, head };
+                let ops = match random.below(3) {
+                    0 => selection.delete(&document),
+                    1 => {
+                        selection
+                            .paste(words[random.below(words.len())], &document)
+                            .0
+                    }
+                    _ => {
+                        let block = document.blocks()[head.block].id();
+                        let op = if head.offset > 0 && random.below(2) == 0 {
+                            let text = &document.blocks()[head.block].text()[..head.offset];
+                            let start = text.char_indices().last().map_or(0, |(at, _)| at);
+                            Op::DeleteText {
+                                block,
+                                at: start,
+                                text: text[start..].to_owned(),
+                            }
+                        } else {
+                            Op::InsertText {
+                                block,
+                                at: head.offset,
+                                text: "k".to_owned(),
+                            }
+                        };
+                        vec![op]
+                    }
+                };
+                for op in ops {
+                    document.apply(&op);
+                    history.push(op);
+                }
+                now += Duration::from_millis(random.below(1500) as u64);
+                history.close(now);
+            }
+            let last = document.clone();
+            while let Some(ops) = history.undo() {
+                ops.iter().for_each(|op| _ = document.apply(op));
+            }
+            assert_eq!(document, first, "seed {seed}: undo");
+            while let Some(ops) = history.redo() {
+                ops.iter().for_each(|op| _ = document.apply(op));
+            }
+            assert_eq!(document, last, "seed {seed}: redo");
+        }
+    }
+}

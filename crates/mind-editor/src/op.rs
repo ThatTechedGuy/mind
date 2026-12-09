@@ -62,4 +62,23 @@ impl Op {
             | Self::JoinBlocks { block, .. } => *block,
         }
     }
+
+    /// The op that undoes this op. A delete keeps its text and a join keeps its offset, thus
+    /// each op has an exact inverse.
+    pub fn inverse(&self) -> Self {
+        match self.clone() {
+            Self::InsertText { block, at, text } => Self::DeleteText { block, at, text },
+            Self::DeleteText { block, at, text } => Self::InsertText { block, at, text },
+            Self::SplitBlock { block, at, new } => Self::JoinBlocks {
+                block,
+                at,
+                second: new,
+            },
+            Self::JoinBlocks { block, at, second } => Self::SplitBlock {
+                block,
+                at,
+                new: second,
+            },
+        }
+    }
 }

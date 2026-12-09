@@ -5,6 +5,7 @@
 
 mod accents;
 mod caret;
+mod clipboard;
 mod editor;
 mod favourites;
 mod library_rows;
@@ -24,3 +25,4 @@ mod sidebar;
 mod support;
 mod tabs;
 mod typing;
+mod undo;
