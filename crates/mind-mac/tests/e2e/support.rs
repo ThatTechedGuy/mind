@@ -164,3 +164,27 @@ pub fn type_keys(
     })
     .unwrap()
 }
+
+/// Presses each key of `keys`, a list of key names, such as "enter", or of text that is typed
+/// one character at a time. Text starts with a quote mark: `'# One`. Each key is its own
+/// event, as on a real keyboard, thus each one is its own user action.
+pub fn keys(keys: &[&str], window: AnyWindowHandle, cx: &mut TestAppContext) {
+    for key in keys {
+        let presses: Vec<_> = match key.strip_prefix('\'') {
+            Some(text) => text
+                .chars()
+                .map(|letter| (letter.to_string(), true))
+                .collect(),
+            None => vec![(text_key(key).to_owned(), false)],
+        };
+        for (press, typed) in presses {
+            cx.update_window(window, |_, window, cx| match typed {
+                true => window.input(&press, cx),
+                false => window.press(&press, cx),
+            })
+            .unwrap();
+        }
+    }
+    cx.update_window(window, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+}

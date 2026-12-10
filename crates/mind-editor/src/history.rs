@@ -140,7 +140,7 @@ fn typing_block(ops: &[Op]) -> Option<BlockId> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Block, BlockKind, Caret, Document, Selection};
+    use crate::{Block, BlockKind, Caret, Document, Selection, shortcut};
 
     /// A small random number generator, thus the test needs no crate and gives the same
     /// numbers each run.
@@ -232,8 +232,17 @@ mod tests {
                 let anchor = random.caret(&document);
                 let head = random.caret(&document);
                 let selection = Selection { anchor, head };
-                let ops = match random.below(5) {
+                let ops = match random.below(6) {
                     0 => selection.delete(&document),
+                    // A pick in the slash menu, also of a divider after some text.
+                    5 => {
+                        let start = match anchor.block == head.block {
+                            true => anchor.offset.min(head.offset),
+                            false => 0,
+                        };
+                        let kind = BlockKind::ALL[random.below(BlockKind::ALL.len())];
+                        shortcut::turn_into(&document, head.block, start..head.offset, kind).0
+                    }
                     3 => {
                         let block = &document.blocks()[head.block];
                         let kind = BlockKind::ALL[random.below(BlockKind::ALL.len())];

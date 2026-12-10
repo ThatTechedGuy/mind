@@ -5,8 +5,11 @@
 //! How: `PREFIXES` is the one list of the shortcuts. When the user types a space and the text
 //! before the caret is a prefix and that space, `after_space` gives the ops: they remove the
 //! prefix and the space, and change the kind of the block. A divider holds no text, thus the
-//! text after the caret goes into a new paragraph below the divider. The caller makes these
-//! ops their own undo group, thus ⌘Z gives the typed prefix back.
+//! text after the caret goes into a new paragraph below the divider. `turn_into` makes these
+//! ops, and the slash menu also uses it. The caller makes these ops their own undo group,
+//! thus ⌘Z gives the typed text back.
+
+use std::ops::Range;
 
 use crate::{BlockId, BlockKind, Caret, Document, Op};
 
@@ -34,29 +37,61 @@ pub fn after_space(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)
     if kind == block.kind() {
         return None;
     }
-    let id = block.id();
-    let mut ops = vec![
-        Op::DeleteText {
+    Some(turn_into(document, caret.block, 0..caret.offset, kind))
+}
+
+/// The ops that remove the typed text in the byte range `typed` of block `block`, such as a
+/// prefix or "/head" from the slash menu, and give the block the kind `kind`. Also returns the
+/// caret after them. A divider holds no text, thus the text after `typed` goes into a new
+/// paragraph below the divider, and the caret goes there. When text comes before `typed`, it
+/// stays in the block, and the divider is a new block after it.
+pub fn turn_into(
+    document: &Document,
+    block: usize,
+    typed: Range<usize>,
+    kind: BlockKind,
+) -> (Vec<Op>, Caret) {
+    let data = &document.blocks()[block];
+    let (id, at, depth) = (data.id(), typed.start, data.depth());
+    let mut ops = Vec::new();
+    if !typed.is_empty() {
+        ops.push(Op::DeleteText {
             block: id,
-            at: 0,
-            text: block.text()[..caret.offset].to_owned(),
-        },
-        Op::SetKinds {
-            block: id,
-            from: vec![block.kind()],
-            to: vec![kind],
-        },
-    ];
-    if kind.has_text() {
-        return Some((ops, Caret::new(caret.block, 0)));
+            at,
+            text: data.text()[typed].to_owned(),
+        });
     }
-    // The split is the last op, thus a redo also puts the caret in the new paragraph.
+    let split = |block, at, kind| Op::SplitBlock {
+        block,
+        at,
+        new: BlockId::new(),
+        kind,
+        depth,
+    };
+    if kind.has_text() || at == 0 {
+        if kind != data.kind() {
+            ops.push(Op::SetKinds {
+                block: id,
+                from: vec![data.kind()],
+                to: vec![kind],
+            });
+        }
+        if kind.has_text() {
+            return (ops, Caret::new(block, at));
+        }
+        // The split is the last op, thus a redo also puts the caret in the new paragraph.
+        ops.push(split(id, 0, BlockKind::Paragraph));
+        return (ops, Caret::new(block + 1, 0));
+    }
+    // The text before `typed` stays. The divider and the paragraph come after it.
+    let divider = BlockId::new();
     ops.push(Op::SplitBlock {
         block: id,
-        at: 0,
-        new: BlockId::new(),
-        kind: BlockKind::Paragraph,
-        depth: block.depth(),
+        at,
+        new: divider,
+        kind: BlockKind::Divider,
+        depth,
     });
-    Some((ops, Caret::new(caret.block + 1, 0)))
+    ops.push(split(divider, 0, BlockKind::Paragraph));
+    (ops, Caret::new(block + 2, 0))
 }

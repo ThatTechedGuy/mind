@@ -46,15 +46,19 @@
 //! Each block has a kind and a depth. The item draws the marker of its kind and the indent of
 //! its depth, and the caret goes past a divider, which has no text.
 //!
+//! A typed "/" opens the slash menu, which turns the block into another kind.
+//!
 //! `caret_moves` moves the caret, `editing` does the edits, `items` draws each item of the
-//! list, `kinds` holds the look of each kind of block, `text_layout` asks the layout of a block where a caret is, and `input` is the text
-//! input of macOS.
+//! list, `kinds` holds the look of each kind of block, `slash` is the slash menu,
+//! `text_layout` asks the layout of a block where a caret is, and `input` is the text input of
+//! macOS.
 
 mod caret_moves;
 mod editing;
 mod input;
 mod items;
 mod kinds;
+mod slash;
 mod text_layout;
 
 use std::{
@@ -72,7 +76,7 @@ use gpui_kit::{
     base::{
         actions::{SelectDown, SelectLeft, SelectRight, SelectUp},
         input::{
-            Backspace, Copy, Cut, Enter, InputEvent, MoveDown, MoveEnd, MoveHome, MoveLeft,
+            Backspace, Copy, Cut, Enter, Escape, InputEvent, MoveDown, MoveEnd, MoveHome, MoveLeft,
             MoveRight, MoveToEnd, MoveToNextWord, MoveToPreviousWord, MoveToStart, MoveUp, Paste,
             Redo, SelectAll, SelectToEnd, SelectToEndOfLine, SelectToNextWordEnd,
             SelectToPreviousWordStart, SelectToStart, SelectToStartOfLine, TextareaState, Undo,
@@ -138,6 +142,8 @@ pub struct EditorView {
     /// At a soft wrap, true when the caret is at the end of the upper line, not at the start
     /// of the lower line.
     upstream: bool,
+    /// The slash menu, while it is open.
+    slash: Option<slash::Slash>,
     /// The x of the caret when ↑ or ↓ started. The next ↑ or ↓ goes to it, thus the caret
     /// keeps its column over a short line.
     goal_x: Option<Pixels>,
@@ -208,6 +214,7 @@ impl EditorView {
             selection: None,
             marked: None,
             upstream: false,
+            slash: None,
             goal_x: None,
             focus: cx.focus_handle(),
             layouts: Rc::default(),
@@ -279,7 +286,9 @@ impl EditorView {
 impl EventEmitter<TitleEdited> for EditorView {}
 
 impl Render for EditorView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The menu opens at the "/" in the layout of the last frame.
+        let slash_menu = self.slash_menu(window, cx);
         // The list asks for the blocks on the screen again in this frame.
         self.layouts.borrow_mut().clear();
         let view = cx.entity();
@@ -295,6 +304,27 @@ impl Render for EditorView {
             .id("editor")
             .key_context(INPUT_CONTEXT)
             .track_focus(&self.focus)
+            // While the slash menu is open, it gets these keys before the text.
+            .capture_action(cx.listener(|this, _: &MoveUp, _, cx| {
+                if this.slash_step(-1, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &MoveDown, _, cx| {
+                if this.slash_step(1, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &Enter, _, cx| {
+                if this.slash_enter(cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+                if this.slash_escape(cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .on_action(cx.listener(Self::backspace))
             .on_action(cx.listener(Self::enter))
             .on_action(cx.listener(Self::paste))
@@ -393,6 +423,7 @@ impl Render for EditorView {
             .child(scroll_fades(&self.list, background))
             // As the scrollbars of macOS, it shows while the page scrolls.
             .child(Scrollbar::vertical(&self.list))
+            .children(slash_menu)
             .test_support()
     }
 }

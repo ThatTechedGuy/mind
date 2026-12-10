@@ -66,6 +66,12 @@ impl BlockKind {
         }
     }
 
+    /// True when the name of the kind has `query` in it, with no regard to capitals. The
+    /// slash menu shows only these kinds while the user types after "/".
+    pub fn matches(self, query: &str) -> bool {
+        self.name().to_lowercase().contains(&query.to_lowercase())
+    }
+
     /// True when a block of this kind holds text and can hold the caret.
     pub fn has_text(self) -> bool {
         match self {

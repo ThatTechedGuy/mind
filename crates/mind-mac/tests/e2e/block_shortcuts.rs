@@ -13,7 +13,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindo
 use mind_core::{Database, PagesService};
 use mind_editor::BlockKind;
 
-use crate::support::{TempFolder, click, label, open_app, text_key, wait_until};
+use crate::support::{TempFolder, click, keys, label, open_app, wait_until};
 
 /// The text and the kind of each block at the end of the test.
 const SAVED: [(&str, BlockKind); 11] = [
@@ -29,30 +29,6 @@ const SAVED: [(&str, BlockKind); 11] = [
     ("", BlockKind::Divider),
     ("End", BlockKind::Paragraph),
 ];
-
-/// Presses each key of `keys`, a list of key names, such as "enter", or of text that is typed
-/// one character at a time. Text starts with a quote mark: `'# One`. Each key is its own
-/// event, as on a real keyboard, thus each one is its own user action.
-fn keys(keys: &[&str], window: AnyWindowHandle, cx: &mut TestAppContext) {
-    for key in keys {
-        let presses: Vec<_> = match key.strip_prefix('\'') {
-            Some(text) => text
-                .chars()
-                .map(|letter| (letter.to_string(), true))
-                .collect(),
-            None => vec![(text_key(key).to_owned(), false)],
-        };
-        for (press, typed) in presses {
-            cx.update_window(window, |_, window, cx| match typed {
-                true => window.input(&press, cx),
-                false => window.press(&press, cx),
-            })
-            .unwrap();
-        }
-    }
-    cx.update_window(window, |_, window, cx| window.render_frame(cx))
-        .unwrap();
-}
 
 /// The text of block `block`, and the label of its marker: the bullet, the number,
 /// "checked" or "unchecked" for a to-do, "quote", or `None` for no marker. `None` for both

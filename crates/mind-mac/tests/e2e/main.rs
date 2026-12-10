@@ -24,6 +24,7 @@ mod settings;
 mod shortcuts;
 mod side_peek;
 mod sidebar;
+mod slash_menu;
 mod support;
 mod tabs;
 mod typing;

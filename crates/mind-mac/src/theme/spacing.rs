@@ -214,6 +214,15 @@ pub const PICKER_POPOVER_HEIGHT: Rems = dp(460.);
 /// least this, or at least the space above.
 pub const MENU_HEIGHT: Rems = dp(320.);
 
+/// The width of the slash menu, which lists the kinds of block.
+pub const SLASH_MENU_WIDTH: Rems = dp(320.);
+
+/// The most height of the slash menu. A longer menu scrolls.
+pub const SLASH_MENU_HEIGHT: Rems = dp(400.);
+
+/// The size of the box with the sign of a kind in the slash menu, such as "H1".
+pub const SLASH_ICON: Rems = dp(20.);
+
 /// The width of the picture in a theme card, inside its border.
 pub const THEME_PICTURE_WIDTH: Rems = dp(156.);
 
