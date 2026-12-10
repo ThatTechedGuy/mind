@@ -175,6 +175,15 @@ pub const BLOCK_HANDLE_WIDTH: Rems = dp(18.);
 /// The size of the icons of the block handle.
 pub const BLOCK_HANDLE_ICON: Rems = dp(14.);
 
+/// The thickness of the line that shows where a dragged block goes.
+pub const BLOCK_DROP_LINE: Rems = dp(3.);
+
+/// The band at the top and the bottom of a page where a dragged block scrolls the page.
+pub const DRAG_SCROLL_EDGE: Rems = dp(48.);
+
+/// The most that a drag at the edge scrolls the page in one frame.
+pub const DRAG_SCROLL_STEP: Rems = dp(12.);
+
 /// The corner radius of the buttons of the block handle.
 pub const RADIUS_HANDLE: Rems = dp(4.);
 

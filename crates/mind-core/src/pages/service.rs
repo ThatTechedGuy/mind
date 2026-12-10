@@ -317,13 +317,17 @@ mod tests {
     use futures_executor::block_on;
     use uuid::Uuid;
 
+    use mind_editor::Op;
+
     use crate::{Database, Page, PagesService};
 
     /// Enter 300 times at the end of a page, and 300 times in its middle, each in its own save,
-    /// as a user writes: the paragraphs keep their order, and no order key gets long.
+    /// as a user writes. Then 300 drags of random blocks to random places and depths, in saves
+    /// of one to three drags. The blocks keep their order and depths, and no order key gets
+    /// long.
     #[test]
-    fn paragraphs_added_one_by_one_keep_short_order_keys() {
-        use mind_editor::{Block, BlockId};
+    fn added_and_moved_blocks_keep_their_order_and_short_keys() {
+        use mind_editor::{Block, BlockId, Document, outline};
         let folder = env::temp_dir().join(format!("mind-keys-{}", Uuid::now_v7()));
         fs::create_dir_all(&folder).unwrap();
         let path = folder.join("mind.db");
@@ -347,6 +351,32 @@ mod tests {
         }
         let (_, saved) = block_on(pages.open(id)).unwrap();
         assert_eq!(saved.blocks(), blocks.as_slice());
+        let mut document = Document::new(blocks);
+        let mut seed = 7_u64;
+        let mut below = |n: usize| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as usize % n
+        };
+        for _ in 0..150 {
+            let mut moved = Vec::new();
+            for _ in 0..=below(3) {
+                let len = document.blocks().len();
+                let (index, at) = (below(len), below(len + 1));
+                let depth = outline::drop_depths(&document, index, at).start() + below(2) as u8;
+                if let Some(op) = outline::move_to(&document, index, at, depth) {
+                    let Op::MoveBlocks { count, .. } = op else {
+                        unreachable!("a drag is a move")
+                    };
+                    let at = document.apply(&op);
+                    moved.extend(document.blocks()[at..at + count].iter().map(Block::id));
+                }
+            }
+            block_on(pages.save_changes(id, &document, moved)).unwrap();
+        }
+        let (_, saved) = block_on(pages.open(id)).unwrap();
+        assert_eq!(saved, document);
         let longest: i64 = rusqlite::Connection::open(&path)
             .unwrap()
             .query_row("SELECT max(length(order_key)) FROM block", [], |row| {

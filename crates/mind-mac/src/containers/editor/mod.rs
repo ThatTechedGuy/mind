@@ -51,13 +51,16 @@
 //! of the numbered items one time after an edit, and keeps them for the frames after it.
 //!
 //! While the pointer is on a block, the block handle shows at its left: `+` adds a block below
-//! and opens the slash menu, and the drag handle opens the menu of the block.
+//! and opens the slash menu, and the drag handle opens the menu of the block. A drag of the
+//! drag handle moves the block with its children: up and down choose the place, and left and
+//! right choose the depth.
 //!
-//! `caret_moves` moves the caret, `editing` does the edits, `handle_menu` is the menu of the
+//! `block_drag` moves a block by its handle, `caret_moves` moves the caret, `editing` does the edits, `handle_menu` is the menu of the
 //! block handle, `items` draws each item of the list, `kinds` holds the look of each kind of
 //! block, `nesting` does Tab and ⇧Tab, `slash` is the slash menu, `text_layout` asks the layout
 //! of a block where a caret is, and `input` is the text input of macOS.
 
+mod block_drag;
 mod caret_moves;
 mod editing;
 mod handle_menu;
@@ -154,6 +157,8 @@ pub struct EditorView {
     slash: Option<slash::Slash>,
     /// The menu of the block handle, while it is open.
     block_menu: Option<handle_menu::BlockMenu>,
+    /// The drag of a block handle, while it goes on.
+    block_drag: Option<block_drag::BlockDrag>,
     /// The x of the caret when ↑ or ↓ started. The next ↑ or ↓ goes to it, thus the caret
     /// keeps its column over a short line.
     goal_x: Option<Pixels>,
@@ -216,8 +221,10 @@ impl EditorView {
         // places in the text.
         let note_edits = cx.subscribe(&note, |this, _, edit: &Edited, cx| {
             if edit.by != cx.entity_id() {
-                this.show_edit(&edit.op, edit.block);
-                this.selection = this.selection.map(|s| s.after(&edit.op, edit.block));
+                this.show_edit(&edit.op, edit.block, cx);
+                let document = this.note.read(cx).document();
+                let after = |s: Selection| s.after(&edit.op, edit.block, document);
+                this.selection = this.selection.map(after);
                 cx.notify();
             }
         });
@@ -233,6 +240,7 @@ impl EditorView {
             upstream: false,
             slash: None,
             block_menu: None,
+            block_drag: None,
             goal_x: None,
             focus: cx.focus_handle(),
             layouts: Rc::default(),
@@ -328,6 +336,8 @@ impl Render for EditorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The menu opens at the "/" in the layout of the last frame.
         let slash_menu = self.slash_menu(window, cx);
+        self.drag_scroll(window, cx);
+        let drop_line = self.drop_line(window, cx);
         // The list asks for the blocks on the screen again in this frame.
         self.layouts.borrow_mut().clear();
         let view = cx.entity();
@@ -364,6 +374,7 @@ impl Render for EditorView {
                     cx.stop_propagation();
                 }
             }))
+            .map(|this| Self::follow_block_drag(this, cx))
             .on_action(cx.listener(Self::backspace))
             .on_action(cx.listener(Self::enter))
             .on_action(cx.listener(Self::paste))
@@ -476,6 +487,7 @@ impl Render for EditorView {
             .child(scroll_fades(&self.list, background))
             // As the scrollbars of macOS, it shows while the page scrolls.
             .child(Scrollbar::vertical(&self.list))
+            .children(drop_line)
             .children(slash_menu)
             .children(self.block_menu_view(cx))
             .test_support()

@@ -88,7 +88,7 @@ impl Caret {
     /// The caret at the end of the change of `op`, which changed block `block`, as an undo
     /// puts it: after inserted text, at removed text or a join, at the start of the new
     /// block of a split, at the start of the first block of a change of kinds, of an indent,
-    /// or of new blocks, and at the start of the block before removed blocks. When that block
+    /// of new blocks, or of moved blocks, and at the start of the block before removed blocks. When that block
     /// is a divider, the caret goes to the start of the nearest block with text, after it or
     /// else before it. `document` is the document after the op.
     pub fn end_of(op: &Op, block: usize, document: &Document) -> Self {
@@ -96,9 +96,10 @@ impl Caret {
             Op::InsertText { at, text, .. } => Self::new(block, at + text.len()),
             Op::DeleteText { at, .. } | Op::JoinBlocks { at, .. } => Self::new(block, *at),
             Op::SplitBlock { .. } => Self::new(block + 1, 0),
-            Op::SetKinds { .. } | Op::Indent { .. } | Op::InsertBlocks { .. } => {
-                Self::new(block, 0)
-            }
+            Op::SetKinds { .. }
+            | Op::Indent { .. }
+            | Op::InsertBlocks { .. }
+            | Op::MoveBlocks { .. } => Self::new(block, 0),
             Op::RemoveBlocks { .. } => Self::new(block.saturating_sub(1), 0),
         };
         if document.blocks()[caret.block].kind().has_text() {
@@ -112,8 +113,8 @@ impl Caret {
 
     /// The same place in the text after `op`, which changed block `block`, such as when
     /// another view of the note made the change. Text that comes before the caret on its line
-    /// moves it.
-    pub fn after(self, op: &Op, block: usize) -> Self {
+    /// moves it. `document` is the document after the op.
+    pub fn after(self, op: &Op, block: usize, document: &Document) -> Self {
         let Self {
             block: at_block,
             offset,
@@ -139,6 +140,17 @@ impl Caret {
             }
             // The block of the caret went: the caret goes to the start of the block before.
             Op::RemoveBlocks { .. } if at_block >= block => Self::new(block.saturating_sub(1), 0),
+            // A caret in a moved block goes with it. The blocks between the old and the new
+            // place move by the number of moved blocks.
+            Op::MoveBlocks { from, count, .. } => {
+                let old = document.index_before_move(*from, block, *count);
+                let rest = match at_block {
+                    at if at < old => at,
+                    at if at >= old + count => at - count,
+                    at => return Self::new(block + at - old, offset),
+                };
+                Self::new(if rest < block { rest } else { rest + count }, offset)
+            }
             _ => self,
         }
     }

@@ -134,7 +134,7 @@ impl EditorView {
         let block = self
             .note
             .update(cx, |note, cx| note.edit(op.clone(), by, cx));
-        self.show_edit(&op, block);
+        self.show_edit(&op, block, cx);
         self.move_to(caret, false, false, cx);
     }
 
@@ -156,7 +156,7 @@ impl EditorView {
             let block = self
                 .note
                 .update(cx, |note, cx| note.edit(op.clone(), by, cx));
-            self.show_edit(&op, block);
+            self.show_edit(&op, block, cx);
         }
     }
 
@@ -193,7 +193,7 @@ impl EditorView {
         let by = cx.entity_id();
         let done = self.note.update(cx, |note, cx| note.undo(redo, by, cx));
         for (op, block) in &done {
-            self.show_edit(op, *block);
+            self.show_edit(op, *block, cx);
         }
         if let Some((op, block)) = done.last() {
             let caret = Caret::end_of(op, *block, self.note.read(cx).document());
@@ -205,7 +205,7 @@ impl EditorView {
     /// new height, and a split, a join, and whole blocks that come or go add or remove items.
     /// Item 0 is the title, thus block `n` is item `n + 1`. An op that is not typing can
     /// change the numbers of a list, thus the view counts them again at the next frame.
-    pub(super) fn show_edit(&self, op: &Op, block: usize) {
+    pub(super) fn show_edit(&self, op: &Op, block: usize, cx: &App) {
         let item = block + 1;
         match op {
             Op::SplitBlock { .. } => self.list.splice(item + 1..item + 1, 1),
@@ -223,6 +223,14 @@ impl EditorView {
             Op::RemoveBlocks { blocks, .. } => {
                 self.list.splice(item..item + blocks.len(), 0);
                 self.list.remeasure_items(item - 1..item);
+            }
+            // The blocks from the old place to the new place change places, and the number of
+            // items stays. The last block can change, and it has more space below it.
+            Op::MoveBlocks { from, count, .. } => {
+                let document = self.note.read(cx).document();
+                let old = document.index_before_move(*from, block, *count) + 1;
+                self.list
+                    .remeasure_items(old.min(item)..old.max(item) + count);
             }
             Op::InsertText { .. } | Op::DeleteText { .. } => {}
         }

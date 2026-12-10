@@ -1,15 +1,17 @@
 //! What: the handle at the left of a block: the `+` button, which adds a block below, and the
-//! drag handle, which opens the menu of the block.
+//! drag handle, which opens the menu of the block and moves the block.
 //! Why: as in Notion, the commands for one block are next to the block, and show only while
 //! the pointer is on it, thus they do not take space from the text.
 //! How: one function. It draws a box of no width at the start of the text of the block, and
 //! the buttons to the left of that box, in the indent or in the side padding of the page. The
 //! buttons are clear until the pointer is on the group of the item of the block. While the
-//! menu of the block is open, they stay. The editor draws the menu.
+//! menu of the block is open, they stay. The editor draws the menu. A drag of the drag handle
+//! starts a GPUI drag that carries a value of a type that the container chooses, and shows no
+//! image. The container follows it with `on_drag_move` and `on_drop`.
 
 use gpui_kit::{
-    AnyElement, MouseButton, Rems, SharedString, TestSupportExt as _, assets::IconName, div,
-    prelude::*,
+    AnyElement, AppContext as _, EmptyView, MouseButton, Rems, SharedString, TestSupportExt as _,
+    assets::IconName, div, prelude::*,
 };
 
 use crate::{
@@ -21,16 +23,17 @@ use crate::{
 };
 
 /// The handle of block `block`, which has lines of height `line`. It shows while the pointer is
-/// on `group`, and while the menu of the block is `open`. A click on `+`
-/// calls `on_add`, and a click on the drag handle calls `on_open`. The buttons have the ids
+/// on `group`. A click on `+` calls `on_add`, a click on the drag handle calls `on_open`, and a
+/// drag of the drag handle carries `drag`. `on_open` is `None` while the menu of the block is
+/// open: then the handle stays, and a click on it closes the menu. The buttons have the ids
 /// `("block-add", block)` and `("block-handle", block)`.
-pub fn block_handle(
+pub fn block_handle<T: 'static>(
     block: usize,
     line: Rems,
     group: SharedString,
-    open: bool,
     on_add: OnClick,
-    on_open: OnClick,
+    on_open: Option<OnClick>,
+    drag: T,
     palette: &Palette,
 ) -> AnyElement {
     let button = |id, icon, width| {
@@ -43,13 +46,16 @@ pub fn block_handle(
         .on_click(move |_, window, cx| on_add(window, cx))
         .test_support()
         .aria_label("Add a block below");
+    let open = on_open.is_none();
     let handle = button("block-handle", IconName::GripVertical, BLOCK_HANDLE_WIDTH)
         .on_click(move |_, window, cx| {
             // A click on the handle of the open menu closes it: the menu does that.
-            if !open {
+            if let Some(on_open) = &on_open {
                 on_open(window, cx);
             }
         })
+        // The block itself shows where it goes, thus the drag shows no image of its own.
+        .on_drag(drag, |_, _, _, cx| cx.new(|_| EmptyView))
         .test_support()
         .aria_label("Open the menu of the block");
     let buttons = div()

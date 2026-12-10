@@ -89,11 +89,11 @@ impl Selection {
     }
 
     /// The same text after `op`, which changed block `block`, such as when another view of
-    /// the note made the change.
-    pub fn after(self, op: &Op, block: usize) -> Self {
+    /// the note made the change. `document` is the document after the op.
+    pub fn after(self, op: &Op, block: usize, document: &Document) -> Self {
         Self {
-            anchor: self.anchor.after(op, block),
-            head: self.head.after(op, block),
+            anchor: self.anchor.after(op, block, document),
+            head: self.head.after(op, block, document),
         }
     }
 

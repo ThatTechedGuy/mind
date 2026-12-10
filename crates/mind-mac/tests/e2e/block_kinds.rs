@@ -9,7 +9,7 @@
 use futures_executor::block_on;
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
 use mind_core::{Database, PagesService};
-use mind_editor::BlockKind;
+use mind_editor::{BlockKind, Document};
 
 use crate::{
     row_menu::{DUPLICATE, menu_item},
@@ -84,8 +84,8 @@ fn each_kind_shows_its_marker_and_a_copy_keeps_the_kinds(cx: &mut TestAppContext
         .zip(BLOCKS)
         .map(|(block, (_, kind, depth))| block.clone().with_kind(kind, depth))
         .collect();
-    let changed = blocks.iter().map(|block| (block.clone(), None)).collect();
-    block_on(service.save_blocks(id, changed, Vec::new())).unwrap();
+    let ids = blocks.iter().map(|block| block.id()).collect();
+    block_on(service.save_changes(id, &Document::new(blocks), ids)).unwrap();
     // The database answers from its own thread.
     cx.executor().allow_parking();
     let (window, _) = open_app(paths, cx);
