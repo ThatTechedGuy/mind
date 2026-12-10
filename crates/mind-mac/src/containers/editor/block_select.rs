@@ -133,6 +133,8 @@ impl EditorView {
     }
 
     /// Selects the blocks from the start of the margin drag to the block under the pointer.
+    // shortcut: the page does not scroll at its edges during a margin drag. Add it as in
+    // `drag_scroll` when users select more blocks than one screen shows.
     pub(super) fn follow_margin_drag(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         let Some(anchor) = self.margin_drag else {
             return;
