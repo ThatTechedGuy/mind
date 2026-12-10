@@ -127,24 +127,31 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         self.block_selection = None;
-        self.margin_drag = Some(block);
+        self.margin_drag = Some((block, window.mouse_position().y));
         window.focus(&self.focus, cx);
         cx.notify();
     }
 
-    /// Selects the blocks from the start of the margin drag to the block under the pointer.
-    // shortcut: the page does not scroll at its edges during a margin drag. Add it as in
-    // `drag_scroll` when users select more blocks than one screen shows.
+    /// Follows the pointer of a margin drag. `drag_scroll` scrolls the page at its edges.
     pub(super) fn follow_margin_drag(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let Some(anchor) = self.margin_drag else {
+        let Some((anchor, _)) = self.margin_drag else {
             return;
         };
         if !event.dragging() {
             self.margin_drag = None;
             return;
         }
+        self.margin_drag = Some((anchor, event.position.y));
+        self.select_to_pointer(cx);
+    }
+
+    /// Selects the blocks from the start of the margin drag to the block under the pointer.
+    pub(super) fn select_to_pointer(&mut self, cx: &mut Context<Self>) {
+        let Some((anchor, y)) = self.margin_drag else {
+            return;
+        };
         let len = self.note.read(cx).document().blocks().len();
-        let head = self.block_at(event.position.y, len).unwrap_or(anchor);
+        let head = self.block_at(y, len).unwrap_or(anchor);
         let selection = BlockSelection { anchor, head };
         if self.block_selection != Some(selection) {
             self.select_blocks(selection, cx);

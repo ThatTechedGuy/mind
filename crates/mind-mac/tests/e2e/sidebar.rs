@@ -69,36 +69,36 @@ fn each_create_button_makes_an_untitled_note(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
 
     let (window, _) = open_app(paths, cx);
-    // The list shows the 25 newest notes, thus each new note is in its last row.
-    for button in ["create-page", "new-page"] {
+    // The list shows the 25 newest notes, thus each new note is in its last row, and the
+    // note before it moves up one row. The test waits until each click has its own row,
+    // because after the second click, the last row already shows the first new note.
+    for (clicks, button) in ["create-page", "new-page"].into_iter().enumerate() {
         cx.update_window(window, |_, window, cx| window.click(button, cx))
             .unwrap();
 
         // The database answers on its own thread, in real time, thus the test waits in real
         // time. The list makes only the rows on the screen, thus the new row is found only
         // after the list scrolled to it.
-        let mut new_row = None;
+        let new_rows = 24 - clicks as u32..25;
+        let mut shown = false;
         for _ in 0..200 {
             cx.run_until_parked();
-            new_row = cx
+            shown = cx
                 .update_window(window, |_, window, cx| {
                     window.render_frame(cx);
-                    window
-                        .try_find(("page-row", 24u32))
-                        .filter(|row| row.visible())
-                        .map(|row| row.label().unwrap_or_default().to_owned())
+                    new_rows.clone().all(|row| {
+                        window
+                            .try_find(("page-row", row))
+                            .is_some_and(|row| row.visible() && row.label() == Some("Untitled"))
+                    })
                 })
                 .unwrap();
-            if new_row.is_some() {
+            if shown {
                 break;
             }
             thread::sleep(Duration::from_millis(10));
         }
-        assert_eq!(
-            new_row.as_deref(),
-            Some("Untitled"),
-            "after a click on {button}"
-        );
+        assert!(shown, "after a click on {button}");
     }
 
     // The note is in the file, not only in the window.

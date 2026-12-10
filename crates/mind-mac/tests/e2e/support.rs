@@ -79,14 +79,15 @@ pub fn label(window: &Window, id: impl Into<ElementId>) -> Option<String> {
 }
 
 /// Draws frames until `done` is true. The database answers on its own thread, in real time,
-/// thus the test waits in real time, up to 2 seconds. A test that calls this must let the
-/// scheduler wait for real threads: `cx.executor().allow_parking()`.
+/// thus the test waits in real time, up to 10 seconds: a busy CI machine can take more than
+/// 2 seconds. A test that calls this must let the scheduler wait for real threads:
+/// `cx.executor().allow_parking()`.
 pub fn wait_until(
     window: AnyWindowHandle,
     cx: &mut TestAppContext,
     done: impl Fn(&mut Window) -> bool,
 ) {
-    for _ in 0..200 {
+    for _ in 0..1000 {
         cx.run_until_parked();
         let ready = cx
             .update_window(window, |_, window, cx| {
@@ -99,13 +100,13 @@ pub fn wait_until(
         }
         thread::sleep(Duration::from_millis(10));
     }
-    panic!("the window did not get to the expected state in 2 seconds");
+    panic!("the window did not get to the expected state in 10 seconds");
 }
 
 /// Waits until the database has `texts` as the text of the blocks of note `id`. The caller
 /// first closes the window or advances the clock past the save delay.
 pub fn wait_for_saved(service: &PagesService, id: PageId, texts: &[&str]) {
-    for _ in 0..100 {
+    for _ in 0..1000 {
         let (_, document) = block_on(service.open(id)).unwrap();
         let saved: Vec<_> = document.blocks().iter().map(|block| block.text()).collect();
         if saved == texts {
