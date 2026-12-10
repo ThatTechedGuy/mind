@@ -173,8 +173,9 @@ pub struct EditorView {
     /// The indexes of the selected blocks with their children, for the items of this frame.
     /// The render finds them one time, thus each item does not walk the selection again.
     selected_blocks: Option<Range<usize>>,
-    /// The block where a drag in the page margin started, while the button is down.
-    margin_drag: Option<usize>,
+    /// The block where a drag in the page margin started, and the y of the pointer, while the
+    /// button is down.
+    margin_drag: Option<(usize, Pixels)>,
     /// The x of the caret when ↑ or ↓ started. The next ↑ or ↓ goes to it, thus the caret
     /// keeps its column over a short line.
     goal_x: Option<Pixels>,

@@ -7,7 +7,8 @@
 //! pointer. The depth is the depth of the block, one level more for each indent that the
 //! pointer went to the right, and clamped to `outline::drop_depths`, thus the drop line never
 //! shows an illegal depth. The rules do not look at the kind, thus each kind moves the same way.
-//! Near the top or the bottom of the page, each frame scrolls the page a little. At the mouse
+//! Near the top or the bottom of the page, each frame scrolls the page a little, also in a
+//! drag in the page margin. At the mouse
 //! up, `outline::move_to` gives one `Op::MoveBlocks`, which is one undo group. A mouse up
 //! outside the editor cancels the drag. A change re-renders only when the place or the depth
 //! changes.
@@ -210,16 +211,18 @@ impl EditorView {
         }
     }
 
-    /// Scrolls the page a little when the pointer of a drag is near its top or bottom edge,
-    /// and asks for the next frame, thus the page goes on scrolling while the pointer stays.
+    /// Scrolls the page a little when the pointer of a drag of a handle or of a drag in the
+    /// margin is near its top or bottom edge, and asks for the next frame, thus the page goes
+    /// on scrolling while the pointer stays.
     pub(super) fn drag_scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(drag) = &self.block_drag else {
-            return;
+        let y = match (&self.block_drag, self.margin_drag) {
+            (Some(drag), _) => drag.pointer.y,
+            (None, Some((_, y))) => y,
+            (None, None) => return,
         };
         let view = self.list.viewport_bounds();
         let edge = DRAG_SCROLL_EDGE.to_pixels(window.rem_size());
         let step = DRAG_SCROLL_STEP.to_pixels(window.rem_size());
-        let y = drag.pointer.y;
         // Faster nearer the edge.
         let delta = if y < view.top() + edge {
             -step * ((view.top() + edge - y) / edge).min(1.)
@@ -232,7 +235,10 @@ impl EditorView {
             return;
         }
         self.list.scroll_by(delta);
-        self.aim_drag(window, cx);
+        match self.block_drag.is_some() {
+            true => self.aim_drag(window, cx),
+            false => self.select_to_pointer(cx),
+        }
         window.request_animation_frame();
     }
 

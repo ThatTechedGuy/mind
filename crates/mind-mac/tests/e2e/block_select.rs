@@ -253,3 +253,77 @@ fn selected_blocks_indent_change_move_and_delete_together(cx: &mut TestAppContex
     keys(&["cmd-z"], window, cx);
     assert_eq!(page(window, cx), start);
 }
+
+#[gpui_kit::test]
+fn a_margin_drag_scrolls_the_page_at_its_edge(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    let lines = (1..=60).map(|line| format!("Line {line}")).collect();
+    block_on(service.add("Long", lines)).unwrap();
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 0u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("block", 0u32)).is_some()
+    });
+
+    // The pointer goes down in the margin of the first block, then stays at the bottom edge
+    // of the page while frames go by. The page scrolls, and the selection grows past the
+    // blocks of the first screen.
+    let shown = cx
+        .update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            (0u32..)
+                .take_while(|block| window.try_find(("block", *block)).is_some())
+                .count()
+        })
+        .unwrap();
+    cx.update_window(window, |_, window, cx| {
+        let margin = window.find(("page-item", 1u64)).bounds().left() + px(2.);
+        let top = window.find(("block", 0u32)).bounds().center().y;
+        let bottom = window.find("editor").bounds().bottom() - px(4.);
+        let modifiers = Modifiers::default();
+        let down = MouseDownEvent {
+            button: MouseButton::Left,
+            position: point(margin, top),
+            modifiers,
+            click_count: 1,
+            first_mouse: false,
+        };
+        window.dispatch_event(down.to_platform_input(), cx);
+        window.render_frame(cx);
+        let moved = MouseMoveEvent {
+            position: point(margin, bottom),
+            pressed_button: Some(MouseButton::Left),
+            modifiers,
+        };
+        window.dispatch_event(moved.to_platform_input(), cx);
+        window.render_frame(cx);
+        for _ in 0..60 {
+            window.render_frame(cx);
+        }
+    })
+    .unwrap();
+    // The list draws only the blocks on the screen, thus the test reads the last selected
+    // row that it draws.
+    let last = cx
+        .update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            (0u32..60)
+                .filter(|block| {
+                    window
+                        .try_find(("block", *block))
+                        .is_some_and(|row| row.selected() == Some(true))
+                })
+                .last()
+        })
+        .unwrap();
+    assert!(
+        last.is_some_and(|last| last as usize >= shown),
+        "the selection ends at block {last:?}, and {shown} blocks were on the screen"
+    );
+}
