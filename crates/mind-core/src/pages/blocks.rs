@@ -6,6 +6,8 @@
 //! changed in one transaction, and gives a new block or a moved block an order key between the
 //! keys of its neighbours. The other rows keep their keys. `save_changes` makes that list from a document and the ids that an app changed.
 
+use std::collections::HashSet;
+
 use mind_editor::{Block, BlockId, BlockKind, Document};
 use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior};
 use uuid::Uuid;
@@ -60,8 +62,13 @@ impl PagesService {
                 for block in &removed {
                     delete.execute([block.uuid()])?;
                 }
-                let mut update = transaction.prepare_cached(
-                    "UPDATE block SET text = ?2, kind = ?3, depth = ?4 WHERE id = ?1",
+                let mut update = transaction
+                    .prepare_cached("UPDATE block SET kind = ?2, depth = ?3 WHERE id = ?1")?;
+                // The search index changes for each row where the statement sets the text,
+                // also to the same text. An indent or a move of many blocks keeps their text,
+                // thus the text goes in only when it changed.
+                let mut update_text = transaction.prepare_cached(
+                    "UPDATE block SET text = ?2 WHERE id = ?1 AND text IS NOT ?2",
                 )?;
                 let mut key_of =
                     transaction.prepare_cached("SELECT order_key FROM block WHERE id = ?1")?;
@@ -70,8 +77,7 @@ impl PagesService {
                      ORDER BY order_key LIMIT 1",
                 )?;
                 let mut move_row = transaction.prepare_cached(
-                    "UPDATE block SET order_key = ?2, text = ?3, kind = ?4, depth = ?5 \
-                     WHERE id = ?1",
+                    "UPDATE block SET order_key = ?2, kind = ?3, depth = ?4 WHERE id = ?1",
                 )?;
                 let mut insert = transaction.prepare_cached(
                     "INSERT INTO block (id, page_id, order_key, text, kind, depth) \
@@ -98,7 +104,8 @@ impl PagesService {
                     // place, and keeps its key.
                     let key = match next {
                         Some((key, next)) if next == uuid => {
-                            update.execute((uuid, text, kind, depth))?;
+                            update.execute((uuid, kind, depth))?;
+                            update_text.execute((uuid, text))?;
                             key
                         }
                         // A new block, or a block that moved, gets a key between the keys of
@@ -106,8 +113,10 @@ impl PagesService {
                         next => {
                             let key = key_between(&before, next.map(|(key, _)| key).as_deref());
                             long_key |= key.len() > LONGEST_KEY;
-                            if move_row.execute((uuid, &key, text, kind, depth))? == 0 {
+                            if move_row.execute((uuid, &key, kind, depth))? == 0 {
                                 insert.execute((uuid, id.0, &key, text, kind, depth))?;
+                            } else {
+                                update_text.execute((uuid, text))?;
                             }
                             key
                         }
@@ -139,24 +148,21 @@ impl PagesService {
         ids: Vec<BlockId>,
     ) -> impl Future<Output = Result<()>> + use<> {
         let blocks = document.blocks();
-        let (mut changed, mut removed) = (Vec::new(), Vec::new());
-        for block in ids {
-            match document.index_of(block) {
-                Some(index) => changed.push(index),
-                None => removed.push(block),
-            }
-        }
-        // `save_blocks` needs the order of the page, thus the block before a new block has its
-        // row first.
-        changed.sort_unstable();
-        changed.dedup();
-        let changed = changed
-            .into_iter()
-            .map(|index| {
+        // One pass over the page, not one search for each id: an indent of a long page
+        // changes thousands of blocks. The pass gives the order of the page, which
+        // `save_blocks` needs, thus the block before a new block has its row first.
+        let mut ids: HashSet<BlockId> = ids.into_iter().collect();
+        let changed = blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, block)| ids.remove(&block.id()))
+            .map(|(index, block)| {
                 let before = index.checked_sub(1).map(|before| blocks[before].id());
-                (blocks[index].clone(), before)
+                (block.clone(), before)
             })
             .collect();
+        // The ids that the page does not have went.
+        let removed = ids.into_iter().collect();
         self.save_blocks(id, changed, removed)
     }
 }

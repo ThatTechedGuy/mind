@@ -170,6 +170,9 @@ pub struct EditorView {
     block_drag: Option<block_drag::BlockDrag>,
     /// The selected whole blocks. While it is set, the view has no caret.
     block_selection: Option<BlockSelection>,
+    /// The indexes of the selected blocks with their children, for the items of this frame.
+    /// The render finds them one time, thus each item does not walk the selection again.
+    selected_blocks: Option<Range<usize>>,
     /// The block where a drag in the page margin started, while the button is down.
     margin_drag: Option<usize>,
     /// The x of the caret when ↑ or ↓ started. The next ↑ or ↓ goes to it, thus the caret
@@ -257,6 +260,7 @@ impl EditorView {
             block_menu: None,
             block_drag: None,
             block_selection: None,
+            selected_blocks: None,
             margin_drag: None,
             goal_x: None,
             focus: cx.focus_handle(),
@@ -357,6 +361,7 @@ impl Render for EditorView {
         let drop_line = self.drop_line(window, cx);
         // The list asks for the blocks on the screen again in this frame.
         self.layouts.borrow_mut().clear();
+        self.selected_blocks = self.selected_range(cx);
         let view = cx.entity();
         let focus = self.focus.clone();
         let theme = Theme::global(cx);
