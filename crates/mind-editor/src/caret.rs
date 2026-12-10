@@ -87,15 +87,27 @@ impl Caret {
 
     /// The caret at the end of the change of `op`, which changed block `block`, as an undo
     /// puts it: after inserted text, at removed text or a join, at the start of the new
-    /// block of a split, and at the start of the first block of a change of kinds or of an
-    /// indent.
-    pub fn end_of(op: &Op, block: usize) -> Self {
-        match op {
+    /// block of a split, at the start of the first block of a change of kinds, of an indent,
+    /// or of new blocks, and at the start of the block before removed blocks. When that block
+    /// is a divider, the caret goes to the start of the nearest block with text, after it or
+    /// else before it. `document` is the document after the op.
+    pub fn end_of(op: &Op, block: usize, document: &Document) -> Self {
+        let caret = match op {
             Op::InsertText { at, text, .. } => Self::new(block, at + text.len()),
             Op::DeleteText { at, .. } | Op::JoinBlocks { at, .. } => Self::new(block, *at),
             Op::SplitBlock { .. } => Self::new(block + 1, 0),
-            Op::SetKinds { .. } | Op::Indent { .. } => Self::new(block, 0),
+            Op::SetKinds { .. } | Op::Indent { .. } | Op::InsertBlocks { .. } => {
+                Self::new(block, 0)
+            }
+            Op::RemoveBlocks { .. } => Self::new(block.saturating_sub(1), 0),
+        };
+        if document.blocks()[caret.block].kind().has_text() {
+            return caret;
         }
+        let text_block = document
+            .text_block_after(caret.block)
+            .or_else(|| document.text_block_before(caret.block));
+        Self::new(text_block.unwrap_or(caret.block), 0)
     }
 
     /// The same place in the text after `op`, which changed block `block`, such as when
@@ -119,6 +131,14 @@ impl Caret {
             Op::SplitBlock { .. } if at_block > block => Self::new(at_block + 1, offset),
             Op::JoinBlocks { at, .. } if at_block == block + 1 => Self::new(block, at + offset),
             Op::JoinBlocks { .. } if at_block > block + 1 => Self::new(at_block - 1, offset),
+            Op::InsertBlocks { blocks, .. } if at_block >= block => {
+                Self::new(at_block + blocks.len(), offset)
+            }
+            Op::RemoveBlocks { blocks, .. } if at_block >= block + blocks.len() => {
+                Self::new(at_block - blocks.len(), offset)
+            }
+            // The block of the caret went: the caret goes to the start of the block before.
+            Op::RemoveBlocks { .. } if at_block >= block => Self::new(block.saturating_sub(1), 0),
             _ => self,
         }
     }

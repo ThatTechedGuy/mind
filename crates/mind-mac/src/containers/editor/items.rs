@@ -2,8 +2,8 @@
 //! its marked text, and the caret.
 //! Why: the list asks for an item only when it comes on the screen, thus one function makes it.
 //! How: methods of `EditorView` that the list calls through `cx.processor`. A block item is
-//! a row: the space of its depth, its marker, and its text in the style of its kind, from
-//! `kinds`. A divider has no text, thus it draws only its line and takes no caret.
+//! a row: the space of its depth, the block handle, its marker, and its text in the style of
+//! its kind, from `kinds`. A divider has no text, thus it draws only its line and takes no caret.
 
 use gpui_kit::Div;
 
@@ -12,9 +12,12 @@ use super::{
     *,
 };
 use crate::{
-    components::{OnClick, block_marker::block_marker},
+    components::{OnClick, block_handle::block_handle, block_marker::block_marker},
     theme::BLOCK_INDENT,
 };
+
+/// The hover group of the item of a block. The block handle shows while the pointer is on it.
+const BLOCK_GROUP: &str = "block-item";
 
 impl EditorView {
     /// The highlight of block `block`, which has `len` bytes: the underline of the marked text,
@@ -83,6 +86,27 @@ impl EditorView {
                 let _ = view.update(cx, |view, cx| view.toggle_check(block, cx));
             }) as OnClick
         });
+        let view = cx.weak_entity();
+        let on_add: OnClick = Rc::new(move |window, cx| {
+            let _ = view.update(cx, |view, cx| view.add_below(block, window, cx));
+        });
+        let view = cx.weak_entity();
+        let on_open: OnClick = Rc::new(move |window, cx| {
+            let _ = view.update(cx, |view, cx| view.open_block_menu(block, window, cx));
+        });
+        let open = self
+            .block_menu
+            .as_ref()
+            .is_some_and(|open| open.block == data.id());
+        let handle = block_handle(
+            block,
+            style.line,
+            BLOCK_GROUP.into(),
+            open,
+            on_add,
+            on_open,
+            palette,
+        );
         let row = column
             .id(("block", block as u64))
             .flex()
@@ -91,6 +115,7 @@ impl EditorView {
             .py(BLOCK_PADDING_Y)
             .px(BLOCK_PADDING_X)
             .child(div().flex_none().w(BLOCK_INDENT * f32::from(depth)))
+            .child(handle)
             .children(block_marker(
                 block, kind, depth, number, style.line, palette, on_check,
             ));
@@ -190,9 +215,13 @@ impl EditorView {
         // items, not padding of the list. The list puts its padding inside the window edge, and
         // does not always draw a block that scrolls into it: the top block flickered.
         let last = self.note.read(cx).document().blocks().len();
+        // The item has the side padding of the page, thus the pointer stays on the item, and
+        // the block handle stays, while it moves to the handle.
         div()
             .id(("page-item", index as u64))
+            .when(index > 0, |this| this.group(BLOCK_GROUP))
             .w_full()
+            .px(PAGE_MIN_SIDE_PADDING)
             .flex()
             .justify_center()
             .when(index == 0, |this| this.pt(PAGE_TITLE_TOP))

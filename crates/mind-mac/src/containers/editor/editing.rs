@@ -6,7 +6,8 @@
 //! complete a shortcut, such as "# ", and `mind_editor::shortcut` gives its ops. As in Notion,
 //! Enter in a list item makes the next item. Enter in an empty nested item moves it one level
 //! back. Enter in an empty item at the left edge, or Backspace at the start of a block that is
-//! not a paragraph, makes it a paragraph.
+//! not a paragraph, makes it a paragraph. Backspace at the start of a block after a divider
+//! removes the divider.
 
 use super::*;
 
@@ -195,14 +196,15 @@ impl EditorView {
             self.show_edit(op, *block);
         }
         if let Some((op, block)) = done.last() {
-            self.move_to(Caret::end_of(op, *block), false, false, cx);
+            let caret = Caret::end_of(op, *block, self.note.read(cx).document());
+            self.move_to(caret, false, false, cx);
         }
     }
 
     /// Changes the list for `op`, which changed block `block`: a block that changed gets a
-    /// new height, and a split or a join adds or removes an item. Item 0 is the title, thus
-    /// block `n` is item `n + 1`. An op that is not typing can change the numbers of a list,
-    /// thus the view counts them again at the next frame.
+    /// new height, and a split, a join, and whole blocks that come or go add or remove items.
+    /// Item 0 is the title, thus block `n` is item `n + 1`. An op that is not typing can
+    /// change the numbers of a list, thus the view counts them again at the next frame.
     pub(super) fn show_edit(&self, op: &Op, block: usize) {
         let item = block + 1;
         match op {
@@ -212,6 +214,16 @@ impl EditorView {
             Op::SetKinds { to, .. } => self.list.remeasure_items(item..item + to.len()),
             // A deeper block is narrower, thus its text can wrap on more lines.
             Op::Indent { count, .. } => self.list.remeasure_items(item..item + count),
+            // The block before them can become the last block, or stop being it, and the last
+            // block has more space below it.
+            Op::InsertBlocks { blocks, .. } => {
+                self.list.splice(item..item, blocks.len());
+                self.list.remeasure_items(item - 1..item);
+            }
+            Op::RemoveBlocks { blocks, .. } => {
+                self.list.splice(item..item + blocks.len(), 0);
+                self.list.remeasure_items(item - 1..item);
+            }
             Op::InsertText { .. } | Op::DeleteText { .. } => {}
         }
         self.list.remeasure_items(item..item + 1);
@@ -270,9 +282,17 @@ impl EditorView {
         }
         if caret.offset == 0 && caret.block > 0 {
             let first = &document.blocks()[caret.block - 1];
-            // shortcut: Backspace after a divider does nothing, because a join would put the
-            // text into a block that shows no text. Step 2.5 adds the op that removes it.
+            // A join would put the text into a block that shows no text. As in Notion, the
+            // divider goes, and the caret stays at the start of its block.
             if !first.kind().has_text() {
+                let op = Op::RemoveBlocks {
+                    after: caret
+                        .block
+                        .checked_sub(2)
+                        .map(|i| document.blocks()[i].id()),
+                    blocks: vec![first.clone()],
+                };
+                self.edit(op, Caret::new(caret.block - 1, 0), cx);
                 return;
             }
             let op = Op::JoinBlocks {

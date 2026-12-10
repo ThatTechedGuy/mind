@@ -6,6 +6,7 @@
 //! `OnPick` that gives a value, such as the pick in a menu, or a plain closure that the
 //! container makes with `cx.listener`.
 
+pub mod block_handle;
 pub mod block_marker;
 pub mod controls;
 pub mod icon_picker;

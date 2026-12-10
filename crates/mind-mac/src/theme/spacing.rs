@@ -142,8 +142,9 @@ pub const RADIUS_CHECKBOX: Rems = dp(3.);
 /// The widest that the text of a page gets: 900 px less 96 px of padding at each side.
 pub const PAGE_TEXT_WIDTH: Rems = dp(708.);
 
-/// The smallest space at each side of the text of a page, in a narrow window.
-pub const PAGE_MIN_SIDE_PADDING: Rems = dp(20.);
+/// The smallest space at each side of the text of a page, in a narrow window. The block handle
+/// sits in it: the add button, the drag handle, and 2 px of space.
+pub const PAGE_MIN_SIDE_PADDING: Rems = dp(24. + 18. + 2.);
 
 /// The space between the top bar and the title of a page: the space above the page header,
 /// and the top padding of the title.
@@ -164,6 +165,18 @@ pub const BLOCK_INDENT: Rems = dp(24.);
 /// The width of the marker at the left of a list item or a to-do: the bullet, the number, or
 /// the checkbox.
 pub const BLOCK_MARKER_WIDTH: Rems = dp(24.);
+
+/// The size of the add button of the block handle.
+pub const BLOCK_ADD_SIZE: Rems = dp(24.);
+
+/// The width of the drag handle of a block. It is as high as the add button.
+pub const BLOCK_HANDLE_WIDTH: Rems = dp(18.);
+
+/// The size of the icons of the block handle.
+pub const BLOCK_HANDLE_ICON: Rems = dp(14.);
+
+/// The corner radius of the buttons of the block handle.
+pub const RADIUS_HANDLE: Rems = dp(4.);
 
 /// The width of the line at the left of a quote.
 pub const QUOTE_LINE_WIDTH: Rems = dp(3.);
