@@ -142,7 +142,13 @@ impl EditorView {
             caret_top(&layout, typed.start, false),
             size(px(0.), layout.line_height()),
         );
-        let side = PopupSide::of(trigger, Align::Left, SLASH_MENU_HEIGHT, window);
+        let side = PopupSide::within(
+            trigger,
+            Align::Left,
+            SLASH_MENU_HEIGHT,
+            self.list.viewport_bounds(),
+            window,
+        );
         let theme = Theme::global(cx);
         let gap = theme.to_px(SPACE_XS);
         let below = side.anchor == Anchor::TopLeft;

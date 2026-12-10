@@ -68,7 +68,13 @@ impl EditorView {
             point(pointer.x, pointer.y - height / 2.),
             size(px(0.), height),
         );
-        let side = PopupSide::of(trigger, Align::Left, MENU_HEIGHT, window);
+        let side = PopupSide::within(
+            trigger,
+            Align::Left,
+            MENU_HEIGHT,
+            self.list.viewport_bounds(),
+            window,
+        );
         let gap = Theme::global(cx).to_px(SPACE_XS);
         let at = match side.anchor {
             Anchor::TopLeft => point(trigger.left(), trigger.bottom() + gap),

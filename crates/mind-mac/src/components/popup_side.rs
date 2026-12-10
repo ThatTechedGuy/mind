@@ -2,10 +2,11 @@
 //! can be there.
 //! Why: a menu must never cover the place that opens it. GPUI Kit puts a menu below its
 //! trigger, and when the menu is too tall for the window, it moves the menu up over the trigger.
-//! How: `PopupSide::of` takes the bounds of the trigger. The popup opens below when the space
-//! there is enough, else on the side with more space. A menu is never taller than the space on
-//! its side, thus a long menu scrolls and the window does not move it. `Beside` measures its
-//! trigger at each frame, thus the side is ready when the popup opens.
+//! How: `PopupSide::of` takes the bounds of the trigger, and `within` also takes the area that
+//! the popup must stay in. The popup opens below when the space there is enough, else on the
+//! side with more space. A menu is never taller than the space on its side, thus a long menu
+//! scrolls and the window does not move it. `Beside` measures its trigger at each frame, thus
+//! the side is ready when the popup opens.
 
 use crate::theme::MENU_HEIGHT;
 use gpui_kit::{
@@ -53,9 +54,22 @@ pub enum Align {
 impl PopupSide {
     /// The side for a popup of the usual height `needed` that opens from `trigger`.
     pub fn of(trigger: Bounds<Pixels>, align: Align, needed: Rems, window: &Window) -> Self {
+        let area = Bounds::new(point(px(0.), px(0.)), window.viewport_size());
+        Self::within(trigger, align, needed, area, window)
+    }
+
+    /// The side for a popup that must stay in `area`, such as a menu of the editor, which must
+    /// not cover the tab bar.
+    pub fn within(
+        trigger: Bounds<Pixels>,
+        align: Align,
+        needed: Rems,
+        area: Bounds<Pixels>,
+        window: &Window,
+    ) -> Self {
         let needed = needed.to_pixels(window.rem_size());
-        let below = window.viewport_size().height - trigger.bottom() - EDGE;
-        let above = trigger.top() - EDGE;
+        let below = area.bottom() - trigger.bottom() - EDGE;
+        let above = trigger.top() - area.top() - EDGE;
         let up = below < needed && above > below;
         let anchor = match (up, align) {
             (false, Align::Left) => Anchor::TopLeft,

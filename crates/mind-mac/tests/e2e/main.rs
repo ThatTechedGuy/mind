@@ -29,6 +29,7 @@ mod shortcuts;
 mod side_peek;
 mod sidebar;
 mod slash_menu;
+mod small_window;
 mod support;
 mod tabs;
 mod typing;
