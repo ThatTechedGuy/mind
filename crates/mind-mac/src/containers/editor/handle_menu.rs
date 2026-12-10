@@ -206,6 +206,10 @@ impl EditorView {
                 Caret::new(block, 0),
             ),
         };
+        // Turn into the kind that the block already has: nothing changes.
+        if ops.is_empty() {
+            return;
+        }
         let last = ops.last().cloned();
         self.apply(ops, cx);
         // The caret goes to the start of the copy, or of the block before a removed block, or

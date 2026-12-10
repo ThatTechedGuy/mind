@@ -6,8 +6,8 @@
 //! complete a shortcut, such as "# ", and `mind_editor::shortcut` gives its ops. As in Notion,
 //! Enter in a list item makes the next item. Enter in an empty nested item moves it one level
 //! back. Enter in an empty item at the left edge, or Backspace at the start of a block that is
-//! not a paragraph, makes it a paragraph. Backspace at the start of a block after a divider
-//! removes the divider.
+//! not a paragraph, makes it a paragraph. Backspace at the start of a nested paragraph moves it
+//! one level back. Backspace at the start of a block after a divider removes the divider.
 
 use super::*;
 
@@ -195,6 +195,23 @@ impl EditorView {
         for (op, block) in &done {
             self.show_edit(op, *block, cx);
         }
+        // While blocks are selected, the blocks that the undo changed stay selected, as in
+        // Notion, thus the next action changes them again.
+        if self.block_selection.is_some()
+            && let Some(blocks) = done
+                .iter()
+                .filter_map(|(op, block)| whole_blocks(op, *block))
+                .reduce(|a, b| a.start.min(b.start)..a.end.max(b.end))
+        {
+            self.select_blocks(
+                BlockSelection {
+                    anchor: blocks.start,
+                    head: blocks.end - 1,
+                },
+                cx,
+            );
+            return;
+        }
         if let Some((op, block)) = done.last() {
             let caret = Caret::end_of(op, *block, self.note.read(cx).document());
             self.move_to(caret, false, false, cx);
@@ -258,20 +275,33 @@ impl EditorView {
             }
             return;
         }
-        let op = Op::SplitBlock {
+        // At the start of the text, the text keeps its kind, and the empty block above it
+        // gets the kind of a new block, as in Notion. A checked to-do stays checked.
+        let at_start = caret.offset == 0 && !block.text().is_empty();
+        let split = Op::SplitBlock {
             block: block.id(),
             at: caret.offset,
             new: BlockId::new(),
-            kind: kind.after_enter(),
+            kind: if at_start { kind } else { kind.after_enter() },
             depth: block.depth(),
         };
-        self.edit(op, Caret::new(caret.block + 1, 0), cx);
+        let mut ops = vec![split];
+        if at_start && kind.after_enter() != kind {
+            ops.push(Op::SetKinds {
+                block: block.id(),
+                from: vec![kind],
+                to: vec![kind.after_enter()],
+            });
+        }
+        self.apply(ops, cx);
+        self.move_to(Caret::new(caret.block + 1, 0), false, false, cx);
     }
 
     /// Removes the character before the caret. At the start of a block that is not a
-    /// paragraph, it makes the block a paragraph, as in Notion. At the start of a paragraph,
-    /// it joins the paragraph to the block before it. When text is selected, it removes that
-    /// text.
+    /// paragraph, it makes the block a paragraph, as in Notion. At the start of a nested
+    /// paragraph, it moves the paragraph one level back. At the start of a paragraph at the left
+    /// edge, it joins the paragraph to the block before it. When text is selected, it removes
+    /// that text.
     pub(super) fn backspace(&mut self, _: &Backspace, _: &mut Window, cx: &mut Context<Self>) {
         let Some(selection) = self.selection else {
             return;
@@ -286,6 +316,12 @@ impl EditorView {
         let block = &document.blocks()[caret.block];
         if caret.offset == 0 && block.kind() != BlockKind::Paragraph {
             self.set_kind(caret.block, BlockKind::Paragraph, cx);
+            return;
+        }
+        // As in Notion, a nested block moves one level back first. A join or the removal of a
+        // divider before it would put its children two levels below the block before them.
+        if caret.offset == 0 && block.depth() > 0 {
+            self.indent(-1, cx);
             return;
         }
         if caret.offset == 0 && caret.block > 0 {
@@ -322,4 +358,20 @@ impl EditorView {
             self.replace(Some(range), "", false, None, cx);
         }
     }
+}
+
+/// The whole blocks that `op` changed at index `block`, after the op: the blocks that a change
+/// of kinds, an indent, a move, or an insert changed. `None` for the other ops.
+fn whole_blocks(op: &Op, block: usize) -> Option<Range<usize>> {
+    let count = match op {
+        Op::SetKinds { to, .. } => to.len(),
+        Op::Indent { count, .. } | Op::MoveBlocks { count, .. } => *count,
+        Op::InsertBlocks { blocks, .. } => blocks.len(),
+        Op::InsertText { .. }
+        | Op::DeleteText { .. }
+        | Op::SplitBlock { .. }
+        | Op::JoinBlocks { .. }
+        | Op::RemoveBlocks { .. } => return None,
+    };
+    Some(block..block + count)
 }

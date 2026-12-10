@@ -136,3 +136,49 @@ fn tab_nests_an_item_with_its_children(cx: &mut TestAppContext) {
     }
     panic!("the database does not have the depths {want:?}");
 }
+
+#[gpui_kit::test]
+fn backspace_and_enter_at_the_start_of_a_block_keep_the_rules(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    block_on(service.add("Join", vec![String::new()])).unwrap();
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 0u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("block", 0u32)).is_some()
+    });
+    click(("block", 0u32), window, cx);
+    keys(
+        &["'- A", "enter", "tab", "'B", "enter", "tab", "'C"],
+        window,
+        cx,
+    );
+    assert_eq!(
+        page(window, cx),
+        want(&[("A", "•"), ("B", "◦"), ("C", "▪")])
+    );
+
+    // At the start of B, Backspace makes B a paragraph, then moves it and its child C one
+    // level back, then joins B to A. C stays one level below A, not two.
+    keys(&["up", "cmd-left", "backspace"], window, cx);
+    assert_eq!(page(window, cx), want(&[("A", "•"), ("B", ""), ("C", "▪")]));
+    keys(&["backspace"], window, cx);
+    assert_eq!(page(window, cx), want(&[("A", "•"), ("B", ""), ("C", "◦")]));
+    keys(&["backspace"], window, cx);
+    assert_eq!(page(window, cx), want(&[("AB", "•"), ("C", "◦")]));
+
+    // Enter at the start of a quote puts an empty paragraph above it. The text stays a quote.
+    keys(
+        &[
+            "cmd-down", "enter", "enter", "enter", "'> Q", "cmd-left", "enter",
+        ],
+        window,
+        cx,
+    );
+    assert_eq!(page(window, cx)[2..], want(&[("", ""), ("Q", "quote")]));
+}

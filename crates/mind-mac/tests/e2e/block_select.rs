@@ -5,7 +5,8 @@
 //! How: it opens an empty note as the user does, and types five paragraphs, A to E. It selects
 //! B, C, and D with Esc and ⇧↓ two times, and reads the selected blocks from the accessibility
 //! state of the rows. After each action, it reads the text, the marker, and the depth of each
-//! block, presses ⌘Z, and selects the blocks again. The handle of a block is one indent, 24 px,
+//! block, presses ⌘Z, and selects the blocks again. ⌘Z keeps the blocks selected, and a key
+//! in the title does not change them. The handle of a block is one indent, 24 px,
 //! more to the right for each level, thus the test reads the depth from it. At the end, it
 //! selects the blocks with a drag in the margin and moves them with a drag of a handle.
 
@@ -62,6 +63,13 @@ fn selected(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<String> {
             .collect()
     })
     .unwrap()
+}
+
+/// The text of the title.
+fn label_of_title(window: AnyWindowHandle, cx: &mut TestAppContext) -> String {
+    cx.update_window(window, |_, window, _| label(window, "page-title"))
+        .unwrap()
+        .unwrap_or_default()
 }
 
 /// Sends a mouse down at `from`, moves in eight steps to `to`, and sends the mouse up.
@@ -134,8 +142,8 @@ fn selected_blocks_indent_change_move_and_delete_together(cx: &mut TestAppContex
     assert_eq!(page(window, cx), start);
 
     // Esc selects the block of the caret, and ⇧↓ two times selects two more blocks.
-    click(("block", 1u32), window, cx);
     let select = |window, cx: &mut TestAppContext| {
+        click(("block", 1u32), window, cx);
         keys(&["escape", "shift-down", "shift-down"], window, cx);
         assert_eq!(selected(window, cx), ["B", "C", "D"]);
     };
@@ -154,8 +162,16 @@ fn selected_blocks_indent_change_move_and_delete_together(cx: &mut TestAppContex
         ])
     );
     assert_eq!(selected(window, cx), ["B", "C", "D"]);
+    // ⌘Z keeps the blocks selected, as in Notion.
     keys(&["cmd-z"], window, cx);
     assert_eq!(page(window, cx), start);
+    assert_eq!(selected(window, cx), ["B", "C", "D"]);
+
+    // Backspace in the title changes the title, not the selected blocks.
+    click("page-title", window, cx);
+    keys(&["backspace"], window, cx);
+    assert_eq!(page(window, cx), start);
+    assert_eq!(label_of_title(window, cx), "Selec");
 
     // Turn into, then Numbered list, on a selected block changes the three blocks.
     select(window, cx);
@@ -198,6 +214,7 @@ fn selected_blocks_indent_change_move_and_delete_together(cx: &mut TestAppContex
     assert_eq!(page(window, cx), moved);
     keys(&["cmd-z"], window, cx);
     assert_eq!(page(window, cx), start);
+    assert_eq!(selected(window, cx), ["B", "C", "D"]);
 
     // Backspace deletes the three blocks, and ⌘Z brings them back.
     select(window, cx);

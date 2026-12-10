@@ -36,24 +36,33 @@ impl EditorView {
                     cx.stop_propagation();
                 }
             }))
-            // While blocks are selected, ⇧↑ and ⇧↓ select more blocks, not text.
-            .capture_action(cx.listener(|this, _: &SelectUp, _, cx| {
-                if this.extend_blocks(false, cx) {
+            // While blocks are selected, ⇧↑ and ⇧↓ select more blocks, not text. The title
+            // input also sends the keys of a block selection here, and it keeps them.
+            .capture_action(cx.listener(|this, _: &SelectUp, window, cx| {
+                if this.focus.is_focused(window) && this.extend_blocks(false, cx) {
                     cx.stop_propagation();
                 }
             }))
-            .capture_action(cx.listener(|this, _: &SelectDown, _, cx| {
-                if this.extend_blocks(true, cx) {
+            .capture_action(cx.listener(|this, _: &SelectDown, window, cx| {
+                if this.focus.is_focused(window) && this.extend_blocks(true, cx) {
                     cx.stop_propagation();
                 }
             }))
-            .capture_action(cx.listener(|this, _: &Backspace, _, cx| {
-                if this.remove_blocks(cx) {
+            .capture_action(cx.listener(|this, _: &Backspace, window, cx| {
+                if this.focus.is_focused(window) && this.remove_blocks(cx) {
                     cx.stop_propagation();
                 }
             }))
-            .on_action(cx.listener(|this, _: &MoveBlocksUp, _, cx| this.move_blocks(false, cx)))
-            .on_action(cx.listener(|this, _: &MoveBlocksDown, _, cx| this.move_blocks(true, cx)))
+            .on_action(cx.listener(|this, _: &MoveBlocksUp, window, cx| {
+                if this.focus.is_focused(window) {
+                    this.move_blocks(false, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &MoveBlocksDown, window, cx| {
+                if this.focus.is_focused(window) {
+                    this.move_blocks(true, cx);
+                }
+            }))
             .on_action(cx.listener(Self::backspace))
             .on_action(cx.listener(Self::enter))
             .on_action(cx.listener(Self::paste))

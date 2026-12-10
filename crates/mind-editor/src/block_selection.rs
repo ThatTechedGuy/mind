@@ -68,7 +68,8 @@ impl BlockSelection {
         self
     }
 
-    /// The op that gives each selected block the kind `kind`, as Turn into does. `None` when
+    /// The op that gives each selected block the kind `kind`, as Turn into does. A to-do keeps
+    /// its check. `None` when
     /// all of them already have it, or for a divider: a divider holds no text, thus the text of
     /// the blocks would go out of sight.
     pub fn turn_into(self, document: &Document, kind: BlockKind) -> Option<Op> {
@@ -78,10 +79,11 @@ impl BlockSelection {
         let range = self.range(document);
         let blocks = &document.blocks()[range];
         let from: Vec<_> = blocks.iter().map(Block::kind).collect();
-        from.iter().any(|old| *old != kind).then(|| Op::SetKinds {
+        let to: Vec<_> = from.iter().map(|old| kind.turn(*old)).collect();
+        (from != to).then(|| Op::SetKinds {
             block: blocks[0].id(),
-            to: vec![kind; from.len()],
             from,
+            to,
         })
     }
 }
