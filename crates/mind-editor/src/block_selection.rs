@@ -55,6 +55,11 @@ impl BlockSelection {
         let len = document.blocks().len();
         let range = self.range(document);
         let mut head = self.head;
+        // Down from the last block of the range, the head first skips the children in the
+        // range, with no walk over them: a block can have thousands of children.
+        if down && head >= self.anchor {
+            head = range.end - 1;
+        }
         while let Some(next) = match down {
             true => (head + 1 < len).then_some(head + 1),
             false => head.checked_sub(1),

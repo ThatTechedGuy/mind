@@ -135,7 +135,8 @@ impl EditorView {
             .as_ref()
             .is_some_and(|drag| drag.moves(block));
         let selected = self
-            .selected_range(cx)
+            .selected_blocks
+            .as_ref()
             .is_some_and(|range| range.contains(&block));
         let row = column
             .id(("block", block as u64))
