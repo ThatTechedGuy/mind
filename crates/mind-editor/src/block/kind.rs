@@ -82,6 +82,37 @@ impl BlockKind {
         }
     }
 
+    /// True for an item of a list: a bullet, a numbered item, or a to-do. Enter in an item
+    /// makes the next item.
+    pub fn is_list_item(self) -> bool {
+        match self {
+            Self::BulletItem | Self::NumberedItem | Self::Todo { .. } => true,
+            Self::Paragraph
+            | Self::Heading1
+            | Self::Heading2
+            | Self::Heading3
+            | Self::Heading4
+            | Self::Quote
+            | Self::Divider => false,
+        }
+    }
+
+    /// The kind of the block that Enter makes after a block of this kind, as in Notion: the
+    /// same kind of item after a list item, with no check, and a paragraph after the others.
+    pub fn after_enter(self) -> Self {
+        match self {
+            Self::Todo { .. } => Self::Todo { checked: false },
+            Self::BulletItem | Self::NumberedItem => self,
+            Self::Paragraph
+            | Self::Heading1
+            | Self::Heading2
+            | Self::Heading3
+            | Self::Heading4
+            | Self::Quote
+            | Self::Divider => Self::Paragraph,
+        }
+    }
+
     /// The number that the database keeps for this kind. A checked to-do has its own code.
     pub fn code(self) -> u8 {
         match self {

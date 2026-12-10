@@ -1,7 +1,11 @@
-//! What: the edits of the editor: typed text, Enter, Backspace, cut, paste, and undo.
+//! What: the edits of the editor: typed text and its shortcuts, Enter, Backspace, a click on
+//! a checkbox, cut, paste, and undo.
 //! Why: each edit is a list of `Op` values that the shared `Note` does, saves, and keeps for
 //! undo, and the view then moves its caret and measures the blocks that changed.
-//! How: methods of `EditorView`. The text input of macOS calls `replace`.
+//! How: methods of `EditorView`. The text input of macOS calls `replace`. A typed space can
+//! complete a shortcut, such as "# ", and `mind_editor::shortcut` gives its ops. As in Notion,
+//! Enter in a list item makes the next item, and Enter in an empty item or Backspace at the
+//! start of a block that is not a paragraph makes it a paragraph.
 
 use super::*;
 
@@ -35,6 +39,8 @@ impl EditorView {
         let old = text[range.clone()].to_owned();
         // A block has no line breaks. Enter makes a new block.
         let new: String = new.chars().filter(|c| !matches!(c, '\n' | '\r')).collect();
+        // Only a typed space completes a shortcut, not text that an input method composes.
+        let space = !mark && new == " ";
         let at = |offset| Caret::new(caret.block, range.start + offset);
         let selected = selected.map_or(new.len()..new.len(), |selected| {
             utf16::byte_offset(&new, selected.start)..utf16::byte_offset(&new, selected.end)
@@ -74,6 +80,46 @@ impl EditorView {
         });
         self.list.remeasure_items(caret.block + 1..caret.block + 2);
         cx.notify();
+        if space {
+            self.typed_shortcut(cx);
+        }
+    }
+
+    /// Does the shortcut that the space before the caret completes, such as "# " for a
+    /// heading. It is its own undo group, thus ⌘Z takes back the shortcut, and the typed text
+    /// comes back.
+    fn typed_shortcut(&mut self, cx: &mut Context<Self>) {
+        let Some(caret) = self.caret() else {
+            return;
+        };
+        let document = self.note.read(cx).document();
+        let Some((ops, caret)) = shortcut::after_space(document, caret) else {
+            return;
+        };
+        self.note.update(cx, |note, cx| note.end_action(cx));
+        self.apply(ops, cx);
+        self.move_to(caret, false, false, cx);
+    }
+
+    /// Gives block `block` the kind `kind`. The caret stays.
+    fn set_kind(&mut self, block: usize, kind: BlockKind, cx: &mut Context<Self>) {
+        let old = &self.note.read(cx).document().blocks()[block];
+        let op = Op::SetKinds {
+            block: old.id(),
+            from: vec![old.kind()],
+            to: vec![kind],
+        };
+        self.apply(vec![op], cx);
+        cx.notify();
+    }
+
+    /// Checks the to-do `block`, or takes its check away, as a click on its checkbox does.
+    pub(super) fn toggle_check(&mut self, block: usize, cx: &mut Context<Self>) {
+        let kind = self.note.read(cx).document().blocks()[block].kind();
+        if let BlockKind::Todo { checked } = kind {
+            let checked = !checked;
+            self.set_kind(block, BlockKind::Todo { checked }, cx);
+        }
     }
 
     /// Does `op`, which this view made, and puts the caret at `caret`.
@@ -156,28 +202,40 @@ impl EditorView {
         match op {
             Op::SplitBlock { .. } => self.list.splice(item + 1..item + 1, 1),
             Op::JoinBlocks { .. } => self.list.splice(item + 1..item + 2, 0),
+            // A new kind can have a new height, such as a heading.
+            Op::SetKinds { to, .. } => self.list.remeasure_items(item..item + to.len()),
             Op::InsertText { .. } | Op::DeleteText { .. } => {}
         }
         self.list.remeasure_items(item..item + 1);
     }
 
     /// Cuts the block at the caret into two blocks, and puts the caret at the start of the
-    /// second, as Enter does.
+    /// second, as Enter does. After a list item, the new block is the next item at the same
+    /// depth. Enter in an empty item makes it a paragraph, thus the list ends.
     pub(super) fn enter(&mut self, _: &Enter, _: &mut Window, cx: &mut Context<Self>) {
         let Some(caret) = self.delete_selection(cx) else {
             return;
         };
-        let block = self.note.read(cx).document().blocks()[caret.block].id();
+        let block = &self.note.read(cx).document().blocks()[caret.block];
+        let kind = block.kind();
+        if kind.is_list_item() && block.text().is_empty() {
+            self.set_kind(caret.block, BlockKind::Paragraph, cx);
+            return;
+        }
         let op = Op::SplitBlock {
-            block,
+            block: block.id(),
             at: caret.offset,
             new: BlockId::new(),
+            kind: kind.after_enter(),
+            depth: block.depth(),
         };
         self.edit(op, Caret::new(caret.block + 1, 0), cx);
     }
 
-    /// Removes the character before the caret. At the start of a block, it joins the block to
-    /// the block before it. When text is selected, it removes that text.
+    /// Removes the character before the caret. At the start of a block that is not a
+    /// paragraph, it makes the block a paragraph, as in Notion. At the start of a paragraph,
+    /// it joins the paragraph to the block before it. When text is selected, it removes that
+    /// text.
     pub(super) fn backspace(&mut self, _: &Backspace, _: &mut Window, cx: &mut Context<Self>) {
         let Some(selection) = self.selection else {
             return;
@@ -189,6 +247,11 @@ impl EditorView {
         }
         let caret = selection.head;
         let document = self.note.read(cx).document();
+        let block = &document.blocks()[caret.block];
+        if caret.offset == 0 && block.kind() != BlockKind::Paragraph {
+            self.set_kind(caret.block, BlockKind::Paragraph, cx);
+            return;
+        }
         if caret.offset == 0 && caret.block > 0 {
             let first = &document.blocks()[caret.block - 1];
             // shortcut: Backspace after a divider does nothing, because a join would put the
@@ -199,7 +262,9 @@ impl EditorView {
             let op = Op::JoinBlocks {
                 block: first.id(),
                 at: first.text().len(),
-                second: document.blocks()[caret.block].id(),
+                second: block.id(),
+                kind: block.kind(),
+                depth: block.depth(),
             };
             let caret = Caret::new(caret.block - 1, first.text().len());
             self.edit(op, caret, cx);

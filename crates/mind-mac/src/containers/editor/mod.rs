@@ -84,7 +84,7 @@ use gpui_kit::{
     prelude::*,
     px, size,
 };
-use mind_editor::{BlockId, Caret, Document, Op, Selection, utf16};
+use mind_editor::{BlockId, BlockKind, Caret, Document, Op, Selection, shortcut, utf16};
 
 use text_layout::{caret_at, caret_top, edge_line_caret};
 

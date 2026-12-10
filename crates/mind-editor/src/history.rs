@@ -140,7 +140,7 @@ fn typing_block(ops: &[Op]) -> Option<BlockId> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Block, Caret, Document, Selection};
+    use crate::{Block, BlockKind, Caret, Document, Selection};
 
     /// A small random number generator, thus the test needs no crate and gives the same
     /// numbers each run.
@@ -208,14 +208,22 @@ mod tests {
     }
 
     /// Unit test 3: random edits in random groups, then undo of all gives the first document,
-    /// and redo of all gives the last.
+    /// and redo of all gives the last. The blocks have kinds and depths, and the edits also
+    /// split blocks into new items and change kinds, thus an undo must give back each kind and
+    /// depth.
     #[test]
     fn undo_of_all_gives_the_first_document() {
         let words = ["a", "é", "👍🏽", "word ", "x\ny", "", "\n"];
         for seed in 0..200 {
             let mut random = Random(seed);
-            let texts = ["One é", "", "Two 👍🏽 three"];
-            let blocks = texts.map(|text| Block::new(BlockId::new(), text.to_owned()));
+            let texts = [
+                ("One é", BlockKind::Heading2, 0),
+                ("", BlockKind::Todo { checked: true }, 1),
+                ("Two 👍🏽 three", BlockKind::NumberedItem, 2),
+            ];
+            let blocks = texts.map(|(text, kind, depth)| {
+                Block::new(BlockId::new(), text.to_owned()).with_kind(kind, depth)
+            });
             let first = Document::new(blocks.to_vec());
             let mut document = first.clone();
             let mut history = History::default();
@@ -224,8 +232,27 @@ mod tests {
                 let anchor = random.caret(&document);
                 let head = random.caret(&document);
                 let selection = Selection { anchor, head };
-                let ops = match random.below(3) {
+                let ops = match random.below(5) {
                     0 => selection.delete(&document),
+                    3 => {
+                        let block = &document.blocks()[head.block];
+                        let kind = BlockKind::ALL[random.below(BlockKind::ALL.len())];
+                        vec![Op::SetKinds {
+                            block: block.id(),
+                            from: vec![block.kind()],
+                            to: vec![kind],
+                        }]
+                    }
+                    4 => {
+                        let block = &document.blocks()[head.block];
+                        vec![Op::SplitBlock {
+                            block: block.id(),
+                            at: head.offset,
+                            new: BlockId::new(),
+                            kind: block.kind().after_enter(),
+                            depth: block.depth(),
+                        }]
+                    }
                     1 => {
                         selection
                             .paste(words[random.below(words.len())], &document)

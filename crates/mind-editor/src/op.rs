@@ -1,13 +1,15 @@
-//! What: an operation, one change to the text of a document.
+//! What: an operation, one change to the text or to the kinds of the blocks of a document.
 //! Why: each edit must go to the screen, to the database, and later to undo and to sync. One
 //! value for each edit gives all of them the same change, and the block that it changed.
 //! How: an `Op` names its block by id, thus it stays correct when other blocks move. Offsets
 //! are UTF-8 byte offsets in the text of the block, at character boundaries. A split and a
-//! join keep the id of the second block, thus each is the undo of the other.
+//! join keep the id, the kind, and the depth of the second block, thus each is the exact undo
+//! of the other. An op on many blocks names the first block and holds one value for each
+//! block, thus the document finds them with one search.
 
-use crate::BlockId;
+use crate::{BlockId, BlockKind};
 
-/// One change to the text of a document.
+/// One change to the text or to the kinds of a document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Op {
     /// Puts `text` into the block at byte `at`.
@@ -30,54 +32,97 @@ pub enum Op {
         text: String,
     },
     /// Cuts the block at byte `at`. The text after `at` goes into a new block `new`, which
-    /// comes after the block.
+    /// comes after the block and has `kind` and `depth`.
     SplitBlock {
-        /// The block that is cut. It keeps its id and the text before `at`.
+        /// The block that is cut. It keeps its id, its kind, and the text before `at`.
         block: BlockId,
         /// The byte offset of the cut.
         at: usize,
         /// The id of the new block.
         new: BlockId,
+        /// The kind of the new block.
+        kind: BlockKind,
+        /// The depth of the new block.
+        depth: u8,
     },
-    /// Puts the text of block `second` at the end of block `block`, and removes `second`. Thus
-    /// it is the undo of a split.
+    /// Puts the text of block `second` at the end of block `block`, and removes `second`. The
+    /// op keeps the kind and the depth of `second`, thus it is the exact undo of a split.
     JoinBlocks {
-        /// The first block. It keeps its id, and gets the text of the second block.
+        /// The first block. It keeps its id and its kind, and gets the text of the second
+        /// block.
         block: BlockId,
         /// The length of the text of the first block before the join.
         at: usize,
         /// The block after it, which goes.
         second: BlockId,
+        /// The kind of `second`.
+        kind: BlockKind,
+        /// The depth of `second`.
+        depth: u8,
+    },
+    /// Changes the kinds of `to.len()` blocks, from block `block` down the page. The op keeps
+    /// the old kinds, thus its undo is the same op with `from` and `to` changed over. A click
+    /// on a checkbox is also this op, because the kind of a to-do holds its checked state.
+    SetKinds {
+        /// The first block that changes.
+        block: BlockId,
+        /// The kind of each block before the op. It has as many kinds as `to`.
+        from: Vec<BlockKind>,
+        /// The kind of each block after the op, in the order of the page.
+        to: Vec<BlockKind>,
     },
 }
 
 impl Op {
-    /// The block that the op changes. A join also removes the block after it, and a split
-    /// also makes one.
+    /// The block that the op changes. A join also removes the block after it, a split also
+    /// makes one, and a change of kinds can also change the blocks after it.
     pub fn block(&self) -> BlockId {
         match self {
             Self::InsertText { block, .. }
             | Self::DeleteText { block, .. }
             | Self::SplitBlock { block, .. }
-            | Self::JoinBlocks { block, .. } => *block,
+            | Self::JoinBlocks { block, .. }
+            | Self::SetKinds { block, .. } => *block,
         }
     }
 
-    /// The op that undoes this op. A delete keeps its text and a join keeps its offset, thus
-    /// each op has an exact inverse.
+    /// The op that undoes this op. A delete keeps its text, a join keeps its offset and the
+    /// kind of the block that goes, and a change of kinds keeps the old kinds, thus each op
+    /// has an exact inverse.
     pub fn inverse(&self) -> Self {
         match self.clone() {
             Self::InsertText { block, at, text } => Self::DeleteText { block, at, text },
             Self::DeleteText { block, at, text } => Self::InsertText { block, at, text },
-            Self::SplitBlock { block, at, new } => Self::JoinBlocks {
+            Self::SplitBlock {
+                block,
+                at,
+                new,
+                kind,
+                depth,
+            } => Self::JoinBlocks {
                 block,
                 at,
                 second: new,
+                kind,
+                depth,
             },
-            Self::JoinBlocks { block, at, second } => Self::SplitBlock {
+            Self::JoinBlocks {
+                block,
+                at,
+                second,
+                kind,
+                depth,
+            } => Self::SplitBlock {
                 block,
                 at,
                 new: second,
+                kind,
+                depth,
+            },
+            Self::SetKinds { block, from, to } => Self::SetKinds {
+                block,
+                from: to,
+                to: from,
             },
         }
     }

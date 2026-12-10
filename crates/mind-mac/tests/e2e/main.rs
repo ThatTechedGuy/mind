@@ -5,6 +5,7 @@
 
 mod accents;
 mod block_kinds;
+mod block_shortcuts;
 mod caret;
 mod clipboard;
 mod editor;

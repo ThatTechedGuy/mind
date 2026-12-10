@@ -72,8 +72,9 @@ impl Document {
     /// # Panics
     ///
     /// When the document does not have the block of the op, or the offset of the op is not at a
-    /// character boundary of the text, or the block after a joined block is not `second`. The editor makes each op from this document, thus a
-    /// panic is an error in the editor.
+    /// character boundary of the text, or the block after a joined block is not `second`, or
+    /// the page has fewer blocks than a change of kinds names. The editor makes each op from
+    /// this document, thus a panic is an error in the editor.
     pub fn apply(&mut self, op: &Op) -> usize {
         let index = self
             .index_of(op.block())
@@ -85,14 +86,30 @@ impl Document {
                 debug_assert_eq!(&text[*at..*at + old.len()], old);
                 text.replace_range(*at..*at + old.len(), "");
             }
-            Op::SplitBlock { at, new, .. } => {
+            Op::SplitBlock {
+                at,
+                new,
+                kind,
+                depth,
+                ..
+            } => {
                 let rest = text.split_off(*at);
-                self.blocks.insert(index + 1, Block::new(*new, rest));
+                let block = Block::new(*new, rest).with_kind(*kind, *depth);
+                self.blocks.insert(index + 1, block);
             }
             Op::JoinBlocks { second: id, .. } => {
                 let second = self.blocks.remove(index + 1);
                 debug_assert_eq!(second.id(), *id);
                 self.blocks[index].text.push_str(second.text());
+            }
+            Op::SetKinds { from, to, .. } => {
+                for (block, (old, new)) in self.blocks[index..index + to.len()]
+                    .iter_mut()
+                    .zip(from.iter().zip(to))
+                {
+                    debug_assert_eq!(block.kind, *old);
+                    block.kind = *new;
+                }
             }
         }
         index
