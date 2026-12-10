@@ -64,6 +64,11 @@ fn slash_menu_filters_picks_with_the_keys_and_closes_with_escape(cx: &mut TestAp
         ["Heading 1", "Heading 2", "Heading 3", "Heading 4"]
     );
 
+    // The short name of a heading also finds it, as in Notion.
+    keys(&["backspace", "backspace", "backspace", "'h1"], window, cx);
+    assert_eq!(items(window, cx), ["Heading 1"]);
+    keys(&["backspace", "backspace", "'hea"], window, cx);
+
     // ↓ and Enter pick Heading 2, remove "/hea", and close the menu.
     keys(&["down", "enter"], window, cx);
     assert_eq!(items(window, cx), Vec::<String>::new());

@@ -44,7 +44,8 @@ pub fn after_space(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)
 /// prefix or "/head" from the slash menu, and give the block the kind `kind`. Also returns the
 /// caret after them. A divider holds no text, thus the text after `typed` goes into a new
 /// paragraph below the divider, and the caret goes there. When text comes before `typed`, it
-/// stays in the block, and the divider is a new block after it.
+/// stays in the block, and the divider is a new block after it. A to-do keeps its check. No
+/// ops when the block already has the kind and no text is typed.
 pub fn turn_into(
     document: &Document,
     block: usize,
@@ -53,7 +54,12 @@ pub fn turn_into(
 ) -> (Vec<Op>, Caret) {
     let data = &document.blocks()[block];
     let (id, at, depth) = (data.id(), typed.start, data.depth());
+    let kind = kind.turn(data.kind());
     let mut ops = Vec::new();
+    // A divider that becomes a divider stays as it is, with no new paragraph after it.
+    if kind == data.kind() && typed.is_empty() {
+        return (ops, Caret::new(block, at));
+    }
     if !typed.is_empty() {
         ops.push(Op::DeleteText {
             block: id,

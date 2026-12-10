@@ -192,6 +192,8 @@ impl EditorView {
             self.move_selected(op, selection, start, cx);
             return;
         }
+        // The indexes of the selected blocks are wrong after the move.
+        self.block_selection = None;
         let by = cx.entity_id();
         let block = self
             .note

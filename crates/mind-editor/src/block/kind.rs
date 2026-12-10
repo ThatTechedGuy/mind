@@ -66,10 +66,37 @@ impl BlockKind {
         }
     }
 
-    /// True when the name of the kind has `query` in it, with no regard to capitals. The
-    /// slash menu shows only these kinds while the user types after "/".
+    /// The short name of the kind that the slash menu also finds, as in Notion: "h1" for a
+    /// heading 1.
+    fn short_name(self) -> &'static str {
+        match self {
+            Self::Heading1 => "h1",
+            Self::Heading2 => "h2",
+            Self::Heading3 => "h3",
+            Self::Heading4 => "h4",
+            Self::Paragraph
+            | Self::BulletItem
+            | Self::NumberedItem
+            | Self::Todo { .. }
+            | Self::Quote
+            | Self::Divider => "",
+        }
+    }
+
+    /// True when the name of the kind has `query` in it, or `query` is its short name, with no
+    /// regard to capitals. The slash menu shows only these kinds while the user types after
+    /// "/".
     pub fn matches(self, query: &str) -> bool {
-        self.name().to_lowercase().contains(&query.to_lowercase())
+        let query = query.to_lowercase();
+        self.name().to_lowercase().contains(&query) || self.short_name() == query
+    }
+
+    /// The kind that Turn into gives a block of kind `old`: `self`, but a to-do keeps its check.
+    pub fn turn(self, old: Self) -> Self {
+        match matches!((old, self), (Self::Todo { .. }, Self::Todo { .. })) {
+            true => old,
+            false => self,
+        }
     }
 
     /// True when a block of this kind holds text and can hold the caret.
