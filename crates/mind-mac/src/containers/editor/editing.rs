@@ -41,6 +41,7 @@ impl EditorView {
         let new: String = new.chars().filter(|c| !matches!(c, '\n' | '\r')).collect();
         // Only a typed space completes a shortcut, not text that an input method composes.
         let space = !mark && new == " ";
+        let slash = new == "/";
         let at = |offset| Caret::new(caret.block, range.start + offset);
         let selected = selected.map_or(new.len()..new.len(), |selected| {
             utf16::byte_offset(&new, selected.start)..utf16::byte_offset(&new, selected.end)
@@ -79,6 +80,9 @@ impl EditorView {
             }
         });
         self.list.remeasure_items(caret.block + 1..caret.block + 2);
+        if !mark {
+            self.typed_in_slash(slash, caret.block, range.start, cx);
+        }
         cx.notify();
         if space {
             self.typed_shortcut(cx);
