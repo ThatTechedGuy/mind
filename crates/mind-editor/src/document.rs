@@ -4,8 +4,6 @@
 //! costs only its memory. Each change is an `Op`, which `apply` does. The list is flat: the
 //! depth of a block gives its indent, thus the views draw the list directly.
 
-use std::cmp::Ordering;
-
 use crate::{Block, BlockId, BlockKind, Op};
 
 /// The blocks of one page, in their order on the page.
@@ -47,24 +45,26 @@ impl Document {
             .map(|found| after + found)
     }
 
-    /// The number that the numbered item at `index` shows, from 1. The count goes back over
-    /// the numbered items at the same depth, and skips their children, thus each level of a
-    /// list has its own numbers.
-    ///
-    /// shortcut: this walks back over the list each time that the item draws. Step 2.4 keeps
-    /// the numbers until the next edit, when Tab can change them.
-    pub fn list_number(&self, index: usize) -> usize {
-        let depth = self.blocks[index].depth();
-        let mut number = 1;
-        for block in self.blocks[..index].iter().rev() {
-            match block.depth().cmp(&depth) {
-                Ordering::Greater => {}
-                Ordering::Less => break,
-                Ordering::Equal if block.kind() == BlockKind::NumberedItem => number += 1,
-                Ordering::Equal => break,
-            }
-        }
-        number
+    /// The number that each block shows, by the index of the block: from 1 for a numbered
+    /// item, and 0 for the other blocks. The count goes over the numbered items at the same
+    /// depth and skips their children, thus each level of a list has its own numbers. A block
+    /// of another kind at the same depth, or a block at a smaller depth, starts the count
+    /// again. One pass over the page, thus a view calls it one time after an edit.
+    pub fn list_numbers(&self) -> Vec<usize> {
+        // The last number at each depth, in the list of the current block.
+        let mut counts: Vec<usize> = Vec::new();
+        self.blocks
+            .iter()
+            .map(|block| {
+                let depth = usize::from(block.depth());
+                counts.resize(depth + 1, 0);
+                counts[depth] = match block.kind() == BlockKind::NumberedItem {
+                    true => counts[depth] + 1,
+                    false => 0,
+                };
+                counts[depth]
+            })
+            .collect()
     }
 
     /// Does `op`, and returns the index of the block that it changed.
@@ -73,7 +73,8 @@ impl Document {
     ///
     /// When the document does not have the block of the op, or the offset of the op is not at a
     /// character boundary of the text, or the block after a joined block is not `second`, or
-    /// the page has fewer blocks than a change of kinds names. The editor makes each op from
+    /// the page has fewer blocks than a change of kinds or an indent names, or an indent takes a
+    /// depth out of the range of `u8`. The editor makes each op from
     /// this document, thus a panic is an error in the editor.
     pub fn apply(&mut self, op: &Op) -> usize {
         let index = self
@@ -109,6 +110,14 @@ impl Document {
                 {
                     debug_assert_eq!(block.kind, *old);
                     block.kind = *new;
+                }
+            }
+            Op::Indent { count, by, .. } => {
+                for block in &mut self.blocks[index..index + count] {
+                    block.depth = block
+                        .depth
+                        .checked_add_signed(*by)
+                        .expect("an indent keeps each depth in the range of u8");
                 }
             }
         }

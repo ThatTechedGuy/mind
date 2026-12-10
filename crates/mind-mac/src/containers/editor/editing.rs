@@ -4,8 +4,9 @@
 //! undo, and the view then moves its caret and measures the blocks that changed.
 //! How: methods of `EditorView`. The text input of macOS calls `replace`. A typed space can
 //! complete a shortcut, such as "# ", and `mind_editor::shortcut` gives its ops. As in Notion,
-//! Enter in a list item makes the next item, and Enter in an empty item or Backspace at the
-//! start of a block that is not a paragraph makes it a paragraph.
+//! Enter in a list item makes the next item. Enter in an empty nested item moves it one level
+//! back. Enter in an empty item at the left edge, or Backspace at the start of a block that is
+//! not a paragraph, makes it a paragraph.
 
 use super::*;
 
@@ -200,7 +201,8 @@ impl EditorView {
 
     /// Changes the list for `op`, which changed block `block`: a block that changed gets a
     /// new height, and a split or a join adds or removes an item. Item 0 is the title, thus
-    /// block `n` is item `n + 1`.
+    /// block `n` is item `n + 1`. An op that is not typing can change the numbers of a list,
+    /// thus the view counts them again at the next frame.
     pub(super) fn show_edit(&self, op: &Op, block: usize) {
         let item = block + 1;
         match op {
@@ -208,14 +210,21 @@ impl EditorView {
             Op::JoinBlocks { .. } => self.list.splice(item + 1..item + 2, 0),
             // A new kind can have a new height, such as a heading.
             Op::SetKinds { to, .. } => self.list.remeasure_items(item..item + to.len()),
+            // A deeper block is narrower, thus its text can wrap on more lines.
+            Op::Indent { count, .. } => self.list.remeasure_items(item..item + count),
             Op::InsertText { .. } | Op::DeleteText { .. } => {}
         }
         self.list.remeasure_items(item..item + 1);
+        // Text does not change the numbers of a list. Each other op can.
+        if !matches!(op, Op::InsertText { .. } | Op::DeleteText { .. }) {
+            self.numbers.take();
+        }
     }
 
     /// Cuts the block at the caret into two blocks, and puts the caret at the start of the
     /// second, as Enter does. After a list item, the new block is the next item at the same
-    /// depth. Enter in an empty item makes it a paragraph, thus the list ends.
+    /// depth. As in Notion, Enter in an empty nested item moves it one level back, and Enter
+    /// in an empty item at the left edge makes it a paragraph, thus the list ends.
     pub(super) fn enter(&mut self, _: &Enter, _: &mut Window, cx: &mut Context<Self>) {
         let Some(caret) = self.delete_selection(cx) else {
             return;
@@ -223,7 +232,10 @@ impl EditorView {
         let block = &self.note.read(cx).document().blocks()[caret.block];
         let kind = block.kind();
         if kind.is_list_item() && block.text().is_empty() {
-            self.set_kind(caret.block, BlockKind::Paragraph, cx);
+            match block.depth() {
+                0 => self.set_kind(caret.block, BlockKind::Paragraph, cx),
+                _ => self.indent(-1, cx),
+            }
             return;
         }
         let op = Op::SplitBlock {

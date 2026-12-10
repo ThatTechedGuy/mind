@@ -129,10 +129,8 @@ impl Note {
         match &op {
             Op::SplitBlock { new, .. } => _ = self.unsaved.insert(*new),
             Op::JoinBlocks { second, .. } => _ = self.unsaved.insert(*second),
-            Op::SetKinds { to, .. } => {
-                let blocks = &self.document.blocks()[block..block + to.len()];
-                self.unsaved.extend(blocks.iter().map(|block| block.id()));
-            }
+            Op::SetKinds { to, .. } => self.unsaved_from(block, to.len()),
+            Op::Indent { count, .. } => self.unsaved_from(block, *count),
             Op::InsertText { .. } | Op::DeleteText { .. } => {}
         }
         cx.emit(Edited { op, block, by });
@@ -143,6 +141,13 @@ impl Note {
             }));
         }
         block
+    }
+
+    /// Adds `count` blocks, from block `block` down the page, to the blocks that the next save
+    /// saves.
+    fn unsaved_from(&mut self, block: usize, count: usize) {
+        let blocks = &self.document.blocks()[block..block + count];
+        self.unsaved.extend(blocks.iter().map(|block| block.id()));
     }
 
     /// Sends the changes to the database thread, and returns the result of the save with the

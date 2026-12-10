@@ -140,7 +140,7 @@ fn typing_block(ops: &[Op]) -> Option<BlockId> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Block, BlockKind, Caret, Document, Selection, shortcut};
+    use crate::{Block, BlockKind, Caret, Document, Selection, outline, shortcut};
 
     /// A small random number generator, thus the test needs no crate and gives the same
     /// numbers each run.
@@ -209,8 +209,8 @@ mod tests {
 
     /// Unit test 3: random edits in random groups, then undo of all gives the first document,
     /// and redo of all gives the last. The blocks have kinds and depths, and the edits also
-    /// split blocks into new items and change kinds, thus an undo must give back each kind and
-    /// depth.
+    /// split blocks into new items, change kinds, and indent blocks with their children, thus an
+    /// undo must give back each kind and depth.
     #[test]
     fn undo_of_all_gives_the_first_document() {
         let words = ["a", "é", "👍🏽", "word ", "x\ny", "", "\n"];
@@ -232,8 +232,15 @@ mod tests {
                 let anchor = random.caret(&document);
                 let head = random.caret(&document);
                 let selection = Selection { anchor, head };
-                let ops = match random.below(6) {
+                let ops = match random.below(7) {
                     0 => selection.delete(&document),
+                    // Tab or ⇧Tab, which moves the children with the block.
+                    6 => {
+                        let by = [1, -1][random.below(2)];
+                        outline::indent(&document, head.block, by)
+                            .into_iter()
+                            .collect()
+                    }
                     // A pick in the slash menu, also of a divider after some text.
                     5 => {
                         let start = match anchor.block == head.block {
