@@ -11,7 +11,7 @@ use std::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::{BlockId, Caret, Document, Op};
+use crate::{BlockId, BlockKind, Caret, Document, Op};
 
 /// The text between two places in a document. The anchor stays, and the head moves.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -134,6 +134,8 @@ impl Selection {
                 block: blocks[start.block].id(),
                 at: start.offset,
                 second: blocks[block].id(),
+                kind: blocks[block].kind(),
+                depth: blocks[block].depth(),
             });
         }
         ops
@@ -155,12 +157,14 @@ impl Selection {
     }
 
     /// The ops that replace the selected text with `text`, as paste does, and the caret after
-    /// the pasted text. Each line of `text` after the first starts a new block.
+    /// the pasted text. Each line of `text` after the first starts a new paragraph at the
+    /// depth of the first block, because the clipboard has plain text only.
     pub fn paste(self, text: &str, document: &Document) -> (Vec<Op>, Caret) {
         let mut ops = self.delete(document);
         // The removal keeps the first block and the text before the selection.
         let mut caret = self.ordered().0;
-        let mut block = document.blocks()[caret.block].id();
+        let first = &document.blocks()[caret.block];
+        let (mut block, depth) = (first.id(), first.depth());
         for (index, line) in text.split('\n').enumerate() {
             if index > 0 {
                 let new = BlockId::new();
@@ -168,6 +172,8 @@ impl Selection {
                     block,
                     at: caret.offset,
                     new,
+                    kind: BlockKind::Paragraph,
+                    depth,
                 });
                 block = new;
                 caret = Caret::new(caret.block + 1, 0);

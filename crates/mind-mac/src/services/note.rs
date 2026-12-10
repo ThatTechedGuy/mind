@@ -101,6 +101,12 @@ impl Note {
         self.apply(op, by, cx)
     }
 
+    /// Ends the current user action now, thus the next op starts a new undo group. A typed
+    /// shortcut uses it: ⌘Z then takes back the shortcut, and the typed prefix stays.
+    pub fn end_action(&mut self, cx: &Context<Self>) {
+        self.history.close(cx.background_executor().now());
+    }
+
     /// Undoes the last undo group, or with `redo`, does the last undone group again. Returns
     /// each op that it did, with the index of the block that the op changed.
     pub fn undo(&mut self, redo: bool, by: EntityId, cx: &mut Context<Self>) -> Vec<(Op, usize)> {
@@ -120,11 +126,15 @@ impl Note {
     fn apply(&mut self, op: Op, by: EntityId, cx: &mut Context<Self>) -> usize {
         let block = self.document.apply(&op);
         self.unsaved.insert(op.block());
-        match op {
-            Op::SplitBlock { new, .. } => self.unsaved.insert(new),
-            Op::JoinBlocks { second, .. } => self.unsaved.insert(second),
-            Op::InsertText { .. } | Op::DeleteText { .. } => false,
-        };
+        match &op {
+            Op::SplitBlock { new, .. } => _ = self.unsaved.insert(*new),
+            Op::JoinBlocks { second, .. } => _ = self.unsaved.insert(*second),
+            Op::SetKinds { to, .. } => {
+                let blocks = &self.document.blocks()[block..block + to.len()];
+                self.unsaved.extend(blocks.iter().map(|block| block.id()));
+            }
+            Op::InsertText { .. } | Op::DeleteText { .. } => {}
+        }
         cx.emit(Edited { op, block, by });
         if self.save_timer.is_none() {
             self.save_timer = Some(cx.spawn(async move |this, cx| {

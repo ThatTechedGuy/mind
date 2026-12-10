@@ -6,13 +6,15 @@
 //! `kinds`. A divider has no text, thus it draws only its line and takes no caret.
 
 use gpui_kit::Div;
-use mind_editor::BlockKind;
 
 use super::{
     kinds::{KindStyle, divider},
     *,
 };
-use crate::{components::block_marker::block_marker, theme::BLOCK_INDENT};
+use crate::{
+    components::{OnClick, block_marker::block_marker},
+    theme::BLOCK_INDENT,
+};
 
 impl EditorView {
     /// The highlight of block `block`, which has `len` bytes: the underline of the marked text,
@@ -71,6 +73,13 @@ impl EditorView {
             BlockKind::NumberedItem => document.list_number(block),
             _ => 0,
         };
+        // Only a to-do gets the callback, thus the other blocks make no closure in each frame.
+        let on_check = matches!(kind, BlockKind::Todo { .. }).then(|| {
+            let view = cx.weak_entity();
+            Rc::new(move |_: &mut Window, cx: &mut App| {
+                let _ = view.update(cx, |view, cx| view.toggle_check(block, cx));
+            }) as OnClick
+        });
         let row = column
             .id(("block", block as u64))
             .flex()
@@ -80,7 +89,7 @@ impl EditorView {
             .px(BLOCK_PADDING_X)
             .child(div().flex_none().w(BLOCK_INDENT * f32::from(depth)))
             .children(block_marker(
-                block, kind, depth, number, style.line, palette,
+                block, kind, depth, number, style.line, palette, on_check,
             ));
         if !kind.has_text() {
             // shortcut: a click on a divider does nothing. Step 2.7 selects the block.

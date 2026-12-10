@@ -1,10 +1,10 @@
 //! What: the text model of a page: its blocks and their text.
 //! Why: the Mac app, and later the iPhone app, show and change the same model. It does no I/O
 //! and has no UI code, thus the compiler keeps the disk and the screen out of it.
-//! How: a `Document` is a flat list of blocks, each with a kind and a depth. The database makes a document from its rows, and a
-//! view draws it. Each edit is an `Op`, a `Caret` is the place where the next edit goes,
-//! a `Selection` is the text that the next edit replaces, and a `History` keeps the edits for
-//! undo.
+//! How: a `Document` is a flat list of blocks, each with a kind and a depth. The database
+//! makes a document from its rows, and a view draws it. Each edit is an `Op`, a `Caret` is the
+//! place where the next edit goes, a `Selection` is the text that the next edit replaces, and
+//! a `History` keeps the edits for undo. `shortcut` reads the typed shortcuts, such as "# ".
 
 mod block;
 mod caret;
@@ -12,6 +12,7 @@ mod document;
 mod history;
 mod op;
 mod selection;
+pub mod shortcut;
 pub mod utf16;
 
 pub use block::{Block, BlockId, BlockKind};

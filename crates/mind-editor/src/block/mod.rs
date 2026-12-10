@@ -44,7 +44,7 @@ impl BlockId {
 pub struct Block {
     id: BlockId,
     pub(crate) text: String,
-    kind: BlockKind,
+    pub(crate) kind: BlockKind,
     depth: u8,
 }
 
