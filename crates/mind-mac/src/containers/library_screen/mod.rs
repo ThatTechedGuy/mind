@@ -325,12 +325,16 @@ impl Render for LibraryScreen {
             .id("library-screen")
             .size_full()
             .flex()
-            .justify_center()
+            // `mx_auto` centres the column. In a narrow window, the column is wider than the
+            // pane, and the margins keep it at the left edge of the pane, not over the sidebar.
+            // shortcut: the right end of the column is then cut off. Fold the date columns
+            // when the pane is narrower than the table.
             .px(SPACE_2XL)
             .pt(SPACE_2XL)
             .child(
                 div()
                     .flex_1()
+                    .mx_auto()
                     .max_w(PAGE_WIDTH)
                     .h_full()
                     .flex()

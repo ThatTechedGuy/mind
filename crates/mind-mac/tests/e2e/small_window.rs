@@ -1,0 +1,66 @@
+//! What: the test of the Library screen and the slash menu at 150% zoom in the smallest
+//! window.
+//! Why: at this size, the Library column went over the sidebar, and the slash menu went over
+//! the tab bar.
+//! How: it zooms to 150% and makes the window 720 × 480, as the user can. Then it opens the
+//! Library, and later types "/" at the end of a long note, where the menu opens above the
+//! "/". It compares the bounds of the parts on the screen.
+
+use futures_executor::block_on;
+use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt as _};
+use mind_core::{Database, PagesService};
+use mind_mac::theme::WINDOW_MIN_SIZE;
+
+use crate::support::{TempFolder, click, keys, open_app, wait_until};
+
+#[gpui_kit::test]
+fn library_and_slash_menu_stay_in_their_place_at_150_percent(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    let lines = (1..=30).map(|line| format!("Line {line}")).collect();
+    block_on(service.add("Long", lines)).unwrap();
+    drop(service);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 0u32)).is_some()
+    });
+    keys(&["cmd-="; 10], window, cx);
+    cx.simulate_window_resize(window, WINDOW_MIN_SIZE);
+
+    // The Library starts to the right of the sidebar.
+    click("open-library", window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find("library-search").is_some()
+    });
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let sidebar = window.find("sidebar").bounds();
+        let search = window.find("library-search").bounds();
+        assert!(
+            search.left() >= sidebar.right(),
+            "the Library is over the sidebar: {search:?} {sidebar:?}"
+        );
+    })
+    .unwrap();
+
+    // At the end of the note, the menu opens above the "/" and stays below the tab bar.
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("block", 0u32)).is_some()
+    });
+    click(("block", 0u32), window, cx);
+    keys(&["cmd-down", "'/"], window, cx);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        // The content of the page starts below the tab bar and the page bar.
+        let content = window.find("page-content").bounds();
+        let menu = window.find("slash-menu").bounds();
+        assert!(
+            menu.top() >= content.top(),
+            "the slash menu is over the tab bar: {menu:?} {content:?}"
+        );
+    })
+    .unwrap();
+}
