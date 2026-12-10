@@ -60,14 +60,14 @@ impl EditorView {
         }
     }
 
-    /// Selects `selection`, and scrolls the block of its head onto the screen. `upstream` is
-    /// the side of a soft wrap.
+    /// Selects `selection`, and scrolls the block of its head onto the screen after the next
+    /// layout. `upstream` is the side of a soft wrap.
     pub(super) fn select(&mut self, selection: Selection, upstream: bool, cx: &mut Context<Self>) {
         self.selection = Some(selection);
         self.marked = None;
         self.upstream = upstream;
         self.goal_x = None;
-        self.list.scroll_to_reveal_item(selection.head.block + 1);
+        self.reveal.set(Some(selection.head.block + 1));
         cx.notify();
     }
 

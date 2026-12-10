@@ -131,6 +131,9 @@ impl Note {
             Op::JoinBlocks { second, .. } => _ = self.unsaved.insert(*second),
             Op::SetKinds { to, .. } => self.unsaved_from(block, to.len()),
             Op::Indent { count, .. } => self.unsaved_from(block, *count),
+            Op::InsertBlocks { blocks, .. } | Op::RemoveBlocks { blocks, .. } => {
+                self.unsaved.extend(blocks.iter().map(|block| block.id()));
+            }
             Op::InsertText { .. } | Op::DeleteText { .. } => {}
         }
         cx.emit(Edited { op, block, by });

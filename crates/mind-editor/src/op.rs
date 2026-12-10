@@ -5,9 +5,11 @@
 //! are UTF-8 byte offsets in the text of the block, at character boundaries. A split and a
 //! join keep the id, the kind, and the depth of the second block, thus each is the exact undo
 //! of the other. An op on many blocks names the first block and holds one value for each
-//! block, thus the document finds them with one search.
+//! block, thus the document finds them with one search. An op that adds or removes whole
+//! blocks holds the blocks and the id of the block before them, thus each is the exact undo
+//! of the other.
 
-use crate::{BlockId, BlockKind};
+use crate::{Block, BlockId, BlockKind};
 
 /// One change to the text or to the kinds of a document.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,11 +84,28 @@ pub enum Op {
         /// The levels to add to each depth. A negative number moves the blocks back.
         by: i8,
     },
+    /// Puts whole `blocks` into the page after block `after`, or at the top for `None`. A
+    /// duplicate of a block with its children is this op, and so is the undo of a delete.
+    InsertBlocks {
+        /// The block before the new blocks, or `None` for the top of the page.
+        after: Option<BlockId>,
+        /// The new blocks, in the order of the page. It has one block or more.
+        blocks: Vec<Block>,
+    },
+    /// Removes whole `blocks`, which come after block `after`, or at the top for `None`. The op
+    /// keeps the blocks, thus its undo puts them back with their ids, kinds, and depths.
+    RemoveBlocks {
+        /// The block before the blocks that go, or `None` for the top of the page.
+        after: Option<BlockId>,
+        /// The blocks that go, in the order of the page. It has one block or more.
+        blocks: Vec<Block>,
+    },
 }
 
 impl Op {
     /// The block that the op changes. A join also removes the block after it, a split also
-    /// makes one, and a change of kinds can also change the blocks after it.
+    /// makes one, and a change of kinds can also change the blocks after it. For whole blocks
+    /// that come or go, it is the first of them.
     pub fn block(&self) -> BlockId {
         match self {
             Self::InsertText { block, .. }
@@ -95,6 +114,7 @@ impl Op {
             | Self::JoinBlocks { block, .. }
             | Self::SetKinds { block, .. }
             | Self::Indent { block, .. } => *block,
+            Self::InsertBlocks { blocks, .. } | Self::RemoveBlocks { blocks, .. } => blocks[0].id(),
         }
     }
 
@@ -141,6 +161,8 @@ impl Op {
                 count,
                 by: -by,
             },
+            Self::InsertBlocks { after, blocks } => Self::RemoveBlocks { after, blocks },
+            Self::RemoveBlocks { after, blocks } => Self::InsertBlocks { after, blocks },
         }
     }
 }

@@ -29,6 +29,7 @@ gpui_kit::assets::icon_assets!(
         Clock,
         LibraryBig,
         FaceSlightlySmiling,
+        GripVertical,
         // The line icons of the icon picker that are not in the default set.
         Notebook,
         NotebookPen,

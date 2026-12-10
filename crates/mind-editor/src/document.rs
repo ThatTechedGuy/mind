@@ -67,19 +67,27 @@ impl Document {
             .collect()
     }
 
-    /// Does `op`, and returns the index of the block that it changed.
+    /// Does `op`, and returns the index of the block that it changed. For whole blocks that
+    /// come or go, it is the index of the first of them.
     ///
     /// # Panics
     ///
     /// When the document does not have the block of the op, or the offset of the op is not at a
     /// character boundary of the text, or the block after a joined block is not `second`, or
     /// the page has fewer blocks than a change of kinds or an indent names, or an indent takes a
-    /// depth out of the range of `u8`. The editor makes each op from
-    /// this document, thus a panic is an error in the editor.
+    /// depth out of the range of `u8`, or the blocks to add or remove are not after `after`.
+    /// The editor makes each op from this document, thus a panic is an error in the editor.
     pub fn apply(&mut self, op: &Op) -> usize {
-        let index = self
-            .index_of(op.block())
-            .expect("the document has the block of the op");
+        let found = |id| {
+            self.index_of(id)
+                .expect("the document has the block of the op")
+        };
+        if let Op::InsertBlocks { after, blocks } = op {
+            let index = after.map_or(0, |after| found(after) + 1);
+            self.blocks.splice(index..index, blocks.iter().cloned());
+            return index;
+        }
+        let index = found(op.block());
         let text = &mut self.blocks[index].text;
         match op {
             Op::InsertText { at, text: new, .. } => text.insert_str(*at, new),
@@ -120,6 +128,12 @@ impl Document {
                         .expect("an indent keeps each depth in the range of u8");
                 }
             }
+            Op::RemoveBlocks { after, blocks } => {
+                debug_assert_eq!(*after, index.checked_sub(1).map(|i| self.blocks[i].id()));
+                let removed = self.blocks.drain(index..index + blocks.len());
+                debug_assert!(removed.eq(blocks.iter().cloned()));
+            }
+            Op::InsertBlocks { .. } => unreachable!("an insert returned above"),
         }
         index
     }

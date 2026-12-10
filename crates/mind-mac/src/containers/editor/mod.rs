@@ -50,14 +50,17 @@
 //! change the depth of the block of the caret, with its children. The view counts the numbers
 //! of the numbered items one time after an edit, and keeps them for the frames after it.
 //!
-//! `caret_moves` moves the caret, `editing` does the edits, `items` draws each item of the
-//! list, `kinds` holds the look of each kind of block, `nesting` does Tab and ⇧Tab, `slash` is
-//! the slash menu,
-//! `text_layout` asks the layout of a block where a caret is, and `input` is the text input of
-//! macOS.
+//! While the pointer is on a block, the block handle shows at its left: `+` adds a block below
+//! and opens the slash menu, and the drag handle opens the menu of the block.
+//!
+//! `caret_moves` moves the caret, `editing` does the edits, `handle_menu` is the menu of the
+//! block handle, `items` draws each item of the list, `kinds` holds the look of each kind of
+//! block, `nesting` does Tab and ⇧Tab, `slash` is the slash menu, `text_layout` asks the layout
+//! of a block where a caret is, and `input` is the text input of macOS.
 
 mod caret_moves;
 mod editing;
+mod handle_menu;
 mod input;
 mod items;
 mod kinds;
@@ -149,6 +152,8 @@ pub struct EditorView {
     upstream: bool,
     /// The slash menu, while it is open.
     slash: Option<slash::Slash>,
+    /// The menu of the block handle, while it is open.
+    block_menu: Option<handle_menu::BlockMenu>,
     /// The x of the caret when ↑ or ↓ started. The next ↑ or ↓ goes to it, thus the caret
     /// keeps its column over a short line.
     goal_x: Option<Pixels>,
@@ -164,6 +169,9 @@ pub struct EditorView {
     /// The scroll position and the measured heights of the items. The list and the scrollbar
     /// share it.
     list: ListState,
+    /// The item to scroll onto the screen after the list lays out the next frame, with the
+    /// heights of the blocks that an edit made.
+    reveal: Rc<Cell<Option<usize>>>,
     /// The width of the list and the size of a rem when the view last gave it the estimated
     /// heights. The list forgets them when its width changes, and a new zoom changes them.
     estimates_for: Rc<Cell<Option<(Pixels, Pixels)>>>,
@@ -224,12 +232,14 @@ impl EditorView {
             marked: None,
             upstream: false,
             slash: None,
+            block_menu: None,
             goal_x: None,
             focus: cx.focus_handle(),
             layouts: Rc::default(),
             numbers: RefCell::default(),
             list,
             estimates_for: Rc::default(),
+            reveal: Rc::default(),
             background,
             _title_edits: title_edits,
             _note_edits: note_edits,
@@ -289,6 +299,25 @@ impl EditorView {
         // idle window does not lay out. This frame is already drawing, thus a refresh now does
         // nothing: the view asks for one more frame.
         window.on_next_frame(|window, _| window.refresh());
+    }
+
+    /// Scrolls the item in `reveal` onto the screen when it is not all on the screen. It runs
+    /// after the list laid out this frame, thus a new block has its height. Before the layout,
+    /// it has none, and a new block below the screen stayed below it. GPUI also moves an item
+    /// that is already on the screen to the bottom edge, thus the view checks first.
+    fn reveal_measured(list: &ListState, reveal: &Cell<Option<usize>>, window: &mut Window) {
+        let Some(item) = reveal.take() else {
+            return;
+        };
+        let view = list.viewport_bounds();
+        let shown = list
+            .bounds_for_item(item)
+            .is_some_and(|bounds| bounds.top() >= view.top() && bounds.bottom() <= view.bottom());
+        if !shown {
+            list.scroll_to_reveal_item(item);
+            // This frame is already drawing, thus the next frame shows the new place.
+            window.on_next_frame(|window, _| window.refresh());
+        }
     }
 }
 
@@ -422,16 +451,19 @@ impl Render for EditorView {
                     self.list.clone(),
                     cx.processor(|this, index: usize, window, cx| this.item(index, window, cx)),
                 )
-                .size_full()
-                .px(PAGE_MIN_SIDE_PADDING),
+                .size_full(),
             )
             // A canvas lays out after the list, which is before it in the tree, thus here the
             // list has its width of this frame.
             .child({
                 let list = self.list.clone();
                 let estimates_for = self.estimates_for.clone();
+                let reveal = self.reveal.clone();
                 canvas(
-                    move |_, window, _| Self::keep_estimates(&list, &estimates_for, window),
+                    move |_, window, _| {
+                        Self::keep_estimates(&list, &estimates_for, window);
+                        Self::reveal_measured(&list, &reveal, window);
+                    },
                     // The text input of macOS sends the typed text to this view while it has
                     // the focus.
                     move |bounds, (), window, cx| {
@@ -445,6 +477,7 @@ impl Render for EditorView {
             // As the scrollbars of macOS, it shows while the page scrolls.
             .child(Scrollbar::vertical(&self.list))
             .children(slash_menu)
+            .children(self.block_menu_view(cx))
             .test_support()
     }
 }
