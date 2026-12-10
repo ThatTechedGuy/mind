@@ -364,8 +364,12 @@ mod tests {
             for _ in 0..=below(3) {
                 let len = document.blocks().len();
                 let (index, at) = (below(len), below(len + 1));
-                let depth = outline::drop_depths(&document, index, at).start() + below(2) as u8;
-                if let Some(op) = outline::move_to(&document, index, at, depth) {
+                let blocks = outline::with_children(&document, index);
+                let Some(depths) = outline::drop_depths(&document, blocks.clone(), at) else {
+                    continue;
+                };
+                let depth = depths.start() + below(2) as u8;
+                if let Some(op) = outline::move_to(&document, blocks, at, depth) {
                     let Op::MoveBlocks { count, .. } = op else {
                         unreachable!("a drag is a move")
                     };

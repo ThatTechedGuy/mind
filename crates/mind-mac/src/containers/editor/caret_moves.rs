@@ -64,6 +64,8 @@ impl EditorView {
     /// layout. `upstream` is the side of a soft wrap.
     pub(super) fn select(&mut self, selection: Selection, upstream: bool, cx: &mut Context<Self>) {
         self.selection = Some(selection);
+        // A caret ends the block selection.
+        self.block_selection = None;
         self.marked = None;
         self.upstream = upstream;
         self.goal_x = None;

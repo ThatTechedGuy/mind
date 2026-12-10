@@ -4,7 +4,9 @@
 //! How: methods of `EditorView` that the list calls through `cx.processor`. A block item is
 //! a row: the space of its depth, the block handle, its marker, and its text in the style of
 //! its kind, from `kinds`. A divider has no text, thus it draws only its line and takes no caret.
-//! The blocks that a drag moves are pale.
+//! The blocks that a drag moves are pale, and the selected blocks have the colour of the
+//! selection. A mouse down in the space around the text column starts a drag that selects
+//! blocks, and a click on a divider selects it.
 
 use gpui_kit::Div;
 
@@ -15,7 +17,7 @@ use super::{
 };
 use crate::{
     components::{OnClick, block_handle::block_handle, block_marker::block_marker},
-    theme::BLOCK_INDENT,
+    theme::{BLOCK_INDENT, RADIUS_SMALL},
 };
 
 /// The hover group of the item of a block. The block handle shows while the pointer is on it.
@@ -132,9 +134,15 @@ impl EditorView {
             .block_drag
             .as_ref()
             .is_some_and(|drag| drag.moves(block));
+        let selected = self
+            .selected_range(cx)
+            .is_some_and(|range| range.contains(&block));
         let row = column
             .id(("block", block as u64))
             .flex()
+            .when(selected, |this| {
+                this.bg(palette.text_selection).rounded(RADIUS_SMALL)
+            })
             .mt(style.top)
             .mb(style.bottom)
             .py(BLOCK_PADDING_Y)
@@ -146,12 +154,21 @@ impl EditorView {
                 block, kind, depth, number, style.line, palette, on_check,
             ));
         if !kind.has_text() {
-            // shortcut: a click on a divider does nothing. Step 2.7 selects the block.
+            // A divider takes no caret, thus a click selects the block, and a drag from it
+            // selects more blocks.
             return row
                 .child(divider(palette))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.start_margin_drag(block, window, cx);
+                        this.select_blocks(BlockSelection::block(block), cx);
+                    }),
+                )
                 .test_support()
                 .aria_label(text)
+                .aria_selected(selected)
                 .into_any_element();
         }
         let checked = kind == BlockKind::Todo { checked: true };
@@ -207,7 +224,9 @@ impl EditorView {
             .on_mouse_move(
                 cx.listener(move |this, event: &MouseMoveEvent, window, cx| {
                     // A drag of a block handle does not select text.
-                    let selects = this.block_drag.is_none() && !cx.has_active_drag();
+                    let selects = this.block_drag.is_none()
+                        && this.margin_drag.is_none()
+                        && !cx.has_active_drag();
                     if event.dragging() && selects && this.focus.is_focused(window) {
                         this.drag(block, event.position, cx);
                     }
@@ -215,6 +234,7 @@ impl EditorView {
             )
             .test_support()
             .aria_label(text)
+            .aria_selected(selected)
             .into_any_element()
     }
 
@@ -255,15 +275,18 @@ impl EditorView {
             .when(index == 0, |this| this.pt(PAGE_TITLE_TOP))
             // The space after the last block keeps it from the bottom of the window.
             .when(index > 0, |this| this.pb(space_below(index - 1, last)))
-            // As in TextEdit, a click in the space after the last block puts the caret at the
-            // end of the note.
-            .when(index == last && last > 0, |this| {
+            // As in Notion, a mouse down in the space around the text of a block starts a drag
+            // that selects blocks. As in TextEdit, a click in the space after the last block
+            // also puts the caret at the end of the note.
+            .when(index > 0, |this| {
                 this.on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                        let end = Caret::document_end(this.note.read(cx).document());
-                        this.move_to(end, false, false, cx);
-                        window.focus(&this.focus, cx);
+                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                        this.start_margin_drag(index - 1, window, cx);
+                        if index == last {
+                            let end = Caret::document_end(this.note.read(cx).document());
+                            this.move_to(end, false, false, cx);
+                        }
                     }),
                 )
             })

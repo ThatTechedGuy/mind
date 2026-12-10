@@ -55,17 +55,23 @@
 //! drag handle moves the block with its children: up and down choose the place, and left and
 //! right choose the depth.
 //!
-//! `block_drag` moves a block by its handle, `caret_moves` moves the caret, `editing` does the edits, `handle_menu` is the menu of the
-//! block handle, `items` draws each item of the list, `kinds` holds the look of each kind of
+//! Esc selects the block of the caret, and a drag in the page margin selects blocks, as in
+//! Notion. ⇧↑ and ⇧↓ then select more blocks, ⇧⌘↑ and ⇧⌘↓ move them, and Tab, ⇧Tab,
+//! Backspace, Turn into, and a drag of a handle change all of them.
+//!
+//! `block_drag` moves a block by its handle, `block_select` selects whole blocks, `caret_moves` moves the caret, `editing` does the edits, `handle_menu` is the menu of the
+//! block handle, `items` draws each item of the list, `keys` sends the keys to their methods, `kinds` holds the look of each kind of
 //! block, `nesting` does Tab and ⇧Tab, `slash` is the slash menu, `text_layout` asks the layout
 //! of a block where a caret is, and `input` is the text input of macOS.
 
 mod block_drag;
+mod block_select;
 mod caret_moves;
 mod editing;
 mod handle_menu;
 mod input;
 mod items;
+mod keys;
 mod kinds;
 mod nesting;
 mod slash;
@@ -80,7 +86,7 @@ use std::{
 
 use gpui_kit::{
     AnyElement, App, Bounds, ClipboardItem, Context, ElementInputHandler, Entity, EventEmitter,
-    FocusHandle, HighlightStyle, ListAlignment, ListState, MouseButton, MouseDownEvent,
+    FocusHandle, HighlightStyle, KeyContext, ListAlignment, ListState, MouseButton, MouseDownEvent,
     MouseMoveEvent, Pixels, Point, Rems, Rgba, SharedString, StyledText, Subscription,
     TestSupportExt as _, TextLayout, UnderlineStyle, Window,
     base::{
@@ -99,11 +105,14 @@ use gpui_kit::{
     prelude::*,
     px, size,
 };
-use mind_editor::{BlockId, BlockKind, Caret, Document, Op, Selection, shortcut, utf16};
+use mind_editor::{
+    BlockId, BlockKind, BlockSelection, Caret, Document, Op, Selection, shortcut, utf16,
+};
 
 use text_layout::{caret_at, caret_top, edge_line_caret};
 
 use crate::{
+    app::commands::{BLOCK_SELECTION_CONTEXT, MoveBlocksDown, MoveBlocksUp},
     components::{UNTITLED, scroll_fades::scroll_fades},
     services::note::{Edited, Note},
     theme::{
@@ -159,6 +168,10 @@ pub struct EditorView {
     block_menu: Option<handle_menu::BlockMenu>,
     /// The drag of a block handle, while it goes on.
     block_drag: Option<block_drag::BlockDrag>,
+    /// The selected whole blocks. While it is set, the view has no caret.
+    block_selection: Option<BlockSelection>,
+    /// The block where a drag in the page margin started, while the button is down.
+    margin_drag: Option<usize>,
     /// The x of the caret when ↑ or ↓ started. The next ↑ or ↓ goes to it, thus the caret
     /// keeps its column over a short line.
     goal_x: Option<Pixels>,
@@ -221,6 +234,8 @@ impl EditorView {
         // places in the text.
         let note_edits = cx.subscribe(&note, |this, _, edit: &Edited, cx| {
             if edit.by != cx.entity_id() {
+                // The indexes of the selected blocks can be wrong after the change.
+                this.block_selection = None;
                 this.show_edit(&edit.op, edit.block, cx);
                 let document = this.note.read(cx).document();
                 let after = |s: Selection| s.after(&edit.op, edit.block, document);
@@ -241,6 +256,8 @@ impl EditorView {
             slash: None,
             block_menu: None,
             block_drag: None,
+            block_selection: None,
+            margin_drag: None,
             goal_x: None,
             focus: cx.focus_handle(),
             layouts: Rc::default(),
@@ -351,103 +368,19 @@ impl Render for EditorView {
             .update(cx, |input, _| input.set_editor_style(palette.input_style()));
         div()
             .id("editor")
-            .key_context(INPUT_CONTEXT)
+            .key_context({
+                // While blocks are selected, the keys that move them also work.
+                let mut context = KeyContext::default();
+                context.add(INPUT_CONTEXT);
+                if self.block_selection.is_some() {
+                    context.add(BLOCK_SELECTION_CONTEXT);
+                }
+                context
+            })
             .track_focus(&self.focus)
-            // While the slash menu is open, it gets these keys before the text.
-            .capture_action(cx.listener(|this, _: &MoveUp, _, cx| {
-                if this.slash_step(-1, cx) {
-                    cx.stop_propagation();
-                }
-            }))
-            .capture_action(cx.listener(|this, _: &MoveDown, _, cx| {
-                if this.slash_step(1, cx) {
-                    cx.stop_propagation();
-                }
-            }))
-            .capture_action(cx.listener(|this, _: &Enter, _, cx| {
-                if this.slash_enter(cx) {
-                    cx.stop_propagation();
-                }
-            }))
-            .capture_action(cx.listener(|this, _: &Escape, _, cx| {
-                if this.slash_escape(cx) {
-                    cx.stop_propagation();
-                }
-            }))
+            .map(|this| Self::listen_keys(this, cx))
             .map(|this| Self::follow_block_drag(this, cx))
-            .on_action(cx.listener(Self::backspace))
-            .on_action(cx.listener(Self::enter))
-            .on_action(cx.listener(Self::paste))
-            // The title input also sends Tab here. Only the text of the blocks indents.
-            .on_action(cx.listener(|this, _: &IndentInline, window, cx| {
-                if this.focus.is_focused(window) {
-                    this.indent(1, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &OutdentInline, window, cx| {
-                if this.focus.is_focused(window) {
-                    this.indent(-1, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(false, cx)))
-            .on_action(cx.listener(|this, _: &Cut, _, cx| this.copy(true, cx)))
-            .on_action(cx.listener(|this, _: &Undo, _, cx| this.undo(false, cx)))
-            .on_action(cx.listener(|this, _: &Redo, _, cx| this.undo(true, cx)))
-            .on_action(cx.listener(|this, _: &MoveLeft, _, cx| this.move_side(false, cx)))
-            .on_action(cx.listener(|this, _: &MoveRight, _, cx| this.move_side(true, cx)))
-            .on_action(cx.listener(|this, _: &MoveToPreviousWord, _, cx| {
-                this.step(Caret::word_left, false, cx);
-            }))
-            .on_action(cx.listener(|this, _: &MoveToNextWord, _, cx| {
-                this.step(Caret::word_right, false, cx);
-            }))
-            .on_action(cx.listener(|this, _: &MoveToStart, _, cx| {
-                this.step(|_, document| Caret::document_start(document), false, cx);
-            }))
-            .on_action(cx.listener(|this, _: &MoveToEnd, _, cx| {
-                this.step(|_, document| Caret::document_end(document), false, cx);
-            }))
-            .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.move_line(false, false, cx)))
-            .on_action(cx.listener(|this, _: &MoveDown, _, cx| this.move_line(true, false, cx)))
-            .on_action(cx.listener(|this, _: &MoveHome, _, cx| {
-                this.move_line_edge(false, false, cx);
-            }))
-            .on_action(cx.listener(|this, _: &MoveEnd, _, cx| {
-                this.move_line_edge(true, false, cx);
-            }))
-            // Shift with a move moves only the head of the selection.
-            .on_action(cx.listener(|this, _: &SelectLeft, _, cx| {
-                this.step(Caret::left, true, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SelectRight, _, cx| {
-                this.step(Caret::right, true, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SelectToPreviousWordStart, _, cx| {
-                this.step(Caret::word_left, true, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SelectToNextWordEnd, _, cx| {
-                this.step(Caret::word_right, true, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SelectToStart, _, cx| {
-                this.step(|_, document| Caret::document_start(document), true, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SelectToEnd, _, cx| {
-                this.step(|_, document| Caret::document_end(document), true, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SelectUp, _, cx| this.move_line(false, true, cx)))
-            .on_action(cx.listener(|this, _: &SelectDown, _, cx| this.move_line(true, true, cx)))
-            .on_action(cx.listener(|this, _: &SelectToStartOfLine, _, cx| {
-                this.move_line_edge(false, true, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SelectToEndOfLine, _, cx| {
-                this.move_line_edge(true, true, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
-                if this.selection.is_some() {
-                    let all = Selection::all(this.note.read(cx).document());
-                    this.select(all, false, cx);
-                }
-            }))
+            .on_mouse_move(cx.listener(|this, event, _, cx| this.follow_margin_drag(event, cx)))
             .relative()
             .size_full()
             // The text style of the blocks. The items inherit it.

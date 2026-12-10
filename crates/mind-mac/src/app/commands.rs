@@ -49,8 +49,16 @@ gpui_kit::actions!(
         Minimize,
         /// Fills the screen with the window, or gives it its size again.
         ZoomWindow,
+        /// Moves the selected blocks up past the block above them.
+        MoveBlocksUp,
+        /// Moves the selected blocks down past the block below them.
+        MoveBlocksDown,
     ]
 );
+
+/// The key context of the editor while it has a block selection. The shortcuts that move the
+/// selected blocks work only in it.
+pub const BLOCK_SELECTION_CONTEXT: &str = "BlockSelection";
 
 /// Registers the global commands, the key bindings, and the menus.
 pub fn init(cx: &mut App) {
@@ -74,6 +82,16 @@ pub fn init(cx: &mut App) {
         // A text input and a menu use Esc first. They send it on only when they do nothing
         // with it.
         KeyBinding::new("escape", CloseSidePeek, None),
+        // The editor uses Esc first: it selects the block of the caret. While blocks are
+        // selected, ⇧↑ and ⇧↓ select more blocks, and Tab, ⇧Tab, and Backspace change all of
+        // them. These keys send the actions of the text inputs. These bindings come after the
+        // bindings of the text inputs, thus they win over ⇧⌘↑ and ⇧⌘↓, which select text.
+        KeyBinding::new("cmd-shift-up", MoveBlocksUp, Some(BLOCK_SELECTION_CONTEXT)),
+        KeyBinding::new(
+            "cmd-shift-down",
+            MoveBlocksDown,
+            Some(BLOCK_SELECTION_CONTEXT),
+        ),
     ]);
     cx.set_menus(menus());
 }
