@@ -1,5 +1,5 @@
-//! What: the drag of a block by its drag handle, which moves the block with its children to a
-//! new place and a new depth.
+//! What: the drag of a block by its drag handle, which moves the block with its children, or
+//! all the selected blocks when the block is one of them, to a new place and a new depth.
 //! Why: as in Notion, the user moves a block with the mouse. Up and down choose the place, and
 //! left and right choose the depth, thus one drag can also nest a block or move it back.
 //! How: the handle starts a GPUI drag that carries a `DraggedBlock`. The editor follows it with
@@ -34,7 +34,8 @@ pub(super) struct DraggedBlock {
 pub(super) struct BlockDrag {
     /// The block that moves, with its children.
     block: BlockId,
-    /// The indexes of the block and its children.
+    /// The indexes of the blocks that move: the block and its children, or the selected
+    /// blocks.
     range: Range<usize>,
     /// The x of the pointer when the drag started.
     start_x: Pixels,
@@ -56,7 +57,8 @@ impl BlockDrag {
 
 impl EditorView {
     /// Adds the listeners of a drag of a block handle to the editor element. A mouse up in
-    /// the editor drops the block, and a mouse up outside it cancels the drag.
+    /// the editor drops the block, and a mouse up outside it cancels the drag. A mouse up also
+    /// ends a drag in the page margin.
     pub(super) fn follow_block_drag(
         element: Stateful<Div>,
         cx: &mut Context<Self>,
@@ -65,11 +67,17 @@ impl EditorView {
             .on_drag_move(cx.listener(Self::drag_block))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _: &MouseUpEvent, _, cx| this.drop_block(cx)),
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.end_margin_drag();
+                    this.drop_block(cx);
+                }),
             )
             .on_mouse_up_out(
                 MouseButton::Left,
-                cx.listener(|this, _: &MouseUpEvent, _, cx| this.cancel_block_drag(cx)),
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.end_margin_drag();
+                    this.cancel_block_drag(cx);
+                }),
             )
     }
 
@@ -88,13 +96,18 @@ impl EditorView {
         if self.block_drag.as_ref().map(|drag| drag.block) != Some(dragged.block) {
             self.block_menu = None;
             self.slash = None;
+            let document = self.note.read(cx).document();
+            let Some(index) = document.index_of(dragged.block) else {
+                return;
+            };
+            let range = self.blocks_of(index, cx);
             self.block_drag = Some(BlockDrag {
                 block: dragged.block,
-                range: 0..0,
+                at: range.start,
+                depth: document.blocks()[range.start].depth(),
+                range,
                 start_x: position.x,
                 pointer: position,
-                at: 0,
-                depth: 0,
             });
         }
         if let Some(drag) = &mut self.block_drag {
@@ -116,13 +129,18 @@ impl EditorView {
             cx.notify();
             return;
         };
-        let range = index..outline::children_end(document, index);
+        let range = self.blocks_of(index, cx);
         let at = self.gap_at(drag.pointer.y, len, window).unwrap_or(drag.at);
         let indent = BLOCK_INDENT.to_pixels(window.rem_size());
         let levels = ((drag.pointer.x - drag.start_x) / indent).round() as i16;
-        let wanted = i16::from(document.blocks()[index].depth()) + levels;
-        let legal = outline::drop_depths(document, index, at);
-        let depth = wanted.clamp(i16::from(*legal.start()), i16::from(*legal.end())) as u8;
+        let first = i16::from(document.blocks()[range.start].depth());
+        // With no legal depth at this gap, the drop line stays at the last legal gap. The
+        // blocks at their own place always have a legal depth.
+        let Some(legal) = outline::drop_depths(document, range.clone(), at) else {
+            return;
+        };
+        let depth = (first + levels).clamp(i16::from(*legal.start()), i16::from(*legal.end()));
+        let depth = depth as u8;
         let Some(drag) = &mut self.block_drag else {
             return;
         };
@@ -156,20 +174,24 @@ impl EditorView {
         gap
     }
 
-    /// Moves the dragged block to the place and the depth of the drop, as one undo group. The
-    /// caret stays at its place in the text.
+    /// Moves the dragged blocks to the place and the depth of the drop, as one undo group. The
+    /// caret stays at its place in the text, and the selected blocks stay selected.
     pub(super) fn drop_block(&mut self, cx: &mut Context<Self>) {
         let Some(drag) = self.block_drag.take() else {
             return;
         };
         cx.notify();
         let document = self.note.read(cx).document();
-        let Some(op) = document
-            .index_of(drag.block)
-            .and_then(|index| outline::move_to(document, index, drag.at, drag.depth))
-        else {
+        let start = drag.range.start;
+        let Some(op) = outline::move_to(document, drag.range.clone(), drag.at, drag.depth) else {
             return;
         };
+        if let Some(selection) = self.block_selection
+            && self.selected_range(cx) == Some(drag.range)
+        {
+            self.move_selected(op, selection, start, cx);
+            return;
+        }
         let by = cx.entity_id();
         let block = self
             .note

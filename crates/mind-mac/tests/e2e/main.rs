@@ -7,6 +7,7 @@ mod accents;
 mod block_drag;
 mod block_handle;
 mod block_kinds;
+mod block_select;
 mod block_shortcuts;
 mod caret;
 mod clipboard;

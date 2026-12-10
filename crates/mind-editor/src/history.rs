@@ -140,7 +140,7 @@ fn typing_block(ops: &[Op]) -> Option<BlockId> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Block, BlockKind, Caret, Document, Selection, outline, shortcut};
+    use crate::{Block, BlockKind, BlockSelection, Caret, Document, Selection, outline, shortcut};
 
     /// A small random number generator, thus the test needs no crate and gives the same
     /// numbers each run.
@@ -207,11 +207,18 @@ mod tests {
         assert_eq!(document.blocks()[0].text(), "ab");
     }
 
+    /// True when the first block has depth 0, and each block is at most one level deeper than
+    /// the block before it.
+    fn obeys_depth_rules(document: &Document) -> bool {
+        let depths: Vec<_> = document.blocks().iter().map(Block::depth).collect();
+        depths[0] == 0 && depths.windows(2).all(|pair| pair[1] <= pair[0] + 1)
+    }
+
     /// Unit test 3: random edits in random groups, then undo of all gives the first document,
     /// and redo of all gives the last. The blocks have kinds and depths, and the edits also
     /// split blocks into new items, change kinds, indent blocks with their children, copy and
-    /// remove whole blocks, and move them, thus an undo must give back each kind, depth, block,
-    /// and place.
+    /// remove whole blocks, and move them, also as a block selection, thus an undo must give
+    /// back each kind, depth, block, and place.
     #[test]
     fn undo_of_all_gives_the_first_document() {
         let words = ["a", "é", "👍🏽", "word ", "x\ny", "", "\n"];
@@ -233,26 +240,38 @@ mod tests {
                 let anchor = random.caret(&document);
                 let head = random.caret(&document);
                 let selection = Selection { anchor, head };
-                let ops = match random.below(10) {
+                // The blocks of a block selection, or one block with its children.
+                let blocks = BlockSelection {
+                    anchor: anchor.block,
+                    head: head.block,
+                }
+                .range(&document);
+                let case = random.below(11);
+                let legal_before = obeys_depth_rules(&document);
+                let ops = match case {
                     0 => selection.delete(&document),
-                    // A drag of a block with its children, to a random place and depth.
+                    // A drag of the blocks to a random place and depth.
                     9 => {
                         let at = random.below(document.blocks().len() + 1);
-                        let depths = outline::drop_depths(&document, head.block, at);
-                        let depth = depths.start() + random.below(3) as u8;
-                        outline::move_to(&document, head.block, at, depth)
+                        outline::drop_depths(&document, blocks.clone(), at)
+                            .and_then(|depths| {
+                                let depth = depths.start() + random.below(3) as u8;
+                                outline::move_to(&document, blocks, at, depth)
+                            })
                             .into_iter()
                             .collect()
                     }
+                    // ⇧⌘↑ or ⇧⌘↓.
+                    10 => outline::move_step(&document, blocks, random.below(2) == 0)
+                        .into_iter()
+                        .collect(),
                     // Duplicate and Delete in the menu of the block handle.
                     7 => vec![outline::duplicate(&document, head.block)],
-                    8 => outline::remove(&document, head.block),
-                    // Tab or ⇧Tab, which moves the children with the block.
+                    8 => outline::remove(&document, blocks),
+                    // Tab or ⇧Tab, which moves the children with the blocks.
                     6 => {
                         let by = [1, -1][random.below(2)];
-                        outline::indent(&document, head.block, by)
-                            .into_iter()
-                            .collect()
+                        outline::indent(&document, blocks, by).into_iter().collect()
                     }
                     // A pick in the slash menu, also of a divider after some text.
                     5 => {
@@ -263,14 +282,14 @@ mod tests {
                         let kind = BlockKind::ALL[random.below(BlockKind::ALL.len())];
                         shortcut::turn_into(&document, head.block, start..head.offset, kind).0
                     }
+                    // Turn into on a block selection.
                     3 => {
-                        let block = &document.blocks()[head.block];
                         let kind = BlockKind::ALL[random.below(BlockKind::ALL.len())];
-                        vec![Op::SetKinds {
-                            block: block.id(),
-                            from: vec![block.kind()],
-                            to: vec![kind],
-                        }]
+                        let selection = BlockSelection {
+                            anchor: anchor.block,
+                            head: head.block,
+                        };
+                        selection.turn_into(&document, kind).into_iter().collect()
                     }
                     4 => {
                         let block = &document.blocks()[head.block];
@@ -310,6 +329,11 @@ mod tests {
                 for op in ops {
                     document.apply(&op);
                     history.push(op);
+                }
+                // An action of the depth rules keeps them. A paste over many blocks can break
+                // them, thus only a page that obeyed them before counts.
+                if matches!(case, 3 | 6..=10) && legal_before {
+                    assert!(obeys_depth_rules(&document), "seed {seed}");
                 }
                 now += Duration::from_millis(random.below(1500) as u64);
                 history.close(now);

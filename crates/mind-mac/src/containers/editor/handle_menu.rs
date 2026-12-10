@@ -5,8 +5,8 @@
 //! How: the view keeps the open menu and the id of its block, thus the menu stays on its block
 //! when other blocks come or go. It draws the menu below or above the drag handle. Each command gives ops from `mind_editor`: `turn_into` for a
 //! new kind, and `outline::duplicate` and `outline::remove`, which take the children of the
-//! block with it. A command is one click, thus it is one undo group. After it, the text has
-//! the focus again.
+//! block with it. On a selected block, Turn into and Delete change all the selected blocks. A
+//! command is one click, thus it is one undo group. After it, the text has the focus again.
 
 use gpui_kit::{
     Anchor, DismissEvent, Entity, Focusable as _, Window, anchored,
@@ -163,6 +163,31 @@ impl EditorView {
         let Some(block) = document.index_of(id) else {
             return;
         };
+        window.focus(&self.focus, cx);
+        // On a selected block, Turn into and Delete change all the selected blocks.
+        if let Some(selection) = self.block_selection
+            && self
+                .selected_range(cx)
+                .is_some_and(|range| range.contains(&block))
+        {
+            match command {
+                BlockCommand::TurnInto(kind) => {
+                    let document = self.note.read(cx).document();
+                    self.apply(
+                        selection.turn_into(document, kind).into_iter().collect(),
+                        cx,
+                    );
+                    cx.notify();
+                    return;
+                }
+                BlockCommand::Delete => {
+                    self.remove_blocks(cx);
+                    return;
+                }
+                BlockCommand::Duplicate => {}
+            }
+        }
+        let document = self.note.read(cx).document();
         let (ops, caret) = match command {
             BlockCommand::TurnInto(kind) => shortcut::turn_into(document, block, 0..0, kind),
             // The copy starts after the last child of the block.
@@ -170,7 +195,10 @@ impl EditorView {
                 vec![outline::duplicate(document, block)],
                 Caret::new(outline::children_end(document, block), 0),
             ),
-            BlockCommand::Delete => (outline::remove(document, block), Caret::new(block, 0)),
+            BlockCommand::Delete => (
+                outline::remove(document, outline::with_children(document, block)),
+                Caret::new(block, 0),
+            ),
         };
         let last = ops.last().cloned();
         self.apply(ops, cx);
@@ -183,7 +211,6 @@ impl EditorView {
             _ => caret,
         };
         self.move_to(caret, false, false, cx);
-        window.focus(&self.focus, cx);
     }
 
     /// Adds an empty paragraph below block `block` and its children, at the depth of the

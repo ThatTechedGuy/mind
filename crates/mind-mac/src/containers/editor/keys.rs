@@ -1,0 +1,131 @@
+//! What: the keys of the editor: the listener of each action that a key sends.
+//! Why: the editor gets the editing keys of the GPUI Kit text inputs, the keys of the slash
+//! menu, and the keys of a block selection. One list shows which method does each key.
+//! How: `listen_keys` adds a listener for each action to the editor element. The slash menu
+//! and the block selection capture their keys before the text gets them, and send them on
+//! when they do nothing with them.
+
+use gpui_kit::{Div, Stateful};
+
+use super::*;
+
+impl EditorView {
+    /// Adds the listeners of the keys to the editor element.
+    pub(super) fn listen_keys(element: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        element
+            // While the slash menu is open, it gets these keys before the text.
+            .capture_action(cx.listener(|this, _: &MoveUp, _, cx| {
+                if this.slash_step(-1, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &MoveDown, _, cx| {
+                if this.slash_step(1, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &Enter, _, cx| {
+                if this.slash_enter(cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                // The title input sends Esc here also. Only the text of the blocks uses it.
+                let blocks = this.focus.is_focused(window);
+                if this.slash_escape(cx) || (blocks && this.escape_blocks(cx)) {
+                    cx.stop_propagation();
+                }
+            }))
+            // While blocks are selected, ⇧↑ and ⇧↓ select more blocks, not text.
+            .capture_action(cx.listener(|this, _: &SelectUp, _, cx| {
+                if this.extend_blocks(false, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &SelectDown, _, cx| {
+                if this.extend_blocks(true, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &Backspace, _, cx| {
+                if this.remove_blocks(cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &MoveBlocksUp, _, cx| this.move_blocks(false, cx)))
+            .on_action(cx.listener(|this, _: &MoveBlocksDown, _, cx| this.move_blocks(true, cx)))
+            .on_action(cx.listener(Self::backspace))
+            .on_action(cx.listener(Self::enter))
+            .on_action(cx.listener(Self::paste))
+            // The title input also sends Tab here. Only the text of the blocks indents.
+            .on_action(cx.listener(|this, _: &IndentInline, window, cx| {
+                if this.focus.is_focused(window) {
+                    this.indent(1, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &OutdentInline, window, cx| {
+                if this.focus.is_focused(window) {
+                    this.indent(-1, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(false, cx)))
+            .on_action(cx.listener(|this, _: &Cut, _, cx| this.copy(true, cx)))
+            .on_action(cx.listener(|this, _: &Undo, _, cx| this.undo(false, cx)))
+            .on_action(cx.listener(|this, _: &Redo, _, cx| this.undo(true, cx)))
+            .on_action(cx.listener(|this, _: &MoveLeft, _, cx| this.move_side(false, cx)))
+            .on_action(cx.listener(|this, _: &MoveRight, _, cx| this.move_side(true, cx)))
+            .on_action(cx.listener(|this, _: &MoveToPreviousWord, _, cx| {
+                this.step(Caret::word_left, false, cx);
+            }))
+            .on_action(cx.listener(|this, _: &MoveToNextWord, _, cx| {
+                this.step(Caret::word_right, false, cx);
+            }))
+            .on_action(cx.listener(|this, _: &MoveToStart, _, cx| {
+                this.step(|_, document| Caret::document_start(document), false, cx);
+            }))
+            .on_action(cx.listener(|this, _: &MoveToEnd, _, cx| {
+                this.step(|_, document| Caret::document_end(document), false, cx);
+            }))
+            .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.move_line(false, false, cx)))
+            .on_action(cx.listener(|this, _: &MoveDown, _, cx| this.move_line(true, false, cx)))
+            .on_action(cx.listener(|this, _: &MoveHome, _, cx| {
+                this.move_line_edge(false, false, cx);
+            }))
+            .on_action(cx.listener(|this, _: &MoveEnd, _, cx| {
+                this.move_line_edge(true, false, cx);
+            }))
+            // Shift with a move moves only the head of the selection.
+            .on_action(cx.listener(|this, _: &SelectLeft, _, cx| {
+                this.step(Caret::left, true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectRight, _, cx| {
+                this.step(Caret::right, true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectToPreviousWordStart, _, cx| {
+                this.step(Caret::word_left, true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectToNextWordEnd, _, cx| {
+                this.step(Caret::word_right, true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectToStart, _, cx| {
+                this.step(|_, document| Caret::document_start(document), true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectToEnd, _, cx| {
+                this.step(|_, document| Caret::document_end(document), true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectUp, _, cx| this.move_line(false, true, cx)))
+            .on_action(cx.listener(|this, _: &SelectDown, _, cx| this.move_line(true, true, cx)))
+            .on_action(cx.listener(|this, _: &SelectToStartOfLine, _, cx| {
+                this.move_line_edge(false, true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectToEndOfLine, _, cx| {
+                this.move_line_edge(true, true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
+                if this.selection.is_some() {
+                    let all = Selection::all(this.note.read(cx).document());
+                    this.select(all, false, cx);
+                }
+            }))
+    }
+}
