@@ -46,10 +46,13 @@
 //! Each block has a kind and a depth. The item draws the marker of its kind and the indent of
 //! its depth, and the caret goes past a divider, which has no text.
 //!
-//! A typed "/" opens the slash menu, which turns the block into another kind.
+//! A typed "/" opens the slash menu, which turns the block into another kind. Tab and ⇧Tab
+//! change the depth of the block of the caret, with its children. The view counts the numbers
+//! of the numbered items one time after an edit, and keeps them for the frames after it.
 //!
 //! `caret_moves` moves the caret, `editing` does the edits, `items` draws each item of the
-//! list, `kinds` holds the look of each kind of block, `slash` is the slash menu,
+//! list, `kinds` holds the look of each kind of block, `nesting` does Tab and ⇧Tab, `slash` is
+//! the slash menu,
 //! `text_layout` asks the layout of a block where a caret is, and `input` is the text input of
 //! macOS.
 
@@ -58,6 +61,7 @@ mod editing;
 mod input;
 mod items;
 mod kinds;
+mod nesting;
 mod slash;
 mod text_layout;
 
@@ -76,10 +80,11 @@ use gpui_kit::{
     base::{
         actions::{SelectDown, SelectLeft, SelectRight, SelectUp},
         input::{
-            Backspace, Copy, Cut, Enter, Escape, InputEvent, MoveDown, MoveEnd, MoveHome, MoveLeft,
-            MoveRight, MoveToEnd, MoveToNextWord, MoveToPreviousWord, MoveToStart, MoveUp, Paste,
-            Redo, SelectAll, SelectToEnd, SelectToEndOfLine, SelectToNextWordEnd,
-            SelectToPreviousWordStart, SelectToStart, SelectToStartOfLine, TextareaState, Undo,
+            Backspace, Copy, Cut, Enter, Escape, IndentInline, InputEvent, MoveDown, MoveEnd,
+            MoveHome, MoveLeft, MoveRight, MoveToEnd, MoveToNextWord, MoveToPreviousWord,
+            MoveToStart, MoveUp, OutdentInline, Paste, Redo, SelectAll, SelectToEnd,
+            SelectToEndOfLine, SelectToNextWordEnd, SelectToPreviousWordStart, SelectToStart,
+            SelectToStartOfLine, TextareaState, Undo,
         },
     },
     canvas,
@@ -152,6 +157,10 @@ pub struct EditorView {
     /// The text layout of each block in the last frame, by the index of the block. It gives
     /// the caret for a click, and the place of the caret.
     layouts: Rc<RefCell<HashMap<usize, TextLayout>>>,
+    /// The number of each numbered item, by the index of the block, from
+    /// `Document::list_numbers`. `None` until the next frame that draws a numbered item, after
+    /// an edit that can change them.
+    numbers: RefCell<Option<Vec<usize>>>,
     /// The scroll position and the measured heights of the items. The list and the scrollbar
     /// share it.
     list: ListState,
@@ -218,6 +227,7 @@ impl EditorView {
             goal_x: None,
             focus: cx.focus_handle(),
             layouts: Rc::default(),
+            numbers: RefCell::default(),
             list,
             estimates_for: Rc::default(),
             background,
@@ -328,6 +338,17 @@ impl Render for EditorView {
             .on_action(cx.listener(Self::backspace))
             .on_action(cx.listener(Self::enter))
             .on_action(cx.listener(Self::paste))
+            // The title input also sends Tab here. Only the text of the blocks indents.
+            .on_action(cx.listener(|this, _: &IndentInline, window, cx| {
+                if this.focus.is_focused(window) {
+                    this.indent(1, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &OutdentInline, window, cx| {
+                if this.focus.is_focused(window) {
+                    this.indent(-1, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(false, cx)))
             .on_action(cx.listener(|this, _: &Cut, _, cx| this.copy(true, cx)))
             .on_action(cx.listener(|this, _: &Undo, _, cx| this.undo(false, cx)))

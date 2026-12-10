@@ -71,6 +71,17 @@ pub enum Op {
         /// The kind of each block after the op, in the order of the page.
         to: Vec<BlockKind>,
     },
+    /// Changes the depth of `count` blocks, from block `block` down the page, by `by` levels.
+    /// Tab and ⇧Tab move a block with its children, thus all of them change by the same
+    /// number. Its undo is the same op with the opposite number.
+    Indent {
+        /// The first block that changes.
+        block: BlockId,
+        /// The number of blocks that change: the block and its children.
+        count: usize,
+        /// The levels to add to each depth. A negative number moves the blocks back.
+        by: i8,
+    },
 }
 
 impl Op {
@@ -82,7 +93,8 @@ impl Op {
             | Self::DeleteText { block, .. }
             | Self::SplitBlock { block, .. }
             | Self::JoinBlocks { block, .. }
-            | Self::SetKinds { block, .. } => *block,
+            | Self::SetKinds { block, .. }
+            | Self::Indent { block, .. } => *block,
         }
     }
 
@@ -123,6 +135,11 @@ impl Op {
                 block,
                 from: to,
                 to: from,
+            },
+            Self::Indent { block, count, by } => Self::Indent {
+                block,
+                count,
+                by: -by,
             },
         }
     }

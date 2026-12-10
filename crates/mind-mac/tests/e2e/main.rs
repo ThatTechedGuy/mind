@@ -13,6 +13,7 @@ mod favourites;
 mod library_rows;
 mod library_screen;
 mod main_window;
+mod nesting;
 mod paragraphs;
 mod rename;
 mod rename_popover;

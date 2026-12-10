@@ -69,9 +69,12 @@ impl EditorView {
         let style = KindStyle::of(kind);
         // One copy of the text for the frame. The text element and the label share it.
         let text = SharedString::from(data.text().to_owned());
-        let number = match kind {
-            BlockKind::NumberedItem => document.list_number(block),
-            _ => 0,
+        let number = match kind == BlockKind::NumberedItem {
+            true => self
+                .numbers
+                .borrow_mut()
+                .get_or_insert_with(|| document.list_numbers())[block],
+            false => 0,
         };
         // Only a to-do gets the callback, thus the other blocks make no closure in each frame.
         let on_check = matches!(kind, BlockKind::Todo { .. }).then(|| {

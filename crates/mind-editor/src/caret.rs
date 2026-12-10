@@ -87,13 +87,14 @@ impl Caret {
 
     /// The caret at the end of the change of `op`, which changed block `block`, as an undo
     /// puts it: after inserted text, at removed text or a join, at the start of the new
-    /// block of a split, and at the start of the first block of a change of kinds.
+    /// block of a split, and at the start of the first block of a change of kinds or of an
+    /// indent.
     pub fn end_of(op: &Op, block: usize) -> Self {
         match op {
             Op::InsertText { at, text, .. } => Self::new(block, at + text.len()),
             Op::DeleteText { at, .. } | Op::JoinBlocks { at, .. } => Self::new(block, *at),
             Op::SplitBlock { .. } => Self::new(block + 1, 0),
-            Op::SetKinds { .. } => Self::new(block, 0),
+            Op::SetKinds { .. } | Op::Indent { .. } => Self::new(block, 0),
         }
     }
 
