@@ -1,11 +1,15 @@
 //! What: the rules of the depth of the blocks: the children of a block, and the legal indents.
-//! Why: Tab, ⇧Tab, Enter, and later a drag of a block must obey the same rules, in the Mac app
-//! and in the iPhone app.
+//! Why: Tab, ⇧Tab, Enter, and a drag of a block must obey the same rules, in the Mac app and in
+//! the iPhone app.
 //! How: the page is a flat list. The children of a block are the blocks after it that are
 //! deeper. Two rules hold: a block is at most one level deeper than the block before it, thus
 //! the first block has depth 0, and the children of a block go with it. `indent` gives an
 //! `Op::Indent` for the block and its children only when the rules let it. `duplicate` and
 //! `remove` copy and remove a block with its children, as the menu of the block handle does.
+//! `drop_depths` gives the legal depths for a drag at a place, and `move_to` gives the
+//! `Op::MoveBlocks` of the drag. These rules do not look at the kind of a block.
+
+use std::ops::RangeInclusive;
 
 use crate::{Block, BlockId, Document, Op};
 
@@ -80,4 +84,45 @@ pub fn remove(document: &Document, index: usize) -> Vec<Op> {
         blocks: all[index..end].to_vec(),
     });
     ops
+}
+
+/// The depths that block `index` with its children can get at gap `at`: the place before block
+/// `at`, or the end of the page when `at` is the number of blocks. A gap in the block or in its
+/// children is the place of the block. The block is at most one level deeper than the block
+/// before it. It is not less deep than the block after it, thus it does not take that block as
+/// a child. The range is never empty.
+pub fn drop_depths(document: &Document, index: usize, at: usize) -> RangeInclusive<u8> {
+    let blocks = document.blocks();
+    let end = children_end(document, index);
+    let (before, after) = match (index..=end).contains(&at) {
+        true => (index.checked_sub(1), end),
+        false => (at.checked_sub(1), at),
+    };
+    let deepest = before.map_or(0, |before| blocks[before].depth().saturating_add(1));
+    let least = blocks.get(after).map_or(0, |after| after.depth());
+    least..=deepest
+}
+
+/// The op that moves block `index` and its children to gap `at`, with the block at `depth`, as
+/// a drag of the block does. The children keep their depth below the block. `None` when
+/// `drop_depths` does not have `depth`, or when the blocks stay as they are.
+pub fn move_to(document: &Document, index: usize, at: usize, depth: u8) -> Option<Op> {
+    let blocks = document.blocks();
+    let end = children_end(document, index);
+    if !drop_depths(document, index, at).contains(&depth) {
+        return None;
+    }
+    let by = i8::try_from(i16::from(depth) - i16::from(blocks[index].depth())).ok()?;
+    let same_place = (index..=end).contains(&at);
+    let fits = blocks[index..end]
+        .iter()
+        .all(|block| block.depth().checked_add_signed(by).is_some());
+    let before = |at: usize| at.checked_sub(1).map(|before| blocks[before].id());
+    (fits && !(same_place && by == 0)).then(|| Op::MoveBlocks {
+        block: blocks[index].id(),
+        count: end - index,
+        from: before(index),
+        after: before(if same_place { index } else { at }),
+        by,
+    })
 }

@@ -4,6 +4,7 @@
 //! and examines the window and the files. All the tests are one program, thus it builds fast.
 
 mod accents;
+mod block_drag;
 mod block_handle;
 mod block_kinds;
 mod block_shortcuts;

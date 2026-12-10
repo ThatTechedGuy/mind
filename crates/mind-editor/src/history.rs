@@ -209,8 +209,9 @@ mod tests {
 
     /// Unit test 3: random edits in random groups, then undo of all gives the first document,
     /// and redo of all gives the last. The blocks have kinds and depths, and the edits also
-    /// split blocks into new items, change kinds, indent blocks with their children, and copy
-    /// and remove whole blocks, thus an undo must give back each kind, depth, and block.
+    /// split blocks into new items, change kinds, indent blocks with their children, copy and
+    /// remove whole blocks, and move them, thus an undo must give back each kind, depth, block,
+    /// and place.
     #[test]
     fn undo_of_all_gives_the_first_document() {
         let words = ["a", "é", "👍🏽", "word ", "x\ny", "", "\n"];
@@ -232,8 +233,17 @@ mod tests {
                 let anchor = random.caret(&document);
                 let head = random.caret(&document);
                 let selection = Selection { anchor, head };
-                let ops = match random.below(9) {
+                let ops = match random.below(10) {
                     0 => selection.delete(&document),
+                    // A drag of a block with its children, to a random place and depth.
+                    9 => {
+                        let at = random.below(document.blocks().len() + 1);
+                        let depths = outline::drop_depths(&document, head.block, at);
+                        let depth = depths.start() + random.below(3) as u8;
+                        outline::move_to(&document, head.block, at, depth)
+                            .into_iter()
+                            .collect()
+                    }
                     // Duplicate and Delete in the menu of the block handle.
                     7 => vec![outline::duplicate(&document, head.block)],
                     8 => outline::remove(&document, head.block),

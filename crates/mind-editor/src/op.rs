@@ -7,7 +7,8 @@
 //! of the other. An op on many blocks names the first block and holds one value for each
 //! block, thus the document finds them with one search. An op that adds or removes whole
 //! blocks holds the blocks and the id of the block before them, thus each is the exact undo
-//! of the other.
+//! of the other. A move names the block before the old place and the block before the new
+//! place, thus its undo is the same move back.
 
 use crate::{Block, BlockId, BlockKind};
 
@@ -100,6 +101,23 @@ pub enum Op {
         /// The blocks that go, in the order of the page. It has one block or more.
         blocks: Vec<Block>,
     },
+    /// Moves `count` blocks, from block `block` down the page, to the place after block
+    /// `after`, or to the top for `None`, and changes the depth of each by `by` levels. A drag
+    /// of a block moves it with its children, thus the children stay deeper than it. Its undo
+    /// is the same op from `after` back to `from`, with the opposite number.
+    MoveBlocks {
+        /// The first block that moves.
+        block: BlockId,
+        /// The number of blocks that move: the block and its children.
+        count: usize,
+        /// The block before the blocks at the old place, or `None` for the top of the page.
+        from: Option<BlockId>,
+        /// The block before the blocks at the new place, or `None` for the top of the page.
+        /// It is not one of the blocks that move.
+        after: Option<BlockId>,
+        /// The levels to add to each depth. A negative number moves the blocks back.
+        by: i8,
+    },
 }
 
 impl Op {
@@ -113,7 +131,8 @@ impl Op {
             | Self::SplitBlock { block, .. }
             | Self::JoinBlocks { block, .. }
             | Self::SetKinds { block, .. }
-            | Self::Indent { block, .. } => *block,
+            | Self::Indent { block, .. }
+            | Self::MoveBlocks { block, .. } => *block,
             Self::InsertBlocks { blocks, .. } | Self::RemoveBlocks { blocks, .. } => blocks[0].id(),
         }
     }
@@ -163,6 +182,19 @@ impl Op {
             },
             Self::InsertBlocks { after, blocks } => Self::RemoveBlocks { after, blocks },
             Self::RemoveBlocks { after, blocks } => Self::InsertBlocks { after, blocks },
+            Self::MoveBlocks {
+                block,
+                count,
+                from,
+                after,
+                by,
+            } => Self::MoveBlocks {
+                block,
+                count,
+                from: after,
+                after: from,
+                by: -by,
+            },
         }
     }
 }

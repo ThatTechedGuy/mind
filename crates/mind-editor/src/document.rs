@@ -67,15 +67,37 @@ impl Document {
             .collect()
     }
 
+    /// The index that the first block of `Op::MoveBlocks` had before the op, when the op moved
+    /// `count` blocks from the place after block `from` to index `block`. `self` is the document
+    /// after the op. A view that gets the op after the document did it needs the old place.
+    ///
+    /// # Panics
+    ///
+    /// When the document does not have block `from`.
+    pub fn index_before_move(&self, from: Option<BlockId>, block: usize, count: usize) -> usize {
+        let Some(from) = from else {
+            return 0;
+        };
+        let at = self
+            .index_of(from)
+            .expect("the document has the block of the op");
+        // Block `from` is now before the blocks that moved, or after them.
+        match at < block {
+            true => at + 1,
+            false => at + 1 - count,
+        }
+    }
+
     /// Does `op`, and returns the index of the block that it changed. For whole blocks that
-    /// come or go, it is the index of the first of them.
+    /// come, go, or move, it is the index of the first of them at their new place.
     ///
     /// # Panics
     ///
     /// When the document does not have the block of the op, or the offset of the op is not at a
     /// character boundary of the text, or the block after a joined block is not `second`, or
-    /// the page has fewer blocks than a change of kinds or an indent names, or an indent takes a
-    /// depth out of the range of `u8`, or the blocks to add or remove are not after `after`.
+    /// the page has fewer blocks than a change of kinds, an indent, or a move names, or an
+    /// indent or a move takes a depth out of the range of `u8`, or the blocks to add, remove, or
+    /// move are not after `after` or `from`.
     /// The editor makes each op from this document, thus a panic is an error in the editor.
     pub fn apply(&mut self, op: &Op) -> usize {
         let found = |id| {
@@ -86,6 +108,31 @@ impl Document {
             let index = after.map_or(0, |after| found(after) + 1);
             self.blocks.splice(index..index, blocks.iter().cloned());
             return index;
+        }
+        if let Op::MoveBlocks {
+            block,
+            count,
+            from,
+            after,
+            by,
+        } = op
+        {
+            let index = found(*block);
+            debug_assert_eq!(*from, index.checked_sub(1).map(|i| self.blocks[i].id()));
+            let mut moved: Vec<Block> = self.blocks.drain(index..index + count).collect();
+            for block in &mut moved {
+                block.depth = block
+                    .depth
+                    .checked_add_signed(*by)
+                    .expect("a move keeps each depth in the range of u8");
+            }
+            let at = after.map_or(0, |after| {
+                self.index_of(after)
+                    .expect("the document has the block of the op")
+                    + 1
+            });
+            self.blocks.splice(at..at, moved);
+            return at;
         }
         let index = found(op.block());
         let text = &mut self.blocks[index].text;
@@ -133,7 +180,9 @@ impl Document {
                 let removed = self.blocks.drain(index..index + blocks.len());
                 debug_assert!(removed.eq(blocks.iter().cloned()));
             }
-            Op::InsertBlocks { .. } => unreachable!("an insert returned above"),
+            Op::InsertBlocks { .. } | Op::MoveBlocks { .. } => {
+                unreachable!("an insert and a move returned above")
+            }
         }
         index
     }

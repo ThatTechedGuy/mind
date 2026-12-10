@@ -3,11 +3,12 @@
 //! between two blocks must not move the rows after it. The pages service has the other calls,
 //! and this file keeps the rules of the block rows in one place.
 //! How: `load` reads the rows in the order of their keys. `save_blocks` writes the blocks that
-//! changed in one transaction, and gives a new block an order key between the keys of its
-//! neighbours. `save_changes` makes that list from a document and the ids that an app changed.
+//! changed in one transaction, and gives a new block or a moved block an order key between the
+//! keys of its neighbours. The other rows keep their keys. `save_changes` makes that list from a document and the ids that an app changed.
 
 use mind_editor::{Block, BlockId, BlockKind, Document};
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior};
+use uuid::Uuid;
 
 use super::{
     order_keys::{LONGEST_KEY, key_between, renumber},
@@ -38,8 +39,9 @@ impl PagesService {
     /// order of the page, with the id of the block before it. `removed` holds the blocks that
     /// went.
     ///
-    /// A new block gets an order key between the keys of the blocks around it, thus a new
-    /// paragraph writes one row, and the other rows do not change.
+    /// A new block, and a block that is not after its block before, gets an order key between
+    /// the keys of the blocks around it. Thus a new paragraph or a moved block writes one row,
+    /// and the other rows do not change.
     pub fn save_blocks(
         &self,
         id: PageId,
@@ -63,30 +65,54 @@ impl PagesService {
                 )?;
                 let mut key_of =
                     transaction.prepare_cached("SELECT order_key FROM block WHERE id = ?1")?;
-                let mut next_key = transaction.prepare_cached(
-                    "SELECT min(order_key) FROM block WHERE page_id = ?1 AND order_key > ?2",
+                let mut next_row = transaction.prepare_cached(
+                    "SELECT order_key, id FROM block WHERE page_id = ?1 AND order_key > ?2 \
+                     ORDER BY order_key LIMIT 1",
+                )?;
+                let mut move_row = transaction.prepare_cached(
+                    "UPDATE block SET order_key = ?2, text = ?3, kind = ?4, depth = ?5 \
+                     WHERE id = ?1",
                 )?;
                 let mut insert = transaction.prepare_cached(
                     "INSERT INTO block (id, page_id, order_key, text, kind, depth) \
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 )?;
-                // The blocks come in the order of the page, thus the block before a new block
-                // already has its row.
+                // The key of the last block that the loop saved. Blocks that change together,
+                // such as an indent of many blocks, come one after the other, thus the loop
+                // does not read the key of the block before each one.
+                let mut last: Option<(BlockId, String)> = None;
+                // The blocks come in the order of the page, thus the block before a block
+                // already has its row at its place.
                 for (block, after) in &changed {
                     let (uuid, text) = (block.id().uuid(), block.text());
                     let (kind, depth) = (block.kind().code(), block.depth());
-                    if update.execute((uuid, text, kind, depth))? > 0 {
-                        continue;
-                    }
-                    let before: String = match after {
-                        Some(after) => key_of.query_row([after.uuid()], |row| row.get(0))?,
-                        None => String::new(),
+                    let before: String = match (after, last.take()) {
+                        (None, _) => String::new(),
+                        (Some(after), Some((id, key))) if id == *after => key,
+                        (Some(after), _) => key_of.query_row([after.uuid()], |row| row.get(0))?,
                     };
-                    let next: Option<String> =
-                        next_key.query_row((id.0, &before), |row| row.get(0))?;
-                    let key = key_between(&before, next.as_deref());
-                    long_key |= key.len() > LONGEST_KEY;
-                    insert.execute((uuid, id.0, key, text, kind, depth))?;
+                    let next: Option<(String, Uuid)> = next_row
+                        .query_row((id.0, &before), |row| Ok((row.get(0)?, row.get(1)?)))
+                        .optional()?;
+                    // The row after the block before is the row of the block: it is at its
+                    // place, and keeps its key.
+                    let key = match next {
+                        Some((key, next)) if next == uuid => {
+                            update.execute((uuid, text, kind, depth))?;
+                            key
+                        }
+                        // A new block, or a block that moved, gets a key between the keys of
+                        // its neighbours. The other rows keep their keys.
+                        next => {
+                            let key = key_between(&before, next.map(|(key, _)| key).as_deref());
+                            long_key |= key.len() > LONGEST_KEY;
+                            if move_row.execute((uuid, &key, text, kind, depth))? == 0 {
+                                insert.execute((uuid, id.0, &key, text, kind, depth))?;
+                            }
+                            key
+                        }
+                    };
+                    last = Some((block.id(), key));
                 }
             }
             // Many new paragraphs at one place, such as Enter again and again in the middle of

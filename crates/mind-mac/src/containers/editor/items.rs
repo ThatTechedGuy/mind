@@ -4,10 +4,12 @@
 //! How: methods of `EditorView` that the list calls through `cx.processor`. A block item is
 //! a row: the space of its depth, the block handle, its marker, and its text in the style of
 //! its kind, from `kinds`. A divider has no text, thus it draws only its line and takes no caret.
+//! The blocks that a drag moves are pale.
 
 use gpui_kit::Div;
 
 use super::{
+    block_drag::DraggedBlock,
     kinds::{KindStyle, divider},
     *,
 };
@@ -18,6 +20,18 @@ use crate::{
 
 /// The hover group of the item of a block. The block handle shows while the pointer is on it.
 const BLOCK_GROUP: &str = "block-item";
+
+/// The opacity of the blocks that a drag moves.
+const DRAGGED_OPACITY: f32 = 0.4;
+
+/// The space below the item of block `block` in a page of `len` blocks, inside the item: the
+/// gap to the next block, or the space after the last block.
+pub(super) fn space_below(block: usize, len: usize) -> Rems {
+    match block + 1 == len {
+        true => SPACE_2XL * 2.,
+        false => BLOCK_GAP,
+    }
+}
 
 impl EditorView {
     /// The highlight of block `block`, which has `len` bytes: the underline of the marked text,
@@ -90,23 +104,34 @@ impl EditorView {
         let on_add: OnClick = Rc::new(move |window, cx| {
             let _ = view.update(cx, |view, cx| view.add_below(block, window, cx));
         });
-        let view = cx.weak_entity();
-        let on_open: OnClick = Rc::new(move |window, cx| {
-            let _ = view.update(cx, |view, cx| view.open_block_menu(block, window, cx));
-        });
         let open = self
             .block_menu
             .as_ref()
             .is_some_and(|open| open.block == data.id());
+        let view = cx.weak_entity();
+        let on_open = (!open).then(|| {
+            Rc::new(move |window: &mut Window, cx: &mut App| {
+                let _ = view.update(cx, |view, cx| view.open_block_menu(block, window, cx));
+            }) as OnClick
+        });
+        let drag = DraggedBlock {
+            view: cx.entity_id(),
+            block: data.id(),
+        };
         let handle = block_handle(
             block,
             style.line,
             BLOCK_GROUP.into(),
-            open,
             on_add,
             on_open,
+            drag,
             palette,
         );
+        // As in Notion, the blocks that a drag moves are pale until the drop.
+        let dragged = self
+            .block_drag
+            .as_ref()
+            .is_some_and(|drag| drag.moves(block));
         let row = column
             .id(("block", block as u64))
             .flex()
@@ -114,6 +139,7 @@ impl EditorView {
             .mb(style.bottom)
             .py(BLOCK_PADDING_Y)
             .px(BLOCK_PADDING_X)
+            .when(dragged, |this| this.opacity(DRAGGED_OPACITY))
             .child(div().flex_none().w(BLOCK_INDENT * f32::from(depth)))
             .child(handle)
             .children(block_marker(
@@ -180,7 +206,9 @@ impl EditorView {
             )
             .on_mouse_move(
                 cx.listener(move |this, event: &MouseMoveEvent, window, cx| {
-                    if event.dragging() && this.focus.is_focused(window) {
+                    // A drag of a block handle does not select text.
+                    let selects = this.block_drag.is_none() && !cx.has_active_drag();
+                    if event.dragging() && selects && this.focus.is_focused(window) {
                         this.drag(block, event.position, cx);
                     }
                 }),
@@ -225,11 +253,12 @@ impl EditorView {
             .flex()
             .justify_center()
             .when(index == 0, |this| this.pt(PAGE_TITLE_TOP))
-            .when(index > 0, |this| this.pb(BLOCK_GAP))
-            // Space after the last block, thus it does not touch the bottom of the window. As
-            // in TextEdit, a click in it puts the caret at the end of the note.
+            // The space after the last block keeps it from the bottom of the window.
+            .when(index > 0, |this| this.pb(space_below(index - 1, last)))
+            // As in TextEdit, a click in the space after the last block puts the caret at the
+            // end of the note.
             .when(index == last && last > 0, |this| {
-                this.pb(SPACE_2XL * 2.).on_mouse_down(
+                this.on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _: &MouseDownEvent, window, cx| {
                         let end = Caret::document_end(this.note.read(cx).document());
