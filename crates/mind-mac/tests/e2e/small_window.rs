@@ -1,13 +1,13 @@
 //! What: the test of the Library screen and the slash menu at 150% zoom in the smallest
 //! window.
-//! Why: at this size, the Library column went over the sidebar, and the slash menu went over
-//! the tab bar.
+//! Why: at this size, the Library column went over the sidebar, its right end went out of the
+//! window, and the slash menu went over the tab bar.
 //! How: it zooms to 150% and makes the window 720 × 480, as the user can. Then it opens the
 //! Library, and later types "/" at the end of a long note, where the menu opens above the
 //! "/". It compares the bounds of the parts on the screen.
 
 use futures_executor::block_on;
-use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt as _};
+use gpui_kit::{AppContext as _, ElementId, TestAppContext, test::TestWindowExt as _};
 use mind_core::{Database, PagesService};
 use mind_mac::theme::WINDOW_MIN_SIZE;
 
@@ -31,8 +31,10 @@ fn library_and_slash_menu_stay_in_their_place_at_150_percent(cx: &mut TestAppCon
 
     // The Library starts to the right of the sidebar.
     click("open-library", window, cx);
+    // The table measures its column in a frame, and then folds its time columns.
     wait_until(window, cx, |window| {
-        window.try_find("library-search").is_some()
+        window.try_find(("library-row", 0u32)).is_some()
+            && window.try_find("library-header-last-edited-time").is_none()
     });
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
@@ -42,6 +44,22 @@ fn library_and_slash_menu_stay_in_their_place_at_150_percent(cx: &mut TestAppCon
             search.left() >= sidebar.right(),
             "the Library is over the sidebar: {search:?} {sidebar:?}"
         );
+        // The right end of the column stays in the window: the button, the toolbar, and the
+        // table, which folds its time columns.
+        let right = window.viewport_size().width;
+        let ids: [ElementId; 4] = [
+            "library-create-page".into(),
+            "library-filter".into(),
+            "library-header-title".into(),
+            ("library-row-menu", 0u64).into(),
+        ];
+        for id in ids {
+            let bounds = window.find(id.clone()).bounds();
+            assert!(
+                bounds.right() <= right,
+                "{id:?} is out of the window: {bounds:?}, window right {right:?}"
+            );
+        }
     })
     .unwrap();
 

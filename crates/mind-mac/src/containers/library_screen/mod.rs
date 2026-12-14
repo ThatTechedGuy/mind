@@ -21,13 +21,14 @@ mod parts;
 mod row_menu;
 mod selection;
 
-use std::{collections::HashSet, ops::Range, rc::Rc, time::SystemTime};
+use std::{cell::Cell, collections::HashSet, ops::Range, rc::Rc, time::SystemTime};
 
 use gpui_kit::{
     AnyElement, App, Context, Entity, EventEmitter, Pixels, Point, ScrollHandle, ScrollStrategy,
     Subscription, TestSupportExt as _, UniformListScrollHandle, WeakEntity, Window,
     assets::IconName,
     base::input::{InputEvent, InputState},
+    canvas,
     component::scroll::{Scrollbar, ScrollbarMode},
     div,
     prelude::*,
@@ -39,7 +40,9 @@ use crate::{
     components::{
         OnClick,
         icon_picker::PickerTab,
-        library_table::{LibraryRow, LibraryTable, TableBody, library_row, row_group},
+        library_table::{
+            LibraryRow, LibraryTable, TableBody, library_row, row_group, visible_dates,
+        },
         library_toolbar::{LibraryTitle, LibraryToolbar, SectionTab, SectionTabs},
         scroll_fades::scroll_fades,
     },
@@ -49,7 +52,7 @@ use crate::{
         rename_popover::OpenRenamePopover,
     },
     services::library::{Library, LibraryEvent},
-    theme::{PAGE_WIDTH, SPACE_2XL, SPACE_L, TABLE_ROW_HEIGHT, Theme},
+    theme::{PAGE_WIDTH, SPACE, SPACE_2XL, SPACE_L, TABLE_ROW_HEIGHT, Theme},
 };
 
 /// The table asks for the next batch when the last row on the screen is this near its end.
@@ -132,6 +135,9 @@ pub struct LibraryScreen {
     list: PageList,
     /// The scroll position of the table. The table and its scrollbar share it.
     scroll: UniformListScrollHandle,
+    /// How many time columns fit in the column of the screen. The column measures it in each
+    /// frame, and the view draws again when it changes.
+    dates: Rc<Cell<usize>>,
     /// The notes of the selected rows.
     selected: HashSet<PageId>,
     /// The open menu of a row, if any.
@@ -215,6 +221,7 @@ impl LibraryScreen {
             date: None,
             list: PageList::default(),
             scroll: UniformListScrollHandle::new(),
+            dates: Rc::new(Cell::new(usize::MAX)),
             selected: HashSet::new(),
             menu: None,
             pointer_menu: None,
@@ -311,6 +318,26 @@ fn end_space() -> AnyElement {
         .into_any_element()
 }
 
+/// An empty element that fills the column. In each frame it counts the time columns that fit in
+/// the width of the column, and when the count changes, the view draws again.
+fn measure_dates(dates: &Rc<Cell<usize>>, view: WeakEntity<LibraryScreen>) -> impl IntoElement {
+    let dates = dates.clone();
+    canvas(
+        move |bounds, window, cx| {
+            let fit = visible_dates(bounds.size.width, window.rem_size());
+            if dates.replace(fit) != fit {
+                let view = view.clone();
+                window.defer(cx, move |_, cx| {
+                    let _ = view.update(cx, |_, cx| cx.notify());
+                });
+            }
+        },
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .inset_0()
+}
+
 // Lets the tabs listen for `LibraryScreenEvent`.
 impl EventEmitter<LibraryScreenEvent> for LibraryScreen {}
 
@@ -321,22 +348,25 @@ impl Render for LibraryScreen {
         self.search
             .update(cx, |input, _| input.set_editor_style(palette.input_style()));
         let create = cx.entity().downgrade();
+        let create_view = create.clone();
         div()
             .id("library-screen")
             .size_full()
             .flex()
-            // `mx_auto` centres the column. In a narrow window, the column is wider than the
-            // pane, and the margins keep it at the left edge of the pane, not over the sidebar.
-            // shortcut: the right end of the column is then cut off. Fold the date columns
-            // when the pane is narrower than the table.
-            .px(SPACE_2XL)
+            // The column is centred and 900 px wide at most, thus a wide pane keeps its wide
+            // margins. A narrow pane keeps only a small one, thus the column gets the room.
+            .px(SPACE)
             .pt(SPACE_2XL)
             .child(
                 div()
                     .flex_1()
+                    // The column is never wider than the pane. When the pane is narrow, the
+                    // table folds its time columns: see `measure_dates`.
+                    .min_w_0()
                     .mx_auto()
                     .max_w(PAGE_WIDTH)
                     .h_full()
+                    .relative()
                     .flex()
                     .flex_col()
                     .gap(SPACE_L)
@@ -352,7 +382,8 @@ impl Render for LibraryScreen {
                         self.selection_bar(cx).into_any_element()
                     })
                     .child(self.toolbar(cx))
-                    .child(self.table(cx)),
+                    .child(self.table(cx))
+                    .child(measure_dates(&self.dates, create_view)),
             )
             .children(self.pointer_menu(cx))
             .test_support()
