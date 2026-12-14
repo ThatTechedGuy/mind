@@ -5,12 +5,15 @@
 //! How: it opens an empty note as the user does, and types a bulleted list. A bullet shows the
 //! depth of its item: "•" at the left edge, then "◦" and "▪". It reads the marker of each block
 //! after each key. Then it types a numbered list, and after 1 s it reads the depths from the
-//! database.
+//! database. A last test deletes and pastes over a selection of many blocks, and checks that
+//! the blocks after it keep the rules of the depth, also after Undo.
 
 use std::{thread, time::Duration};
 
 use futures_executor::block_on;
-use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, ClipboardItem, TestAppContext, test::TestWindowExt as _,
+};
 use mind_core::{Database, PagesService};
 
 use crate::support::{TempFolder, click, keys, label, open_app, wait_until};
@@ -181,4 +184,55 @@ fn backspace_and_enter_at_the_start_of_a_block_keep_the_rules(cx: &mut TestAppCo
         cx,
     );
     assert_eq!(page(window, cx)[2..], want(&[("", ""), ("Q", "quote")]));
+}
+
+#[gpui_kit::test]
+fn a_delete_over_many_blocks_keeps_the_rules_of_the_depth(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    block_on(service.add("Cut", vec![String::new()])).unwrap();
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 0u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("block", 0u32)).is_some()
+    });
+    click(("block", 0u32), window, cx);
+    // A at the left edge, B and C one and two levels deeper, and D three levels deeper.
+    keys(
+        &[
+            "'- A", "enter", "tab", "'B", "enter", "tab", "'C", "enter", "tab", "'D",
+        ],
+        window,
+        cx,
+    );
+    let before = page(window, cx);
+    assert_eq!(before.len(), 4);
+    assert_eq!(before[3].0, "D");
+
+    // Backspace over the end of A to the end of C removes B and joins C to A. D would be three
+    // levels below A, thus it moves up to one level below A.
+    keys(&["up", "up", "up", "cmd-right"], window, cx);
+    keys(&["shift-down", "shift-down", "backspace"], window, cx);
+    let after = page(window, cx);
+    assert_eq!(after.len(), 2);
+    assert_eq!(after[1], ("D".to_owned(), before[1].1.clone()));
+
+    // Undo gives back all four blocks with their depths. A paste over the same selection keeps
+    // the rule also.
+    keys(&["cmd-z"], window, cx);
+    assert_eq!(page(window, cx), before);
+    click(("block", 0u32), window, cx);
+    keys(&["cmd-right", "shift-down", "shift-down"], window, cx);
+    cx.write_to_clipboard(ClipboardItem::new_string("x".to_owned()));
+    keys(&["cmd-v"], window, cx);
+    let after = page(window, cx);
+    assert_eq!(after.len(), 2);
+    assert_eq!(after[1], ("D".to_owned(), before[1].1.clone()));
+    keys(&["cmd-z"], window, cx);
+    assert_eq!(page(window, cx), before);
 }
