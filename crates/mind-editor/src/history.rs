@@ -330,9 +330,9 @@ mod tests {
                     document.apply(&op);
                     history.push(op);
                 }
-                // An action of the depth rules keeps them. A paste over many blocks can break
-                // them, thus only a page that obeyed them before counts.
-                if matches!(case, 3 | 6..=10) && legal_before {
+                // An action of the depth rules keeps them, also a delete or a paste over many
+                // blocks. Only a page that obeyed them before counts.
+                if matches!(case, 0 | 1 | 3 | 6..=10) && legal_before {
                     assert!(obeys_depth_rules(&document), "seed {seed}");
                 }
                 now += Duration::from_millis(random.below(1500) as u64);

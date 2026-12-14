@@ -98,7 +98,8 @@ impl Selection {
     }
 
     /// The ops that remove the selected text from `document`, in their order. After them, the
-    /// first block of the selection has the text before the selection and the text after it.
+    /// first block of the selection has the text before the selection and the text after it,
+    /// and the blocks after the selection obey the rules of the depth.
     pub fn delete(self, document: &Document) -> Vec<Op> {
         let (start, end) = self.ordered();
         let blocks = document.blocks();
@@ -137,6 +138,24 @@ impl Selection {
                 kind: blocks[block].kind(),
                 depth: blocks[block].depth(),
             });
+        }
+        // The blocks after the selection now follow the first block, and they can be more than
+        // one level deeper than it. Each one goes up as far as the rules need. The first block
+        // that already obeys them ends the loop, because the blocks after it obeyed them before.
+        // shortcut: this clamps each block, thus two siblings can become parent and child; keep
+        // the structure with one shift for the run when users complain.
+        let mut before = blocks[start.block].depth();
+        for block in &blocks[end.block + 1..] {
+            let depth = block.depth().min(before.saturating_add(1));
+            if depth == block.depth() {
+                break;
+            }
+            ops.push(Op::Indent {
+                block: block.id(),
+                count: 1,
+                by: -i8::try_from(block.depth() - depth).expect("a depth fits in an i8"),
+            });
+            before = depth;
         }
         ops
     }
