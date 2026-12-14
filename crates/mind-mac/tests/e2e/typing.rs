@@ -3,7 +3,8 @@
 //! database within 1 s, also when the window closes before that.
 //! How: it clicks after the end of a paragraph, types, and presses Backspace, also on an emoji
 //! that is two characters. It reads the page, then waits 1 s and reads the database. Then it
-//! types again and closes the window at once, and reads the database.
+//! types again and closes the window at once, and reads the database. A note that was edited 2
+//! hours ago shows that in the bar, and shows "just now" after the first key.
 
 use std::{thread, time::Duration};
 
@@ -178,5 +179,39 @@ fn a_click_below_the_text_puts_the_caret_at_the_end(cx: &mut TestAppContext) {
     .unwrap();
     wait_until(window, cx, |window| {
         label(window, ("block", 1u32)).as_deref() == Some("Eggs!")
+    });
+}
+
+#[gpui_kit::test]
+fn the_bar_shows_when_the_note_was_last_edited_and_follows_typing(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    block_on(service.add("Groceries", vec!["Milk".to_owned()])).unwrap();
+    // The note was edited 2 hours ago.
+    rusqlite::Connection::open(&paths.database)
+        .unwrap()
+        .execute(
+            "UPDATE page SET edited_at = edited_at - 2 * 3600 * 1000",
+            [],
+        )
+        .unwrap();
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 0u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        label(window, "page-edited").as_deref() == Some("Last edited 2h ago")
+    });
+
+    cx.update_window(window, |_, window, cx| {
+        window.click(("block", 0u32), cx);
+        window.input("!", cx);
+    })
+    .unwrap();
+    wait_until(window, cx, |window| {
+        label(window, "page-edited").as_deref() == Some("Last edited just now")
     });
 }

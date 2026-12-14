@@ -112,6 +112,17 @@ impl PagesService {
         })
     }
 
+    /// Returns the time of the last change of the page. It reads one row, thus it is fast for a
+    /// long page, which `stats` is not.
+    pub fn edited(&self, id: PageId) -> impl Future<Output = Result<SystemTime>> + use<> {
+        self.db.call(move |db: &mut Connection| {
+            Ok(time(
+                db.prepare_cached("SELECT edited_at FROM page WHERE id = ?1")?
+                    .query_row([id.0], |row| row.get(0))?,
+            ))
+        })
+    }
+
     /// Returns the time of the last change of the page, and the count of the words and the
     /// characters of its text.
     pub fn stats(&self, id: PageId) -> impl Future<Output = Result<PageStats>> + use<> {

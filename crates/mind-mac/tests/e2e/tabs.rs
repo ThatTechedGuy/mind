@@ -42,7 +42,7 @@ fn opens_notes_in_tabs_and_closes_them(cx: &mut TestAppContext) {
     assert_eq!(tabs(cx), ["New tab"]);
 
     // A click on a note shows it in the active tab, and the bar shows its title, "Private",
-    // and when it was made.
+    // and when it was last edited.
     click(("page-row", 0u32), window, cx);
     wait_until(window, cx, |window| {
         label(window, "page-title").as_deref() == Some("Alpha")
@@ -51,8 +51,8 @@ fn opens_notes_in_tabs_and_closes_them(cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, _| {
         assert_eq!(label(window, "header-title").as_deref(), Some("Alpha"));
         assert_eq!(
-            label(window, "page-created").as_deref(),
-            Some("Created just now")
+            label(window, "page-edited").as_deref(),
+            Some("Last edited just now")
         );
     })
     .unwrap();

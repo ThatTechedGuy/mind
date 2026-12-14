@@ -176,6 +176,14 @@ impl Library {
         note
     }
 
+    /// Returns the time of the last change of the note `id`, for the bar of its tab.
+    pub fn edited(
+        &self,
+        id: PageId,
+    ) -> impl Future<Output = mind_core::Result<SystemTime>> + use<> {
+        self.pages_service.edited(id)
+    }
+
     /// Returns the time of the last change and the counts of words and characters of the note
     /// `id`, for its menu.
     pub fn stats(&self, id: PageId) -> impl Future<Output = mind_core::Result<PageStats>> + use<> {
