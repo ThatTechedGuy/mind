@@ -44,6 +44,7 @@ impl LibraryScreen {
                     palette,
                     checked: self.selected.contains(&id),
                     selecting,
+                    dates: self.dates.get(),
                     menu_open: menu.is_some()
                         || popover.is_some()
                         || self
@@ -166,6 +167,7 @@ impl LibraryScreen {
             order,
             sortable: self.section != Section::Recents,
             select_all: self.select_all_state(),
+            dates: self.dates.get(),
             on_select_all: Self::callback(cx, |this, _, cx| this.toggle_all(cx)),
             on_sort: Rc::new(move |column, _, cx| {
                 Self::refine(&view, cx, |this| {

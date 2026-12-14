@@ -219,6 +219,9 @@ pub const SEARCH_FIELD_HEIGHT: Rems = dp(52.);
 /// The width of each time column of the Library table.
 pub const TABLE_DATE_WIDTH: Rems = dp(140.);
 
+/// The narrowest that the Title column of the Library table gets before a time column folds.
+pub const TABLE_TITLE_MIN_WIDTH: Rems = dp(160.);
+
 /// The height of the fade at the top or the bottom of a list that scrolls.
 pub const FADE_HEIGHT: Rems = dp(32.);
 

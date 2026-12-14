@@ -55,6 +55,10 @@ impl RenderOnce for LibraryTitle {
             .justify_between()
             .child(
                 div()
+                    // In a narrow pane, the title and the button shrink and cut their text with
+                    // "…", and nothing leaves the pane.
+                    .min_w_0()
+                    .truncate()
                     .px(SPACE)
                     .font_family(theme.fonts().heading)
                     .text_size(TEXT_HEADING)
@@ -66,6 +70,8 @@ impl RenderOnce for LibraryTitle {
             .child(
                 // As in Notion, the main command of the screen is a button in the accent colour.
                 control("library-create-page")
+                    .flex_shrink(1.)
+                    .min_w_0()
                     .px(SPACE)
                     .bg(palette.accent)
                     .text_color(palette.on_accent)
@@ -73,7 +79,7 @@ impl RenderOnce for LibraryTitle {
                     .hover(|style| style.bg(palette.accent_hover))
                     .active(|style| style.bg(palette.accent_pressed))
                     .on_click(move |_, window, cx| on_create_page(window, cx))
-                    .child("Create page")
+                    .child(div().min_w_0().truncate().child("Create page"))
                     .test_support(),
             )
     }
@@ -115,6 +121,8 @@ impl RenderOnce for SectionTabs {
                         tab.label.to_lowercase()
                     )))
                     .h(CONTROL_HEIGHT)
+                    // In a narrow pane, the tabs shrink and cut their labels with "…".
+                    .min_w_0()
                     .px(SPACE)
                     .flex()
                     .items_center()
@@ -137,8 +145,8 @@ impl RenderOnce for SectionTabs {
                     .active(|style| style.bg(palette.bg_pressed))
                     .on_click(move |_, window, cx| on_select(window, cx))
                     // An icon takes the text size of its parent as its size.
-                    .child(div().text_size(TEXT_BODY).child(tab.icon))
-                    .child(tab.label)
+                    .child(div().flex_none().text_size(TEXT_BODY).child(tab.icon))
+                    .child(div().min_w_0().truncate().child(tab.label))
                     .test_support()
             }))
     }

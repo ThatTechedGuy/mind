@@ -14,7 +14,7 @@
 use std::time::SystemTime;
 
 use gpui_kit::{
-    AnyElement, App, Div, MouseButton, Rgba, SharedString, TestSupportExt as _, Window,
+    AnyElement, App, Div, MouseButton, Pixels, Rgba, SharedString, TestSupportExt as _, Window,
     assets::IconName, div, prelude::*,
 };
 use mind_core::{Direction, PageOrder, PageRow};
@@ -26,7 +26,7 @@ use crate::{
     },
     theme::{
         ICON_BUTTON, ICON_SIZE, Palette, SPACE, SPACE_XS, TABLE_DATE_WIDTH, TABLE_ROW_HEIGHT,
-        Theme, WEIGHT_REGULAR,
+        TABLE_TITLE_MIN_WIDTH, Theme, WEIGHT_REGULAR,
     },
 };
 
@@ -69,6 +69,19 @@ impl Column {
     }
 }
 
+/// The time columns: Last edited, Last visited, and Created. They fold from the right.
+const DATE_COLUMNS: usize = 3;
+
+/// How many time columns fit in a table `width` wide, when `rem` is the size of a rem. The
+/// Title keeps `TABLE_TITLE_MIN_WIDTH`, and the columns fold from the right: Created first.
+pub fn visible_dates(width: Pixels, rem: Pixels) -> usize {
+    // A row has the space at its two sides, the checkbox, the Title, the `…` button, and a gap
+    // between each two cells. Each time column adds its width and one gap.
+    let fixed = SPACE.0 * 4. + ICON_SIZE.0 + TABLE_TITLE_MIN_WIDTH.0 + ICON_BUTTON.0;
+    let room = width / rem - fixed;
+    ((room / (TABLE_DATE_WIDTH.0 + SPACE.0)).max(0.) as usize).min(DATE_COLUMNS)
+}
+
 /// What the body of the table shows.
 pub enum TableBody {
     /// The first answer is on the way: nothing.
@@ -92,6 +105,8 @@ pub struct LibraryTable {
     /// The state of the checkbox of the header: `Some(true)` when all the rows are selected,
     /// `Some(false)` when none is, and `None` when some are.
     pub select_all: Option<bool>,
+    /// How many time columns show, from `visible_dates`.
+    pub dates: usize,
     /// Selects all the rows, or none when all are selected.
     pub on_select_all: OnClick,
     /// The body of the table.
@@ -145,9 +160,15 @@ impl RenderOnce for LibraryTable {
                 Some(self.on_select_all),
             ))
             .child(header(Column::Title, "Title").flex_1().test_support())
-            .child(date_header(Column::Edited, "Last edited time").test_support())
-            .child(date_header(Column::Visited, "Last visited time").test_support())
-            .child(date_header(Column::Created, "Created").test_support())
+            .when(self.dates > 0, |row| {
+                row.child(date_header(Column::Edited, "Last edited time").test_support())
+            })
+            .when(self.dates > 1, |row| {
+                row.child(date_header(Column::Visited, "Last visited time").test_support())
+            })
+            .when(self.dates > 2, |row| {
+                row.child(date_header(Column::Created, "Created").test_support())
+            })
             // The place of the `…` button of the rows, thus the columns line up.
             .child(div().flex_none().w(ICON_BUTTON));
         let body = div().id("library-body").flex_1().min_h_0().relative();
@@ -190,6 +211,8 @@ pub struct LibraryRow<'a> {
     pub checked: bool,
     /// `true` while rows are selected: then all the checkboxes show.
     pub selecting: bool,
+    /// How many time columns show, as in `LibraryTable`.
+    pub dates: usize,
     /// `true` while the menu or the rename popover of the row is open: the row keeps the hover
     /// colour.
     pub menu_open: bool,
@@ -218,6 +241,7 @@ pub fn library_row(row: LibraryRow) -> AnyElement {
         palette,
         checked,
         selecting,
+        dates,
         menu_open,
         menu_button,
         on_context_menu,
@@ -271,9 +295,15 @@ pub fn library_row(row: LibraryRow) -> AnyElement {
                 // that match the search are bold.
                 .child(div().min_w_0().truncate().child(title_text(row, palette))),
         )
-        .child(time("library-row-edited", Some(row.edited())))
-        .child(time("library-row-visited", row.opened()))
-        .child(time("library-row-created", Some(row.page().created())))
+        .when(dates > 0, |row_| {
+            row_.child(time("library-row-edited", Some(row.edited())))
+        })
+        .when(dates > 1, |row_| {
+            row_.child(time("library-row-visited", row.opened()))
+        })
+        .when(dates > 2, |row_| {
+            row_.child(time("library-row-created", Some(row.page().created())))
+        })
         .child(menu_button)
         .test_support()
         .aria_label(label)
@@ -296,4 +326,34 @@ fn table_row(divider: Rgba) -> Div {
         .border_b_1()
         .border_color(divider)
         .font_weight(WEIGHT_REGULAR)
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::px;
+
+    use super::*;
+
+    /// The time columns fold from the right as the table gets narrow, and never go below 0 or
+    /// above 3. At 16 px for a rem: 4 spaces, the checkbox, the Title (160), and the `…` button
+    /// take 228 px, and each time column takes 148 px.
+    #[test]
+    fn time_columns_fold_as_the_table_gets_narrow() {
+        let rem = px(16.);
+        for (width, columns) in [
+            (0., 0),
+            (375., 0),
+            (376., 1),
+            (523., 1),
+            (524., 2),
+            (671., 2),
+            (672., 3),
+            (5000., 3),
+        ] {
+            assert_eq!(visible_dates(px(width), rem), columns, "at {width} px");
+        }
+        // At 150%, a rem is 24 px, and the same table needs 1.5 times the width.
+        assert_eq!(visible_dates(px(564.), px(24.)), 1);
+        assert_eq!(visible_dates(px(563.), px(24.)), 0);
+    }
 }
