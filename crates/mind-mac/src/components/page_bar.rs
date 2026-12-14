@@ -1,5 +1,5 @@
 //! What: the bar above the open note: its title, a lock with "Private", the time that the note
-//! was made, and the `…` menu.
+//! was last edited, and the `…` menu.
 //! Why: as in Notion, the bar tells the user which note this is and where it is, and holds the
 //! commands for the whole note, such as "Move to trash".
 //! How: a row made from the note of the active tab, which the tabs container gives. The time
@@ -32,14 +32,17 @@ use crate::{
     theme::{SPACE, SPACE_XS, TOP_BAR_HEIGHT, Theme},
 };
 
+/// The time that "just now" lasts.
+const JUST_NOW_SECONDS: u64 = 60;
+
 /// What the active tab shows.
 pub enum PageBarContent {
     /// No note: the bar is empty.
     Empty,
     /// The Library: the bar shows only "Library".
     Library,
-    /// A note.
-    Page(Page),
+    /// A note, and the time of its last change. `None` while the database has not answered.
+    Page(Page, Option<SystemTime>),
 }
 
 /// The bar of the active tab.
@@ -65,7 +68,7 @@ impl RenderOnce for PageBar {
             .items_center()
             .gap(SPACE)
             .text_color(palette.content_secondary);
-        let page = match self.content {
+        let (page, edited) = match self.content {
             PageBarContent::Empty => return row,
             PageBarContent::Library => {
                 return row.child(
@@ -77,10 +80,12 @@ impl RenderOnce for PageBar {
                         .aria_label("Library"),
                 );
             }
-            PageBarContent::Page(page) => page,
+            PageBarContent::Page(page, edited) => (page, edited),
         };
         let title = super::shown_title(page.title());
-        let created = format!("Created {}", time_ago(page.created(), SystemTime::now()));
+        let edited = edited.map_or_else(String::new, |edited| {
+            format!("Last edited {}", time_ago(edited, SystemTime::now()))
+        });
         let on_trash = self.on_trash;
         row.child(
             div()
@@ -105,12 +110,12 @@ impl RenderOnce for PageBar {
         .child(div().flex_1())
         .child(
             div()
-                .id("page-created")
+                .id("page-edited")
                 .flex_none()
                 .text_color(palette.content_tertiary)
-                .child(created.clone())
+                .child(edited.clone())
                 .test_support()
-                .aria_label(created),
+                .aria_label(edited),
         )
         .child(dropdown(
             "page-menu",
@@ -129,13 +134,19 @@ impl RenderOnce for PageBar {
     }
 }
 
+/// Whether `time_ago` gives "just now" for `then`.
+pub fn is_just_now(then: SystemTime, now: SystemTime) -> bool {
+    now.duration_since(then)
+        .map_or(true, |since| since.as_secs() < JUST_NOW_SECONDS)
+}
+
 /// Returns how long ago `then` was, in the short form of Notion: "just now", "5m ago",
 /// "3h ago". After a day, it returns the date: "Dec 3", or "Dec 3, 2025" in an earlier year.
 pub fn time_ago(then: SystemTime, now: SystemTime) -> String {
     // A time in the future, from a Mac with a wrong clock, counts as now.
     let seconds = now.duration_since(then).map_or(0, |since| since.as_secs());
     match seconds {
-        0..60 => "just now".to_owned(),
+        0..JUST_NOW_SECONDS => "just now".to_owned(),
         60..3_600 => format!("{}m ago", seconds / 60),
         3_600..86_400 => format!("{}h ago", seconds / 3_600),
         _ => {
@@ -151,5 +162,24 @@ pub fn time_ago(then: SystemTime, now: SystemTime) -> String {
             };
             then.strftime(format).to_string()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    use super::{is_just_now, time_ago};
+
+    #[test]
+    fn just_now_ends_after_a_minute_and_matches_time_ago() {
+        let now = UNIX_EPOCH + Duration::from_secs(1_000_000);
+        for (seconds_ago, just_now) in [(0, true), (59, true), (60, false)] {
+            let then = now - Duration::from_secs(seconds_ago);
+            assert_eq!(is_just_now(then, now), just_now);
+            assert_eq!(time_ago(then, now) == "just now", just_now);
+        }
+        // A time in the future, from a wrong clock, counts as now.
+        assert!(is_just_now(now + Duration::from_secs(5), now));
     }
 }

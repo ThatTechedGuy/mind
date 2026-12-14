@@ -17,7 +17,11 @@ mod bars;
 mod closing;
 mod side_peek;
 
-use std::{ops::Range, rc::Rc, time::Duration};
+use std::{
+    ops::Range,
+    rc::Rc,
+    time::{Duration, SystemTime},
+};
 
 use gpui_kit::{
     Bounds, Context, DismissEvent, Entity, EventEmitter, Focusable as _, Rems, Rgba, Subscription,
@@ -28,7 +32,7 @@ use mind_core::{Page, PageId};
 
 use crate::{
     components::{
-        page_bar::{PageBar, PageBarContent},
+        page_bar::{PageBar, PageBarContent, is_just_now},
         popup_side::{Align, PopupSide},
         shown_title,
         tab_bar::{OnTabCommand, TabBar, TabCommand, TabItem, tab_menu},
@@ -37,7 +41,10 @@ use crate::{
         editor::{EditorView, TitleEdited},
         library_screen::{LibraryScreen, LibraryScreenEvent},
     },
-    services::library::{Library, LibraryEvent},
+    services::{
+        library::{Library, LibraryEvent},
+        note::Edited,
+    },
     theme::{MENU_HEIGHT, TAB_BAR_HEIGHT, TEXT_BODY, Theme},
 };
 
@@ -63,6 +70,11 @@ struct Tab {
     _loading: Option<Task<()>>,
     /// The listener for edits of the title in the editor view.
     _title_edits: Option<Subscription>,
+    /// The time of the last change of the note, for the bar. Each edit sets it to now. `None`
+    /// while the database has not answered.
+    edited: Option<SystemTime>,
+    /// The listener for edits of the text of the note.
+    _note_edits: Option<Subscription>,
     /// The Library screen, when the tab shows it in place of a note.
     library_screen: Option<Entity<LibraryScreen>>,
     /// The listener for the notes that the Library screen opens.
@@ -212,9 +224,12 @@ impl TabsView {
         cx: &mut Context<Self>,
     ) -> Task<()> {
         let note = self.library.read(cx).open(id);
+        let edited = self.library.read(cx).edited(id);
         // `spawn_in` gives the task the window, which the title input needs.
         cx.spawn_in(window, async move |this, cx| match note.await {
             Ok((page, document)) => {
+                // The bar needs this time only, thus a failed read leaves it empty.
+                let edited = edited.await.ok();
                 // `update` fails only when the tabs area is gone. Then there is nothing to show.
                 let _ = this.update_in(cx, |this, window, cx| {
                     if find(this, id).is_none() {
@@ -223,6 +238,9 @@ impl TabsView {
                     let note = this
                         .library
                         .update(cx, |library, cx| library.note(id, document, cx));
+                    let note_edits = cx.subscribe(&note, move |this, _, _: &Edited, cx| {
+                        this.edited(find, id, cx)
+                    });
                     let editor =
                         cx.new(|cx| EditorView::new(page.title(), note, background, window, cx));
                     let title_edits =
@@ -236,11 +254,33 @@ impl TabsView {
                     tab.page = Some(page);
                     tab.editor = Some(editor);
                     tab._title_edits = Some(title_edits);
+                    tab.edited = edited;
+                    tab._note_edits = Some(note_edits);
                     cx.notify();
                 });
             }
             Err(error) => eprintln!("mind: the note did not open: {error}"),
         })
+    }
+
+    /// Sets the time of the last change of the note `id` in the tab that `find` gives to now.
+    /// An edit comes with each key, thus the bar draws again only when its text changes: the
+    /// first edit after "5m ago", not each edit after "just now".
+    fn edited(
+        &mut self,
+        find: fn(&mut Self, PageId) -> Option<&mut Tab>,
+        id: PageId,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = find(self, id) else {
+            return;
+        };
+        let now = SystemTime::now();
+        let just_now = tab.edited.is_some_and(|then| is_just_now(then, now));
+        tab.edited = Some(now);
+        if !just_now {
+            cx.notify();
+        }
     }
 
     /// Shows `page` in a new tab on the right of the active tab, and makes that tab active. When
@@ -339,6 +379,7 @@ impl TabsView {
             if let Some(page) = &mut tab.page {
                 page.set_title(title);
             }
+            tab.edited = Some(SystemTime::now());
             if let Some(editor) = &tab.editor {
                 editor.update(cx, |editor, cx| editor.set_title(title, window, cx));
             }

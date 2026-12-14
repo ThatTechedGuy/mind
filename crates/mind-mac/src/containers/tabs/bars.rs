@@ -60,7 +60,7 @@ impl TabsView {
         let tab = &self.tabs[self.active];
         let content = match (&tab.library_screen, &tab.page) {
             (Some(_), _) => PageBarContent::Library,
-            (None, Some(page)) => PageBarContent::Page(page.clone()),
+            (None, Some(page)) => PageBarContent::Page(page.clone(), tab.edited),
             (None, None) => PageBarContent::Empty,
         };
         // The menu calls back into this view. A weak handle does not keep the view alive.
