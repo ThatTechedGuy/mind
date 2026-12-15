@@ -4,7 +4,7 @@
 //! trigger, and when the menu is too tall for the window, it moves the menu up over the trigger.
 //! How: `PopupSide::of` takes the bounds of the trigger, and `within` also takes the area that
 //! the popup must stay in. The popup opens below when the space there is enough, else on the
-//! side with more space. A menu is never taller than the space on its side, thus a long menu
+//! side with more space. `above_within` tries above first. A menu is never taller than the space on its side, thus a long menu
 //! scrolls and the window does not move it. `Beside` measures its trigger at each frame, thus
 //! the side is ready when the popup opens.
 
@@ -67,10 +67,38 @@ impl PopupSide {
         area: Bounds<Pixels>,
         window: &Window,
     ) -> Self {
+        Self::place(trigger, align, needed, area, false, window)
+    }
+
+    /// The side for a popup that opens above its trigger when the space there is enough, else
+    /// on the side with more space, such as the format toolbar over the selected text.
+    pub fn above_within(
+        trigger: Bounds<Pixels>,
+        align: Align,
+        needed: Rems,
+        area: Bounds<Pixels>,
+        window: &Window,
+    ) -> Self {
+        Self::place(trigger, align, needed, area, true, window)
+    }
+
+    /// The side in `area`. With `above_first`, the popup opens above when it fits there, else
+    /// below when it fits there.
+    fn place(
+        trigger: Bounds<Pixels>,
+        align: Align,
+        needed: Rems,
+        area: Bounds<Pixels>,
+        above_first: bool,
+        window: &Window,
+    ) -> Self {
         let needed = needed.to_pixels(window.rem_size());
         let below = area.bottom() - trigger.bottom() - EDGE;
         let above = trigger.top() - area.top() - EDGE;
-        let up = below < needed && above > below;
+        let up = match above_first {
+            true => above >= needed || above > below,
+            false => below < needed && above > below,
+        };
         let anchor = match (up, align) {
             (false, Align::Left) => Anchor::TopLeft,
             (false, Align::Right) => Anchor::TopRight,

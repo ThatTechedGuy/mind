@@ -254,6 +254,9 @@ pub const SLASH_MENU_HEIGHT: Rems = dp(400.);
 /// The size of the box with the sign of a kind in the slash menu, such as "H1".
 pub const SLASH_ICON: Rems = dp(20.);
 
+/// The height of the format toolbar: 28 px buttons in 2 px padding, with its border.
+pub const FORMAT_TOOLBAR_HEIGHT: Rems = dp(32.);
+
 /// The width of the picture in a theme card, inside its border.
 pub const THEME_PICTURE_WIDTH: Rems = dp(156.);
 

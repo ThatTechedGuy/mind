@@ -62,7 +62,7 @@
 //! A code block holds lines of code in one block. Enter adds a line break in it, and its text
 //! has the colours of its language.
 //!
-//! `block_drag` moves a block by its handle, `block_select` selects whole blocks, `caret_moves` moves the caret, `code_block` colours code, `editing` does the edits, `format` does the style keys, such as ⌘B, `handle_menu` is the menu of the
+//! `block_drag` moves a block by its handle, `block_select` selects whole blocks, `caret_moves` moves the caret, `code_block` colours code, `editing` does the edits, `format` does the style keys, such as ⌘B, `format_bar` shows the format toolbar over the selected text, `handle_menu` is the menu of the
 //! block handle, `items` draws each item of the list, `keys` sends the keys to their methods, `kinds` holds the look of each kind of
 //! block, `nesting` does Tab and ⇧Tab, `slash` is the slash menu, `text_layout` asks the layout
 //! of a block where a caret is, `text_runs` gives the text of a block its styles, such as bold,
@@ -75,6 +75,7 @@ mod caret_moves;
 mod code_block;
 mod editing;
 mod format;
+mod format_bar;
 mod handle_menu;
 mod input;
 mod items;
@@ -176,6 +177,8 @@ pub struct EditorView {
     upstream: bool,
     /// The slash menu, while it is open.
     slash: Option<slash::Slash>,
+    /// The format toolbar over the selected text.
+    format_bar: format_bar::FormatBar,
     /// The menu of the block handle, while it is open.
     block_menu: Option<handle_menu::BlockMenu>,
     /// The drag of a block handle, while it goes on.
@@ -274,6 +277,7 @@ impl EditorView {
             typed_style: None,
             upstream: false,
             slash: None,
+            format_bar: format_bar::FormatBar::default(),
             block_menu: None,
             block_drag: None,
             block_selection: None,
@@ -375,6 +379,7 @@ impl Render for EditorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The menu opens at the "/" in the layout of the last frame.
         let slash_menu = self.slash_menu(window, cx);
+        let format_toolbar = self.format_toolbar(window, cx);
         self.drag_scroll(window, cx);
         let drop_line = self.drop_line(window, cx);
         // The list asks for the blocks on the screen again in this frame.
@@ -404,6 +409,7 @@ impl Render for EditorView {
             .map(|this| Self::listen_keys(this, cx))
             .map(|this| Self::listen_format_keys(this, cx))
             .map(|this| Self::follow_block_drag(this, cx))
+            .map(|this| Self::follow_text_drag(this, cx))
             .on_mouse_move(cx.listener(|this, event, _, cx| this.follow_margin_drag(event, cx)))
             .relative()
             .size_full()
@@ -446,6 +452,7 @@ impl Render for EditorView {
             .child(Scrollbar::vertical(&self.list))
             .children(drop_line)
             .children(slash_menu)
+            .children(format_toolbar)
             .children(self.block_menu_view(cx))
             .test_support()
     }

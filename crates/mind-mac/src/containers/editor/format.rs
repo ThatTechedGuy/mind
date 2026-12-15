@@ -40,7 +40,7 @@ impl EditorView {
     /// Gives `mark` to the selected text, or removes it when all of the text has it. With no
     /// selection, it does the same to the style of the text that the user types next. The
     /// title input has no styles.
-    fn toggle_mark(&mut self, mark: Mark, window: &Window, cx: &mut Context<Self>) {
+    pub(super) fn toggle_mark(&mut self, mark: Mark, window: &Window, cx: &mut Context<Self>) {
         let Some(selection) = self.selection.filter(|_| self.focus.is_focused(window)) else {
             return;
         };

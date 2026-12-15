@@ -14,6 +14,7 @@ mod clipboard;
 mod code_blocks;
 mod editor;
 mod favourites;
+mod format_toolbar;
 mod library_rows;
 mod library_screen;
 mod main_window;
