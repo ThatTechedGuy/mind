@@ -172,6 +172,12 @@ fn selected_blocks_indent_change_move_and_delete_together(cx: &mut TestAppContex
     keys(&["backspace"], window, cx);
     assert_eq!(page(window, cx), start);
     assert_eq!(label_of_title(window, cx), "Selec");
+    // Enter in the title does not replace the selected text.
+    click(("block", 1u32), window, cx);
+    keys(&["home", "shift-end"], window, cx);
+    click("page-title", window, cx);
+    keys(&["enter"], window, cx);
+    assert_eq!(page(window, cx), start);
 
     // Turn into, then Numbered list, on a selected block changes the three blocks.
     select(window, cx);

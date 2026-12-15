@@ -329,7 +329,22 @@ mod tests {
                         .into_iter()
                         .collect(),
                     // Duplicate and Delete in the menu of the block handle.
-                    7 => vec![outline::duplicate(&document, head.block)],
+                    // The copies keep the styles of their blocks.
+                    7 => {
+                        let op = outline::duplicate(&document, head.block);
+                        let Op::InsertBlocks { blocks: copies, .. } = &op else {
+                            unreachable!()
+                        };
+                        let blocks =
+                            &document.blocks()[outline::with_children(&document, head.block)];
+                        assert!(
+                            copies
+                                .iter()
+                                .zip(blocks)
+                                .all(|(a, b)| a.spans() == b.spans())
+                        );
+                        vec![op]
+                    }
                     8 => outline::remove(&document, blocks),
                     // Tab or ⇧Tab, which moves the children with the blocks.
                     6 => {

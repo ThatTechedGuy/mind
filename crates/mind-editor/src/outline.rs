@@ -57,7 +57,8 @@ pub fn indent(document: &Document, blocks: Range<usize>, by: i8) -> Option<Op> {
 }
 
 /// The op that puts a copy of block `index` and its children after its last child. Each copy
-/// gets a new id. The copy has the depth of the block, thus the rules of the depth still hold.
+/// gets a new id and keeps the styles of its text. The copy has the depth of the block, thus
+/// the rules of the depth still hold.
 pub fn duplicate(document: &Document, index: usize) -> Op {
     let blocks = &document.blocks()[with_children(document, index)];
     Op::InsertBlocks {
@@ -66,6 +67,7 @@ pub fn duplicate(document: &Document, index: usize) -> Op {
             .iter()
             .map(|block| {
                 Block::new(BlockId::new(), block.text().to_owned())
+                    .with_spans(block.spans().clone())
                     .with_kind(block.kind(), block.depth())
             })
             .collect(),
