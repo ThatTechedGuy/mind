@@ -8,6 +8,7 @@
 
 pub mod block_handle;
 pub mod block_marker;
+pub mod code_language;
 pub mod controls;
 pub mod icon_picker;
 pub mod library_table;

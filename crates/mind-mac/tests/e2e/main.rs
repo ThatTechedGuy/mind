@@ -11,6 +11,7 @@ mod block_select;
 mod block_shortcuts;
 mod caret;
 mod clipboard;
+mod code_blocks;
 mod editor;
 mod favourites;
 mod library_rows;

@@ -9,7 +9,7 @@
 //! around the text column starts a drag that selects blocks, and a click on a divider selects
 //! it.
 
-use gpui_kit::Div;
+use gpui_kit::{Div, StyledText, combine_highlights};
 
 use super::{
     block_drag::DraggedBlock,
@@ -179,7 +179,19 @@ impl EditorView {
         let over = self.highlight(block, text.len(), palette.text_selection, border);
         let spans = data.spans();
         let styles = describe(&text, spans);
-        let styled = styled_text(text.clone(), spans, over, theme.is_dark(), border);
+        // A code block has the colours of its language, with the selection over them.
+        let (styled, code) = match kind {
+            BlockKind::Code { language } => {
+                let (shown, colours) = self.code_colours(data, language, theme.is_dark());
+                let highlights = combine_highlights(colours, over);
+                let styled = StyledText::new(text.clone()).with_highlights(highlights);
+                (styled, Some(shown))
+            }
+            _ => {
+                let styled = styled_text(text.clone(), spans, over, theme.is_dark(), border);
+                (styled, None)
+            }
+        };
         let layout = styled.layout().clone();
         self.layouts.borrow_mut().insert(block, layout.clone());
         // A selection hides the caret, as in TextEdit.
@@ -198,6 +210,7 @@ impl EditorView {
                 this.text_color(palette.content_tertiary).line_through()
             })
             .child(styled)
+            .when_some(code, |this, shown| self.code_frame(block, this, shown, cx))
             // The caret paints after the text has its layout of this frame.
             .when_some(caret, |this, caret| {
                 this.child(

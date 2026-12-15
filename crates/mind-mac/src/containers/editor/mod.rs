@@ -59,7 +59,10 @@
 //! Notion. ⇧↑ and ⇧↓ then select more blocks, ⇧⌘↑ and ⇧⌘↓ move them, and Tab, ⇧Tab,
 //! Backspace, Turn into, and a drag of a handle change all of them.
 //!
-//! `block_drag` moves a block by its handle, `block_select` selects whole blocks, `caret_moves` moves the caret, `editing` does the edits, `handle_menu` is the menu of the
+//! A code block holds lines of code in one block. Enter adds a line break in it, and its text
+//! has the colours of its language.
+//!
+//! `block_drag` moves a block by its handle, `block_select` selects whole blocks, `caret_moves` moves the caret, `code_block` colours code, `editing` does the edits, `handle_menu` is the menu of the
 //! block handle, `items` draws each item of the list, `keys` sends the keys to their methods, `kinds` holds the look of each kind of
 //! block, `nesting` does Tab and ⇧Tab, `slash` is the slash menu, `text_layout` asks the layout
 //! of a block where a caret is, `text_runs` gives the text of a block its styles, such as bold,
@@ -69,6 +72,7 @@
 mod block_drag;
 mod block_select;
 mod caret_moves;
+mod code_block;
 mod editing;
 mod handle_menu;
 mod input;
@@ -191,6 +195,9 @@ pub struct EditorView {
     /// `Document::list_numbers`. `None` until the next frame that draws a numbered item, after
     /// an edit that can change them.
     numbers: RefCell<Option<Vec<usize>>>,
+    /// The colours of each code block, by its id. A frame scans a code block again only when
+    /// its text or its language changed.
+    code: RefCell<HashMap<BlockId, code_block::CodeColours>>,
     /// The scroll position and the measured heights of the items. The list and the scrollbar
     /// share it.
     list: ListState,
@@ -270,6 +277,7 @@ impl EditorView {
             focus: cx.focus_handle(),
             layouts: Rc::default(),
             numbers: RefCell::default(),
+            code: RefCell::default(),
             list,
             estimates_for: Rc::default(),
             reveal: Rc::default(),

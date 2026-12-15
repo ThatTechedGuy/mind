@@ -2,11 +2,12 @@
 //! and text styles that all the views draw with.
 //! Why: one copy of each value keeps all the views the same and makes a change easy.
 //! How: `registry` holds the themes, `palette` the colour roles, `content` the content colours
-//! and the look of code and links, `fonts` and `texture` the other parts of a theme, and
-//! `spacing` and `typography` the sizes as constants. This module gives all of them one path,
-//! `crate::theme`. A global `Theme` holds the settings of the user and points to the active
-//! theme.
+//! and the look of code and links, `code` the colours of the tokens of code, `fonts` and
+//! `texture` the other parts of a theme, and `spacing` and `typography` the sizes as constants.
+//! This module gives all of them one path, `crate::theme`. A global `Theme` holds the settings
+//! of the user and points to the active theme.
 
+mod code;
 mod content;
 mod fonts;
 mod palette;
@@ -15,6 +16,7 @@ mod spacing;
 mod texture;
 mod typography;
 
+pub use code::*;
 pub use content::*;
 pub use fonts::*;
 pub use palette::*;

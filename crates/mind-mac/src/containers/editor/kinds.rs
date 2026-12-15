@@ -1,5 +1,5 @@
-//! What: how each kind of block looks in the editor: its text size, line height, weight, and
-//! the space around it, and the line of a divider.
+//! What: how each kind of block looks in the editor: its text size, line height, weight, font,
+//! and the space around it, and the line of a divider.
 //! Why: the item of the list draws all the kinds. One `match` with no `_` arm keeps the look
 //! of each kind in one place, thus a new kind is one new arm, and the compiler finds it.
 //! How: `KindStyle` holds the tokens of a kind from the theme. `divider` draws the line of a
@@ -9,10 +9,10 @@ use gpui_kit::{AnyElement, Div, FontWeight, Rems, div, prelude::*};
 use mind_editor::BlockKind;
 
 use crate::theme::{
-    BORDER, HEADING_1_BOTTOM, HEADING_1_TOP, HEADING_2_TOP, HEADING_3_TOP, HEADING_BOTTOM,
-    LINE_BODY, LINE_HEADING_1, LINE_HEADING_2, LINE_HEADING_3, LINE_HEADING_4, Palette, SPACE_NONE,
-    TEXT_BODY, TEXT_HEADING_1, TEXT_HEADING_2, TEXT_HEADING_3, TEXT_HEADING_4, WEIGHT_REGULAR,
-    WEIGHT_SEMIBOLD,
+    BORDER, CODE_FONT, HEADING_1_BOTTOM, HEADING_1_TOP, HEADING_2_TOP, HEADING_3_TOP,
+    HEADING_BOTTOM, LINE_BODY, LINE_CODE, LINE_HEADING_1, LINE_HEADING_2, LINE_HEADING_3,
+    LINE_HEADING_4, Palette, SPACE_NONE, SPACE_XS, TEXT_BODY, TEXT_CODE, TEXT_HEADING_1,
+    TEXT_HEADING_2, TEXT_HEADING_3, TEXT_HEADING_4, WEIGHT_REGULAR, WEIGHT_SEMIBOLD,
 };
 
 /// The look of the text of a kind of block.
@@ -25,6 +25,8 @@ pub(super) struct KindStyle {
     pub weight: FontWeight,
     /// True for a heading, which uses the heading font of the theme.
     pub heading: bool,
+    /// True for code, which uses the mono font.
+    pub code: bool,
     /// The space above the block.
     pub top: Rems,
     /// The space below the block.
@@ -39,6 +41,7 @@ impl KindStyle {
             line,
             weight: WEIGHT_SEMIBOLD,
             heading: true,
+            code: false,
             top,
             bottom,
         };
@@ -77,8 +80,18 @@ impl KindStyle {
                 line: LINE_BODY,
                 weight: WEIGHT_REGULAR,
                 heading: false,
+                code: false,
                 top: SPACE_NONE,
                 bottom: SPACE_NONE,
+            },
+            BlockKind::Code { .. } => Self {
+                size: TEXT_CODE,
+                line: LINE_CODE,
+                weight: WEIGHT_REGULAR,
+                heading: false,
+                code: true,
+                top: SPACE_XS,
+                bottom: SPACE_XS,
             },
         }
     }
@@ -87,6 +100,7 @@ impl KindStyle {
     pub fn apply(&self, element: Div, heading_font: &'static str) -> Div {
         element
             .when(self.heading, |this| this.font_family(heading_font))
+            .when(self.code, |this| this.font_family(CODE_FONT))
             .text_size(self.size)
             .line_height(self.line)
             .font_weight(self.weight)

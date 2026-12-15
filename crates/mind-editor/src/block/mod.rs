@@ -89,7 +89,8 @@ impl Block {
         self.id
     }
 
-    /// The text of the block. It has no line breaks. A divider has no text.
+    /// The text of the block. Only the text of a code block has line breaks, and of a block
+    /// that was a code block. A divider has no text.
     pub fn text(&self) -> &str {
         &self.text
     }

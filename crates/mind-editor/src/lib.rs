@@ -7,10 +7,12 @@
 //! a `History` keeps the edits for undo. `shortcut` reads the typed shortcuts, such as "# ",
 //! and `outline` holds the rules of the depth. A `BlockSelection` is a range of whole blocks.
 //! `style` holds the styles of the text, such as bold, as ranges next to the plain text.
+//! `code` holds the languages of a code block and the colours of its text.
 
 mod block;
 mod block_selection;
 mod caret;
+pub mod code;
 mod document;
 mod history;
 mod op;

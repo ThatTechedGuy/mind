@@ -31,10 +31,15 @@ pub(super) fn caret_at(layout: &TextLayout, at: Point<Pixels>, text: &str) -> (u
 /// Whether the text of `layout` wraps at `offset`: the end of one line on the screen and the
 /// start of the next.
 pub(super) fn wraps_at(layout: &TextLayout, offset: usize) -> bool {
+    // The offsets of each line start at 0. The text of a code block has many lines, each after
+    // a line break.
+    let mut start = 0;
     layout.line_layouts().iter().any(|line| {
-        line.wrap_boundaries.iter().any(|wrap| {
-            line.unwrapped_layout.runs[wrap.run_ix].glyphs[wrap.glyph_ix].index == offset
-        })
+        let wraps = line.wrap_boundaries.iter().any(|wrap| {
+            start + line.unwrapped_layout.runs[wrap.run_ix].glyphs[wrap.glyph_ix].index == offset
+        });
+        start += line.len() + 1;
+        wraps
     })
 }
 

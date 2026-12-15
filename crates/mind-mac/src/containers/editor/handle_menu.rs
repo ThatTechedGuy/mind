@@ -60,8 +60,66 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         let id = self.note.read(cx).document().blocks()[block].id();
-        // The pointer is on the drag handle, thus the box of one handle around the pointer
-        // holds it, and the menu opens beside that box, not over the handle.
+        let view = cx.weak_entity();
+        self.open_menu(
+            id,
+            move |menu, window, cx| {
+                let palette = Theme::global(cx).palette();
+                let width = Theme::global(cx).to_px(MENU_WIDTH);
+                let command = move |command| {
+                    let view = view.clone();
+                    move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
+                        let _ = view.update(cx, |view, cx| view.run(id, command, window, cx));
+                    }
+                };
+                let kinds = {
+                    let command = command.clone();
+                    move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
+                        BlockKind::ALL.into_iter().fold(menu, |menu, kind| {
+                            menu.item(
+                                PopupMenuItem::new(kind.name())
+                                    .on_click(command(BlockCommand::TurnInto(kind))),
+                            )
+                        })
+                    }
+                };
+                menu.min_w(width)
+                    .submenu_with_icon(
+                        Some(menu_icon(IconName::Replace, palette)),
+                        "Turn into",
+                        window,
+                        cx,
+                        kinds,
+                    )
+                    .item(
+                        PopupMenuItem::new("Duplicate")
+                            .icon(menu_icon(IconName::Copy, palette))
+                            .on_click(command(BlockCommand::Duplicate)),
+                    )
+                    .item(
+                        PopupMenuItem::new("Delete")
+                            .icon(menu_icon(IconName::Trash, palette))
+                            .danger()
+                            .on_click(command(BlockCommand::Delete)),
+                    )
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Opens the menu that `build` makes for block `id`, below or above the pointer, which is
+    /// on the button that opens it. The menu of the block handle and the menu of the language
+    /// of a code block use it.
+    pub(super) fn open_menu(
+        &mut self,
+        id: BlockId,
+        build: impl FnOnce(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The pointer is on the button, thus the box of one button around the pointer holds
+        // it, and the menu opens beside that box, not over the button.
         let pointer = window.mouse_position();
         let height = BLOCK_ADD_SIZE.to_pixels(window.rem_size());
         let trigger = Bounds::new(
@@ -80,48 +138,8 @@ impl EditorView {
             Anchor::TopLeft => point(trigger.left(), trigger.bottom() + gap),
             _ => point(trigger.left(), trigger.top() - gap),
         };
-        let view = cx.weak_entity();
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
-            let palette = Theme::global(cx).palette();
-            let width = Theme::global(cx).to_px(MENU_WIDTH);
-            let command = move |command| {
-                let view = view.clone();
-                move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
-                    let _ = view.update(cx, |view, cx| view.run(id, command, window, cx));
-                }
-            };
-            let kinds = {
-                let command = command.clone();
-                move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-                    BlockKind::ALL.into_iter().fold(menu, |menu, kind| {
-                        menu.item(
-                            PopupMenuItem::new(kind.name())
-                                .on_click(command(BlockCommand::TurnInto(kind))),
-                        )
-                    })
-                }
-            };
-            let menu = menu
-                .min_w(width)
-                .submenu_with_icon(
-                    Some(menu_icon(IconName::Replace, palette)),
-                    "Turn into",
-                    window,
-                    cx,
-                    kinds,
-                )
-                .item(
-                    PopupMenuItem::new("Duplicate")
-                        .icon(menu_icon(IconName::Copy, palette))
-                        .on_click(command(BlockCommand::Duplicate)),
-                )
-                .item(
-                    PopupMenuItem::new("Delete")
-                        .icon(menu_icon(IconName::Trash, palette))
-                        .danger()
-                        .on_click(command(BlockCommand::Delete)),
-                );
-            side.fit(menu)
+            side.fit(build(menu, window, cx))
         });
         let dismiss = cx.subscribe(&menu, |view, _, _: &DismissEvent, cx| {
             view.block_menu = None;

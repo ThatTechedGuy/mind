@@ -31,7 +31,7 @@ impl EditorView {
             caret = self.delete_selection(cx).unwrap_or(caret);
         }
         let block = &self.note.read(cx).document().blocks()[caret.block];
-        let (id, text, spans) = (block.id(), block.text(), block.spans());
+        let (id, text, spans, kind) = (block.id(), block.text(), block.spans(), block.kind());
         let range = match range {
             Some(range) => {
                 utf16::byte_offset(text, range.start)..utf16::byte_offset(text, range.end)
@@ -41,8 +41,11 @@ impl EditorView {
         let old = text[range.clone()].to_owned();
         let old_spans = spans.slice(range.clone());
         let style = spans.style_before(range.start).typed();
-        // A block has no line breaks. Enter makes a new block.
-        let new: String = new.chars().filter(|c| !matches!(c, '\n' | '\r')).collect();
+        // Only code has line breaks. In the other blocks, Enter makes a new block.
+        let new: String = match kind {
+            BlockKind::Code { .. } => new.replace("\r\n", "\n"),
+            _ => new.chars().filter(|c| !matches!(c, '\n' | '\r')).collect(),
+        };
         // Only a typed space completes a shortcut, not text that an input method composes.
         let space = !mark && new == " ";
         let slash = new == "/";
@@ -112,7 +115,7 @@ impl EditorView {
     }
 
     /// Gives block `block` the kind `kind`. The caret stays.
-    fn set_kind(&mut self, block: usize, kind: BlockKind, cx: &mut Context<Self>) {
+    pub(super) fn set_kind(&mut self, block: usize, kind: BlockKind, cx: &mut Context<Self>) {
         let old = &self.note.read(cx).document().blocks()[block];
         let op = Op::SetKinds {
             block: old.id(),
@@ -263,7 +266,7 @@ impl EditorView {
     }
 
     /// Cuts the block at the caret into two blocks, and puts the caret at the start of the
-    /// second, as Enter does. After a list item, the new block is the next item at the same
+    /// second, as Enter does. In a code block, it adds a line break. After a list item, the new block is the next item at the same
     /// depth. As in Notion, Enter in an empty nested item moves it one level back, and Enter
     /// in an empty item at the left edge makes it a paragraph, thus the list ends.
     pub(super) fn enter(&mut self, _: &Enter, _: &mut Window, cx: &mut Context<Self>) {
@@ -272,6 +275,11 @@ impl EditorView {
         };
         let block = &self.note.read(cx).document().blocks()[caret.block];
         let kind = block.kind();
+        // Code keeps its lines in one block.
+        if matches!(kind, BlockKind::Code { .. }) {
+            self.replace(None, "\n", false, None, cx);
+            return;
+        }
         if kind.is_list_item() && block.text().is_empty() {
             match block.depth() {
                 0 => self.set_kind(caret.block, BlockKind::Paragraph, cx),
