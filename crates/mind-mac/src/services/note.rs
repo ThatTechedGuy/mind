@@ -133,7 +133,7 @@ impl Note {
             // Only the blocks with new styles, such as the two ends of a colour pick after ⌘A.
             Op::SetStyles { from, to, .. } => {
                 let blocks = &self.document.blocks()[block..block + to.len()];
-                let changed = blocks.iter().zip(from.iter().zip(to));
+                let changed = blocks.iter().zip(from.iter().zip(to.iter()));
                 self.unsaved.extend(
                     changed
                         .filter(|(_, (old, new))| old != new)

@@ -195,7 +195,7 @@ impl Document {
             Op::SetStyles { from, to, .. } => {
                 for (block, (old, new)) in self.blocks[index..index + to.len()]
                     .iter_mut()
-                    .zip(from.iter().zip(to))
+                    .zip(from.iter().zip(to.iter()))
                 {
                     debug_assert_eq!(block.spans, *old);
                     block.spans = new.clone();

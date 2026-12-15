@@ -12,6 +12,8 @@
 //! of the other. A move names the block before the old place and the block before the new
 //! place, thus its undo is the same move back.
 
+use std::sync::Arc;
+
 use crate::{Block, BlockId, BlockKind, Spans};
 
 /// One change to the text or to the kinds of a document.
@@ -87,10 +89,11 @@ pub enum Op {
     SetStyles {
         /// The first block that changes.
         block: BlockId,
-        /// The styles of each block before the op. It has as many lists as `to`.
-        from: Vec<Spans>,
+        /// The styles of each block before the op. It has as many lists as `to`. The lists are
+        /// shared, thus a copy of the op for undo or for the views costs no copy of them.
+        from: Arc<[Spans]>,
         /// The styles of each block after the op, in the order of the page.
-        to: Vec<Spans>,
+        to: Arc<[Spans]>,
     },
     /// Changes the depth of `count` blocks, from block `block` down the page, by `by` levels.
     /// Tab and ⇧Tab move a block with its children, thus all of them change by the same
