@@ -202,6 +202,12 @@ pub const HEADING_2_TOP: Rems = dp(22.);
 /// The space above a heading 3 or heading 4 block.
 pub const HEADING_3_TOP: Rems = dp(16.);
 
+/// The padding of a code block, as in the design standard.
+pub const CODE_PADDING: Rems = dp(16.);
+
+/// The padding above the text of a code block, with space for the button of its language.
+pub const CODE_PADDING_TOP: Rems = dp(36.);
+
 /// The space below a heading 1 block.
 pub const HEADING_1_BOTTOM: Rems = dp(4.);
 

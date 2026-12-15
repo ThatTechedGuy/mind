@@ -1,6 +1,6 @@
 //! What: the typed shortcuts at the start of a block, such as "#", "-", and "[]" with a space
 //! after them.
-//! Why: as in Notion, the user makes a heading, a list item, a to-do, a quote, or a divider
+//! Why: as in Notion, the user makes a heading, a list item, a to-do, a quote, a divider, or code
 //! with the keyboard only. The Mac app and the iPhone app must know the same shortcuts.
 //! How: `PREFIXES` is the one list of the shortcuts. When the user types a space and the text
 //! before the caret is a prefix and that space, `after_space` gives the ops: they remove the
@@ -14,7 +14,7 @@ use std::ops::Range;
 use crate::{BlockId, BlockKind, Caret, Document, Op};
 
 /// Each prefix, and the kind that it gives when a space comes after it.
-const PREFIXES: [(&str, BlockKind); 10] = [
+const PREFIXES: [(&str, BlockKind); 11] = [
     ("#", BlockKind::Heading1),
     ("##", BlockKind::Heading2),
     ("###", BlockKind::Heading3),
@@ -25,6 +25,7 @@ const PREFIXES: [(&str, BlockKind); 10] = [
     (">", BlockKind::Quote),
     ("--", BlockKind::Divider),
     ("__", BlockKind::Divider),
+    ("```", BlockKind::Code { language: None }),
 ];
 
 /// The ops of the shortcut that the space just before `caret` completes, and the caret after
@@ -34,7 +35,8 @@ pub fn after_space(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)
     let block = &document.blocks()[caret.block];
     let typed = block.text()[..caret.offset].strip_suffix(' ')?;
     let (_, kind) = PREFIXES.into_iter().find(|(prefix, _)| *prefix == typed)?;
-    if kind == block.kind() {
+    // A checked to-do keeps its check and a code block its language, thus they also stay.
+    if kind.turn(block.kind()) == block.kind() {
         return None;
     }
     Some(turn_into(document, caret.block, 0..caret.offset, kind))

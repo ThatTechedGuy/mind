@@ -4,7 +4,10 @@
 //! `match` that must change.
 //! How: one enum. `BlockKind::ALL` is the list that the menus show. `code` and `from_code`
 //! give the number that the database keeps. A code never changes after a release, because the
-//! files of older versions keep it.
+//! files of older versions keep it. A code block keeps its language in its kind, thus a new
+//! language is an undo step with no new op.
+
+use crate::code::Language;
 
 /// The kind of a block. It sets how the block looks and how it acts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -33,11 +36,21 @@ pub enum BlockKind {
     Quote,
     /// A line across the page. It has no text, thus the caret goes past it.
     Divider,
+    /// Code in a mono font with colours. Its text can have line breaks.
+    Code {
+        /// The language that the user picked, or `None` to use the language that the text
+        /// looks like.
+        language: Option<Language>,
+    },
 }
+
+/// The database code of a code block with no language. A code block with a language has the
+/// code after it plus the code of the language.
+const CODE_AUTO: u8 = 11;
 
 impl BlockKind {
     /// All the kinds, in the order of the menus. A new to-do is not checked.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Paragraph,
         Self::Heading1,
         Self::Heading2,
@@ -48,6 +61,7 @@ impl BlockKind {
         Self::Todo { checked: false },
         Self::Quote,
         Self::Divider,
+        Self::Code { language: None },
     ];
 
     /// The name of the kind in the menus, as in Notion.
@@ -63,6 +77,7 @@ impl BlockKind {
             Self::Todo { .. } => "To-do list",
             Self::Quote => "Quote",
             Self::Divider => "Divider",
+            Self::Code { .. } => "Code",
         }
     }
 
@@ -79,7 +94,8 @@ impl BlockKind {
             | Self::NumberedItem
             | Self::Todo { .. }
             | Self::Quote
-            | Self::Divider => "",
+            | Self::Divider
+            | Self::Code { .. } => "",
         }
     }
 
@@ -91,9 +107,14 @@ impl BlockKind {
         self.name().to_lowercase().contains(&query) || self.short_name() == query
     }
 
-    /// The kind that Turn into gives a block of kind `old`: `self`, but a to-do keeps its check.
+    /// The kind that Turn into gives a block of kind `old`: `self`, but a to-do keeps its check
+    /// and a code block keeps its language.
     pub fn turn(self, old: Self) -> Self {
-        match matches!((old, self), (Self::Todo { .. }, Self::Todo { .. })) {
+        let same = matches!(
+            (old, self),
+            (Self::Todo { .. }, Self::Todo { .. }) | (Self::Code { .. }, Self::Code { .. })
+        );
+        match same {
             true => old,
             false => self,
         }
@@ -111,7 +132,8 @@ impl BlockKind {
             | Self::BulletItem
             | Self::NumberedItem
             | Self::Todo { .. }
-            | Self::Quote => true,
+            | Self::Quote
+            | Self::Code { .. } => true,
         }
     }
 
@@ -126,7 +148,8 @@ impl BlockKind {
             | Self::Heading3
             | Self::Heading4
             | Self::Quote
-            | Self::Divider => false,
+            | Self::Divider
+            | Self::Code { .. } => false,
         }
     }
 
@@ -142,11 +165,13 @@ impl BlockKind {
             | Self::Heading3
             | Self::Heading4
             | Self::Quote
-            | Self::Divider => Self::Paragraph,
+            | Self::Divider
+            | Self::Code { .. } => Self::Paragraph,
         }
     }
 
-    /// The number that the database keeps for this kind. A checked to-do has its own code.
+    /// The number that the database keeps for this kind. A checked to-do has its own code,
+    /// and so has a code block in each language.
     pub fn code(self) -> u8 {
         match self {
             Self::Paragraph => 0,
@@ -160,6 +185,10 @@ impl BlockKind {
             Self::Todo { checked: true } => 8,
             Self::Quote => 9,
             Self::Divider => 10,
+            Self::Code { language: None } => CODE_AUTO,
+            Self::Code {
+                language: Some(language),
+            } => CODE_AUTO + 1 + language.code(),
         }
     }
 
@@ -177,7 +206,10 @@ impl BlockKind {
             8 => Self::Todo { checked: true },
             9 => Self::Quote,
             10 => Self::Divider,
-            _ => return None,
+            CODE_AUTO => Self::Code { language: None },
+            _ => Self::Code {
+                language: Some(Language::from_code(code.checked_sub(CODE_AUTO + 1)?)?),
+            },
         })
     }
 }

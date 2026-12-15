@@ -179,13 +179,27 @@ impl Selection {
     /// The ops that replace the selected text with `text`, as paste does, and the caret after
     /// the pasted text. Each line of `text` after the first starts a new paragraph at the
     /// depth of the first block, because the clipboard has plain text only. Thus the pasted text
-    /// is also plain.
+    /// is also plain. In a code block, all the lines stay in the block.
     pub fn paste(self, text: &str, document: &Document) -> (Vec<Op>, Caret) {
         let mut ops = self.delete(document);
         // The removal keeps the first block and the text before the selection.
         let mut caret = self.ordered().0;
         let first = &document.blocks()[caret.block];
         let (mut block, depth) = (first.id(), first.depth());
+        // Code keeps its lines in its block.
+        if matches!(first.kind(), BlockKind::Code { .. }) {
+            let text = text.replace("\r\n", "\n");
+            if !text.is_empty() {
+                ops.push(Op::InsertText {
+                    block,
+                    at: caret.offset,
+                    text: text.clone(),
+                    spans: Spans::default(),
+                });
+                caret.offset += text.len();
+            }
+            return (ops, caret);
+        }
         for (index, line) in text.split('\n').enumerate() {
             if index > 0 {
                 let new = BlockId::new();

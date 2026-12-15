@@ -1,0 +1,104 @@
+//! What: the test of code blocks: the language that the text looks like, line breaks in the
+//! code, and the language that the user picks.
+//! Why: code must show the colours of its language with no work from the user. When the guess
+//! is wrong, the pick must stay after ⌘Z and ⇧⌘Z, and after the app closes.
+//! How: it saves a note with Rust code into a temporary database, opens it as the user does,
+//! and reads the button of the language. It types "``` " and JSON with Enter in an empty
+//! paragraph. Then it picks Shell in the menu of the button, undoes and redoes the pick, and
+//! reads the database.
+
+use futures_executor::block_on;
+use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt as _};
+use mind_core::{Database, PagesService};
+use mind_editor::{BlockKind, Document, code::Language};
+
+use crate::support::{TempFolder, click, keys, label, open_app, wait_until};
+
+/// The Rust code of the first block.
+const RUST: &str = "fn main() {\n    let x = 1;\n}";
+
+/// The JSON that the test types into the second block.
+const JSON: &str = "{\"a\": 1,\n\"b\": 2}";
+
+#[gpui_kit::test]
+fn code_gets_its_language_and_keeps_a_picked_one(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    let id = block_on(service.add("Code", vec![RUST.to_owned(), String::new()])).unwrap();
+    let (_, document) = block_on(service.open(id)).unwrap();
+    let mut blocks = document.blocks().to_vec();
+    blocks[0] = blocks[0]
+        .clone()
+        .with_kind(BlockKind::Code { language: None }, 0);
+    let ids = blocks.iter().map(|block| block.id()).collect();
+    block_on(service.save_changes(id, &Document::new(blocks), ids)).unwrap();
+    // The database answers from its own thread.
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 0u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    // The code block shows the language that its text looks like.
+    wait_until(window, cx, |window| {
+        label(window, ("code-language", 0u32)).as_deref() == Some("Rust")
+    });
+
+    // "``` " makes a code block. Enter adds a line, and the block stays one block.
+    click(("block", 1u32), window, cx);
+    keys(&["'``` ", "'{\"a\": 1,", "enter", "'\"b\": 2}"], window, cx);
+    cx.update_window(window, |_, window, _| {
+        assert_eq!(label(window, ("block", 1u32)).as_deref(), Some(JSON));
+        assert!(window.try_find(("block", 2u32)).is_none());
+        assert_eq!(
+            label(window, ("code-language", 1u32)).as_deref(),
+            Some("JSON")
+        );
+    })
+    .unwrap();
+
+    // The menu of the button picks Shell, which shows with no scroll. Item 0 is "Auto-detect".
+    let shell = 1 + Language::ALL
+        .iter()
+        .position(|language| *language == Language::Shell)
+        .unwrap();
+    cx.update_window(window, |_, window, cx| {
+        window.click(("code-language", 1u32), cx);
+        window.render_frame(cx);
+        window.within("popup-menu").click(shell, cx);
+    })
+    .unwrap();
+    let language = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            label(window, ("code-language", 1u32))
+        })
+        .unwrap()
+    };
+    assert_eq!(language(cx).as_deref(), Some("Shell"));
+    // ⌘Z takes the pick back, and ⇧⌘Z does it again.
+    keys(&["cmd-z"], window, cx);
+    assert_eq!(language(cx).as_deref(), Some("JSON"));
+    keys(&["shift-cmd-z"], window, cx);
+    assert_eq!(language(cx).as_deref(), Some("Shell"));
+
+    // The database keeps the kinds and the line breaks.
+    cx.update_window(window, |_, window, _| window.remove_window())
+        .unwrap();
+    cx.run_until_parked();
+    let (_, saved) = block_on(service.open(id)).unwrap();
+    let saved: Vec<_> = saved
+        .blocks()
+        .iter()
+        .map(|block| (block.text().to_owned(), block.kind()))
+        .collect();
+    let shell = Some(Language::Shell);
+    assert_eq!(
+        saved,
+        [
+            (RUST.to_owned(), BlockKind::Code { language: None }),
+            (JSON.to_owned(), BlockKind::Code { language: shell }),
+        ]
+    );
+}

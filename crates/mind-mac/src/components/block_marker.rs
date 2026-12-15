@@ -65,7 +65,8 @@ pub fn block_marker(
         | BlockKind::Heading2
         | BlockKind::Heading3
         | BlockKind::Heading4
-        | BlockKind::Divider => return None,
+        | BlockKind::Divider
+        | BlockKind::Code { .. } => return None,
     };
     Some(
         marker_box(line)

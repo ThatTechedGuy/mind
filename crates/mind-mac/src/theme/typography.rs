@@ -32,6 +32,12 @@ pub const LINE_BODY: Rems = dp(24.);
 /// the text, the bullets are too small, and the circle of the second level looks like a dot.
 pub const TEXT_BULLET: Rems = dp(24.);
 
+/// The text of a code block.
+pub const TEXT_CODE: Rems = dp(14.);
+
+/// The line height of a code block: 1.5 times its text size.
+pub const LINE_CODE: Rems = dp(21.);
+
 /// A heading 1 block of a page.
 pub const TEXT_HEADING_1: Rems = dp(30.);
 

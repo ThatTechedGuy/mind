@@ -23,7 +23,7 @@ pub enum Op {
         block: BlockId,
         /// The byte offset in the text of the block.
         at: usize,
-        /// The new text. It has no line breaks.
+        /// The new text. It has line breaks only in a code block.
         text: String,
         /// The styles of the new text, with offsets from the start of `text`.
         spans: Spans,
