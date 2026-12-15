@@ -11,9 +11,7 @@
 
 use std::{ops::Range, sync::Arc};
 
-use crate::{
-    Block, BlockKind, Caret, Colour, Document, InlineStyle, Mark, Marks, Op, Selection, Spans,
-};
+use crate::{Block, BlockKind, Caret, Colour, Document, InlineStyle, Mark, Marks, Op, Selection};
 
 /// A pick in the colour menu: the text colour or the highlight that the selected text gets.
 /// `Colour::Default` removes it.
@@ -139,22 +137,15 @@ fn restyle(
     let changed: Vec<_> = styled_ranges(document, selection).collect();
     let first = changed.first()?.0;
     let blocks = &document.blocks()[first..=changed.last()?.0];
-    let mut from: Vec<_> = blocks.iter().map(|block| block.spans().clone()).collect();
+    let from: Vec<_> = blocks.iter().map(|block| block.spans().clone()).collect();
     let mut to = from.clone();
     for (index, range) in changed {
         to[index - first].restyle(range, &change);
     }
-    // The op holds only the blocks from the first to the last that change, thus the save
-    // writes fewer rows, such as for a colour pick after ⌘A that changes only the two ends.
-    let differ = |(old, new): (&Spans, &Spans)| old != new;
-    let start = from.iter().zip(&to).position(differ)?;
-    let end = from.len() - from.iter().zip(&to).rev().position(differ)?;
-    from.truncate(end);
-    to.truncate(end);
-    Some(Op::SetStyles {
-        block: blocks[start].id(),
-        from: from.split_off(start),
-        to: to.split_off(start),
+    (from != to).then(|| Op::SetStyles {
+        block: blocks[0].id(),
+        from,
+        to,
     })
 }
 
@@ -194,54 +185,34 @@ pub fn toggle_typed(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BlockId, Span};
+    use crate::{BlockId, Span, Spans};
 
-    /// A colour pick holds only the blocks that change, and text typed in code is plain, also
-    /// in a style that the block kept from before it became code.
+    /// Text typed in code is plain, also in a style that the block kept from before it became
+    /// code. In other blocks, it gets the style before it, but not its link.
     #[test]
-    fn a_colour_pick_holds_only_changed_blocks_and_code_types_plain_text() {
-        let style = |marks: Marks, colour| InlineStyle {
-            marks,
-            colour,
+    fn typed_text_in_code_is_plain() {
+        let linked = InlineStyle {
+            marks: Marks::default().with(Mark::Bold),
+            link: Some(Arc::from("https://example.com")),
             ..InlineStyle::default()
         };
-        let block = |text: &str, kind, spans: Vec<Span>| {
-            Block::new(BlockId::new(), text.to_owned())
+        let block = |kind| {
+            let spans = [Span {
+                range: 0..3,
+                style: linked.clone(),
+            }];
+            Block::new(BlockId::new(), "abc".to_owned())
                 .with_spans(Spans::from_spans(spans).unwrap())
                 .with_kind(kind, 0)
         };
-        let bold = style(Marks::default().with(Mark::Bold), Colour::Default);
-        let red = |range| Span {
-            range,
-            style: style(Marks::default(), Colour::Red),
-        };
-        let code = BlockKind::Code { language: None };
         let document = Document::new(vec![
-            block("red", BlockKind::Paragraph, vec![red(0..3)]),
-            block(
-                "abc",
-                code,
-                vec![Span {
-                    range: 0..3,
-                    style: bold.clone(),
-                }],
-            ),
-            block("plain", BlockKind::Paragraph, vec![]),
+            block(BlockKind::Paragraph),
+            block(BlockKind::Code { language: None }),
         ]);
-        let all = Selection {
-            anchor: Caret::new(0, 0),
-            head: Caret::new(2, 5),
-        };
-        let op = paint(&document, all, Paint::Text(Colour::Red));
-        let changed = document.blocks()[2].id();
-        assert!(
-            matches!(&op, Some(Op::SetStyles { block, to, .. }) if *block == changed && to.len() == 1),
-            "{op:?}"
-        );
+        assert_eq!(typed_style(&document, Caret::new(0, 2)), linked.typed());
         assert_eq!(
             typed_style(&document, Caret::new(1, 2)),
             InlineStyle::default()
         );
-        assert_eq!(typed_style(&document, Caret::new(0, 2)), red(0..1).style);
     }
 }
