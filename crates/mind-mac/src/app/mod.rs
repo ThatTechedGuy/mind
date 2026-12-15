@@ -13,8 +13,8 @@ use crate::theme::{REM_SIZE, TRAFFIC_LIGHTS, WINDOW_MIN_SIZE, WINDOW_SIZE};
 use std::{env, path::Path, process, process::Command, thread};
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Result, TitlebarOptions, WindowBounds,
-    WindowOptions, point,
+    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Result, Task, TitlebarOptions,
+    WindowBounds, WindowOptions, point,
 };
 use mind_core::{Database, Page, PeopleService};
 
@@ -32,12 +32,13 @@ pub fn run() {
     application.run(|cx| {
         init(cx);
         start_updater();
-        // `if let Err(error) = ...` runs the block only when the call failed.
-        match open_main_window(Paths::for_user(), cx) {
-            Ok((_, main)) => {
+        // The window opens after this closure returns, thus the rest waits for the task.
+        let main = open_main_window(Paths::for_user(), cx);
+        cx.spawn(async move |cx| match main.await {
+            Ok((_, main)) => cx.update(|cx| {
                 let people = main.read(cx).people_service(cx).clone();
                 name_me(people, cx);
-            }
+            }),
             Err(error) => {
                 eprintln!("mind: the window did not open: {error:#}");
                 startup_alert(&format!(
@@ -46,7 +47,8 @@ pub fn run() {
                 ));
                 process::exit(1);
             }
-        }
+        })
+        .detach();
         // With no window, the user has no way to open one, thus the app quits.
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
@@ -112,11 +114,11 @@ pub fn init(cx: &mut App) {
 }
 
 /// Applies the saved theme, and opens the notes database and the main window: the sidebar and
-/// the tabs.
+/// the tabs. The task ends when the window is open.
 pub fn open_main_window(
     paths: Paths,
     cx: &mut App,
-) -> Result<(AnyWindowHandle, Entity<MainWindow>)> {
+) -> Task<Result<(AnyWindowHandle, Entity<MainWindow>)>> {
     let mut settings = Preferences::load(paths.preferences.clone(), cx);
     // A random theme changes at each start, and the file keeps the themes of this start.
     if settings.random {
@@ -127,7 +129,10 @@ pub fn open_main_window(
         Preferences::save(cx);
     }
     // This waits only for SQLite to open the file. The notes load later, on the database thread.
-    let db = Database::open(&paths.database)?;
+    let db = match Database::open(&paths.database) {
+        Ok(db) => db,
+        Err(error) => return Task::ready(Err(error.into())),
+    };
     let library = cx.new(|cx| Library::new(&db, cx));
     new_window(paths, library, None, cx)
 }
@@ -159,12 +164,13 @@ fn name_me(people: PeopleService, cx: &App) {
 
 /// Opens one more main window on the notes in `library`. All the windows share the library,
 /// thus they share one database and show the same notes. When `page` is given, its tab shows it.
+/// The task ends when the window is open.
 pub(crate) fn new_window(
     paths: Paths,
     library: Entity<Library>,
     page: Option<Page>,
     cx: &mut App,
-) -> Result<(AnyWindowHandle, Entity<MainWindow>)> {
+) -> Task<Result<(AnyWindowHandle, Entity<MainWindow>)>> {
     let mut bounds = Bounds::centered(None, WINDOW_SIZE, cx);
     // As on macOS, each new window is a little lower and to the right, thus it does not hide
     // the window under it exactly.
