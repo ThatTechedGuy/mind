@@ -12,6 +12,7 @@ mod block_shortcuts;
 mod caret;
 mod clipboard;
 mod code_blocks;
+mod colour_menu;
 mod editor;
 mod favourites;
 mod format_toolbar;

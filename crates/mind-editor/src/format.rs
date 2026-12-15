@@ -1,14 +1,26 @@
-//! What: the style commands, such as ⌘B: the toggle rule of a mark, and the op of a selection.
+//! What: the style commands, such as ⌘B and a pick in the colour menu: the toggle rule of a
+//! mark, and the op of a selection.
 //! Why: the Mac app and the iPhone app must give the same result for the same command, thus the
 //! rule is here and a view only sends the command.
 //! How: when all of the selected text has the mark, the command removes it. If not, the command
-//! gives the mark to all of it. One `SetStyles` op changes all the blocks of the selection, thus
+//! gives the mark to all of it. A colour pick gives all of the text that colour, and "default"
+//! removes it. One `SetStyles` op changes all the blocks of the selection, thus
 //! one undo takes it back. With no selection, the command changes the style of the text that the
 //! user types next. A code block shows no styles, thus a command does not change its text.
 
 use std::ops::Range;
 
-use crate::{Block, BlockKind, Caret, Document, InlineStyle, Mark, Marks, Op, Selection};
+use crate::{Block, BlockKind, Caret, Colour, Document, InlineStyle, Mark, Marks, Op, Selection};
+
+/// A pick in the colour menu: the text colour or the highlight that the selected text gets.
+/// `Colour::Default` removes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Paint {
+    /// The colour of the text.
+    Text(Colour),
+    /// The colour of the fill behind the text.
+    Highlight(Colour),
+}
 
 /// True when block `block` can show styles: it has text, and it is not a code block.
 fn can_style(block: &Block) -> bool {
@@ -63,20 +75,44 @@ pub fn active_marks(document: &Document, selection: Selection) -> Option<Marks> 
 /// styles, or the op would change nothing.
 pub fn toggle_mark(document: &Document, selection: Selection, mark: Mark) -> Option<Op> {
     let add = !has_mark(document, selection, mark);
-    let change = |style: &InlineStyle| InlineStyle {
+    restyle(document, selection, |style| InlineStyle {
         marks: match add {
             true => style.marks.with(mark),
             false => style.marks.without(mark),
         },
         ..style.clone()
-    };
+    })
+}
+
+/// The op that gives the text in `selection` the colour of `paint`. `None` when the selection
+/// has no text that can show styles, or the op would change nothing.
+pub fn paint(document: &Document, selection: Selection, paint: Paint) -> Option<Op> {
+    restyle(document, selection, |style| match paint {
+        Paint::Text(colour) => InlineStyle {
+            colour,
+            ..style.clone()
+        },
+        Paint::Highlight(highlight) => InlineStyle {
+            highlight,
+            ..style.clone()
+        },
+    })
+}
+
+/// The op that gives each piece of text in `selection` that can show styles the style that
+/// `change` makes from its style. `None` when it would change nothing.
+fn restyle(
+    document: &Document,
+    selection: Selection,
+    change: impl Fn(&InlineStyle) -> InlineStyle,
+) -> Option<Op> {
     let changed: Vec<_> = styled_ranges(document, selection).collect();
     let first = changed.first()?.0;
     let blocks = &document.blocks()[first..=changed.last()?.0];
     let from: Vec<_> = blocks.iter().map(|block| block.spans().clone()).collect();
     let mut to = from.clone();
     for (index, range) in changed {
-        to[index - first].restyle(range, change);
+        to[index - first].restyle(range, &change);
     }
     (from != to).then(|| Op::SetStyles {
         block: blocks[0].id(),

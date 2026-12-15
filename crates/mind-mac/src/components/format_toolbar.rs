@@ -1,17 +1,19 @@
-//! What: the format toolbar: one button for each mark, such as Bold, above the selected text.
+//! What: the format toolbar: one button for each mark, such as Bold, and the button of the
+//! colour menu, above the selected text.
 //! Why: as in Notion, the user gives the selected text a style with the mouse, and sees which
 //! styles all of the text has. The editor keeps the state, thus this part only draws.
 //! How: one `RenderOnce` type. It gets the marks that all of the selected text has, and a
 //! callback for a click on a button. The buttons come from `Mark::ALL`. An active button has
 //! the accent colour. A mouse down on the toolbar does not get to the text and does not move
 //! the keyboard focus. Each button has the id `("format-button", index)`, its label is the
-//! name of its mark, and it is "selected" while it is active.
+//! name of its mark, and it is "selected" while it is active. The colour button has the id
+//! "format-colours", and it is "expanded" while the colour menu is open.
 
 use gpui_kit::{App, MouseButton, TestSupportExt as _, Window, assets::IconName, div, prelude::*};
 use mind_editor::{Mark, Marks};
 
 use crate::{
-    components::{OnPick, controls::icon_button},
+    components::{OnClick, OnPick, controls::icon_button},
     theme::{BORDER, CONTROL_HEIGHT, FORMAT_TOOLBAR_HEIGHT, RADIUS_LARGE, SPACE_2XS, Theme},
 };
 
@@ -22,6 +24,10 @@ pub struct FormatToolbar {
     pub active: Marks,
     /// Gives the mark of the button that the user clicked.
     pub on_toggle: OnPick<Mark>,
+    /// True while the colour menu is open.
+    pub colours_open: bool,
+    /// Opens or closes the colour menu.
+    pub on_colours: OnClick,
 }
 
 impl RenderOnce for FormatToolbar {
@@ -42,6 +48,13 @@ impl RenderOnce for FormatToolbar {
             .aria_label(mark.name())
             .aria_selected(active)
         });
+        let on_colours = self.on_colours;
+        let colours = icon_button("format-colours", IconName::Palette, CONTROL_HEIGHT, palette)
+            .when(self.colours_open, |this| this.text_color(palette.accent))
+            .on_click(move |_, window, cx| on_colours(window, cx))
+            .test_support()
+            .aria_label("colour")
+            .aria_expanded(self.colours_open);
         div()
             .id("format-toolbar")
             .h(FORMAT_TOOLBAR_HEIGHT)
@@ -60,6 +73,7 @@ impl RenderOnce for FormatToolbar {
                 cx.stop_propagation();
             })
             .children(buttons)
+            .child(colours)
             .test_support()
     }
 }
