@@ -122,10 +122,11 @@ impl EditorView {
     }
 
     /// The link field below the selected text, or `None` when it is closed. It closes when the
-    /// selection changed. It must run before the view forgets the layouts of the last frame.
+    /// selection changed or went off the screen. It must run before the view forgets the
+    /// layouts of the last frame.
     pub(super) fn link_field(
         &mut self,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if self
@@ -137,7 +138,13 @@ impl EditorView {
             self.links.edit = None;
         }
         let edit = self.links.edit.as_ref()?;
-        let trigger = self.selection_bounds(edit.selection)?;
+        let Some(trigger) = self.selection_bounds(edit.selection) else {
+            // The input has the focus, thus a field that is not on the screen would take the
+            // keys. The text gets the focus back.
+            self.links.edit = None;
+            window.focus(&self.focus, cx);
+            return None;
+        };
         let side = PopupSide::within(
             trigger,
             Align::Left,
