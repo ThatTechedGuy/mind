@@ -7,6 +7,8 @@
 //! paragraph. Then it picks Shell in the menu of the button, undoes and redoes the pick, and
 //! reads the database.
 
+use std::{thread, time::Duration};
+
 use futures_executor::block_on;
 use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt as _};
 use mind_core::{Database, PagesService};
@@ -87,18 +89,25 @@ fn code_gets_its_language_and_keeps_a_picked_one(cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
     cx.run_until_parked();
-    let (_, saved) = block_on(service.open(id)).unwrap();
-    let saved: Vec<_> = saved
-        .blocks()
-        .iter()
-        .map(|block| (block.text().to_owned(), block.kind()))
-        .collect();
     let shell = Some(Language::Shell);
-    assert_eq!(
-        saved,
-        [
-            (RUST.to_owned(), BlockKind::Code { language: None }),
-            (JSON.to_owned(), BlockKind::Code { language: shell }),
-        ]
-    );
+    let expected = [
+        (RUST.to_owned(), BlockKind::Code { language: None }),
+        (JSON.to_owned(), BlockKind::Code { language: shell }),
+    ];
+    // The app writes on its own database thread, thus a read straight after the close can come
+    // before the write.
+    let mut saved = Vec::new();
+    for _ in 0..1000 {
+        let (_, document) = block_on(service.open(id)).unwrap();
+        saved = document
+            .blocks()
+            .iter()
+            .map(|block| (block.text().to_owned(), block.kind()))
+            .collect();
+        if saved == expected {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(saved, expected);
 }

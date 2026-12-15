@@ -118,7 +118,7 @@ fn add(ops: &mut Vec<Op>, op: Op) {
                 spans: new_spans,
             },
         ) if *block == new_block && new_at == *at + text.len() => {
-            spans.append(text.len(), &new_spans);
+            spans.append(text.len(), &new_spans, new.len());
             text.push_str(&new);
         }
         (
@@ -135,7 +135,7 @@ fn add(ops: &mut Vec<Op>, op: Op) {
                 spans: mut new_spans,
             },
         ) if *block == new_block && new_at + new.len() == *at => {
-            new_spans.append(new.len(), spans);
+            new_spans.append(new.len(), spans, text.len());
             *spans = new_spans;
             text.insert_str(0, &new);
             *at = new_at;
@@ -236,6 +236,18 @@ mod tests {
     fn obeys_depth_rules(document: &Document) -> bool {
         let depths: Vec<_> = document.blocks().iter().map(Block::depth).collect();
         depths[0] == 0 && depths.windows(2).all(|pair| pair[1] <= pair[0] + 1)
+    }
+
+    /// True when each span of each block ends inside its text, at a character boundary.
+    fn spans_fit(document: &Document) -> bool {
+        document.blocks().iter().all(|block| {
+            let (text, mut end) = (block.text(), 0);
+            block.spans().iter().all(|span| {
+                let fits = span.range.start >= end && text.get(span.range.clone()).is_some();
+                end = span.range.end;
+                fits
+            })
+        })
     }
 
     /// Unit test 3: random edits in random groups, then undo of all gives the first document,
@@ -398,11 +410,13 @@ mod tests {
                             }
                         } else {
                             let style = data.spans().style_before(head.offset).typed();
+                            // A caller can also give a span that is longer than the text.
+                            let len = 1 + random.below(3) * random.below(4);
                             Op::InsertText {
                                 block,
                                 at: head.offset,
                                 text: "k".to_owned(),
-                                spans: Spans::whole(1, style),
+                                spans: Spans::whole(len, style),
                             }
                         };
                         vec![op]
@@ -410,6 +424,7 @@ mod tests {
                 };
                 for op in ops {
                     document.apply(&op);
+                    assert!(spans_fit(&document), "seed {seed}: {op:?}");
                     history.push(op);
                 }
                 // An action of the depth rules keeps them, also a delete or a paste over many
@@ -423,10 +438,12 @@ mod tests {
             let last = document.clone();
             while let Some(ops) = history.undo() {
                 ops.iter().for_each(|op| _ = document.apply(op));
+                assert!(spans_fit(&document), "seed {seed}: undo");
             }
             assert_eq!(document, first, "seed {seed}: undo");
             while let Some(ops) = history.redo() {
                 ops.iter().for_each(|op| _ = document.apply(op));
+                assert!(spans_fit(&document), "seed {seed}: redo");
             }
             assert_eq!(document, last, "seed {seed}: redo");
         }
