@@ -60,12 +60,12 @@ fn spans() -> Spans {
     .unwrap()
 }
 
-/// The description of the styles of the first block, or `None` for plain text.
-fn styles(window: AnyWindowHandle, cx: &mut TestAppContext) -> Option<String> {
+/// The description of the styles of block `block`, or `None` for plain text.
+pub fn styles(block: u32, window: AnyWindowHandle, cx: &mut TestAppContext) -> Option<String> {
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
         window
-            .find(("block", 0u32))
+            .find(("block", block))
             .description()
             .map(str::to_owned)
     })
@@ -96,12 +96,12 @@ fn styled_text_shows_its_styles_through_typing_undo_and_a_copy(cx: &mut TestAppC
 
     // Each word shows its style.
     let opened = STYLES.replacen("bolder", "bold", 1);
-    assert_eq!(styles(window, cx).as_deref(), Some(opened.as_str()));
+    assert_eq!(styles(0, window, cx).as_deref(), Some(opened.as_str()));
 
     // Text typed after the bold word is bold.
     click(("block", 0u32), window, cx);
     type_keys(&["cmd-left", "alt-right"], "er", window, cx);
-    assert_eq!(styles(window, cx).as_deref(), Some(STYLES));
+    assert_eq!(styles(0, window, cx).as_deref(), Some(STYLES));
 
     // The removal of the bold word removes its style, and ⌘Z gives the word back in bold.
     cx.executor().advance_clock(Duration::from_secs(2));
@@ -110,10 +110,10 @@ fn styled_text_shows_its_styles_through_typing_undo_and_a_copy(cx: &mut TestAppC
     let blocks = type_keys(&keys, "", window, cx);
     assert_eq!(blocks, [&TEXT["bold".len()..]]);
     let removed = STYLES.split_once("; ").unwrap().1;
-    assert_eq!(styles(window, cx).as_deref(), Some(removed));
+    assert_eq!(styles(0, window, cx).as_deref(), Some(removed));
     let blocks = type_keys(&["cmd-z"], "", window, cx);
     assert_eq!(blocks, [TEXT.replacen("bold", "bolder", 1)]);
-    assert_eq!(styles(window, cx).as_deref(), Some(STYLES));
+    assert_eq!(styles(0, window, cx).as_deref(), Some(STYLES));
 
     // The copy of the note has the same styles. The save comes before the copy.
     cx.executor().advance_clock(Duration::from_secs(1));
@@ -126,5 +126,5 @@ fn styled_text_shows_its_styles_through_typing_undo_and_a_copy(cx: &mut TestAppC
         label(window, "page-title").as_deref() == Some("Styles (1)")
             && window.try_find(("block", 0u32)).is_some()
     });
-    assert_eq!(styles(window, cx).as_deref(), Some(STYLES));
+    assert_eq!(styles(0, window, cx).as_deref(), Some(STYLES));
 }

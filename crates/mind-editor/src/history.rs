@@ -159,7 +159,7 @@ mod tests {
     use super::*;
     use crate::{
         Block, BlockKind, BlockSelection, Caret, Colour, Document, InlineStyle, Mark, Marks,
-        Selection, Span, Spans, outline, shortcut,
+        Selection, Span, Spans, format, outline, shortcut,
     };
     use std::sync::Arc;
 
@@ -243,7 +243,7 @@ mod tests {
     /// split blocks into new items, change kinds, indent blocks with their children, copy and
     /// remove whole blocks, and move them, also as a block selection, thus an undo must give
     /// back each kind, depth, block, and place. The text has styles, and typed text gets the
-    /// style before it, thus an undo must also give back each style.
+    /// style before it, thus an undo must also give back each style. The style keys also change the styles.
     #[test]
     fn undo_of_all_gives_the_first_document() {
         let words = ["a", "é", "👍🏽", "word ", "x\ny", "", "\n"];
@@ -293,7 +293,7 @@ mod tests {
                     head: head.block,
                 }
                 .range(&document);
-                let case = random.below(11);
+                let case = random.below(12);
                 let legal_before = obeys_depth_rules(&document);
                 let ops = match case {
                     0 => selection.delete(&document),
@@ -305,6 +305,13 @@ mod tests {
                                 let depth = depths.start() + random.below(3) as u8;
                                 outline::move_to(&document, blocks, at, depth)
                             })
+                            .into_iter()
+                            .collect()
+                    }
+                    // ⌘B and the other style keys, also over many blocks.
+                    11 => {
+                        let mark = Mark::ALL[random.below(Mark::ALL.len())];
+                        format::toggle_mark(&document, selection, mark)
                             .into_iter()
                             .collect()
                     }

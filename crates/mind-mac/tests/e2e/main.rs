@@ -31,6 +31,7 @@ mod side_peek;
 mod sidebar;
 mod slash_menu;
 mod small_window;
+mod style_keys;
 mod styles;
 mod support;
 mod tabs;

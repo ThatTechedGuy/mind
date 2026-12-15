@@ -87,7 +87,7 @@ impl Caret {
 
     /// The caret at the end of the change of `op`, which changed block `block`, as an undo
     /// puts it: after inserted text, at removed text or a join, at the start of the new
-    /// block of a split, at the start of the first block of a change of kinds, of an indent,
+    /// block of a split, at the start of the first block of a change of kinds or styles, of an indent,
     /// of new blocks, or of moved blocks, and at the start of the block before removed blocks. When that block
     /// is a divider, the caret goes to the start of the nearest block with text, after it or
     /// else before it. `document` is the document after the op.
@@ -97,6 +97,7 @@ impl Caret {
             Op::DeleteText { at, .. } | Op::JoinBlocks { at, .. } => Self::new(block, *at),
             Op::SplitBlock { .. } => Self::new(block + 1, 0),
             Op::SetKinds { .. }
+            | Op::SetStyles { .. }
             | Op::Indent { .. }
             | Op::InsertBlocks { .. }
             | Op::MoveBlocks { .. } => Self::new(block, 0),

@@ -95,7 +95,7 @@ impl Document {
     ///
     /// When the document does not have the block of the op, or the offset of the op is not at a
     /// character boundary of the text, or the block after a joined block is not `second`, or
-    /// the page has fewer blocks than a change of kinds, an indent, or a move names, or an
+    /// the page has fewer blocks than a change of kinds or styles, an indent, or a move names, or an
     /// indent or a move takes a depth out of the range of `u8`, or the blocks to add, remove, or
     /// move are not after `after` or `from`.
     /// The editor makes each op from this document, thus a panic is an error in the editor.
@@ -135,7 +135,6 @@ impl Document {
             return at;
         }
         let index = found(op.block());
-        let Block { text, spans, .. } = &mut self.blocks[index];
         match op {
             Op::InsertText {
                 at,
@@ -143,6 +142,7 @@ impl Document {
                 spans: styles,
                 ..
             } => {
+                let Block { text, spans, .. } = &mut self.blocks[index];
                 text.insert_str(*at, new);
                 spans.insert(*at, new.len(), styles);
             }
@@ -152,6 +152,7 @@ impl Document {
                 spans: styles,
                 ..
             } => {
+                let Block { text, spans, .. } = &mut self.blocks[index];
                 let range = *at..*at + old.len();
                 debug_assert_eq!(&text[range.clone()], old);
                 debug_assert_eq!(&spans.slice(range.clone()), styles);
@@ -165,6 +166,7 @@ impl Document {
                 depth,
                 ..
             } => {
+                let Block { text, spans, .. } = &mut self.blocks[index];
                 let rest = text.split_off(*at);
                 let styles = spans.split_off(*at);
                 let block = Block::new(*new, rest)
@@ -186,6 +188,15 @@ impl Document {
                 {
                     debug_assert_eq!(block.kind, *old);
                     block.kind = *new;
+                }
+            }
+            Op::SetStyles { from, to, .. } => {
+                for (block, (old, new)) in self.blocks[index..index + to.len()]
+                    .iter_mut()
+                    .zip(from.iter().zip(to))
+                {
+                    debug_assert_eq!(block.spans, *old);
+                    block.spans = new.clone();
                 }
             }
             Op::Indent { count, by, .. } => {

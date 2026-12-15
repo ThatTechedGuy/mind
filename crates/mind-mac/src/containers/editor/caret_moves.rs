@@ -67,6 +67,7 @@ impl EditorView {
         // A caret ends the block selection.
         self.block_selection = None;
         self.marked = None;
+        self.typed_style = None;
         self.upstream = upstream;
         self.goal_x = None;
         self.reveal.set(Some(selection.head.block + 1));

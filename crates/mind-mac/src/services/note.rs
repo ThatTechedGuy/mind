@@ -130,6 +130,7 @@ impl Note {
             Op::SplitBlock { new, .. } => _ = self.unsaved.insert(*new),
             Op::JoinBlocks { second, .. } => _ = self.unsaved.insert(*second),
             Op::SetKinds { to, .. } => self.unsaved_from(block, to.len()),
+            Op::SetStyles { to, .. } => self.unsaved_from(block, to.len()),
             Op::Indent { count, .. } | Op::MoveBlocks { count, .. } => {
                 self.unsaved_from(block, *count);
             }
