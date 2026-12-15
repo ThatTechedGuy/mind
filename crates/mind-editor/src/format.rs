@@ -8,7 +8,7 @@
 
 use std::ops::Range;
 
-use crate::{Block, BlockKind, Caret, Document, InlineStyle, Mark, Op, Selection};
+use crate::{Block, BlockKind, Caret, Document, InlineStyle, Mark, Marks, Op, Selection};
 
 /// True when block `block` can show styles: it has text, and it is not a code block.
 fn can_style(block: &Block) -> bool {
@@ -44,6 +44,18 @@ pub fn has_mark(document: &Document, selection: Selection, mark: Mark) -> bool {
         spans.iter().all(|span| span.style.marks.contains(mark))
             && spans.iter().map(|span| span.range.len()).sum::<usize>() == len
     })
+}
+
+/// The marks that all of the text in `selection` has, such as for the active buttons of a
+/// toolbar. `None` when the selection has no text that can show styles.
+pub fn active_marks(document: &Document, selection: Selection) -> Option<Marks> {
+    styled_ranges(document, selection).next()?;
+    Some(
+        Mark::ALL
+            .into_iter()
+            .filter(|&mark| has_mark(document, selection, mark))
+            .fold(Marks::default(), Marks::with),
+    )
 }
 
 /// The op that removes `mark` from the text in `selection` when all of it has the mark, and

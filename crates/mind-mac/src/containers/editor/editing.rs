@@ -236,6 +236,7 @@ impl EditorView {
     /// Item 0 is the title, thus block `n` is item `n + 1`. An op that is not typing can
     /// change the numbers of a list, thus the view counts them again at the next frame.
     pub(super) fn show_edit(&self, op: &Op, block: usize, cx: &App) {
+        self.format_bar.forget();
         let item = block + 1;
         match op {
             Op::SplitBlock { .. } => self.list.splice(item + 1..item + 1, 1),

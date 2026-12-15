@@ -44,6 +44,7 @@ impl EditorView {
             _ => Selection::paragraph(block, document),
         };
         self.select(selection, upstream, cx);
+        self.start_text_drag();
         window.focus(&self.focus, cx);
     }
 

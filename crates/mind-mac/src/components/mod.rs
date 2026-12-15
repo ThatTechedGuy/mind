@@ -10,6 +10,7 @@ pub mod block_handle;
 pub mod block_marker;
 pub mod code_language;
 pub mod controls;
+pub mod format_toolbar;
 pub mod icon_picker;
 pub mod library_table;
 pub mod library_toolbar;
