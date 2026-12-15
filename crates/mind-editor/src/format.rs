@@ -118,9 +118,11 @@ pub fn link(document: &Document, selection: Selection) -> Option<Arc<str>> {
 }
 
 /// The op that gives the text in `selection` the link `link`, or removes its link when `link`
-/// is `None`. `None` when the selection has no text that can show styles, or the op would
+/// is `None` or empty. `None` when the selection has no text that can show styles, or the op would
 /// change nothing.
 pub fn set_link(document: &Document, selection: Selection, link: Option<Arc<str>>) -> Option<Op> {
+    // The database stores no link as a length of 0, thus an empty link would load as `None`.
+    let link = link.filter(|link| !link.is_empty());
     restyle(document, selection, |style| InlineStyle {
         link: link.clone(),
         ..style.clone()
@@ -214,5 +216,26 @@ mod tests {
             typed_style(&document, Caret::new(1, 2)),
             InlineStyle::default()
         );
+    }
+
+    /// An empty link removes the link, as the database keeps no empty link.
+    #[test]
+    fn an_empty_link_removes_the_link() {
+        let linked = InlineStyle {
+            link: Some(Arc::from("https://example.com")),
+            ..InlineStyle::default()
+        };
+        let spans = [Span {
+            range: 0..3,
+            style: linked,
+        }];
+        let block = Block::new(BlockId::new(), "abc".to_owned())
+            .with_spans(Spans::from_spans(spans).unwrap());
+        let mut document = Document::new(vec![block]);
+        let all = Selection::all(&document);
+        let op = set_link(&document, all, Some(Arc::from(""))).unwrap();
+        document.apply(&op);
+        assert_eq!(link(&document, all), None);
+        assert!(document.blocks()[0].spans().is_empty());
     }
 }

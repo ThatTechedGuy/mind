@@ -402,6 +402,29 @@ mod tests {
         fs::remove_dir_all(folder).unwrap();
     }
 
+    /// A block with damaged styles opens as plain text, and the other blocks keep their styles.
+    #[test]
+    fn a_damaged_style_does_not_stop_the_note() {
+        let folder = env::temp_dir().join(format!("mind-damage-{}", Uuid::now_v7()));
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("mind.db");
+        let pages = PagesService::new(&Database::open(&path).unwrap());
+        let id = block_on(pages.add("Damage", vec!["abc".into(), "def".into()])).unwrap();
+        // A span of 9 bytes on a text of 3 bytes.
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute(
+                "UPDATE block SET styles = x'00090000000000' WHERE text = 'abc'",
+                [],
+            )
+            .unwrap();
+        let (_, document) = block_on(pages.open(id)).unwrap();
+        let texts: Vec<_> = document.blocks().iter().map(|block| block.text()).collect();
+        assert_eq!(texts, ["abc", "def"]);
+        assert!(document.blocks()[0].spans().is_empty());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
     /// Undo after a move of two pages to the Trash brings back both, with their favourite,
     /// and leaves the third page as it was.
     #[test]

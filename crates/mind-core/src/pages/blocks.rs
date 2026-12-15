@@ -9,8 +9,8 @@
 
 use std::collections::HashSet;
 
-use mind_editor::{Block, BlockId, BlockKind, Document};
-use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior, types::Type};
+use mind_editor::{Block, BlockId, BlockKind, Document, Spans};
+use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior};
 use uuid::Uuid;
 
 use super::{
@@ -29,14 +29,18 @@ pub(super) fn load(db: &Connection, id: PageId) -> rusqlite::Result<Vec<Block>> 
     .query_map([id.0], |row| {
         let code: u8 = row.get(2)?;
         // Mind refuses a file of a newer schema, thus each code is known. A code that is not
-        // is damage, and the open fails. So are styles that do not fit the text.
+        // is damage, and the open fails.
         let kind = BlockKind::from_code(code)
             .ok_or(rusqlite::Error::IntegralValueOutOfRange(2, code.into()))?;
         let text: String = row.get(1)?;
-        let spans = decode(row.get_ref(4)?.as_blob()?, &text).ok_or_else(|| {
-            rusqlite::Error::FromSqlConversionFailure(4, Type::Blob, "damaged styles".into())
-        })?;
-        Ok(Block::new(BlockId::from_uuid(row.get(0)?), text)
+        let id = BlockId::from_uuid(row.get(0)?);
+        // Damaged styles must not stop the note. The block opens as plain text, and the next
+        // save of it writes new bytes.
+        let spans = decode(row.get_ref(4)?.as_blob()?, &text).unwrap_or_else(|| {
+            eprintln!("mind: the styles of block {id:?} are damaged, so it shows plain text");
+            Spans::default()
+        });
+        Ok(Block::new(id, text)
             .with_spans(spans)
             .with_kind(kind, row.get(3)?))
     })?
