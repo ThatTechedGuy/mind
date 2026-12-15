@@ -4,19 +4,26 @@
 //! ranges with no overlap. The spans, the selection, and the marked text each give ranges.
 //! How: the start and the end of each span and of the selection or the marked text cut the
 //! text into pieces. Each piece gets the look of its span, and the selection or the marked text
-//! goes over it. Code also gets the code font. The text takes the size, the font, and the colour
+//! goes over it. Code also gets the code font, and the colours of the language that its text
+//! looks like: its tokens cut it into more pieces. Code with no clear language keeps the red of
+//! code. The text takes the size, the font, and the colour
 //! of its block from the element around it, thus a span changes only what it styles. A block
 //! with no styles keeps the path of plain text.
 
 use std::ops::Range;
 
 use gpui_kit::{
-    FontStyle, HighlightStyle, Pixels, SharedString, StrikethroughStyle, StyledText, UnderlineStyle,
+    FontStyle, HighlightStyle, Pixels, Rgba, SharedString, StrikethroughStyle, StyledText,
+    UnderlineStyle,
 };
-use mind_editor::{Colour, InlineStyle, Mark, Spans};
+use mind_editor::{
+    Colour, InlineStyle, Mark, Spans,
+    code::{Token, detect, highlight},
+};
 
 use crate::theme::{
     CODE_FONT, CODE_TEXT, LINK_TEXT, WEIGHT_BOLD, code_fill, highlight_fill, text_colour,
+    token_colour,
 };
 
 /// The text of a block with the look of `spans`, and `over` on top of them: the selection or
@@ -29,52 +36,96 @@ pub(super) fn styled_text(
     dark: bool,
     border: Pixels,
 ) -> StyledText {
-    let styled = StyledText::new(text);
+    let styled = StyledText::new(text.clone());
     if spans.is_empty() {
         return styled.with_highlights(over);
     }
+    let (tokens, unknown) = code_tokens(&text, spans);
     let mut cuts: Vec<usize> = spans
         .iter()
         .flat_map(|span| [span.range.start, span.range.end])
         .chain(over.iter().flat_map(|(range, _)| [range.start, range.end]))
+        .chain(
+            tokens
+                .iter()
+                .flat_map(|token| [token.range.start, token.range.end]),
+        )
         .collect();
     cuts.sort_unstable();
     cuts.dedup();
-    let (mut highlights, mut code) = (Vec::new(), Vec::new());
+    let (mut highlights, mut fonts) = (Vec::new(), Vec::new());
     for pair in cuts.windows(2) {
         let range = pair[0]..pair[1];
         // A piece is inside one span or between two, thus its last character gives its style.
         let style = spans.style_before(range.end);
-        let mut highlight = look(&style, dark, border);
+        let code = style.marks.contains(Mark::Code).then(|| {
+            // The tokens and the code with no language are in order, with no overlap.
+            let token = tokens.partition_point(|token| token.range.end <= range.start);
+            let token = tokens
+                .get(token)
+                .filter(|token| token.range.start <= range.start);
+            let other = unknown.partition_point(|code| code.end <= range.start);
+            let red = unknown
+                .get(other)
+                .is_some_and(|code| code.start <= range.start);
+            token
+                .map(|token| token_colour(token.kind, dark))
+                .or(red.then_some(CODE_TEXT))
+        });
+        let mut highlight = look(&style, code.flatten(), dark, border);
         if let Some((over, top)) = &over
             && over.start <= range.start
             && range.end <= over.end
         {
             highlight = highlight.highlight(*top);
         }
-        if style.marks.contains(Mark::Code) {
-            code.push((range.clone(), SharedString::from(CODE_FONT)));
+        if code.is_some() {
+            fonts.push((range.clone(), SharedString::from(CODE_FONT)));
         }
         if highlight != HighlightStyle::default() {
             highlights.push((range, highlight));
         }
     }
     let styled = styled.with_highlights(highlights);
-    match code.is_empty() {
+    match fonts.is_empty() {
         true => styled,
-        false => styled.with_font_family_overrides(code),
+        false => styled.with_font_family_overrides(fonts),
     }
 }
 
-/// The look of text with `style`. A text colour comes before the colour of a link, and that
-/// comes before the colour of code. A highlight comes before the fill of code.
-fn look(style: &InlineStyle, dark: bool, border: Pixels) -> HighlightStyle {
+/// The coloured pieces of the inline code of `text`, from the language that each piece of code
+/// looks like, and the pieces of code with no language. Both are in the order of the text.
+fn code_tokens(text: &str, spans: &Spans) -> (Vec<Token>, Vec<Range<usize>>) {
+    let (mut tokens, mut unknown) = (Vec::new(), Vec::new());
+    for span in spans
+        .iter()
+        .filter(|span| span.style.marks.contains(Mark::Code))
+    {
+        let code = &text[span.range.clone()];
+        match detect(code) {
+            Some(language) => tokens.extend(highlight(code, language).into_iter().map(|token| {
+                let start = span.range.start;
+                Token {
+                    range: start + token.range.start..start + token.range.end,
+                    ..token
+                }
+            })),
+            None => unknown.push(span.range.clone()),
+        }
+    }
+    (tokens, unknown)
+}
+
+/// The look of text with `style`, and `code`, the colour of its code. A text colour comes
+/// before the colour of a link, and that comes before the colour of code. A highlight comes
+/// before the fill of code.
+fn look(style: &InlineStyle, code: Option<Rgba>, dark: bool, border: Pixels) -> HighlightStyle {
     let has = |mark| style.marks.contains(mark);
     let link = style.link.is_some();
     HighlightStyle {
         color: text_colour(style.colour)
             .or(link.then_some(LINK_TEXT))
-            .or(has(Mark::Code).then_some(CODE_TEXT))
+            .or(code)
             .map(Into::into),
         font_weight: has(Mark::Bold).then_some(WEIGHT_BOLD),
         font_style: has(Mark::Italic).then_some(FontStyle::Italic),
