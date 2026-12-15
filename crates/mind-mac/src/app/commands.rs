@@ -4,9 +4,10 @@
 //! commands of the whole app, such as the zoom, have a global listener here.
 
 use gpui_kit::{
-    App, KeyBinding, Menu, MenuItem, OsAction,
+    Action, App, KeyBinding, Menu, MenuItem, OsAction,
     base::input::{Copy, Cut, Paste, Redo, SelectAll, Undo},
 };
+use mind_editor::Mark;
 
 use crate::{services::preferences::Preferences, theme::Theme};
 
@@ -113,6 +114,18 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("cmd-k", EditLink, None),
     ]);
     cx.set_menus(menus());
+}
+
+/// The command that gives the selected text `mark`, or removes it. The format toolbar shows
+/// its shortcut.
+pub fn toggle_mark(mark: Mark) -> Box<dyn Action> {
+    match mark {
+        Mark::Bold => Box::new(ToggleBold),
+        Mark::Italic => Box::new(ToggleItalic),
+        Mark::Underline => Box::new(ToggleUnderline),
+        Mark::Strikethrough => Box::new(ToggleStrikethrough),
+        Mark::Code => Box::new(ToggleCode),
+    }
 }
 
 /// Sets the zoom of all the windows, and saves it.

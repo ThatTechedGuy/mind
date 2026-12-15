@@ -20,6 +20,7 @@ use mind_editor::{Mark, Marks, format};
 
 use super::*;
 use crate::{
+    app::commands,
     components::{
         OnClick, OnPick,
         colour_menu::ColourMenu,
@@ -138,6 +139,8 @@ impl EditorView {
         let toolbar = FormatToolbar {
             active,
             on_toggle,
+            mark_action: commands::toggle_mark,
+            link_action: Box::new(commands::EditLink),
             on_link,
             colours_open,
             on_colours,
