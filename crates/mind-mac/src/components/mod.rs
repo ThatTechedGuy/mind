@@ -15,6 +15,7 @@ pub mod format_toolbar;
 pub mod icon_picker;
 pub mod library_table;
 pub mod library_toolbar;
+pub mod link_field;
 pub mod note_icon;
 pub mod page_bar;
 pub mod page_filters;

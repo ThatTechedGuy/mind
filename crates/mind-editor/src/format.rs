@@ -4,11 +4,12 @@
 //! rule is here and a view only sends the command.
 //! How: when all of the selected text has the mark, the command removes it. If not, the command
 //! gives the mark to all of it. A colour pick gives all of the text that colour, and "default"
-//! removes it. One `SetStyles` op changes all the blocks of the selection, thus
+//! removes it. A link gives all of the text one address, or removes it. One `SetStyles` op
+//! changes all the blocks of the selection, thus
 //! one undo takes it back. With no selection, the command changes the style of the text that the
 //! user types next. A code block shows no styles, thus a command does not change its text.
 
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
 use crate::{Block, BlockKind, Caret, Colour, Document, InlineStyle, Mark, Marks, Op, Selection};
 
@@ -96,6 +97,33 @@ pub fn paint(document: &Document, selection: Selection, paint: Paint) -> Option<
             highlight,
             ..style.clone()
         },
+    })
+}
+
+/// The link that all of the text in `selection` that can show styles has, such as to show its
+/// address in the link field. `None` when a piece of the text has no link or another link.
+pub fn link(document: &Document, selection: Selection) -> Option<Arc<str>> {
+    let mut links = styled_ranges(document, selection).flat_map(|(index, range)| {
+        let len = range.len();
+        let spans = document.blocks()[index].spans().slice(range);
+        // As in `has_mark`, a range with a plain piece has a gap in its spans.
+        let covered = spans.iter().map(|span| span.range.len()).sum::<usize>() == len;
+        let links: Vec<_> = spans.iter().map(|span| span.style.link.clone()).collect();
+        links.into_iter().chain((!covered).then_some(None))
+    });
+    let first = links.next()??;
+    links
+        .all(|link| link.as_ref() == Some(&first))
+        .then_some(first)
+}
+
+/// The op that gives the text in `selection` the link `link`, or removes its link when `link`
+/// is `None`. `None` when the selection has no text that can show styles, or the op would
+/// change nothing.
+pub fn set_link(document: &Document, selection: Selection, link: Option<Arc<str>>) -> Option<Op> {
+    restyle(document, selection, |style| InlineStyle {
+        link: link.clone(),
+        ..style.clone()
     })
 }
 

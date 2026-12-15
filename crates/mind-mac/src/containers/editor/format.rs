@@ -14,7 +14,7 @@ use mind_editor::{
 
 use super::*;
 use crate::app::commands::{
-    ToggleBold, ToggleCode, ToggleItalic, ToggleStrikethrough, ToggleUnderline,
+    EditLink, ToggleBold, ToggleCode, ToggleItalic, ToggleStrikethrough, ToggleUnderline,
 };
 
 impl EditorView {
@@ -38,6 +38,9 @@ impl EditorView {
             }))
             .on_action(cx.listener(|this, _: &ToggleCode, window, cx| {
                 this.toggle_mark(Mark::Code, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &EditLink, window, cx| {
+                this.open_link_field(window, cx);
             }))
     }
 

@@ -31,4 +31,4 @@ pub use document::Document;
 pub use history::History;
 pub use op::Op;
 pub use selection::Selection;
-pub use style::{Colour, InlineStyle, Mark, Marks, Span, Spans};
+pub use style::{Colour, InlineStyle, Mark, Marks, Span, Spans, link};

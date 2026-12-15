@@ -3,9 +3,10 @@
 //! styles go next to it, as a list of styled ranges.
 //! How: `InlineStyle` is the style of one character. `Spans` keeps the ranges of a block that
 //! have a style other than the default. `mark` and `colour` hold the lists of the marks and of
-//! the colours.
+//! the colours, and `link` holds the rules of a link address.
 
 mod colour;
+pub mod link;
 mod mark;
 mod spans;
 

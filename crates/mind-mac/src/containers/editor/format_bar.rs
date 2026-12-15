@@ -57,6 +57,7 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let end = |this: &mut Self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>| {
+            this.release_link(cx);
             if this.format_bar.selecting {
                 this.format_bar.selecting = false;
                 cx.notify();
@@ -91,6 +92,7 @@ impl EditorView {
             !selection.is_empty()
                 && !self.format_bar.selecting
                 && self.block_menu.is_none()
+                && !self.links.editing()
                 && self.focus.is_focused(window)
         })?;
         let active = self.active_marks(selection, cx)?;
@@ -103,14 +105,13 @@ impl EditorView {
             window,
         );
         let theme = Theme::global(cx);
-        let gap = theme.to_px(SPACE);
-        let at = match side.anchor == Anchor::TopLeft {
-            true => point(trigger.left(), trigger.bottom() + gap),
-            false => point(trigger.left(), trigger.top() - gap),
-        };
         let view = cx.weak_entity();
         let on_toggle: OnPick<Mark> = Rc::new(move |mark, window, cx| {
             let _ = view.update(cx, |view, cx| view.toggle_mark(mark, window, cx));
+        });
+        let view = cx.weak_entity();
+        let on_link: OnClick = Rc::new(move |window, cx| {
+            let _ = view.update(cx, |view, cx| view.open_link_field(window, cx));
         });
         let colours_open = self.format_bar.colours.get() == Some(selection);
         let view = cx.weak_entity();
@@ -124,6 +125,7 @@ impl EditorView {
         let toolbar = FormatToolbar {
             active,
             on_toggle,
+            on_link,
             colours_open,
             on_colours,
         };
@@ -143,23 +145,13 @@ impl EditorView {
             .gap(theme.to_px(SPACE_XS))
             .child(toolbar)
             .children(menu);
-        Some(
-            deferred(
-                anchored()
-                    .anchor(side.anchor)
-                    .position(at)
-                    .snap_to_window_with_margin(theme.to_px(SPACE))
-                    .child(column),
-            )
-            .with_priority(POPUP_PRIORITY)
-            .into_any_element(),
-        )
+        Some(over_text(column, trigger, side, cx))
     }
 
     /// The box from the top line of `selection` to its bottom line, with its left edge at the
     /// start of the selection, in the layouts of the last frame. A part that is not on the
     /// screen goes to the edge of the list. `None` when no part is on the screen.
-    fn selection_bounds(&self, selection: Selection) -> Option<Bounds<Pixels>> {
+    pub(super) fn selection_bounds(&self, selection: Selection) -> Option<Bounds<Pixels>> {
         let layouts = self.layouts.borrow();
         let view = self.list.viewport_bounds();
         let (start, end) = selection.ordered();
@@ -174,4 +166,27 @@ impl EditorView {
         });
         Some(Bounds::from_corners(top, point(top.x, bottom)))
     }
+}
+
+/// `popup` 8 px above or below `trigger`, on `side`, over the other elements of the window.
+pub(super) fn over_text(
+    popup: impl IntoElement,
+    trigger: Bounds<Pixels>,
+    side: PopupSide,
+    cx: &App,
+) -> AnyElement {
+    let gap = Theme::global(cx).to_px(SPACE);
+    let at = match side.anchor == Anchor::TopLeft {
+        true => point(trigger.left(), trigger.bottom() + gap),
+        false => point(trigger.left(), trigger.top() - gap),
+    };
+    deferred(
+        anchored()
+            .anchor(side.anchor)
+            .position(at)
+            .snap_to_window_with_margin(gap)
+            .child(popup),
+    )
+    .with_priority(POPUP_PRIORITY)
+    .into_any_element()
 }
