@@ -152,8 +152,10 @@ impl EditorView {
             }),
         });
         // The menu goes on the far side of the toolbar from the text, thus it does not cover it.
+        // Each part keeps its own width: a stretched toolbar shows an empty area.
         let column = div()
             .flex()
+            .items_start()
             .map(|this| match side.anchor == Anchor::TopLeft {
                 true => this.flex_col(),
                 false => this.flex_col_reverse(),
