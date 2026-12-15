@@ -30,7 +30,8 @@ impl EditorView {
         if range.is_none() && self.marked.is_none() {
             caret = self.delete_selection(cx).unwrap_or(caret);
         }
-        let block = &self.note.read(cx).document().blocks()[caret.block];
+        let document = self.note.read(cx).document();
+        let block = &document.blocks()[caret.block];
         let (id, text, spans, kind) = (block.id(), block.text(), block.spans(), block.kind());
         let range = match range {
             Some(range) => {
@@ -46,7 +47,9 @@ impl EditorView {
             true => self.typed_style.clone(),
             false => self.typed_style.take(),
         }
-        .unwrap_or_else(|| spans.style_before(range.start).typed());
+        .unwrap_or_else(|| {
+            mind_editor::format::typed_style(document, Caret::new(caret.block, range.start))
+        });
         // Only code has line breaks. In the other blocks, Enter makes a new block.
         let new: String = match kind {
             BlockKind::Code { .. } => new.replace("\r\n", "\n"),

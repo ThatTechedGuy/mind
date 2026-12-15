@@ -149,6 +149,17 @@ fn restyle(
     })
 }
 
+/// The style that text typed at `caret` gets: the style of the character before it, but not
+/// its link. Plain in a block that shows no styles, such as code, thus a style that a code
+/// block keeps from before it became code does not go to new text.
+pub fn typed_style(document: &Document, caret: Caret) -> InlineStyle {
+    let block = &document.blocks()[caret.block];
+    match can_style(block) {
+        true => block.spans().style_before(caret.offset).typed(),
+        false => InlineStyle::default(),
+    }
+}
+
 /// The style of the text that the user types next at `caret` after the command of `mark`,
 /// with no selection. `typed` is the style that a command before this one set, or else the
 /// style that typed text gets now. `None` in a code block.
@@ -158,16 +169,50 @@ pub fn toggle_typed(
     typed: Option<&InlineStyle>,
     mark: Mark,
 ) -> Option<InlineStyle> {
-    let block = &document.blocks()[caret.block];
-    if !can_style(block) {
+    if !can_style(&document.blocks()[caret.block]) {
         return None;
     }
     let style = typed
         .cloned()
-        .unwrap_or_else(|| block.spans().style_before(caret.offset).typed());
+        .unwrap_or_else(|| typed_style(document, caret));
     let marks = match style.marks.contains(mark) {
         true => style.marks.without(mark),
         false => style.marks.with(mark),
     };
     Some(InlineStyle { marks, ..style })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{BlockId, Span, Spans};
+
+    /// Text typed in code is plain, also in a style that the block kept from before it became
+    /// code. In other blocks, it gets the style before it, but not its link.
+    #[test]
+    fn typed_text_in_code_is_plain() {
+        let linked = InlineStyle {
+            marks: Marks::default().with(Mark::Bold),
+            link: Some(Arc::from("https://example.com")),
+            ..InlineStyle::default()
+        };
+        let block = |kind| {
+            let spans = [Span {
+                range: 0..3,
+                style: linked.clone(),
+            }];
+            Block::new(BlockId::new(), "abc".to_owned())
+                .with_spans(Spans::from_spans(spans).unwrap())
+                .with_kind(kind, 0)
+        };
+        let document = Document::new(vec![
+            block(BlockKind::Paragraph),
+            block(BlockKind::Code { language: None }),
+        ]);
+        assert_eq!(typed_style(&document, Caret::new(0, 2)), linked.typed());
+        assert_eq!(
+            typed_style(&document, Caret::new(1, 2)),
+            InlineStyle::default()
+        );
+    }
 }

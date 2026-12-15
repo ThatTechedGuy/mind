@@ -130,7 +130,16 @@ impl Note {
             Op::SplitBlock { new, .. } => _ = self.unsaved.insert(*new),
             Op::JoinBlocks { second, .. } => _ = self.unsaved.insert(*second),
             Op::SetKinds { to, .. } => self.unsaved_from(block, to.len()),
-            Op::SetStyles { to, .. } => self.unsaved_from(block, to.len()),
+            // Only the blocks with new styles, such as the two ends of a colour pick after ⌘A.
+            Op::SetStyles { from, to, .. } => {
+                let blocks = &self.document.blocks()[block..block + to.len()];
+                let changed = blocks.iter().zip(from.iter().zip(to));
+                self.unsaved.extend(
+                    changed
+                        .filter(|(_, (old, new))| old != new)
+                        .map(|(block, _)| block.id()),
+                );
+            }
             Op::Indent { count, .. } | Op::MoveBlocks { count, .. } => {
                 self.unsaved_from(block, *count);
             }
