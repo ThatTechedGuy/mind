@@ -209,9 +209,9 @@ pub struct EditorView {
     /// The colours of each code block, by its id. A frame scans a code block again only when
     /// its text or its language changed.
     code: RefCell<HashMap<BlockId, code_block::CodeColours>>,
-    /// The colours of the inline code of each block, by its id. A frame scans the code again
-    /// only when the text or the styles of the block changed.
-    inline_code: RefCell<HashMap<BlockId, code_block::InlineColours>>,
+    /// The inline code colours and the description of the styles of each styled block, by its
+    /// id. A frame builds them again only when the text or the styles of the block changed.
+    styles: RefCell<HashMap<BlockId, Rc<code_block::BlockStyles>>>,
     /// The scroll position and the measured heights of the items. The list and the scrollbar
     /// share it.
     list: ListState,
@@ -295,7 +295,7 @@ impl EditorView {
             layouts: Rc::default(),
             numbers: RefCell::default(),
             code: RefCell::default(),
-            inline_code: RefCell::default(),
+            styles: RefCell::default(),
             list,
             estimates_for: Rc::default(),
             reveal: Rc::default(),

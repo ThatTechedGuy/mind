@@ -5,7 +5,8 @@
 //! How: `mind_editor::code` gives the language and the tokens. The view keeps them for each
 //! code block, with the text and the picked language that they come from. A frame scans again
 //! only a block whose text or language changed, thus a key scans one block, and a scroll scans
-//! none. Inline code is kept in the same way, with the text and the styles of its block. The
+//! none. The inline code and the description of the styles of a block are kept in the same way, with
+//! its text and its styles. An op that removes a block makes the view forget its entries. The
 //! theme gives each kind of token its colour in light and in dark. The button of the
 //! language opens a menu with "Auto-detect" and each language. A pick is a change of the kind
 //! of the block, thus ⌘Z takes it back, and the database keeps it.
@@ -15,12 +16,12 @@ use gpui_kit::{
     component::menu::{PopupMenu, PopupMenuItem},
 };
 use mind_editor::{
-    Block, Mark,
+    Block,
     code::{Language, Token, detect, highlight},
 };
 
 use super::{
-    text_runs::{InlineCode, inline_code},
+    text_runs::{InlineCode, describe, inline_code},
     *,
 };
 use crate::{
@@ -40,41 +41,50 @@ pub(super) struct CodeColours {
     tokens: Vec<Token>,
 }
 
-/// The colours of the inline code of one block, and the text and the styles that they come
-/// from.
-pub(super) struct InlineColours {
-    /// The text that the colours come from.
+/// What a frame needs from the styles of one block: the colours of its inline code and its
+/// description, and the text and the styles that they come from.
+pub(super) struct BlockStyles {
+    /// The text that the colours and the description come from.
     text: String,
-    /// The styles that the colours come from.
+    /// The styles that the colours and the description come from.
     spans: Spans,
-    /// The coloured pieces of the code.
-    code: Rc<InlineCode>,
+    /// The coloured pieces of the inline code.
+    pub(super) code: InlineCode,
+    /// The styles in words, for VoiceOver.
+    pub(super) said: Option<SharedString>,
 }
 
 impl EditorView {
-    /// The colours of the inline code of `block`, or `None` when it has no inline code.
-    pub(super) fn inline_colours(&self, block: &Block) -> Option<Rc<InlineCode>> {
-        let spans = block.spans();
-        if !spans
-            .iter()
-            .any(|span| span.style.marks.contains(Mark::Code))
-        {
+    /// The colours of the inline code and the description of `block`, or `None` when it has no
+    /// styles. A frame builds them again only when the text or the styles changed.
+    pub(super) fn block_styles(&self, block: &Block) -> Option<Rc<BlockStyles>> {
+        let (text, spans) = (block.text(), block.spans());
+        if spans.is_empty() {
             return None;
         }
-        let mut cache = self.inline_code.borrow_mut();
-        let text = block.text();
+        let mut cache = self.styles.borrow_mut();
         let fresh = cache
             .get(&block.id())
-            .is_some_and(|colours| colours.text == text && colours.spans == *spans);
+            .is_some_and(|styles| styles.text == text && styles.spans == *spans);
         if !fresh {
-            let colours = InlineColours {
+            let styles = BlockStyles {
                 text: text.to_owned(),
                 spans: spans.clone(),
-                code: Rc::new(inline_code(text, spans)),
+                code: inline_code(text, spans),
+                said: describe(text, spans),
             };
-            cache.insert(block.id(), colours);
+            cache.insert(block.id(), Rc::new(styles));
         }
-        Some(cache[&block.id()].code.clone())
+        Some(cache[&block.id()].clone())
+    }
+
+    /// Forgets the colours and the styles of the blocks `ids`, which an op removed.
+    pub(super) fn forget_blocks(&self, ids: impl Iterator<Item = BlockId>) {
+        let (mut code, mut styles) = (self.code.borrow_mut(), self.styles.borrow_mut());
+        for id in ids {
+            code.remove(&id);
+            styles.remove(&id);
+        }
     }
 
     /// The language that code block `block` shows, and the colours of its text on a dark page

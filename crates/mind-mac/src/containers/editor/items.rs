@@ -14,7 +14,7 @@ use gpui_kit::{Div, StyledText, combine_highlights};
 use super::{
     block_drag::DraggedBlock,
     kinds::{KindStyle, divider},
-    text_runs::{InlineCode, describe, styled_text},
+    text_runs::{InlineCode, styled_text},
     *,
 };
 use crate::{
@@ -178,7 +178,7 @@ impl EditorView {
         let border = BORDER.to_pixels(window.rem_size());
         let over = self.highlight(block, text.len(), palette.text_selection, border);
         let spans = data.spans();
-        let styles = describe(&text, spans);
+        let styles = self.block_styles(data);
         // A code block has the colours of its language, with the selection over them.
         let (styled, code) = match kind {
             BlockKind::Code { language } => {
@@ -188,8 +188,8 @@ impl EditorView {
                 (styled, Some(shown))
             }
             _ => {
-                let (cached, none) = (self.inline_colours(data), InlineCode::default());
-                let code = cached.as_deref().unwrap_or(&none);
+                let none = InlineCode::default();
+                let code = styles.as_ref().map_or(&none, |styles| &styles.code);
                 let dark = theme.is_dark();
                 let styled = styled_text(text.clone(), spans, code, over, dark, border);
                 (styled, None)
@@ -255,7 +255,10 @@ impl EditorView {
             )
             .test_support()
             .aria_label(text)
-            .when_some(styles, |this, styles| this.aria_description(styles))
+            .when_some(
+                styles.and_then(|styles| styles.said.clone()),
+                |this, said| this.aria_description(said),
+            )
             .aria_selected(selected)
             .into_any_element()
     }

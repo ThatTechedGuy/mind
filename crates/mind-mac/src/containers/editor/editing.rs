@@ -243,7 +243,10 @@ impl EditorView {
         let item = block + 1;
         match op {
             Op::SplitBlock { .. } => self.list.splice(item + 1..item + 1, 1),
-            Op::JoinBlocks { .. } => self.list.splice(item + 1..item + 2, 0),
+            Op::JoinBlocks { second, .. } => {
+                self.list.splice(item + 1..item + 2, 0);
+                self.forget_blocks([*second].into_iter());
+            }
             // A new kind can have a new height, such as a heading.
             Op::SetKinds { to, .. } => self.list.remeasure_items(item..item + to.len()),
             // Bold text is wider, thus it can wrap on more lines.
@@ -259,6 +262,7 @@ impl EditorView {
             Op::RemoveBlocks { blocks, .. } => {
                 self.list.splice(item..item + blocks.len(), 0);
                 self.list.remeasure_items(item - 1..item);
+                self.forget_blocks(blocks.iter().map(|block| block.id()));
             }
             // The blocks from the old place to the new place change places, and the number of
             // items stays. The last block can change, and it has more space below it.
