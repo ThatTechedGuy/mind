@@ -15,7 +15,7 @@ use mind_core::{Database, PagesService};
 
 use crate::{
     row_menu::RENAME,
-    support::{TempFolder, click, label, open_app, wait_until},
+    support::{TempFolder, click, label, open_app, wait_for_pages, wait_until},
 };
 
 /// The places of two emoji in the icon picker: 🚀 and 📝.
@@ -179,10 +179,8 @@ fn the_rename_popover_changes_the_title_and_the_icon_everywhere(cx: &mut TestApp
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
     cx.run_until_parked();
-    let pages = block_on(service.list()).unwrap();
-    let saved: Vec<_> = pages
-        .iter()
-        .map(|page| (page.title(), page.icon()))
-        .collect();
-    assert_eq!(saved, [("Kyoto", Some("📝"))]);
+    wait_for_pages(&service, |pages| {
+        let saved = pages.iter().map(|page| (page.title(), page.icon()));
+        saved.eq([("Kyoto", Some("📝"))])
+    });
 }

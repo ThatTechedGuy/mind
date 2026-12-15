@@ -10,9 +10,9 @@
 
 use futures_executor::block_on;
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
-use mind_core::{Database, PagesService};
+use mind_core::{Database, Page, PagesService};
 
-use crate::support::{TempFolder, click, label, open_app, wait_until};
+use crate::support::{TempFolder, click, label, open_app, wait_for_pages, wait_until};
 
 /// Waits until the sidebar row, the tab, the bar, and the page all show `title`.
 fn wait_for_title(title: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
@@ -114,9 +114,9 @@ fn a_new_title_shows_everywhere_and_stays(cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
     cx.run_until_parked();
-    let pages = block_on(service.list()).unwrap();
-    let titles: Vec<_> = pages.iter().map(|page| page.title()).collect();
-    assert_eq!(titles, ["Trip to Kyoto"]);
+    wait_for_pages(&service, |pages| {
+        pages.iter().map(Page::title).eq(["Trip to Kyoto"])
+    });
 }
 
 #[gpui_kit::test]

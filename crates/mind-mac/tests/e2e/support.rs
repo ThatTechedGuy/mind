@@ -17,7 +17,7 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, Window,
     test::TestWindowExt as _,
 };
-use mind_core::{PageId, PagesService};
+use mind_core::{Page, PageId, PagesService};
 use mind_mac::{
     app::{self, Paths},
     containers::main_window::MainWindow,
@@ -118,6 +118,18 @@ pub fn wait_for_saved(service: &PagesService, id: PageId, texts: &[&str]) {
         thread::sleep(Duration::from_millis(10));
     }
     panic!("the database does not have the text {texts:?}");
+}
+
+/// Waits until the pages in the database pass `check`. The app writes on its own database
+/// thread, thus a read straight after a change, such as a rename, can come before the write.
+pub fn wait_for_pages(service: &PagesService, check: impl Fn(&[Page]) -> bool) {
+    for _ in 0..1000 {
+        if check(&block_on(service.list()).unwrap()) {
+            return;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the database does not have the expected pages");
 }
 
 /// The key of this OS for the macOS text key `key`, such as `home` for ⌘←. GPUI Kit binds
