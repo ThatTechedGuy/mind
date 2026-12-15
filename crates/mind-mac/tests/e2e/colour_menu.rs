@@ -75,6 +75,22 @@ fn colour_menu_paints_text_and_undo_takes_each_pick_back(cx: &mut TestAppContext
     })
     .unwrap();
 
+    // Esc closes the menu, and the text stays selected with the toolbar over it.
+    type_keys(
+        &["cmd-left", "shift-right", "shift-right", "shift-right"],
+        "",
+        window,
+        cx,
+    );
+    click("format-colours", window, cx);
+    type_keys(&["escape"], "", window, cx);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("colour-menu").is_none());
+        assert!(window.try_find("format-toolbar").is_some());
+    })
+    .unwrap();
+
     // ⌘Z after each pick gives the page before it.
     type_keys(&["cmd-z"], "", window, cx);
     assert_eq!(styles(0, window, cx).as_deref(), Some("red: red text"));

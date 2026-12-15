@@ -24,7 +24,7 @@ use crate::{
         popup_side::{Align, PopupSide},
     },
     containers::rename_popover::focus_once,
-    theme::LINK_FIELD_HEIGHT,
+    theme::{LINK_FIELD_HEIGHT, SPACE},
 };
 
 /// The state of the links of the editor.
@@ -163,7 +163,7 @@ impl EditorView {
                 on_remove,
             })
             .child(focus_once(&edit.input, &edit.needs_focus));
-        Some(over_text(field, trigger, side, cx))
+        Some(over_text(field, trigger, side, SPACE, cx))
     }
 
     /// The link of the character under `position` in block `block`, in the layout of the last

@@ -257,6 +257,10 @@ pub const SLASH_ICON: Rems = dp(20.);
 /// The height of the format toolbar: 28 px buttons in 2 px padding, with its border.
 pub const FORMAT_TOOLBAR_HEIGHT: Rems = dp(32.);
 
+/// The height of the format toolbar with its colour menu: the toolbar, a 4 px gap, and the
+/// menu, which has two rows of 28 px buttons 2 px apart in 4 px padding, with its border.
+pub const FORMAT_TOOLBAR_COLOURS_HEIGHT: Rems = dp(104.);
+
 /// The width of the link field under the selected text.
 pub const LINK_FIELD_WIDTH: Rems = dp(320.);
 

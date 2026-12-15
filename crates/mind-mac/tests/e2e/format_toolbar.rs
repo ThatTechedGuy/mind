@@ -3,8 +3,9 @@
 //! Why: the toolbar must not cover the selected text, must keep the keyboard focus in the text,
 //! and must go when the selection goes.
 //! How: it opens a long note as the user does, drags over a word, and clicks Bold. Then it
-//! zooms to 150% in the smallest window and selects a line at the top of the list. It compares
-//! the bounds of the toolbar and of the rows, and reads the styles from the accessibility data.
+//! zooms to 150% in the smallest window, selects a line at the top of the list, and selects all
+//! with ⌘A. It compares the bounds of the toolbar and of the rows, and reads the styles from
+//! the accessibility data.
 
 use futures_executor::block_on;
 use gpui_kit::{AppContext as _, TestAppContext, point, px, test::TestWindowExt as _};
@@ -98,6 +99,21 @@ fn format_toolbar_shows_over_the_selection_and_styles_it(cx: &mut TestAppContext
                 && toolbar.right() <= size.width
                 && toolbar.bottom() <= size.height,
             "the toolbar is out of the window: {toolbar:?} {size:?}"
+        );
+    })
+    .unwrap();
+
+    // ⌘A selects from the first block, which is above the screen, to the last block. The
+    // toolbar opens below the last line, in the window.
+    keys(&["cmd-a"], window, cx);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let row = window.find(("block", 29u32)).bounds();
+        let toolbar = window.find("format-toolbar").bounds();
+        let size = window.viewport_size();
+        assert!(
+            toolbar.top() >= row.bottom() && toolbar.bottom() <= size.height,
+            "the toolbar is not below the last line: {toolbar:?} {row:?} {size:?}"
         );
     })
     .unwrap();
