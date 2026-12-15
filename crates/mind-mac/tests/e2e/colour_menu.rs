@@ -83,6 +83,13 @@ fn colour_menu_paints_text_and_undo_takes_each_pick_back(cx: &mut TestAppContext
         cx,
     );
     click("format-colours", window, cx);
+    // The toolbar keeps its own width over the wider menu, with no empty area at its end.
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let toolbar = window.find("format-toolbar").bounds().size.width;
+        assert!(toolbar < window.find("colour-menu").bounds().size.width);
+    })
+    .unwrap();
     type_keys(&["escape"], "", window, cx);
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
