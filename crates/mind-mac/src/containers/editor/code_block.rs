@@ -5,7 +5,8 @@
 //! How: `mind_editor::code` gives the language and the tokens. The view keeps them for each
 //! code block, with the text and the picked language that they come from. A frame scans again
 //! only a block whose text or language changed, thus a key scans one block, and a scroll scans
-//! none. The theme gives each kind of token its colour in light and in dark. The button of the
+//! none. Inline code is kept in the same way, with the text and the styles of its block. The
+//! theme gives each kind of token its colour in light and in dark. The button of the
 //! language opens a menu with "Auto-detect" and each language. A pick is a change of the kind
 //! of the block, thus ⌘Z takes it back, and the database keeps it.
 
@@ -14,11 +15,14 @@ use gpui_kit::{
     component::menu::{PopupMenu, PopupMenuItem},
 };
 use mind_editor::{
-    Block,
+    Block, Mark,
     code::{Language, Token, detect, highlight},
 };
 
-use super::*;
+use super::{
+    text_runs::{InlineCode, inline_code},
+    *,
+};
 use crate::{
     components::{OnClick, code_language::code_language},
     theme::{CODE_PADDING, CODE_PADDING_TOP, MENU_WIDTH, RADIUS_SMALL, code_fill, token_colour},
@@ -36,7 +40,43 @@ pub(super) struct CodeColours {
     tokens: Vec<Token>,
 }
 
+/// The colours of the inline code of one block, and the text and the styles that they come
+/// from.
+pub(super) struct InlineColours {
+    /// The text that the colours come from.
+    text: String,
+    /// The styles that the colours come from.
+    spans: Spans,
+    /// The coloured pieces of the code.
+    code: Rc<InlineCode>,
+}
+
 impl EditorView {
+    /// The colours of the inline code of `block`, or `None` when it has no inline code.
+    pub(super) fn inline_colours(&self, block: &Block) -> Option<Rc<InlineCode>> {
+        let spans = block.spans();
+        if !spans
+            .iter()
+            .any(|span| span.style.marks.contains(Mark::Code))
+        {
+            return None;
+        }
+        let mut cache = self.inline_code.borrow_mut();
+        let text = block.text();
+        let fresh = cache
+            .get(&block.id())
+            .is_some_and(|colours| colours.text == text && colours.spans == *spans);
+        if !fresh {
+            let colours = InlineColours {
+                text: text.to_owned(),
+                spans: spans.clone(),
+                code: Rc::new(inline_code(text, spans)),
+            };
+            cache.insert(block.id(), colours);
+        }
+        Some(cache[&block.id()].code.clone())
+    }
+
     /// The language that code block `block` shows, and the colours of its text on a dark page
     /// when `dark` is true. `picked` is the language of its kind.
     pub(super) fn code_colours(
