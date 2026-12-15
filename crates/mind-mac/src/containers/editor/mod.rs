@@ -62,7 +62,9 @@
 //! `block_drag` moves a block by its handle, `block_select` selects whole blocks, `caret_moves` moves the caret, `editing` does the edits, `handle_menu` is the menu of the
 //! block handle, `items` draws each item of the list, `keys` sends the keys to their methods, `kinds` holds the look of each kind of
 //! block, `nesting` does Tab and ⇧Tab, `slash` is the slash menu, `text_layout` asks the layout
-//! of a block where a caret is, and `input` is the text input of macOS.
+//! of a block where a caret is, `text_runs` gives the text of a block its styles, such as bold,
+//! and `input` is the text input of macOS. Typed text gets the style of the character before
+//! it, but not its link.
 
 mod block_drag;
 mod block_select;
@@ -76,6 +78,7 @@ mod kinds;
 mod nesting;
 mod slash;
 mod text_layout;
+mod text_runs;
 
 use std::{
     cell::{Cell, RefCell},
@@ -87,8 +90,8 @@ use std::{
 use gpui_kit::{
     AnyElement, App, Bounds, ClipboardItem, Context, ElementInputHandler, Entity, EventEmitter,
     FocusHandle, HighlightStyle, KeyContext, ListAlignment, ListState, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Pixels, Point, Rems, Rgba, SharedString, StyledText, Subscription,
-    TestSupportExt as _, TextLayout, UnderlineStyle, Window,
+    MouseMoveEvent, Pixels, Point, Rems, Rgba, SharedString, Subscription, TestSupportExt as _,
+    TextLayout, UnderlineStyle, Window,
     base::{
         actions::{SelectDown, SelectLeft, SelectRight, SelectUp},
         input::{
@@ -106,7 +109,7 @@ use gpui_kit::{
     px, size,
 };
 use mind_editor::{
-    BlockId, BlockKind, BlockSelection, Caret, Document, Op, Selection, shortcut, utf16,
+    BlockId, BlockKind, BlockSelection, Caret, Document, Op, Selection, Spans, shortcut, utf16,
 };
 
 use text_layout::{caret_at, caret_top, edge_line_caret};

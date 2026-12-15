@@ -64,7 +64,8 @@ pub fn turn_into(
         ops.push(Op::DeleteText {
             block: id,
             at,
-            text: data.text()[typed].to_owned(),
+            text: data.text()[typed.clone()].to_owned(),
+            spans: data.spans().slice(typed),
         });
     }
     let split = |block, at, kind| Op::SplitBlock {

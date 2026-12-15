@@ -31,7 +31,7 @@ impl EditorView {
             caret = self.delete_selection(cx).unwrap_or(caret);
         }
         let block = &self.note.read(cx).document().blocks()[caret.block];
-        let (id, text) = (block.id(), block.text());
+        let (id, text, spans) = (block.id(), block.text(), block.spans());
         let range = match range {
             Some(range) => {
                 utf16::byte_offset(text, range.start)..utf16::byte_offset(text, range.end)
@@ -39,6 +39,8 @@ impl EditorView {
             None => self.marked.clone().unwrap_or(caret.offset..caret.offset),
         };
         let old = text[range.clone()].to_owned();
+        let old_spans = spans.slice(range.clone());
+        let style = spans.style_before(range.start).typed();
         // A block has no line breaks. Enter makes a new block.
         let new: String = new.chars().filter(|c| !matches!(c, '\n' | '\r')).collect();
         // Only a typed space completes a shortcut, not text that an input method composes.
@@ -63,6 +65,7 @@ impl EditorView {
                         block: id,
                         at,
                         text: old,
+                        spans: old_spans,
                     },
                     by,
                     cx,
@@ -74,6 +77,7 @@ impl EditorView {
                     Op::InsertText {
                         block: id,
                         at,
+                        spans: Spans::whole(new.len(), style),
                         text: new,
                     },
                     by,

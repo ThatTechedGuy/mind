@@ -3,16 +3,18 @@
 //! Why: the list asks for an item only when it comes on the screen, thus one function makes it.
 //! How: methods of `EditorView` that the list calls through `cx.processor`. A block item is
 //! a row: the space of its depth, the block handle, its marker, and its text in the style of
-//! its kind, from `kinds`. A divider has no text, thus it draws only its line and takes no caret.
-//! The blocks that a drag moves are pale, and the selected blocks have the colour of the
-//! selection. A mouse down in the space around the text column starts a drag that selects
-//! blocks, and a click on a divider selects it.
+//! its kind, from `kinds`, with the styles of its spans, from `text_runs`. A divider has no
+//! text, thus it draws only its line and takes no caret. The blocks that a drag moves are
+//! pale, and the selected blocks have the colour of the selection. A mouse down in the space
+//! around the text column starts a drag that selects blocks, and a click on a divider selects
+//! it.
 
 use gpui_kit::Div;
 
 use super::{
     block_drag::DraggedBlock,
     kinds::{KindStyle, divider},
+    text_runs::{describe, styled_text},
     *,
 };
 use crate::{
@@ -173,12 +175,11 @@ impl EditorView {
                 .into_any_element();
         }
         let checked = kind == BlockKind::Todo { checked: true };
-        let styled = StyledText::new(text.clone()).with_highlights(self.highlight(
-            block,
-            text.len(),
-            palette.text_selection,
-            BORDER.to_pixels(window.rem_size()),
-        ));
+        let border = BORDER.to_pixels(window.rem_size());
+        let over = self.highlight(block, text.len(), palette.text_selection, border);
+        let spans = data.spans();
+        let styles = describe(&text, spans);
+        let styled = styled_text(text.clone(), spans, over, theme.is_dark(), border);
         let layout = styled.layout().clone();
         self.layouts.borrow_mut().insert(block, layout.clone());
         // A selection hides the caret, as in TextEdit.
@@ -235,6 +236,7 @@ impl EditorView {
             )
             .test_support()
             .aria_label(text)
+            .when_some(styles, |this, styles| this.aria_description(styles))
             .aria_selected(selected)
             .into_any_element()
     }

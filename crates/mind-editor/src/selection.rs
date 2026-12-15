@@ -11,7 +11,7 @@ use std::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::{BlockId, BlockKind, Caret, Document, Op};
+use crate::{BlockId, BlockKind, Caret, Document, Op, Spans};
 
 /// The text between two places in a document. The anchor stays, and the head moves.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -111,6 +111,7 @@ impl Selection {
                     block: blocks[block].id(),
                     at: range.start,
                     text: text.to_owned(),
+                    spans: blocks[block].spans().slice(range),
                 });
             }
         };
@@ -177,7 +178,8 @@ impl Selection {
 
     /// The ops that replace the selected text with `text`, as paste does, and the caret after
     /// the pasted text. Each line of `text` after the first starts a new paragraph at the
-    /// depth of the first block, because the clipboard has plain text only.
+    /// depth of the first block, because the clipboard has plain text only. Thus the pasted text
+    /// is also plain.
     pub fn paste(self, text: &str, document: &Document) -> (Vec<Op>, Caret) {
         let mut ops = self.delete(document);
         // The removal keeps the first block and the text before the selection.
@@ -204,6 +206,7 @@ impl Selection {
                     block,
                     at: caret.offset,
                     text: line.to_owned(),
+                    spans: Spans::default(),
                 });
                 caret.offset += line.len();
             }

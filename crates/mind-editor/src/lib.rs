@@ -6,6 +6,7 @@
 //! place where the next edit goes, a `Selection` is the text that the next edit replaces, and
 //! a `History` keeps the edits for undo. `shortcut` reads the typed shortcuts, such as "# ",
 //! and `outline` holds the rules of the depth. A `BlockSelection` is a range of whole blocks.
+//! `style` holds the styles of the text, such as bold, as ranges next to the plain text.
 
 mod block;
 mod block_selection;
@@ -16,6 +17,7 @@ mod op;
 pub mod outline;
 mod selection;
 pub mod shortcut;
+mod style;
 pub mod utf16;
 
 pub use block::{Block, BlockId, BlockKind};
@@ -25,3 +27,4 @@ pub use document::Document;
 pub use history::History;
 pub use op::Op;
 pub use selection::Selection;
+pub use style::{Colour, InlineStyle, Mark, Marks, Span, Spans};

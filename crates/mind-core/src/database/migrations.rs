@@ -122,6 +122,12 @@ const STEPS: &[&str] = &[
     ALTER TABLE block ADD COLUMN kind INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE block ADD COLUMN depth INTEGER NOT NULL DEFAULT 0;
     ",
+    // Version 7: the styles of the text of each block, such as bold, as the bytes of
+    // `pages::styles`. An empty blob is plain text, thus the blocks of older versions stay
+    // plain, and a block with no styles costs no bytes.
+    "
+    ALTER TABLE block ADD COLUMN styles BLOB NOT NULL DEFAULT x'';
+    ",
 ];
 
 /// The schema version that this build writes.
@@ -221,10 +227,11 @@ mod tests {
             .unwrap();
         assert_eq!(mine, 2);
 
-        // An old block opens as a paragraph with no indent.
+        // An old block opens as a plain paragraph with no indent.
         let (_, document) = block_on(pages.open(PageId::from(tent))).unwrap();
         let block = &document.blocks()[0];
         assert_eq!((block.kind(), block.depth()), (BlockKind::Paragraph, 0));
+        assert!(block.spans().is_empty());
 
         drop((pages, db));
         let _ = fs::remove_dir_all(folder);
