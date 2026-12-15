@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 use mind_core::{Database, PagesService};
 
-use crate::support::{TempFolder, click, label, open_app, wait_until};
+use crate::support::{TempFolder, click, label, open_app, wait_for_pages, wait_until};
 
 /// Opens the menu with the `…` button `button`, and clicks its first item: "Add to favourites"
 /// or "Remove from favourites".
@@ -87,10 +87,10 @@ fn favourites_show_in_their_section_and_stay(cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
     cx.run_until_parked();
-    let pages = block_on(service.list()).unwrap();
-    let favourites: Vec<_> = pages
-        .iter()
-        .map(|page| (page.title(), page.favourite().is_some()))
-        .collect();
-    assert_eq!(favourites, [("Alpha", false), ("Beta", true)]);
+    wait_for_pages(&service, |pages| {
+        let favourites = pages
+            .iter()
+            .map(|page| (page.title(), page.favourite().is_some()));
+        favourites.eq([("Alpha", false), ("Beta", true)])
+    });
 }

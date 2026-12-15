@@ -17,7 +17,7 @@ use gpui_kit::{
 };
 use mind_core::{Database, PagesService};
 
-use crate::support::{TempFolder, click, open_app};
+use crate::support::{TempFolder, click, open_app, wait_until};
 
 #[gpui_kit::test]
 fn shows_one_row_for_each_note(cx: &mut TestAppContext) {
@@ -76,29 +76,16 @@ fn each_create_button_makes_an_untitled_note(cx: &mut TestAppContext) {
         cx.update_window(window, |_, window, cx| window.click(button, cx))
             .unwrap();
 
-        // The database answers on its own thread, in real time, thus the test waits in real
-        // time. The list makes only the rows on the screen, thus the new row is found only
-        // after the list scrolled to it.
+        // The list makes only the rows on the screen, thus the new row is found only after the
+        // list scrolled to it.
         let new_rows = 24 - clicks as u32..25;
-        let mut shown = false;
-        for _ in 0..200 {
-            cx.run_until_parked();
-            shown = cx
-                .update_window(window, |_, window, cx| {
-                    window.render_frame(cx);
-                    new_rows.clone().all(|row| {
-                        window
-                            .try_find(("page-row", row))
-                            .is_some_and(|row| row.visible() && row.label() == Some("Untitled"))
-                    })
-                })
-                .unwrap();
-            if shown {
-                break;
-            }
-            thread::sleep(Duration::from_millis(10));
-        }
-        assert!(shown, "after a click on {button}");
+        wait_until(window, cx, |window| {
+            new_rows.clone().all(|row| {
+                window
+                    .try_find(("page-row", row))
+                    .is_some_and(|row| row.visible() && row.label() == Some("Untitled"))
+            })
+        });
     }
 
     // The note is in the file, not only in the window.
