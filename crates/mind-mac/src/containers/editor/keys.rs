@@ -32,7 +32,10 @@ impl EditorView {
             .capture_action(cx.listener(|this, _: &Escape, window, cx| {
                 // The title input sends Esc here also. Only the text of the blocks uses it.
                 let blocks = this.focus.is_focused(window);
-                if this.slash_escape(cx) || (blocks && this.escape_blocks(cx)) {
+                if this.close_colour_menu(cx)
+                    || this.slash_escape(cx)
+                    || (blocks && this.escape_blocks(cx))
+                {
                     cx.stop_propagation();
                 }
             }))

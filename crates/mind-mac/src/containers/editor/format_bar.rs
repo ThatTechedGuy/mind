@@ -9,8 +9,9 @@
 //! above the top line of the selection, or below the bottom line when the space above is too
 //! small, with `PopupSide` in the layouts of the last frame. `mind_editor::format` gives the
 //! active marks one time for each change of the selection or of the text. The colour menu
-//! opens on the far side of the toolbar from the text, and it stays open only for the selection
-//! that opened it, until the text changes. Thus a pick closes it.
+//! opens on the far side of the toolbar from the text, and the toolbar picks its side with the
+//! height of both. The menu stays open only for the selection that opened it, until the text
+//! changes. Thus a pick closes it, and Esc also closes it.
 
 use std::cell::Cell;
 
@@ -25,7 +26,7 @@ use crate::{
         format_toolbar::FormatToolbar,
         popup_side::{Align, PopupSide},
     },
-    theme::{FORMAT_TOOLBAR_HEIGHT, SPACE, SPACE_XS},
+    theme::{FORMAT_TOOLBAR_COLOURS_HEIGHT, FORMAT_TOOLBAR_HEIGHT, SPACE, SPACE_XS},
 };
 
 /// The state of the format toolbar.
@@ -68,6 +69,15 @@ impl EditorView {
             .on_mouse_up_out(MouseButton::Left, cx.listener(end))
     }
 
+    /// Closes the colour menu, as Esc does. False when it was not open.
+    pub(super) fn close_colour_menu(&self, cx: &mut Context<Self>) -> bool {
+        let open = self.format_bar.colours.take().is_some();
+        if open {
+            cx.notify();
+        }
+        open
+    }
+
     /// Tells the toolbar that a mouse down put the caret, thus it hides until the mouse up.
     pub(super) fn start_text_drag(&mut self) {
         self.format_bar.selecting = true;
@@ -97,10 +107,14 @@ impl EditorView {
         })?;
         let active = self.active_marks(selection, cx)?;
         let trigger = self.selection_bounds(selection)?;
+        let colours_open = self.format_bar.colours.get() == Some(selection);
         let side = PopupSide::above_within(
             trigger,
             Align::Left,
-            FORMAT_TOOLBAR_HEIGHT,
+            match colours_open {
+                true => FORMAT_TOOLBAR_COLOURS_HEIGHT,
+                false => FORMAT_TOOLBAR_HEIGHT,
+            },
             self.list.viewport_bounds(),
             window,
         );
@@ -113,7 +127,6 @@ impl EditorView {
         let on_link: OnClick = Rc::new(move |window, cx| {
             let _ = view.update(cx, |view, cx| view.open_link_field(window, cx));
         });
-        let colours_open = self.format_bar.colours.get() == Some(selection);
         let view = cx.weak_entity();
         let on_colours: OnClick = Rc::new(move |_, cx| {
             let _ = view.update(cx, |view, cx| {
@@ -145,7 +158,7 @@ impl EditorView {
             .gap(theme.to_px(SPACE_XS))
             .child(toolbar)
             .children(menu);
-        Some(over_text(column, trigger, side, cx))
+        Some(over_text(column, trigger, side, SPACE, cx))
     }
 
     /// The box from the top line of `selection` to its bottom line, with its left edge at the
@@ -168,14 +181,17 @@ impl EditorView {
     }
 }
 
-/// `popup` 8 px above or below `trigger`, on `side`, over the other elements of the window.
+/// `popup` `gap` above or below `trigger`, on `side`, over the other elements of the window,
+/// and 8 px in from the edges of the window.
 pub(super) fn over_text(
     popup: impl IntoElement,
     trigger: Bounds<Pixels>,
     side: PopupSide,
+    gap: Rems,
     cx: &App,
 ) -> AnyElement {
-    let gap = Theme::global(cx).to_px(SPACE);
+    let theme = Theme::global(cx);
+    let gap = theme.to_px(gap);
     let at = match side.anchor == Anchor::TopLeft {
         true => point(trigger.left(), trigger.bottom() + gap),
         false => point(trigger.left(), trigger.top() - gap),
@@ -184,7 +200,7 @@ pub(super) fn over_text(
         anchored()
             .anchor(side.anchor)
             .position(at)
-            .snap_to_window_with_margin(gap)
+            .snap_to_window_with_margin(theme.to_px(SPACE))
             .child(popup),
     )
     .with_priority(POPUP_PRIORITY)

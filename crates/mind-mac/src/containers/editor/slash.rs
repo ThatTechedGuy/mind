@@ -11,16 +11,16 @@
 //! below the "/" when it fits, else above it. `mind_editor::shortcut::turn_into` makes the ops
 //! of a pick, which are their own undo group, as a typed shortcut is.
 
-use gpui_kit::{Anchor, ScrollHandle, anchored, base::POPUP_PRIORITY, deferred};
+use gpui_kit::ScrollHandle;
 
-use super::*;
+use super::{format_bar::over_text, *};
 use crate::{
     components::{
         OnPick,
         popup_side::{Align, PopupSide},
         slash_menu::SlashMenu,
     },
-    theme::{SLASH_MENU_HEIGHT, SPACE, SPACE_XS},
+    theme::{SLASH_MENU_HEIGHT, SPACE_XS},
 };
 
 /// The state of the open slash menu.
@@ -150,12 +150,6 @@ impl EditorView {
             window,
         );
         let theme = Theme::global(cx);
-        let gap = theme.to_px(SPACE_XS);
-        let below = side.anchor == Anchor::TopLeft;
-        let at = match below {
-            true => point(trigger.left(), trigger.bottom() + gap),
-            false => point(trigger.left(), trigger.top() - gap),
-        };
         let view = cx.weak_entity();
         let on_pick: OnPick<BlockKind> = Rc::new(move |kind, _, cx| {
             let _ = view.update(cx, |view, cx| view.slash_pick(kind, cx));
@@ -167,16 +161,6 @@ impl EditorView {
             scroll: slash.scroll.clone(),
             on_pick,
         };
-        Some(
-            deferred(
-                anchored()
-                    .anchor(side.anchor)
-                    .position(at)
-                    .snap_to_window_with_margin(theme.to_px(SPACE))
-                    .child(menu),
-            )
-            .with_priority(POPUP_PRIORITY)
-            .into_any_element(),
-        )
+        Some(over_text(menu, trigger, side, SPACE_XS, cx))
     }
 }
