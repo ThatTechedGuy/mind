@@ -46,7 +46,10 @@ use crate::{
         sidebar::{Sidebar, SidebarEvent},
         tabs::{TabsEvent, TabsView},
     },
-    services::library::{Library, LibraryEvent},
+    services::{
+        alert,
+        library::{Library, LibraryEvent},
+    },
     theme::{
         SIDEBAR_BUTTON_X, SIDEBAR_MAX_WIDTH, SIDEBAR_WIDTH, TAB_BAR_HEIGHT, TEXT_UI, Texture,
         Theme, ThemeMode,
@@ -192,9 +195,11 @@ impl MainWindow {
         // The new window opens after this update, because GPUI updates one window at a time.
         cx.defer(move |cx| {
             let window = app::new_window(paths, library, Some(page), cx);
-            cx.background_spawn(async move {
+            cx.spawn(async move |cx| {
                 if let Err(error) = window.await {
-                    eprintln!("mind: the window did not open: {error:#}");
+                    cx.update(|cx| {
+                        alert::show("Mind could not open a new window", error.as_ref(), cx)
+                    });
                 }
             })
             .detach();
