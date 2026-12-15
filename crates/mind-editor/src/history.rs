@@ -105,21 +105,38 @@ impl History {
 fn add(ops: &mut Vec<Op>, op: Op) {
     match (ops.last_mut(), op) {
         (
-            Some(Op::InsertText { block, at, text }),
+            Some(Op::InsertText {
+                block,
+                at,
+                text,
+                spans,
+            }),
             Op::InsertText {
                 block: new_block,
                 at: new_at,
                 text: new,
+                spans: new_spans,
             },
-        ) if *block == new_block && new_at == *at + text.len() => text.push_str(&new),
+        ) if *block == new_block && new_at == *at + text.len() => {
+            spans.append(text.len(), &new_spans);
+            text.push_str(&new);
+        }
         (
-            Some(Op::DeleteText { block, at, text }),
+            Some(Op::DeleteText {
+                block,
+                at,
+                text,
+                spans,
+            }),
             Op::DeleteText {
                 block: new_block,
                 at: new_at,
                 text: new,
+                spans: mut new_spans,
             },
         ) if *block == new_block && new_at + new.len() == *at => {
+            new_spans.append(new.len(), spans);
+            *spans = new_spans;
             text.insert_str(0, &new);
             *at = new_at;
         }
@@ -140,7 +157,11 @@ fn typing_block(ops: &[Op]) -> Option<BlockId> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Block, BlockKind, BlockSelection, Caret, Document, Selection, outline, shortcut};
+    use crate::{
+        Block, BlockKind, BlockSelection, Caret, Colour, Document, InlineStyle, Mark, Marks,
+        Selection, Span, Spans, outline, shortcut,
+    };
+    use std::sync::Arc;
 
     /// A small random number generator, thus the test needs no crate and gives the same
     /// numbers each run.
@@ -182,17 +203,20 @@ mod tests {
                 block,
                 at: 1 + index,
                 text: letter.to_string(),
+                spans: Spans::default(),
             })
             .collect();
         ops.push(Op::DeleteText {
             block,
             at: 5,
             text: "o".to_owned(),
+            spans: Spans::default(),
         });
         ops.push(Op::DeleteText {
             block,
             at: 4,
             text: "l".to_owned(),
+            spans: Spans::default(),
         });
         for (key, op) in ops.into_iter().enumerate() {
             document.apply(&op);
@@ -218,10 +242,24 @@ mod tests {
     /// and redo of all gives the last. The blocks have kinds and depths, and the edits also
     /// split blocks into new items, change kinds, indent blocks with their children, copy and
     /// remove whole blocks, and move them, also as a block selection, thus an undo must give
-    /// back each kind, depth, block, and place.
+    /// back each kind, depth, block, and place. The text has styles, and typed text gets the
+    /// style before it, thus an undo must also give back each style.
     #[test]
     fn undo_of_all_gives_the_first_document() {
         let words = ["a", "é", "👍🏽", "word ", "x\ny", "", "\n"];
+        let bold = InlineStyle {
+            marks: Marks::default().with(Mark::Bold),
+            ..InlineStyle::default()
+        };
+        let link = InlineStyle {
+            highlight: Colour::Yellow,
+            link: Some(Arc::from("https://example.com")),
+            ..InlineStyle::default()
+        };
+        let span = |range, style: &InlineStyle| Span {
+            range,
+            style: style.clone(),
+        };
         for seed in 0..200 {
             let mut random = Random(seed);
             let texts = [
@@ -229,8 +267,17 @@ mod tests {
                 ("", BlockKind::Todo { checked: true }, 1),
                 ("Two 👍🏽 three", BlockKind::NumberedItem, 2),
             ];
-            let blocks = texts.map(|(text, kind, depth)| {
-                Block::new(BlockId::new(), text.to_owned()).with_kind(kind, depth)
+            // "One é" has a bold "One" and a link on "é". "Two 👍🏽 three" has a bold "Two".
+            let styles = [
+                vec![span(0..3, &bold), span(4..6, &link)],
+                vec![],
+                vec![span(0..3, &bold)],
+            ];
+            let blocks = std::array::from_fn::<_, 3, _>(|index| {
+                let (text, kind, depth) = texts[index];
+                Block::new(BlockId::new(), text.to_owned())
+                    .with_spans(Spans::from_spans(styles[index].clone()).unwrap())
+                    .with_kind(kind, depth)
             });
             let first = Document::new(blocks.to_vec());
             let mut document = first.clone();
@@ -307,20 +354,24 @@ mod tests {
                             .0
                     }
                     _ => {
-                        let block = document.blocks()[head.block].id();
+                        let data = &document.blocks()[head.block];
+                        let block = data.id();
                         let op = if head.offset > 0 && random.below(2) == 0 {
-                            let text = &document.blocks()[head.block].text()[..head.offset];
+                            let text = &data.text()[..head.offset];
                             let start = text.char_indices().last().map_or(0, |(at, _)| at);
                             Op::DeleteText {
                                 block,
                                 at: start,
                                 text: text[start..].to_owned(),
+                                spans: data.spans().slice(start..head.offset),
                             }
                         } else {
+                            let style = data.spans().style_before(head.offset).typed();
                             Op::InsertText {
                                 block,
                                 at: head.offset,
                                 text: "k".to_owned(),
+                                spans: Spans::whole(1, style),
                             }
                         };
                         vec![op]

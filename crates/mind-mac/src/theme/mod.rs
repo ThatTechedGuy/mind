@@ -1,11 +1,13 @@
 //! What: the theme of the app: the theme that the user selects, and the colours, fonts, sizes,
 //! and text styles that all the views draw with.
 //! Why: one copy of each value keeps all the views the same and makes a change easy.
-//! How: `registry` holds the themes, `palette` the colour roles, `fonts` and `texture` the other
-//! parts of a theme, and `spacing` and `typography` the sizes as constants. This module gives
-//! all of them one path, `crate::theme`. A global `Theme` holds the settings of the user and
-//! points to the active theme.
+//! How: `registry` holds the themes, `palette` the colour roles, `content` the content colours
+//! and the look of code and links, `fonts` and `texture` the other parts of a theme, and
+//! `spacing` and `typography` the sizes as constants. This module gives all of them one path,
+//! `crate::theme`. A global `Theme` holds the settings of the user and points to the active
+//! theme.
 
+mod content;
 mod fonts;
 mod palette;
 mod registry;
@@ -13,6 +15,7 @@ mod spacing;
 mod texture;
 mod typography;
 
+pub use content::*;
 pub use fonts::*;
 pub use palette::*;
 pub use registry::*;

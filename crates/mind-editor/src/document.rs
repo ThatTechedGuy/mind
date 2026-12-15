@@ -135,12 +135,28 @@ impl Document {
             return at;
         }
         let index = found(op.block());
-        let text = &mut self.blocks[index].text;
+        let Block { text, spans, .. } = &mut self.blocks[index];
         match op {
-            Op::InsertText { at, text: new, .. } => text.insert_str(*at, new),
-            Op::DeleteText { at, text: old, .. } => {
-                debug_assert_eq!(&text[*at..*at + old.len()], old);
-                text.replace_range(*at..*at + old.len(), "");
+            Op::InsertText {
+                at,
+                text: new,
+                spans: styles,
+                ..
+            } => {
+                text.insert_str(*at, new);
+                spans.insert(*at, new.len(), styles);
+            }
+            Op::DeleteText {
+                at,
+                text: old,
+                spans: styles,
+                ..
+            } => {
+                let range = *at..*at + old.len();
+                debug_assert_eq!(&text[range.clone()], old);
+                debug_assert_eq!(&spans.slice(range.clone()), styles);
+                text.replace_range(range.clone(), "");
+                spans.remove(range);
             }
             Op::SplitBlock {
                 at,
@@ -150,13 +166,18 @@ impl Document {
                 ..
             } => {
                 let rest = text.split_off(*at);
-                let block = Block::new(*new, rest).with_kind(*kind, *depth);
+                let styles = spans.split_off(*at);
+                let block = Block::new(*new, rest)
+                    .with_spans(styles)
+                    .with_kind(*kind, *depth);
                 self.blocks.insert(index + 1, block);
             }
             Op::JoinBlocks { second: id, .. } => {
                 let second = self.blocks.remove(index + 1);
                 debug_assert_eq!(second.id(), *id);
-                self.blocks[index].text.push_str(second.text());
+                let first = &mut self.blocks[index];
+                first.spans.append(first.text.len(), second.spans());
+                first.text.push_str(second.text());
             }
             Op::SetKinds { from, to, .. } => {
                 for (block, (old, new)) in self.blocks[index..index + to.len()]

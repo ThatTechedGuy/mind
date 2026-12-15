@@ -2,20 +2,22 @@
 //! Why: each edit must go to the screen, to the database, and later to undo and to sync. One
 //! value for each edit gives all of them the same change, and the block that it changed.
 //! How: an `Op` names its block by id, thus it stays correct when other blocks move. Offsets
-//! are UTF-8 byte offsets in the text of the block, at character boundaries. A split and a
-//! join keep the id, the kind, and the depth of the second block, thus each is the exact undo
-//! of the other. An op on many blocks names the first block and holds one value for each
+//! are UTF-8 byte offsets in the text of the block, at character boundaries. An insert and a
+//! delete of text hold the styles of the text, thus an undo gives back bold text in bold. A
+//! split moves the styles after the cut into the new block, and a join puts them back. A split
+//! and a join keep the id, the kind, and the depth of the second block, thus each is the exact
+//! undo of the other. An op on many blocks names the first block and holds one value for each
 //! block, thus the document finds them with one search. An op that adds or removes whole
 //! blocks holds the blocks and the id of the block before them, thus each is the exact undo
 //! of the other. A move names the block before the old place and the block before the new
 //! place, thus its undo is the same move back.
 
-use crate::{Block, BlockId, BlockKind};
+use crate::{Block, BlockId, BlockKind, Spans};
 
 /// One change to the text or to the kinds of a document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Op {
-    /// Puts `text` into the block at byte `at`.
+    /// Puts `text` with the styles `spans` into the block at byte `at`.
     InsertText {
         /// The block that changes.
         block: BlockId,
@@ -23,9 +25,11 @@ pub enum Op {
         at: usize,
         /// The new text. It has no line breaks.
         text: String,
+        /// The styles of the new text, with offsets from the start of `text`.
+        spans: Spans,
     },
-    /// Removes `text` from the block at byte `at`. The op keeps the text that it removes, thus
-    /// an undo can put it back.
+    /// Removes `text` from the block at byte `at`. The op keeps the text that it removes and its
+    /// styles, thus an undo can put them back.
     DeleteText {
         /// The block that changes.
         block: BlockId,
@@ -33,9 +37,11 @@ pub enum Op {
         at: usize,
         /// The text that goes. The block has this text at `at`.
         text: String,
+        /// The styles of the text that goes, with offsets from the start of `text`.
+        spans: Spans,
     },
-    /// Cuts the block at byte `at`. The text after `at` goes into a new block `new`, which
-    /// comes after the block and has `kind` and `depth`.
+    /// Cuts the block at byte `at`. The text after `at` and its styles go into a new block
+    /// `new`, which comes after the block and has `kind` and `depth`.
     SplitBlock {
         /// The block that is cut. It keeps its id, its kind, and the text before `at`.
         block: BlockId,
@@ -48,8 +54,9 @@ pub enum Op {
         /// The depth of the new block.
         depth: u8,
     },
-    /// Puts the text of block `second` at the end of block `block`, and removes `second`. The
-    /// op keeps the kind and the depth of `second`, thus it is the exact undo of a split.
+    /// Puts the text of block `second` and its styles at the end of block `block`, and removes
+    /// `second`. The op keeps the kind and the depth of `second`, thus it is the exact undo of a
+    /// split.
     JoinBlocks {
         /// The first block. It keeps its id and its kind, and gets the text of the second
         /// block.
@@ -142,8 +149,28 @@ impl Op {
     /// has an exact inverse.
     pub fn inverse(&self) -> Self {
         match self.clone() {
-            Self::InsertText { block, at, text } => Self::DeleteText { block, at, text },
-            Self::DeleteText { block, at, text } => Self::InsertText { block, at, text },
+            Self::InsertText {
+                block,
+                at,
+                text,
+                spans,
+            } => Self::DeleteText {
+                block,
+                at,
+                text,
+                spans,
+            },
+            Self::DeleteText {
+                block,
+                at,
+                text,
+                spans,
+            } => Self::InsertText {
+                block,
+                at,
+                text,
+                spans,
+            },
             Self::SplitBlock {
                 block,
                 at,
