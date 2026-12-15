@@ -60,10 +60,13 @@ impl Drop for TempFolder {
 
 /// Starts the app and opens its main window, as the app does when the user opens it.
 pub fn open_app(paths: Paths, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<MainWindow>) {
-    cx.update(|cx| {
+    let window = cx.update(|cx| {
         app::init(cx);
-        app::open_main_window(paths, cx).expect("open the main window")
-    })
+        app::open_main_window(paths, cx)
+    });
+    cx.foreground_executor()
+        .block_test(window)
+        .expect("open the main window")
 }
 
 /// Clicks an element. A click sends a command, which GPUI runs after the update.

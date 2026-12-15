@@ -191,9 +191,13 @@ impl MainWindow {
         let (paths, library) = (self.paths.clone(), self.library.clone());
         // The new window opens after this update, because GPUI updates one window at a time.
         cx.defer(move |cx| {
-            if let Err(error) = app::new_window(paths, library, Some(page), cx) {
-                eprintln!("mind: the window did not open: {error:#}");
-            }
+            let window = app::new_window(paths, library, Some(page), cx);
+            cx.background_spawn(async move {
+                if let Err(error) = window.await {
+                    eprintln!("mind: the window did not open: {error:#}");
+                }
+            })
+            .detach();
         });
     }
 
