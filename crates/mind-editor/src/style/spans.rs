@@ -80,7 +80,8 @@ impl Spans {
         slice
     }
 
-    /// Moves the spans for `len` new bytes at `at`, which have the spans `new`.
+    /// Moves the spans for `len` new bytes at `at`, which have the spans `new`. A span of `new`
+    /// ends at `len` at the latest, thus no span is ever past the end of the text.
     pub(crate) fn insert(&mut self, at: usize, len: usize, new: &Spans) {
         if self.is_empty() && new.is_empty() {
             return;
@@ -89,7 +90,7 @@ impl Spans {
         for span in self.0.iter().filter(|span| span.range.start < at) {
             list.push(span.range.start..span.range.end.min(at), span.style.clone());
         }
-        list.append(at, new);
+        list.append(at, new, len);
         for span in self.0.iter().filter(|span| span.range.end > at) {
             let start = span.range.start.max(at) + len;
             list.push(start..span.range.end + len, span.style.clone());
@@ -123,10 +124,19 @@ impl Spans {
         after
     }
 
-    /// Adds the spans of `other`, which start at byte `at`, after the spans of the list.
-    pub(crate) fn append(&mut self, at: usize, other: &Spans) {
-        for span in &other.0 {
-            let range = span.range.start + at..span.range.end + at;
+    /// Adds the first `len` bytes of the spans of `other`, which start at byte `at`, after the
+    /// spans of the list. The list ends at `at` at the latest, and a span of `other` ends at
+    /// `len` at the latest, thus no span is ever past the end of the text.
+    pub(crate) fn append(&mut self, at: usize, other: &Spans, len: usize) {
+        while let Some(last) = self.0.last_mut() {
+            if last.range.start < at {
+                last.range.end = last.range.end.min(at);
+                break;
+            }
+            self.0.pop();
+        }
+        for span in other.0.iter().take_while(|span| span.range.start < len) {
+            let range = span.range.start + at..span.range.end.min(len) + at;
             self.push(range, span.style.clone());
         }
     }

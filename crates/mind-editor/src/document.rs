@@ -155,7 +155,7 @@ impl Document {
                 let Block { text, spans, .. } = &mut self.blocks[index];
                 let range = *at..*at + old.len();
                 debug_assert_eq!(&text[range.clone()], old);
-                debug_assert_eq!(&spans.slice(range.clone()), styles);
+                debug_assert_eq!(spans.slice(range.clone()), styles.slice(0..old.len()));
                 text.replace_range(range.clone(), "");
                 spans.remove(range);
             }
@@ -178,7 +178,9 @@ impl Document {
                 let second = self.blocks.remove(index + 1);
                 debug_assert_eq!(second.id(), *id);
                 let first = &mut self.blocks[index];
-                first.spans.append(first.text.len(), second.spans());
+                first
+                    .spans
+                    .append(first.text.len(), second.spans(), second.text().len());
                 first.text.push_str(second.text());
             }
             Op::SetKinds { from, to, .. } => {
