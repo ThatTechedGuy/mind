@@ -53,88 +53,118 @@ impl EditorView {
                     cx.stop_propagation();
                 }
             }))
-            .on_action(cx.listener(|this, _: &MoveBlocksUp, window, cx| {
-                if this.focus.is_focused(window) {
-                    this.move_blocks(false, cx);
-                }
+            // The inputs in the editor, such as the title and the link field, send the keys
+            // that they do not use on to here, such as Backspace at the start of their text.
+            // Only the text of the blocks uses them.
+            .on_action(Self::in_text(cx, |this, _: &MoveBlocksUp, _, cx| {
+                this.move_blocks(false, cx);
             }))
-            .on_action(cx.listener(|this, _: &MoveBlocksDown, window, cx| {
-                if this.focus.is_focused(window) {
-                    this.move_blocks(true, cx);
-                }
+            .on_action(Self::in_text(cx, |this, _: &MoveBlocksDown, _, cx| {
+                this.move_blocks(true, cx);
             }))
-            .on_action(cx.listener(Self::backspace))
-            .on_action(cx.listener(Self::enter))
-            .on_action(cx.listener(Self::paste))
-            // The title input also sends Tab here. Only the text of the blocks indents.
-            .on_action(cx.listener(|this, _: &IndentInline, window, cx| {
-                if this.focus.is_focused(window) {
-                    this.indent(1, cx);
-                }
+            .on_action(Self::in_text(cx, Self::backspace))
+            .on_action(Self::in_text(cx, Self::enter))
+            .on_action(Self::in_text(cx, Self::paste))
+            .on_action(Self::in_text(cx, |this, _: &IndentInline, _, cx| {
+                this.indent(1, cx);
             }))
-            .on_action(cx.listener(|this, _: &OutdentInline, window, cx| {
-                if this.focus.is_focused(window) {
-                    this.indent(-1, cx);
-                }
+            .on_action(Self::in_text(cx, |this, _: &OutdentInline, _, cx| {
+                this.indent(-1, cx);
             }))
-            .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(false, cx)))
-            .on_action(cx.listener(|this, _: &Cut, _, cx| this.copy(true, cx)))
-            .on_action(cx.listener(|this, _: &Undo, _, cx| this.undo(false, cx)))
-            .on_action(cx.listener(|this, _: &Redo, _, cx| this.undo(true, cx)))
-            .on_action(cx.listener(|this, _: &MoveLeft, _, cx| this.move_side(false, cx)))
-            .on_action(cx.listener(|this, _: &MoveRight, _, cx| this.move_side(true, cx)))
-            .on_action(cx.listener(|this, _: &MoveToPreviousWord, _, cx| {
+            .on_action(Self::in_text(cx, |this, _: &Copy, _, cx| {
+                this.copy(false, cx)
+            }))
+            .on_action(Self::in_text(cx, |this, _: &Cut, _, cx| {
+                this.copy(true, cx)
+            }))
+            .on_action(Self::in_text(cx, |this, _: &Undo, _, cx| {
+                this.undo(false, cx)
+            }))
+            .on_action(Self::in_text(cx, |this, _: &Redo, _, cx| {
+                this.undo(true, cx)
+            }))
+            .on_action(Self::in_text(cx, |this, _: &MoveLeft, _, cx| {
+                this.move_side(false, cx)
+            }))
+            .on_action(Self::in_text(cx, |this, _: &MoveRight, _, cx| {
+                this.move_side(true, cx)
+            }))
+            .on_action(Self::in_text(cx, |this, _: &MoveToPreviousWord, _, cx| {
                 this.step(Caret::word_left, false, cx);
             }))
-            .on_action(cx.listener(|this, _: &MoveToNextWord, _, cx| {
+            .on_action(Self::in_text(cx, |this, _: &MoveToNextWord, _, cx| {
                 this.step(Caret::word_right, false, cx);
             }))
-            .on_action(cx.listener(|this, _: &MoveToStart, _, cx| {
+            .on_action(Self::in_text(cx, |this, _: &MoveToStart, _, cx| {
                 this.step(|_, document| Caret::document_start(document), false, cx);
             }))
-            .on_action(cx.listener(|this, _: &MoveToEnd, _, cx| {
+            .on_action(Self::in_text(cx, |this, _: &MoveToEnd, _, cx| {
                 this.step(|_, document| Caret::document_end(document), false, cx);
             }))
-            .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.move_line(false, false, cx)))
-            .on_action(cx.listener(|this, _: &MoveDown, _, cx| this.move_line(true, false, cx)))
-            .on_action(cx.listener(|this, _: &MoveHome, _, cx| {
+            .on_action(Self::in_text(cx, |this, _: &MoveUp, _, cx| {
+                this.move_line(false, false, cx)
+            }))
+            .on_action(Self::in_text(cx, |this, _: &MoveDown, _, cx| {
+                this.move_line(true, false, cx)
+            }))
+            .on_action(Self::in_text(cx, |this, _: &MoveHome, _, cx| {
                 this.move_line_edge(false, false, cx);
             }))
-            .on_action(cx.listener(|this, _: &MoveEnd, _, cx| {
+            .on_action(Self::in_text(cx, |this, _: &MoveEnd, _, cx| {
                 this.move_line_edge(true, false, cx);
             }))
             // Shift with a move moves only the head of the selection.
-            .on_action(cx.listener(|this, _: &SelectLeft, _, cx| {
+            .on_action(Self::in_text(cx, |this, _: &SelectLeft, _, cx| {
                 this.step(Caret::left, true, cx);
             }))
-            .on_action(cx.listener(|this, _: &SelectRight, _, cx| {
+            .on_action(Self::in_text(cx, |this, _: &SelectRight, _, cx| {
                 this.step(Caret::right, true, cx);
             }))
-            .on_action(cx.listener(|this, _: &SelectToPreviousWordStart, _, cx| {
-                this.step(Caret::word_left, true, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SelectToNextWordEnd, _, cx| {
+            .on_action(Self::in_text(
+                cx,
+                |this, _: &SelectToPreviousWordStart, _, cx| {
+                    this.step(Caret::word_left, true, cx);
+                },
+            ))
+            .on_action(Self::in_text(cx, |this, _: &SelectToNextWordEnd, _, cx| {
                 this.step(Caret::word_right, true, cx);
             }))
-            .on_action(cx.listener(|this, _: &SelectToStart, _, cx| {
+            .on_action(Self::in_text(cx, |this, _: &SelectToStart, _, cx| {
                 this.step(|_, document| Caret::document_start(document), true, cx);
             }))
-            .on_action(cx.listener(|this, _: &SelectToEnd, _, cx| {
+            .on_action(Self::in_text(cx, |this, _: &SelectToEnd, _, cx| {
                 this.step(|_, document| Caret::document_end(document), true, cx);
             }))
-            .on_action(cx.listener(|this, _: &SelectUp, _, cx| this.move_line(false, true, cx)))
-            .on_action(cx.listener(|this, _: &SelectDown, _, cx| this.move_line(true, true, cx)))
-            .on_action(cx.listener(|this, _: &SelectToStartOfLine, _, cx| {
+            .on_action(Self::in_text(cx, |this, _: &SelectUp, _, cx| {
+                this.move_line(false, true, cx)
+            }))
+            .on_action(Self::in_text(cx, |this, _: &SelectDown, _, cx| {
+                this.move_line(true, true, cx)
+            }))
+            .on_action(Self::in_text(cx, |this, _: &SelectToStartOfLine, _, cx| {
                 this.move_line_edge(false, true, cx);
             }))
-            .on_action(cx.listener(|this, _: &SelectToEndOfLine, _, cx| {
+            .on_action(Self::in_text(cx, |this, _: &SelectToEndOfLine, _, cx| {
                 this.move_line_edge(true, true, cx);
             }))
-            .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
+            .on_action(Self::in_text(cx, |this, _: &SelectAll, _, cx| {
                 if this.selection.is_some() {
                     let all = Selection::all(this.note.read(cx).document());
                     this.select(all, false, cx);
                 }
             }))
+    }
+
+    /// The listener of an action that runs `run` only while the text of the blocks has the
+    /// focus.
+    fn in_text<A: 'static>(
+        cx: &mut Context<Self>,
+        run: impl Fn(&mut Self, &A, &mut Window, &mut Context<Self>) + 'static,
+    ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
+        cx.listener(move |this, action: &A, window, cx| {
+            if this.focus.is_focused(window) {
+                run(this, action, window, cx);
+            }
+        })
     }
 }
