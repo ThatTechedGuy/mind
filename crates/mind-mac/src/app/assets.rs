@@ -30,6 +30,11 @@ gpui_kit::assets::icon_assets!(
         LibraryBig,
         FaceSlightlySmiling,
         GripVertical,
+        // The buttons of the format toolbar.
+        Bold,
+        Italic,
+        Underline,
+        Strikethrough,
         // The line icons of the icon picker that are not in the default set.
         Notebook,
         NotebookPen,
@@ -151,20 +156,24 @@ impl AssetSource for Assets {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::components::note_icon::LINE_ICONS;
+    use crate::components::{format_toolbar::look, note_icon::LINE_ICONS};
+    use mind_editor::Mark;
 
-    /// Each icon of the icon picker loads. An icon that is not in `icon_assets!` or in the
-    /// default set draws as an empty box, and no other check finds it.
+    /// Each icon of the icon picker and of the format toolbar loads. An icon that is not in
+    /// `icon_assets!` or in the default set draws as an empty box, and no other check finds it.
     #[test]
-    fn each_icon_of_the_picker_loads() {
-        for &(_, icons) in LINE_ICONS {
-            for &icon in icons {
-                let path = icon.path();
-                assert!(
-                    matches!(Assets.load(&path), Ok(Some(_))),
-                    "{path} is not in the app"
-                );
-            }
+    fn each_icon_of_the_picker_and_the_toolbar_loads() {
+        let picker = LINE_ICONS
+            .iter()
+            .flat_map(|&(_, icons)| icons.iter().copied());
+        let toolbar = Mark::ALL.into_iter().map(|mark| look(mark).0);
+        let buttons = [IconName::Link, IconName::Palette];
+        for icon in picker.chain(toolbar).chain(buttons) {
+            let path = icon.path();
+            assert!(
+                matches!(Assets.load(&path), Ok(Some(_))),
+                "{path} is not in the app"
+            );
         }
     }
 }

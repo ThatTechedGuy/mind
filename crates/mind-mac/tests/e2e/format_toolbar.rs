@@ -1,20 +1,25 @@
-//! What: the test of the format toolbar: it shows over a selection, its buttons give the text a
-//! style, and it stays in the window.
+//! What: the test of the format toolbar: it shows over a selection, its buttons have tooltips
+//! and give the text a style, and it stays in the window.
 //! Why: the toolbar must not cover the selected text, must keep the keyboard focus in the text,
 //! and must go when the selection goes.
-//! How: it opens a long note as the user does, drags over a word, and clicks Bold. Then it
-//! zooms to 150% in the smallest window, selects a line at the top of the list, and selects all
-//! with ⌘A. It compares the bounds of the toolbar and of the rows, and reads the styles from
+//! How: it opens a long note as the user does, drags over a word, hovers each button and reads
+//! its tooltip, and clicks Bold. Then it zooms to 150% in the smallest window, selects a line
+//! at the top of the list, and selects all with ⌘A. It compares the bounds of the toolbar and of the rows, and reads the styles from
 //! the accessibility data.
 
+use std::time::Duration;
+
 use futures_executor::block_on;
-use gpui_kit::{AppContext as _, TestAppContext, point, px, test::TestWindowExt as _};
+use gpui_kit::{
+    AppContext as _, ElementId, Keystroke, TestAppContext, component::kbd::Kbd, point, px,
+    test::TestWindowExt as _,
+};
 use mind_core::{Database, PagesService};
 use mind_mac::theme::WINDOW_MIN_SIZE;
 
 use crate::{
     styles::styles,
-    support::{TempFolder, click, keys, open_app, wait_until},
+    support::{TempFolder, click, keys, label, open_app, wait_until},
 };
 
 #[gpui_kit::test]
@@ -49,6 +54,41 @@ fn format_toolbar_shows_over_the_selection_and_styles_it(cx: &mut TestAppContext
         );
     })
     .unwrap();
+
+    // A hover on each button shows its tooltip: its name, and its shortcut when it has one.
+    let tooltips = [
+        (
+            ElementId::from(("format-button", 0u32)),
+            "Bold",
+            Some("cmd-b"),
+        ),
+        (("format-button", 1u32).into(), "Italic", Some("cmd-i")),
+        (("format-button", 2u32).into(), "Underline", Some("cmd-u")),
+        (
+            ("format-button", 3u32).into(),
+            "Strikethrough",
+            Some("cmd-shift-s"),
+        ),
+        (("format-button", 4u32).into(), "Code", Some("cmd-e")),
+        ("format-link".into(), "Link", Some("cmd-k")),
+        ("format-colours".into(), "Colour", None),
+    ];
+    for (button, name, shortcut) in tooltips {
+        let expected = match shortcut {
+            Some(keys) => format!("{name} {}", Kbd::format(&Keystroke::parse(keys).unwrap())),
+            None => name.to_owned(),
+        };
+        cx.update_window(window, |_, window, cx| window.hover(button, cx))
+            .unwrap();
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            let tooltip = label(window, "format-tooltip");
+            assert_eq!(tooltip.as_deref(), Some(expected.as_str()));
+        })
+        .unwrap();
+    }
 
     // A click on Bold makes the word bold, the button shows as active, and the toolbar stays,
     // because the text keeps the focus.
