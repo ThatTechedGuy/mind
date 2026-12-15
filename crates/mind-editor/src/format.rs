@@ -146,8 +146,8 @@ fn restyle(
     }
     (from != to).then(|| Op::SetStyles {
         block: blocks[0].id(),
-        from,
-        to,
+        from: from.into(),
+        to: to.into(),
     })
 }
 
