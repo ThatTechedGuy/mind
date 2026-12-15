@@ -14,7 +14,7 @@ use gpui_kit::{Div, StyledText, combine_highlights};
 use super::{
     block_drag::DraggedBlock,
     kinds::{KindStyle, divider},
-    text_runs::{describe, styled_text},
+    text_runs::{InlineCode, describe, styled_text},
     *,
 };
 use crate::{
@@ -188,7 +188,10 @@ impl EditorView {
                 (styled, Some(shown))
             }
             _ => {
-                let styled = styled_text(text.clone(), spans, over, theme.is_dark(), border);
+                let (cached, none) = (self.inline_colours(data), InlineCode::default());
+                let code = cached.as_deref().unwrap_or(&none);
+                let dark = theme.is_dark();
+                let styled = styled_text(text.clone(), spans, code, over, dark, border);
                 (styled, None)
             }
         };

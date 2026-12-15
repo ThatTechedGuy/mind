@@ -26,12 +26,21 @@ use crate::theme::{
     token_colour,
 };
 
-/// The text of a block with the look of `spans`, and `over` on top of them: the selection or
-/// the marked text. `dark` gives the fills of a dark theme, and `border` is the thickness of
-/// the lines.
+/// The coloured pieces of the inline code of a block, from the language that each piece of code
+/// looks like, and the pieces of code with no language. Both are in the order of the text.
+#[derive(Default)]
+pub(super) struct InlineCode {
+    tokens: Vec<Token>,
+    unknown: Vec<Range<usize>>,
+}
+
+/// The text of a block with the look of `spans` and `code`, its inline code, and `over` on top
+/// of them: the selection or the marked text. `dark` gives the fills of a dark theme, and
+/// `border` is the thickness of the lines.
 pub(super) fn styled_text(
     text: SharedString,
     spans: &Spans,
+    code: &InlineCode,
     over: Option<(Range<usize>, HighlightStyle)>,
     dark: bool,
     border: Pixels,
@@ -40,7 +49,7 @@ pub(super) fn styled_text(
     if spans.is_empty() {
         return styled.with_highlights(over);
     }
-    let (tokens, unknown) = code_tokens(&text, spans);
+    let InlineCode { tokens, unknown } = code;
     let mut cuts: Vec<usize> = spans
         .iter()
         .flat_map(|span| [span.range.start, span.range.end])
@@ -93,9 +102,8 @@ pub(super) fn styled_text(
     }
 }
 
-/// The coloured pieces of the inline code of `text`, from the language that each piece of code
-/// looks like, and the pieces of code with no language. Both are in the order of the text.
-fn code_tokens(text: &str, spans: &Spans) -> (Vec<Token>, Vec<Range<usize>>) {
+/// The coloured pieces of the inline code of `text` with `spans`.
+pub(super) fn inline_code(text: &str, spans: &Spans) -> InlineCode {
     let (mut tokens, mut unknown) = (Vec::new(), Vec::new());
     for span in spans
         .iter()
@@ -113,7 +121,7 @@ fn code_tokens(text: &str, spans: &Spans) -> (Vec<Token>, Vec<Range<usize>>) {
             None => unknown.push(span.range.clone()),
         }
     }
-    (tokens, unknown)
+    InlineCode { tokens, unknown }
 }
 
 /// The look of text with `style`, and `code`, the colour of its code. A text colour comes
