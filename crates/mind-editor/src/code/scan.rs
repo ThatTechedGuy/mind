@@ -162,13 +162,15 @@ impl Scanner<'_> {
     fn char_literal(&mut self) {
         let start = self.at;
         let rest = &self.bytes[start + 1..];
-        // The longest character is an escape such as `'\u{10FFFF}'`.
+        // The longest character is an escape such as `'\u{10FFFF}'`. An escape such as `'\\'`
+        // or `'\''` takes the byte after the backslash, thus the search starts after that byte.
+        let first = if rest.first() == Some(&b'\\') { 2 } else { 1 };
         let close = rest
             .iter()
             .take(12)
             .enumerate()
-            .skip(1)
-            .find(|(index, byte)| **byte == b'\'' && rest[index - 1] != b'\\' || **byte == b'\n');
+            .skip(first)
+            .find(|(_, byte)| matches!(byte, b'\'' | b'\n'));
         match close {
             Some((index, b'\''))
                 if rest[0] == b'\\'
@@ -313,7 +315,8 @@ mod tests {
     #[test]
     fn each_piece_of_rust_gets_its_kind() {
         use TokenKind::*;
-        let text = "fn main() -> u8 {\n    let s = \"a\\\"b\"; // done\n    Some('x', 'a)\n}";
+        let text =
+            "fn main() -> u8 {\n    let s = \"a\\\"b\"; // done\n    Some('x', '\\\\', 'a)\n}";
         assert_eq!(
             pieces(text, Language::Rust),
             [
@@ -325,6 +328,7 @@ mod tests {
                 ("// done", Comment),
                 ("Some", Type),
                 ("'x'", String),
+                ("'\\\\'", String),
             ]
         );
     }

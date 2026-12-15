@@ -11,7 +11,9 @@
 
 use std::{ops::Range, sync::Arc};
 
-use crate::{Block, BlockKind, Caret, Colour, Document, InlineStyle, Mark, Marks, Op, Selection};
+use crate::{
+    Block, BlockKind, Caret, Colour, Document, InlineStyle, Mark, Marks, Op, Selection, Spans,
+};
 
 /// A pick in the colour menu: the text colour or the highlight that the selected text gets.
 /// `Colour::Default` removes it.
@@ -137,16 +139,34 @@ fn restyle(
     let changed: Vec<_> = styled_ranges(document, selection).collect();
     let first = changed.first()?.0;
     let blocks = &document.blocks()[first..=changed.last()?.0];
-    let from: Vec<_> = blocks.iter().map(|block| block.spans().clone()).collect();
+    let mut from: Vec<_> = blocks.iter().map(|block| block.spans().clone()).collect();
     let mut to = from.clone();
     for (index, range) in changed {
         to[index - first].restyle(range, &change);
     }
-    (from != to).then(|| Op::SetStyles {
-        block: blocks[0].id(),
-        from,
-        to,
+    // The op holds only the blocks from the first to the last that change, thus the save
+    // writes fewer rows, such as for a colour pick after ⌘A that changes only the two ends.
+    let differ = |(old, new): (&Spans, &Spans)| old != new;
+    let start = from.iter().zip(&to).position(differ)?;
+    let end = from.len() - from.iter().zip(&to).rev().position(differ)?;
+    from.truncate(end);
+    to.truncate(end);
+    Some(Op::SetStyles {
+        block: blocks[start].id(),
+        from: from.split_off(start),
+        to: to.split_off(start),
     })
+}
+
+/// The style that text typed at `caret` gets: the style of the character before it, but not
+/// its link. Plain in a block that shows no styles, such as code, thus a style that a code
+/// block keeps from before it became code does not go to new text.
+pub fn typed_style(document: &Document, caret: Caret) -> InlineStyle {
+    let block = &document.blocks()[caret.block];
+    match can_style(block) {
+        true => block.spans().style_before(caret.offset).typed(),
+        false => InlineStyle::default(),
+    }
 }
 
 /// The style of the text that the user types next at `caret` after the command of `mark`,
@@ -158,16 +178,70 @@ pub fn toggle_typed(
     typed: Option<&InlineStyle>,
     mark: Mark,
 ) -> Option<InlineStyle> {
-    let block = &document.blocks()[caret.block];
-    if !can_style(block) {
+    if !can_style(&document.blocks()[caret.block]) {
         return None;
     }
     let style = typed
         .cloned()
-        .unwrap_or_else(|| block.spans().style_before(caret.offset).typed());
+        .unwrap_or_else(|| typed_style(document, caret));
     let marks = match style.marks.contains(mark) {
         true => style.marks.without(mark),
         false => style.marks.with(mark),
     };
     Some(InlineStyle { marks, ..style })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{BlockId, Span};
+
+    /// A colour pick holds only the blocks that change, and text typed in code is plain, also
+    /// in a style that the block kept from before it became code.
+    #[test]
+    fn a_colour_pick_holds_only_changed_blocks_and_code_types_plain_text() {
+        let style = |marks: Marks, colour| InlineStyle {
+            marks,
+            colour,
+            ..InlineStyle::default()
+        };
+        let block = |text: &str, kind, spans: Vec<Span>| {
+            Block::new(BlockId::new(), text.to_owned())
+                .with_spans(Spans::from_spans(spans).unwrap())
+                .with_kind(kind, 0)
+        };
+        let bold = style(Marks::default().with(Mark::Bold), Colour::Default);
+        let red = |range| Span {
+            range,
+            style: style(Marks::default(), Colour::Red),
+        };
+        let code = BlockKind::Code { language: None };
+        let document = Document::new(vec![
+            block("red", BlockKind::Paragraph, vec![red(0..3)]),
+            block(
+                "abc",
+                code,
+                vec![Span {
+                    range: 0..3,
+                    style: bold.clone(),
+                }],
+            ),
+            block("plain", BlockKind::Paragraph, vec![]),
+        ]);
+        let all = Selection {
+            anchor: Caret::new(0, 0),
+            head: Caret::new(2, 5),
+        };
+        let op = paint(&document, all, Paint::Text(Colour::Red));
+        let changed = document.blocks()[2].id();
+        assert!(
+            matches!(&op, Some(Op::SetStyles { block, to, .. }) if *block == changed && to.len() == 1),
+            "{op:?}"
+        );
+        assert_eq!(
+            typed_style(&document, Caret::new(1, 2)),
+            InlineStyle::default()
+        );
+        assert_eq!(typed_style(&document, Caret::new(0, 2)), red(0..1).style);
+    }
 }
