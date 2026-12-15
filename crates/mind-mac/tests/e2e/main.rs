@@ -18,6 +18,7 @@ mod favourites;
 mod format_toolbar;
 mod library_rows;
 mod library_screen;
+mod links;
 mod main_window;
 mod nesting;
 mod paragraphs;

@@ -63,6 +63,8 @@ gpui_kit::actions!(
         ToggleStrikethrough,
         /// Makes the selected text inline code, or not.
         ToggleCode,
+        /// Opens the link field, which gives the selected text a link or removes it.
+        EditLink,
     ]
 );
 
@@ -108,6 +110,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("cmd-u", ToggleUnderline, None),
         KeyBinding::new("cmd-shift-s", ToggleStrikethrough, None),
         KeyBinding::new("cmd-e", ToggleCode, None),
+        KeyBinding::new("cmd-k", EditLink, None),
     ]);
     cx.set_menus(menus());
 }
@@ -169,6 +172,7 @@ fn menus() -> Vec<Menu> {
                 MenuItem::action("Underline", ToggleUnderline),
                 MenuItem::action("Strikethrough", ToggleStrikethrough),
                 MenuItem::action("Code", ToggleCode),
+                MenuItem::action("Link…", EditLink),
             ],
         ),
         menu(

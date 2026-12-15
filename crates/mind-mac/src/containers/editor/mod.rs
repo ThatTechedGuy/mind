@@ -63,7 +63,7 @@
 //! has the colours of its language.
 //!
 //! `block_drag` moves a block by its handle, `block_select` selects whole blocks, `caret_moves` moves the caret, `code_block` colours code, `editing` does the edits, `format` does the style keys, such as ⌘B, `format_bar` shows the format toolbar over the selected text, `handle_menu` is the menu of the
-//! block handle, `items` draws each item of the list, `keys` sends the keys to their methods, `kinds` holds the look of each kind of
+//! block handle, `link` is the link field and opens a clicked link, `items` draws each item of the list, `keys` sends the keys to their methods, `kinds` holds the look of each kind of
 //! block, `nesting` does Tab and ⇧Tab, `slash` is the slash menu, `text_layout` asks the layout
 //! of a block where a caret is, `text_runs` gives the text of a block its styles, such as bold,
 //! and `input` is the text input of macOS. Typed text gets the style of the character before
@@ -81,6 +81,7 @@ mod input;
 mod items;
 mod keys;
 mod kinds;
+mod link;
 mod nesting;
 mod slash;
 mod text_layout;
@@ -179,6 +180,8 @@ pub struct EditorView {
     slash: Option<slash::Slash>,
     /// The format toolbar over the selected text.
     format_bar: format_bar::FormatBar,
+    /// The link field, and the link under the mouse.
+    links: link::Links,
     /// The menu of the block handle, while it is open.
     block_menu: Option<handle_menu::BlockMenu>,
     /// The drag of a block handle, while it goes on.
@@ -278,6 +281,7 @@ impl EditorView {
             upstream: false,
             slash: None,
             format_bar: format_bar::FormatBar::default(),
+            links: link::Links::default(),
             block_menu: None,
             block_drag: None,
             block_selection: None,
@@ -380,6 +384,7 @@ impl Render for EditorView {
         // The menu opens at the "/" in the layout of the last frame.
         let slash_menu = self.slash_menu(window, cx);
         let format_toolbar = self.format_toolbar(window, cx);
+        let link_field = self.link_field(window, cx);
         self.drag_scroll(window, cx);
         let drop_line = self.drop_line(window, cx);
         // The list asks for the blocks on the screen again in this frame.
@@ -453,6 +458,7 @@ impl Render for EditorView {
             .children(drop_line)
             .children(slash_menu)
             .children(format_toolbar)
+            .children(link_field)
             .children(self.block_menu_view(cx))
             .test_support()
     }

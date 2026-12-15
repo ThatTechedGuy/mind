@@ -257,6 +257,12 @@ pub const SLASH_ICON: Rems = dp(20.);
 /// The height of the format toolbar: 28 px buttons in 2 px padding, with its border.
 pub const FORMAT_TOOLBAR_HEIGHT: Rems = dp(32.);
 
+/// The width of the link field under the selected text.
+pub const LINK_FIELD_WIDTH: Rems = dp(320.);
+
+/// The height of the link field: a 28 px input in 2 px padding, with its border.
+pub const LINK_FIELD_HEIGHT: Rems = dp(32.);
+
 /// The width of the picture in a theme card, inside its border.
 pub const THEME_PICTURE_WIDTH: Rems = dp(156.);
 

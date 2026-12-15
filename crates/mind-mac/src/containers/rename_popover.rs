@@ -316,7 +316,10 @@ impl Selectable for Trigger {
 /// An empty element that gives the focus to `input` after the first frame that draws it, when
 /// `needs_focus` is `true`. As in Notion, all the title is then selected, thus typing replaces
 /// it.
-fn focus_once(input: &Entity<InputState>, needs_focus: &Rc<Cell<bool>>) -> impl IntoElement {
+pub(crate) fn focus_once(
+    input: &Entity<InputState>,
+    needs_focus: &Rc<Cell<bool>>,
+) -> impl IntoElement {
     let input = input.clone();
     let needs_focus = needs_focus.clone();
     canvas(

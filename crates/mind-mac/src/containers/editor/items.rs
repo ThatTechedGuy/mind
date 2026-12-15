@@ -210,6 +210,7 @@ impl EditorView {
                 this.text_color(palette.content_tertiary).line_through()
             })
             .child(styled)
+            .when(self.links.hand(block), |this| this.cursor_pointer())
             .when_some(code, |this, shown| self.code_frame(block, this, shown, cx))
             // The caret paints after the text has its layout of this frame.
             .when_some(caret, |this, caret| {
@@ -233,11 +234,13 @@ impl EditorView {
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     // The space below the last block must not also get the click.
                     cx.stop_propagation();
+                    this.press_link(block, event, cx);
                     this.click(block, event, window, cx);
                 }),
             )
             .on_mouse_move(
                 cx.listener(move |this, event: &MouseMoveEvent, window, cx| {
+                    this.hover_link(block, event.position, cx);
                     // A drag of a block handle does not select text.
                     let selects = this.block_drag.is_none()
                         && this.margin_drag.is_none()
