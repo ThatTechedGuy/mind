@@ -113,6 +113,8 @@ fn each_create_button_makes_an_untitled_note(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_sidebar_hides_and_its_edge_changes_its_width(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
+    // The database answers from its own thread.
+    cx.executor().allow_parking();
     let (window, _) = open_app(folder.paths(), cx);
     // The width of the sidebar, or `None` when it is hidden, and the left edge of the first tab.
     let layout = |window: &mut Window| {
