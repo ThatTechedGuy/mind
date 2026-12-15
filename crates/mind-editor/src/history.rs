@@ -308,12 +308,21 @@ mod tests {
                             .into_iter()
                             .collect()
                     }
-                    // ⌘B and the other style keys, also over many blocks.
+                    // ⌘B, the other style keys, and the colour menu, also over many blocks.
                     11 => {
                         let mark = Mark::ALL[random.below(Mark::ALL.len())];
-                        format::toggle_mark(&document, selection, mark)
-                            .into_iter()
-                            .collect()
+                        let colour = Colour::ALL[random.below(Colour::ALL.len())];
+                        match random.below(3) {
+                            0 => format::toggle_mark(&document, selection, mark),
+                            1 => format::paint(&document, selection, format::Paint::Text(colour)),
+                            _ => format::paint(
+                                &document,
+                                selection,
+                                format::Paint::Highlight(colour),
+                            ),
+                        }
+                        .into_iter()
+                        .collect()
                     }
                     // ⇧⌘↑ or ⇧⌘↓.
                     10 => outline::move_step(&document, blocks, random.below(2) == 0)

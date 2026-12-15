@@ -1,4 +1,5 @@
-//! What: the style keys of the editor, such as ⌘B, and the Format menu.
+//! What: the style keys of the editor, such as ⌘B, the Format menu, and a pick in the colour
+//! menu.
 //! Why: the rule of a style command is in `mind-editor`, thus the iPhone app gets the same
 //! result. The view only sends the command and shows its result.
 //! How: with selected text, `mind_editor::format` gives one op for all the selected blocks,
@@ -6,7 +7,10 @@
 //! style of the text that the user types next, until the caret moves.
 
 use gpui_kit::{Div, Stateful};
-use mind_editor::{Mark, format};
+use mind_editor::{
+    Mark,
+    format::{self, Paint},
+};
 
 use super::*;
 use crate::app::commands::{
@@ -51,6 +55,17 @@ impl EditorView {
             return;
         }
         if let Some(op) = format::toggle_mark(document, selection, mark) {
+            self.apply(vec![op], cx);
+            cx.notify();
+        }
+    }
+
+    /// Gives the selected text the colour of `paint`. With no selection, it does nothing.
+    pub(super) fn paint(&mut self, paint: Paint, window: &Window, cx: &mut Context<Self>) {
+        let Some(selection) = self.selection.filter(|_| self.focus.is_focused(window)) else {
+            return;
+        };
+        if let Some(op) = format::paint(self.note.read(cx).document(), selection, paint) {
             self.apply(vec![op], cx);
             cx.notify();
         }

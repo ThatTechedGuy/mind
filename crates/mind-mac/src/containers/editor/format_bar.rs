@@ -1,5 +1,5 @@
-//! What: the format toolbar of the editor: where it shows, when it shows, and what its buttons
-//! do.
+//! What: the format toolbar of the editor and its colour menu: where they show, when they
+//! show, and what their buttons do.
 //! Why: as in Notion, the toolbar shows above the selected text when a selection ends, thus
 //! the user gives the text a style with the mouse. It must not cover the text, and it must not
 //! take the keyboard focus from the text.
@@ -8,7 +8,9 @@
 //! selection of whole blocks removes the selection, thus each of these hides it. It opens 8 px
 //! above the top line of the selection, or below the bottom line when the space above is too
 //! small, with `PopupSide` in the layouts of the last frame. `mind_editor::format` gives the
-//! active marks one time for each change of the selection or of the text.
+//! active marks one time for each change of the selection or of the text. The colour menu
+//! opens on the far side of the toolbar from the text, and it stays open only for the selection
+//! that opened it, until the text changes. Thus a pick closes it.
 
 use std::cell::Cell;
 
@@ -18,11 +20,12 @@ use mind_editor::{Mark, Marks, format};
 use super::*;
 use crate::{
     components::{
-        OnPick,
+        OnClick, OnPick,
+        colour_menu::ColourMenu,
         format_toolbar::FormatToolbar,
         popup_side::{Align, PopupSide},
     },
-    theme::{FORMAT_TOOLBAR_HEIGHT, SPACE},
+    theme::{FORMAT_TOOLBAR_HEIGHT, SPACE, SPACE_XS},
 };
 
 /// The state of the format toolbar.
@@ -34,12 +37,15 @@ pub(super) struct FormatBar {
     /// The active marks of the last selection that the toolbar showed, until the text changes.
     /// `None` in the second part when no selected text can show styles.
     marks: Cell<Option<(Selection, Option<Marks>)>>,
+    /// The selection that the colour menu is open for, until the text changes.
+    colours: Cell<Option<Selection>>,
 }
 
 impl FormatBar {
     /// Forgets the active marks, because the text changed.
     pub(super) fn forget(&self) {
         self.marks.set(None);
+        self.colours.set(None);
     }
 }
 
@@ -106,14 +112,44 @@ impl EditorView {
         let on_toggle: OnPick<Mark> = Rc::new(move |mark, window, cx| {
             let _ = view.update(cx, |view, cx| view.toggle_mark(mark, window, cx));
         });
-        let toolbar = FormatToolbar { active, on_toggle };
+        let colours_open = self.format_bar.colours.get() == Some(selection);
+        let view = cx.weak_entity();
+        let on_colours: OnClick = Rc::new(move |_, cx| {
+            let _ = view.update(cx, |view, cx| {
+                let open = view.format_bar.colours.get() == Some(selection);
+                view.format_bar.colours.set((!open).then_some(selection));
+                cx.notify();
+            });
+        });
+        let toolbar = FormatToolbar {
+            active,
+            on_toggle,
+            colours_open,
+            on_colours,
+        };
+        let view = cx.weak_entity();
+        let menu = colours_open.then(|| ColourMenu {
+            on_pick: Rc::new(move |paint, window, cx| {
+                let _ = view.update(cx, |view, cx| view.paint(paint, window, cx));
+            }),
+        });
+        // The menu goes on the far side of the toolbar from the text, thus it does not cover it.
+        let column = div()
+            .flex()
+            .map(|this| match side.anchor == Anchor::TopLeft {
+                true => this.flex_col(),
+                false => this.flex_col_reverse(),
+            })
+            .gap(theme.to_px(SPACE_XS))
+            .child(toolbar)
+            .children(menu);
         Some(
             deferred(
                 anchored()
                     .anchor(side.anchor)
                     .position(at)
                     .snap_to_window_with_margin(theme.to_px(SPACE))
-                    .child(toolbar),
+                    .child(column),
             )
             .with_priority(POPUP_PRIORITY)
             .into_any_element(),
