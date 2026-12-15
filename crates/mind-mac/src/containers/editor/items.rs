@@ -271,9 +271,6 @@ impl EditorView {
                 .text_size(TEXT_TITLE)
                 .line_height(LINE_TITLE)
                 .font_weight(WEIGHT_BOLD)
-                // The input sends Enter on after it gives `PressEnter`. The text must not get it,
-                // because Enter there replaces the selected text.
-                .on_action(|_: &Enter, _, cx| cx.stop_propagation())
                 .child(self.title.clone())
                 .test_support()
                 // The tests read the title from the label. An empty label means no title.

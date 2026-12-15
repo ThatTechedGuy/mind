@@ -152,9 +152,6 @@ impl EditorView {
             }) as OnClick
         });
         let field = div()
-            // The input sends Enter on after it gives `PressEnter`. The text must not get it,
-            // because Enter there replaces the selected text.
-            .on_action(|_: &Enter, _, cx| cx.stop_propagation())
             // The input does not use Esc, and sends it up to this element.
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
                 this.links.edit = None;

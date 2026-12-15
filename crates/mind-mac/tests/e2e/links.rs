@@ -1,5 +1,6 @@
 //! What: the test of links: ⌘K and Enter give the selected words a link, a click opens it,
 //! ⌘K shows its address, "Remove link" removes it, and a click on a `file:` link opens nothing.
+//! The keys that the field does not use do not change the note.
 //! Why: a typed address with no scheme must get "https://", and Mind must open only web and
 //! mail addresses, not a file.
 //! How: it opens a note as the user does, selects words with the keys, and types in the link
@@ -79,8 +80,17 @@ fn links_open_only_web_addresses_and_remove(cx: &mut TestAppContext) {
     let linked = Some("Mind notes: link https://example.com");
     assert_eq!(styles(0, window, cx).as_deref(), linked);
 
-    // A click on a `file:` link opens nothing.
+    // Backspace and ⌘Z in the empty field change nothing in the note: not the selected word,
+    // and not the link before.
     open_field(1, 4, window, cx);
+    type_keys(&["backspace", "cmd-z"], "", window, cx);
+    assert_eq!(styles(0, window, cx).as_deref(), linked);
+    cx.update_window(window, |_, window, _| {
+        assert_eq!(label(window, ("block", 1u32)).as_deref(), Some("file"));
+    })
+    .unwrap();
+
+    // A click on a `file:` link opens nothing.
     enter_address("file:///etc/hosts", window, cx);
     assert_eq!(
         styles(1, window, cx).as_deref(),
