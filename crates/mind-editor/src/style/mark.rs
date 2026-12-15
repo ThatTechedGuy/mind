@@ -68,6 +68,11 @@ impl Marks {
         Self(self.0 | mark.bit())
     }
 
+    /// The set with `mark` removed.
+    pub fn without(self, mark: Mark) -> Self {
+        Self(self.0 & !mark.bit())
+    }
+
     /// The byte that the database keeps.
     pub fn bits(self) -> u8 {
         self.0

@@ -40,7 +40,13 @@ impl EditorView {
         };
         let old = text[range.clone()].to_owned();
         let old_spans = spans.slice(range.clone());
-        let style = spans.style_before(range.start).typed();
+        // A style key with no selection sets the style of the next typed text. Text that an
+        // input method still composes keeps it for the text that ends the composition.
+        let style = match mark {
+            true => self.typed_style.clone(),
+            false => self.typed_style.take(),
+        }
+        .unwrap_or_else(|| spans.style_before(range.start).typed());
         // Only code has line breaks. In the other blocks, Enter makes a new block.
         let new: String = match kind {
             BlockKind::Code { .. } => new.replace("\r\n", "\n"),
@@ -236,6 +242,8 @@ impl EditorView {
             Op::JoinBlocks { .. } => self.list.splice(item + 1..item + 2, 0),
             // A new kind can have a new height, such as a heading.
             Op::SetKinds { to, .. } => self.list.remeasure_items(item..item + to.len()),
+            // Bold text is wider, thus it can wrap on more lines.
+            Op::SetStyles { to, .. } => self.list.remeasure_items(item..item + to.len()),
             // A deeper block is narrower, thus its text can wrap on more lines.
             Op::Indent { count, .. } => self.list.remeasure_items(item..item + count),
             // The block before them can become the last block, or stop being it, and the last
@@ -383,6 +391,7 @@ fn whole_blocks(op: &Op, block: usize) -> Option<Range<usize>> {
         | Op::DeleteText { .. }
         | Op::SplitBlock { .. }
         | Op::JoinBlocks { .. }
+        | Op::SetStyles { .. }
         | Op::RemoveBlocks { .. } => return None,
     };
     Some(block..block + count)

@@ -62,7 +62,7 @@
 //! A code block holds lines of code in one block. Enter adds a line break in it, and its text
 //! has the colours of its language.
 //!
-//! `block_drag` moves a block by its handle, `block_select` selects whole blocks, `caret_moves` moves the caret, `code_block` colours code, `editing` does the edits, `handle_menu` is the menu of the
+//! `block_drag` moves a block by its handle, `block_select` selects whole blocks, `caret_moves` moves the caret, `code_block` colours code, `editing` does the edits, `format` does the style keys, such as ⌘B, `handle_menu` is the menu of the
 //! block handle, `items` draws each item of the list, `keys` sends the keys to their methods, `kinds` holds the look of each kind of
 //! block, `nesting` does Tab and ⇧Tab, `slash` is the slash menu, `text_layout` asks the layout
 //! of a block where a caret is, `text_runs` gives the text of a block its styles, such as bold,
@@ -74,6 +74,7 @@ mod block_select;
 mod caret_moves;
 mod code_block;
 mod editing;
+mod format;
 mod handle_menu;
 mod input;
 mod items;
@@ -113,7 +114,8 @@ use gpui_kit::{
     px, size,
 };
 use mind_editor::{
-    BlockId, BlockKind, BlockSelection, Caret, Document, Op, Selection, Spans, shortcut, utf16,
+    BlockId, BlockKind, BlockSelection, Caret, Document, InlineStyle, Op, Selection, Spans,
+    shortcut, utf16,
 };
 
 use text_layout::{caret_at, caret_top, edge_line_caret};
@@ -166,6 +168,9 @@ pub struct EditorView {
     /// The byte range of the marked text in the block of the caret: the text that the input
     /// method of macOS still composes.
     marked: Option<Range<usize>>,
+    /// The style of the text that the user types next, after a style key with no selection.
+    /// `None` when typed text gets the style of the character before it.
+    typed_style: Option<InlineStyle>,
     /// At a soft wrap, true when the caret is at the end of the upper line, not at the start
     /// of the lower line.
     upstream: bool,
@@ -266,6 +271,7 @@ impl EditorView {
             note,
             selection: None,
             marked: None,
+            typed_style: None,
             upstream: false,
             slash: None,
             block_menu: None,
@@ -396,6 +402,7 @@ impl Render for EditorView {
             })
             .track_focus(&self.focus)
             .map(|this| Self::listen_keys(this, cx))
+            .map(|this| Self::listen_format_keys(this, cx))
             .map(|this| Self::follow_block_drag(this, cx))
             .on_mouse_move(cx.listener(|this, event, _, cx| this.follow_margin_drag(event, cx)))
             .relative()

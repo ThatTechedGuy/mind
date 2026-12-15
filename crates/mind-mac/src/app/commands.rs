@@ -53,6 +53,16 @@ gpui_kit::actions!(
         MoveBlocksUp,
         /// Moves the selected blocks down past the block below them.
         MoveBlocksDown,
+        /// Makes the selected text bold, or plain again when all of it is bold.
+        ToggleBold,
+        /// Makes the selected text italic, or not.
+        ToggleItalic,
+        /// Underlines the selected text, or not.
+        ToggleUnderline,
+        /// Strikes through the selected text, or not.
+        ToggleStrikethrough,
+        /// Makes the selected text inline code, or not.
+        ToggleCode,
     ]
 );
 
@@ -92,6 +102,12 @@ pub fn init(cx: &mut App) {
             MoveBlocksDown,
             Some(BLOCK_SELECTION_CONTEXT),
         ),
+        // The style keys of Notion. The editor uses them only while its text has the focus.
+        KeyBinding::new("cmd-b", ToggleBold, None),
+        KeyBinding::new("cmd-i", ToggleItalic, None),
+        KeyBinding::new("cmd-u", ToggleUnderline, None),
+        KeyBinding::new("cmd-shift-s", ToggleStrikethrough, None),
+        KeyBinding::new("cmd-e", ToggleCode, None),
     ]);
     cx.set_menus(menus());
 }
@@ -143,6 +159,16 @@ fn menus() -> Vec<Menu> {
                 MenuItem::os_action("Copy", Copy, OsAction::Copy),
                 MenuItem::os_action("Paste", Paste, OsAction::Paste),
                 MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+            ],
+        ),
+        menu(
+            "Format",
+            vec![
+                MenuItem::action("Bold", ToggleBold),
+                MenuItem::action("Italic", ToggleItalic),
+                MenuItem::action("Underline", ToggleUnderline),
+                MenuItem::action("Strikethrough", ToggleStrikethrough),
+                MenuItem::action("Code", ToggleCode),
             ],
         ),
         menu(

@@ -81,6 +81,17 @@ pub enum Op {
         /// The kind of each block after the op, in the order of the page.
         to: Vec<BlockKind>,
     },
+    /// Changes the styles of the text of `to.len()` blocks, from block `block` down the page,
+    /// as ⌘B does. The op keeps the old styles, thus its undo is the same op with `from` and
+    /// `to` changed over. The text does not change.
+    SetStyles {
+        /// The first block that changes.
+        block: BlockId,
+        /// The styles of each block before the op. It has as many lists as `to`.
+        from: Vec<Spans>,
+        /// The styles of each block after the op, in the order of the page.
+        to: Vec<Spans>,
+    },
     /// Changes the depth of `count` blocks, from block `block` down the page, by `by` levels.
     /// Tab and ⇧Tab move a block with its children, thus all of them change by the same
     /// number. Its undo is the same op with the opposite number.
@@ -138,6 +149,7 @@ impl Op {
             | Self::SplitBlock { block, .. }
             | Self::JoinBlocks { block, .. }
             | Self::SetKinds { block, .. }
+            | Self::SetStyles { block, .. }
             | Self::Indent { block, .. }
             | Self::MoveBlocks { block, .. } => *block,
             Self::InsertBlocks { blocks, .. } | Self::RemoveBlocks { blocks, .. } => blocks[0].id(),
@@ -198,6 +210,11 @@ impl Op {
                 depth,
             },
             Self::SetKinds { block, from, to } => Self::SetKinds {
+                block,
+                from: to,
+                to: from,
+            },
+            Self::SetStyles { block, from, to } => Self::SetStyles {
                 block,
                 from: to,
                 to: from,

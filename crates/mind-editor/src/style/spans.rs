@@ -131,6 +131,33 @@ impl Spans {
         }
     }
 
+    /// Gives each byte in `range` the style that `change` makes from its style, also each
+    /// plain byte. The bytes out of `range` keep their styles.
+    pub(crate) fn restyle(
+        &mut self,
+        range: Range<usize>,
+        change: impl Fn(&InlineStyle) -> InlineStyle,
+    ) {
+        let mut list = Self::default();
+        // Cuts a piece of the text at the ends of `range`, and changes the part inside it.
+        let piece = |list: &mut Self, piece: Range<usize>, style: &InlineStyle| {
+            let start = range.start.clamp(piece.start, piece.end);
+            let end = range.end.clamp(start, piece.end);
+            list.push(piece.start..start, style.clone());
+            list.push(start..end, change(style));
+            list.push(end..piece.end, style.clone());
+        };
+        let plain = InlineStyle::default();
+        let mut end = 0;
+        for span in &self.0 {
+            piece(&mut list, end..span.range.start, &plain);
+            piece(&mut list, span.range.clone(), &span.style);
+            end = span.range.end;
+        }
+        piece(&mut list, end..end.max(range.end), &plain);
+        *self = list;
+    }
+
     /// Adds a span after the last span, and keeps the form of the list.
     fn push(&mut self, range: Range<usize>, style: InlineStyle) {
         if range.is_empty() || style.is_plain() {
