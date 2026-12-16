@@ -178,11 +178,13 @@ impl LibraryScreen {
         // database again, because only the database knows where the row goes.
         let observer = cx.observe(&library, |this, library, cx| {
             let library = library.read(cx);
+            let mut rows_changed = false;
             for row in &mut this.list.rows {
                 if let Some(page) = library.page(row.page().id())
                     && page != row.page()
                 {
                     row.set_page(page.clone());
+                    rows_changed = true;
                 }
             }
             let favourites: Vec<_> = library.favourites().map(Page::id).collect();
@@ -191,7 +193,11 @@ impl LibraryScreen {
             if this.section == Section::Favorites && favourites_changed {
                 this.find(cx);
             }
-            cx.notify();
+            // A change of a note that is not in the table, such as a key in the title of an
+            // open note, does not draw the table again.
+            if rows_changed || favourites_changed {
+                cx.notify();
+            }
         });
         let events = cx.subscribe(&library, |this, _, event, cx| match event {
             // The rows of the notes leave the table, the selection, and the popover.
