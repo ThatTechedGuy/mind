@@ -4,13 +4,14 @@
 //! How: it clicks after the end of a paragraph, types, and presses Backspace, also on an emoji
 //! that is two characters. It reads the page, then waits 1 s and reads the database. Then it
 //! types again and closes the window at once, and reads the database. A note that was edited 2
-//! hours ago shows that in the bar, and shows "just now" after the first key.
+//! hours ago shows that in the bar, and shows "just now" after the first key. In a long note,
+//! the frame after a key draws the other blocks on the screen from the last frame.
 
 use std::{thread, time::Duration};
 
 use futures_executor::block_on;
 use gpui_kit::{
-    AppContext as _, TestAppContext, point, px,
+    AppContext as _, Keystroke, TestAppContext, point, px,
     test::{ClickOptions, TestWindowExt as _},
 };
 use mind_core::{Database, PageId, PagesService};
@@ -214,4 +215,54 @@ fn the_bar_shows_when_the_note_was_last_edited_and_follows_typing(cx: &mut TestA
     wait_until(window, cx, |window| {
         label(window, "page-edited").as_deref() == Some("Last edited just now")
     });
+}
+
+/// One key in a long note draws again only the block that it changed. The other blocks on the
+/// screen are drawn from the last frame, thus a key stays fast in a long note.
+#[gpui_kit::test]
+fn a_key_draws_again_only_its_block(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    let paragraphs = (0..40).map(|line| format!("Line {line}")).collect();
+    block_on(service.add("Long", paragraphs)).unwrap();
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 0u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("block", 3u32)).is_some()
+    });
+    let shown = cx
+        .update_window(window, |_, window, cx| {
+            window.click(("block", 3u32), cx);
+            window.input("a", cx);
+            (0u32..40)
+                .filter(|block| window.try_find(("block", *block)).is_some())
+                .count()
+        })
+        .unwrap();
+
+    // The key goes in as on a real keyboard, and the frame that shows it is the next frame.
+    cx.update_window(window, |_, window, cx| {
+        window.reset_layout_stats();
+        let mut key = Keystroke::parse("b").unwrap();
+        key.key_char = Some("b".to_owned());
+        window.dispatch_keystroke(key, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, _| {
+        let stats = window.layout_stats();
+        assert!(shown > 10, "only {shown} blocks are on the screen");
+        assert!(
+            stats.views_reused as usize >= shown - 1,
+            "{} views drawn from the last frame, for {shown} blocks",
+            stats.views_reused
+        );
+        assert!(label(window, ("block", 3u32)).is_some_and(|text| text.ends_with("ab")));
+    })
+    .unwrap();
 }

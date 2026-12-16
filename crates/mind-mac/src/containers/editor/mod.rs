@@ -62,7 +62,7 @@
 //! A code block holds lines of code in one block. Enter adds a line break in it, and its text
 //! has the colours of its language.
 //!
-//! `block_drag` moves a block by its handle, `block_select` selects whole blocks, `caret_moves` moves the caret, `code_block` colours code, `editing` does the edits, `format` does the style keys, such as ⌘B, `format_bar` shows the format toolbar over the selected text, `handle_menu` is the menu of the
+//! `block_drag` moves a block by its handle, `block_select` selects whole blocks, `block_view` draws one block, `caret_moves` moves the caret, `code_block` colours code, `editing` does the edits, `format` does the style keys, such as ⌘B, `format_bar` shows the format toolbar over the selected text, `handle_menu` is the menu of the
 //! block handle, `link` is the link field and opens a clicked link, `items` draws each item of the list, `keys` sends the keys to their methods, `kinds` holds the look of each kind of
 //! block, `nesting` does Tab and ⇧Tab, `slash` is the slash menu, `text_layout` asks the layout
 //! of a block where a caret is, `text_runs` gives the text of a block its styles, such as bold,
@@ -71,6 +71,7 @@
 
 mod block_drag;
 mod block_select;
+mod block_view;
 mod caret_moves;
 mod code_block;
 mod editing;
@@ -208,10 +209,13 @@ pub struct EditorView {
     numbers: RefCell<Option<Vec<usize>>>,
     /// The colours of each code block, by its id. A frame scans a code block again only when
     /// its text or its language changed.
-    code: RefCell<HashMap<BlockId, code_block::CodeColours>>,
+    code: RefCell<HashMap<BlockId, Rc<code_block::CodeColours>>>,
     /// The inline code colours and the description of the styles of each styled block, by its
     /// id. A frame builds them again only when the text or the styles of the block changed.
     styles: RefCell<HashMap<BlockId, Rc<code_block::BlockStyles>>>,
+    /// The view of each block that was on the screen, by its id. A key press notifies only the
+    /// view of the block that it changed, thus GPUI draws the other rows from the last frame.
+    rows: RefCell<HashMap<BlockId, Entity<block_view::BlockView>>>,
     /// The scroll position and the measured heights of the items. The list and the scrollbar
     /// share it.
     list: ListState,
@@ -296,6 +300,7 @@ impl EditorView {
             numbers: RefCell::default(),
             code: RefCell::default(),
             styles: RefCell::default(),
+            rows: RefCell::default(),
             list,
             estimates_for: Rc::default(),
             reveal: Rc::default(),
