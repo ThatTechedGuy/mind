@@ -323,14 +323,19 @@ impl EditorView {
     }
 
     /// Shows `title` in the title input, such as after the user renamed the note in the
-    /// sidebar. When the input already shows it, the caret and the undo history stay.
+    /// sidebar. When the input already shows it, the caret and the undo history stay, and the
+    /// view does not draw again: each key in the title comes back here from the library.
     pub fn set_title(&mut self, title: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.title.update(cx, |input, cx| {
-            if input.value() != title {
+        let changed = self.title.update(cx, |input, cx| {
+            let changed = input.value() != title;
+            if changed {
                 input.set_value(title.to_owned(), window, cx);
             }
+            changed
         });
-        cx.notify();
+        if changed {
+            cx.notify();
+        }
     }
 
     /// Scrolls to the title, focuses it, and selects all of it, thus typing replaces it.
