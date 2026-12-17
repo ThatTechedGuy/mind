@@ -28,11 +28,11 @@ use gpui_kit::{
     Task, TestSupportExt as _, Window, component::menu::PopupMenu, div, point, prelude::*, px,
     size,
 };
-use mind_core::{Page, PageId};
+use mind_core::{Page, PageId, is_just_now};
 
 use crate::{
     components::{
-        page_bar::{PageBar, PageBarContent, is_just_now},
+        page_bar::{PageBar, PageBarContent},
         popup_side::{Align, PopupSide},
         shown_title,
         tab_bar::{OnTabCommand, TabBar, TabCommand, TabItem, tab_menu},

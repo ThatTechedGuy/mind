@@ -17,12 +17,7 @@ impl Global for AlertOpen {}
 
 /// Shows `message`, such as "Mind could not save the title", with `error` under it.
 pub fn show(message: &str, error: &dyn Error, cx: &mut App) {
-    let mut detail = error.to_string();
-    let mut cause = error.source();
-    while let Some(next) = cause {
-        detail += &format!(": {next}");
-        cause = next.source();
-    }
+    let detail = mind_core::full_message(error);
     eprintln!("mind: {message}: {detail}");
     if cx.has_global::<AlertOpen>() {
         return;

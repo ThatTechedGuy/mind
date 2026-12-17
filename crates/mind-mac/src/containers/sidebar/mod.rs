@@ -48,11 +48,12 @@ use crate::{
     app::commands::OpenSettings,
     components::{
         LIBRARY_ICON, OnClick, UNTITLED,
+        controls::nav_row,
         page_row::page_icon,
         scroll_fades::scroll_fades,
         shown_title,
         sidebar_parts::{
-            GUTTER, NoteRow, bottom_line, favourites_header, nav_row, private_header, search_box,
+            GUTTER, NoteRow, bottom_line, favourites_header, private_header, search_box,
             view_all_row,
         },
     },

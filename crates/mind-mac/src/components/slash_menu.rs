@@ -13,11 +13,10 @@ use gpui_kit::{
 use mind_editor::BlockKind;
 
 use crate::{
-    components::OnPick,
+    components::{OnPick, controls::floating_panel},
     theme::{
-        BORDER, CONTROL_HEIGHT, LINE_UI, Palette, RADIUS_LARGE, RADIUS_SMALL, SLASH_ICON,
-        SLASH_MENU_WIDTH, SPACE, SPACE_XS, TEXT_SMALL, TEXT_UI, Theme, WEIGHT_MEDIUM,
-        WEIGHT_REGULAR,
+        BORDER, CONTROL_HEIGHT, LINE_UI, Palette, RADIUS_SMALL, SLASH_ICON, SLASH_MENU_WIDTH,
+        SPACE, SPACE_XS, TEXT_SMALL, TEXT_UI, Theme, WEIGHT_MEDIUM, WEIGHT_REGULAR,
     },
 };
 
@@ -60,8 +59,7 @@ impl RenderOnce for SlashMenu {
                 .test_support()
                 .aria_label(kind.name())
         });
-        div()
-            .id("slash-menu")
+        floating_panel("slash-menu", palette)
             .w(SLASH_MENU_WIDTH)
             .max_h(self.max_height)
             .p(SPACE_XS)
@@ -69,18 +67,12 @@ impl RenderOnce for SlashMenu {
             .flex_col()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .rounded(RADIUS_LARGE)
-            .bg(palette.bg_elevated)
-            .border(BORDER)
-            .border_color(palette.divider)
-            .shadow_md()
             .font_family(theme.fonts().ui)
             .text_size(TEXT_UI)
             .line_height(LINE_UI)
             .font_weight(WEIGHT_REGULAR)
             .text_color(palette.content_primary)
             // The block under the menu must not also get the click.
-            .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(items)
             .test_support()

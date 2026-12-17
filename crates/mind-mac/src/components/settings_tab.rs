@@ -1,11 +1,14 @@
-//! What: the frame of one tab of the settings: its title over a line, and room for its rows.
-//! Why: all the tabs of the settings look the same at the top.
-//! How: a function that returns the frame. A tab adds its rows to it. The settings view puts
-//! the tab in an area that scrolls.
+//! What: the frame of one tab of the settings: its title over a line, and room for its rows,
+//! and the label and the row of one setting.
+//! Why: all the tabs of the settings look the same, at the top and in each row.
+//! How: functions that return the frame, the label, and the row. A tab adds its rows to the
+//! frame. The settings view puts the tab in an area that scrolls.
 
 use gpui_kit::{Div, div, prelude::*};
 
-use crate::theme::{Palette, SPACE_2XL, SPACE_M, SPACE_XL, TEXT_BODY, WEIGHT_MEDIUM};
+use crate::theme::{
+    Palette, SPACE_2XL, SPACE_L, SPACE_M, SPACE_XL, TEXT_BODY, TEXT_SMALL, WEIGHT_MEDIUM,
+};
 
 /// The common top of a tab: its title over a line. The tab adds its rows below.
 pub fn settings_tab(title: &'static str, palette: &Palette) -> Div {
@@ -18,4 +21,31 @@ pub fn settings_tab(title: &'static str, palette: &Palette) -> Div {
             .font_weight(WEIGHT_MEDIUM)
             .child(title),
     )
+}
+
+/// The title of a setting over its hint, in small grey text.
+pub fn setting_label(title: &'static str, hint: &'static str, palette: &Palette) -> Div {
+    div().child(title).child(
+        div()
+            .text_size(TEXT_SMALL)
+            .text_color(palette.content_secondary)
+            .child(hint),
+    )
+}
+
+/// The row of a setting: its title and hint at the left, and its control at the right.
+pub fn setting_row(
+    title: &'static str,
+    hint: &'static str,
+    palette: &Palette,
+    control: impl IntoElement,
+) -> Div {
+    div()
+        .pt(SPACE_XL)
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(SPACE_L)
+        .child(setting_label(title, hint, palette))
+        .child(control)
 }

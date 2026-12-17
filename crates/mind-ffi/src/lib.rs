@@ -40,15 +40,9 @@ impl From<mind_core::Error> for MindError {
     fn from(error: mind_core::Error) -> Self {
         match error {
             mind_core::Error::NewerSchema { found, known } => Self::NewerSchema { found, known },
-            error => {
-                let mut message = error.to_string();
-                let mut cause = std::error::Error::source(&error);
-                while let Some(next) = cause {
-                    message += &format!(": {next}");
-                    cause = next.source();
-                }
-                Self::Database { message }
-            }
+            error => Self::Database {
+                message: mind_core::full_message(&error),
+            },
         }
     }
 }
@@ -276,9 +270,8 @@ impl Store {
     /// The favourite notes, in the order that the user added them.
     pub async fn favourites(&self) -> Result<Vec<Note>, MindError> {
         let pages = self.pages.list().await?;
-        Ok(Page::favourite_order(&pages)
+        Ok(Page::favourites(&pages)
             .into_iter()
-            .filter_map(|id| pages.iter().find(|page| page.id() == id))
             .map(Note::from)
             .collect())
     }
@@ -382,6 +375,11 @@ pub struct Search {
 
 #[export]
 impl Search {
+    /// Whether the list shows the rows in groups by their `recency`, such as "Today".
+    pub fn grouped(&self) -> bool {
+        self.query.is_grouped()
+    }
+
     /// The next batch of rows. An empty list means that no more rows match. Call it again only
     /// after the last call returned.
     pub async fn next_batch(&self) -> Result<Vec<NoteRow>, MindError> {

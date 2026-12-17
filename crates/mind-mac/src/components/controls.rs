@@ -1,6 +1,7 @@
 //! What: the small controls that many views share: the pointer states of a control, a button
-//! with only an icon, a button of a bar, the icon of a menu item, the "Move to trash" item, and
-//! a checkbox.
+//! with only an icon, a button of a bar, the icon of a menu item, the "Move to trash" item, a
+//! checkbox, a row that does one thing, the frame of a floating panel, and the header of a
+//! section.
 //! Why: each view drew these parts itself, and the copies went out of step: the bar of the
 //! selected Library rows had a grey "Move to trash", while the menus had a red one. One copy
 //! of each part keeps all the views the same.
@@ -24,8 +25,8 @@ use gpui_kit::{
 use crate::{
     components::OnClick,
     theme::{
-        CONTROL_HEIGHT, ICON_SIZE, Palette, RADIUS_CHECKBOX, RADIUS_SMALL, RED, SPACE, SPACE_XS,
-        TEXT_BODY, TEXT_SMALL, Theme,
+        BORDER, CONTROL_HEIGHT, ICON_SIZE, Palette, RADIUS_CHECKBOX, RADIUS_LARGE, RADIUS_SMALL,
+        RED, ROW_HEIGHT, SPACE, SPACE_XS, TEXT_BODY, TEXT_SMALL, Theme, WEIGHT_MEDIUM,
     },
 };
 
@@ -173,4 +174,59 @@ pub fn checkbox(
         .role(Role::CheckBox)
         .aria_toggled(toggled)
         .into_any_element()
+}
+
+/// The frame of a panel that floats over the page, such as the slash menu or the format
+/// toolbar: round corners, the raised fill, a thin line, and a shadow. The text under the panel
+/// does not get the clicks on it. The caller adds its own size, layout, and mouse-down handler.
+pub fn floating_panel(id: impl Into<ElementId>, palette: &Palette) -> Stateful<Div> {
+    div()
+        .id(id)
+        .rounded(RADIUS_LARGE)
+        .bg(palette.bg_elevated)
+        .border(BORDER)
+        .border_color(palette.divider)
+        .shadow_md()
+        .occlude()
+}
+
+/// The header of a section of a list, such as "Favourites" or "Today": small grey text in
+/// medium weight, one row high.
+pub fn section_header(label: &'static str, palette: &Palette) -> Div {
+    div()
+        .h(ROW_HEIGHT)
+        .px(SPACE)
+        .flex()
+        .items_center()
+        .text_size(TEXT_SMALL)
+        .font_weight(WEIGHT_MEDIUM)
+        .text_color(palette.content_secondary)
+        .child(label)
+}
+
+/// A row that does one thing, such as "Create page", "Library", or "Settings": an icon and a
+/// label in medium weight, thus it stands out from the titles of the notes.
+pub fn nav_row(
+    id: &'static str,
+    icon: IconName,
+    label: &'static str,
+    palette: &'static Palette,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement + Styled {
+    div()
+        .id(id)
+        .h(ROW_HEIGHT)
+        .px(SPACE)
+        .flex()
+        .items_center()
+        .gap(SPACE)
+        .rounded(RADIUS_SMALL)
+        .font_weight(WEIGHT_MEDIUM)
+        .text_color(palette.content_secondary)
+        .control_states(palette)
+        .on_click(on_click)
+        // An icon takes the text size of its parent as its size. It keeps its size in a narrow row.
+        .child(div().flex_none().text_size(TEXT_BODY).child(icon))
+        .child(label)
+        .test_support()
 }

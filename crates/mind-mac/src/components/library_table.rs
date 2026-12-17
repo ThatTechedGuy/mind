@@ -17,12 +17,11 @@ use gpui_kit::{
     AnyElement, App, Div, MouseButton, Pixels, Rgba, SharedString, TestSupportExt as _, Window,
     assets::IconName, div, prelude::*,
 };
-use mind_core::{Direction, PageOrder, PageRow};
+use mind_core::{Direction, PageOrder, PageRow, time_ago};
 
 use crate::{
     components::{
-        OnClick, OnPick, controls::checkbox, page_bar::time_ago, page_filters::title_text,
-        page_row::page_icon,
+        OnClick, OnPick, controls::checkbox, page_filters::title_text, page_row::page_icon,
     },
     theme::{
         ICON_BUTTON, ICON_SIZE, Palette, SPACE, SPACE_XS, TABLE_DATE_WIDTH, TABLE_ROW_HEIGHT,
