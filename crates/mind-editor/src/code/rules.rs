@@ -1,5 +1,5 @@
-//! What: the rules of the words and the signs of each language: its keywords, its comments,
-//! and its strings.
+//! What: This file is responsible for the rules of the words and the signs of each language. The
+//! rules give its keywords, its comments, and its strings.
 //! Why: one scanner colours all the languages. Each language gives only its data, thus a new
 //! language is one new `static`, not new code.
 //! How: one `Rules` value for each language, and `of` gives it. The lists are short, thus the

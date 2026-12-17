@@ -1,5 +1,5 @@
-//! What: the style commands, such as ⌘B and a pick in the colour menu: the toggle rule of a
-//! mark, and the op of a selection.
+//! What: This file is responsible for the style commands, such as ⌘B and a pick in the colour menu.
+//! It has the toggle rule of a mark and the op of a selection.
 //! Why: the Mac app and the iPhone app must give the same result for the same command, thus the
 //! rule is here and a view only sends the command.
 //! How: when all of the selected text has the mark, the command removes it. If not, the command

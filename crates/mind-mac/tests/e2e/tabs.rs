@@ -1,5 +1,5 @@
-//! What: the tests of the tabs, of the menu of a tab, of the bar above a note, and of "Move to
-//! trash".
+//! What: This file is responsible for testing the tabs, the menu of a tab, the bar above a note,
+//! and "Move to trash".
 //! Why: the user opens notes in tabs, goes between them, closes them, and moves a note to the
 //! Trash from the `…` menu. A note in the Trash must not come back after a restart. The menu of
 //! a tab opens under the tab, and closes groups of tabs, or moves the note of a tab to the side

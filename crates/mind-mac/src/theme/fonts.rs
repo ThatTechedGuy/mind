@@ -1,5 +1,5 @@
-//! What: the font families of a theme, and the fonts that the user can select for the
-//! Typewriter Paper themes.
+//! What: This file is responsible for the font families of a theme. It also gives the fonts that
+//! the user can select for the Typewriter Paper themes.
 //! Why: a theme can change the fonts, not only the colours, such as a serif for the page text.
 //! How: one struct of family names. Most themes use `SYSTEM_FONTS`, the paper themes
 //! `PAPER_FONTS` or the fonts that the user selects from `FONT_CHOICES`.

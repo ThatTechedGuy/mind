@@ -1,4 +1,5 @@
-//! What: a block selection, a range of whole blocks with their children.
+//! What: This file is responsible for a block selection. A block selection is a range of whole
+//! blocks with their children.
 //! Why: as in Notion, the user selects many blocks, and then indents, changes, moves, or
 //! removes all of them with one action. The Mac app and the iPhone app must select the same
 //! blocks.

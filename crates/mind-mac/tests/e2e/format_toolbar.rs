@@ -1,5 +1,6 @@
-//! What: the test of the format toolbar: it shows over a selection, its buttons have tooltips
-//! and give the text a style, and it stays in the window.
+//! What: This file is responsible for testing the format toolbar. The test checks that it shows
+//! over a selection, that its buttons have tooltips and give the text a style, and that it stays in
+//! the window.
 //! Why: the toolbar must not cover the selected text, must keep the keyboard focus in the text,
 //! and must go when the selection goes.
 //! How: it opens a long note as the user does, drags over a word, hovers each button and reads

@@ -1,4 +1,5 @@
-//! What: the languages of a code block, with their names and their codes.
+//! What: This file is responsible for the languages of a code block. It gives each language a name
+//! and a code.
 //! Why: the picker of a code block, the save, and the colours must use the same list. A new
 //! language is then one new variant, and the compiler shows each `match` that must change.
 //! How: one enum. `Language::ALL` is the list that the picker shows. `code` and `from_code`

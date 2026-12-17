@@ -1,5 +1,5 @@
-//! What: the tabs area on the right of the window: the tabs, the bar of the open note, the
-//! note, and the side peek.
+//! What: This file is responsible for the tabs area on the right of the window. The area has the
+//! tabs, the bar of the open note, the note, and the side peek.
 //! Why: as in a browser, the user keeps several notes open in tabs and goes from one to
 //! another. Each tab keeps its note where the user left it. As in Notion, the side peek shows a
 //! second note next to the open note.

@@ -1,5 +1,5 @@
-//! What: the text input of macOS for the editor: typed text, and the marked text of accents
-//! and other languages.
+//! What: This file is responsible for the text input of macOS for the editor. It handles typed
+//! text, and the marked text of accents and other languages.
 //! Why: macOS sends text and asks for ranges through one interface, in UTF-16 offsets.
 //! How: the view sees the block of the caret as the text of the input, and changes the offsets
 //! with `mind_editor::utf16`.

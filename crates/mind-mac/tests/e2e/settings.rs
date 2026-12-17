@@ -1,5 +1,5 @@
-//! What: the tests of the settings: change the name in the Profile tab, change the theme, and
-//! close them.
+//! What: This file is responsible for testing the settings: change the name in the Profile tab,
+//! change the theme, and close them.
 //! Why: the settings are the only way to change the name and the theme.
 //! How: it clicks the sidebar row, the name field, each kind of theme card, and the close
 //! button, and types a name, as the user does. Then a second app on the same files must show

@@ -1,4 +1,5 @@
-//! What: the items of the list of the editor: the title, and each block.
+//! What: This file is responsible for the items of the list of the editor. They are the title and
+//! each block.
 //! Why: the list asks for an item only when it comes on the screen, thus one function makes it.
 //! How: methods of `EditorView` that the list calls through `cx.processor`. The item of a
 //! block holds the `BlockView` of the block, which draws the row. The item makes the props of

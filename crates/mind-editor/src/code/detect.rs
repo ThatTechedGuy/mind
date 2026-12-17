@@ -1,4 +1,5 @@
-//! What: the language that the text of a code block looks like.
+//! What: This file is responsible for finding the language that the text of a code block looks
+//! like.
 //! Why: as in Notion, a code block that the user did not give a language gets the colours of
 //! the language of its text. The user can still pick the language when this guess is wrong.
 //! How: each language has a list of signs with a weight, such as `fn ` and `::` for Rust. The

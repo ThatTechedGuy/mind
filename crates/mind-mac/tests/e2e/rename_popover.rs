@@ -1,5 +1,6 @@
-//! What: the test of the rename popover: "Rename" in the menu of a row opens it, with the icon
-//! of the note and its title. It also does a double-click rename in the row first.
+//! What: This file is responsible for testing the rename popover. "Rename" in the menu of a row
+//! opens it, with the icon of the note and its title. The test also does a double-click rename in
+//! the row first.
 //! Why: each key in the popover must change the title at once in each place: the sidebar row,
 //! the tab, the bar, and the title on the page. A picked icon must show in the sidebar row and
 //! the popover only, and the title and the icon must still be there after the app closes.

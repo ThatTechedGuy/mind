@@ -1,4 +1,5 @@
-//! What: the props of the row of tabs and of the bar above the open note.
+//! What: This file is responsible for the props of the row of tabs and of the bar above the open
+//! note.
 //! Why: the two bars are components, thus the view gives them the data and the callbacks.
 //! How: methods of `TabsView` that make a `TabBar` and a `PageBar` with weak handles to
 //! the view.

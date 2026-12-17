@@ -1,5 +1,5 @@
-//! What: the rename popover of a row in the sidebar, which "Rename" in the menu of the row
-//! opens.
+//! What: This file is responsible for the rename popover of a row in the sidebar. "Rename" in the
+//! menu of the row opens it.
 //! Why: as in Notion, "Rename" changes the title and the icon of the note in one place.
 //! How: the popover is the one that the Library also shows: see `containers::rename_popover`.
 //! The sidebar keeps it with the section of its row, because a favourite note has two rows.

@@ -1,4 +1,5 @@
-//! What: the keys of the editor: the listener of each action that a key sends.
+//! What: This file is responsible for the keys of the editor. It has the listener of each action
+//! that a key sends.
 //! Why: the editor gets the editing keys of the GPUI Kit text inputs, the keys of the slash
 //! menu, and the keys of a block selection. One list shows which method does each key.
 //! How: `listen_keys` adds a listener for each action to the editor element. The slash menu

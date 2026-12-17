@@ -1,4 +1,4 @@
-//! What: the paths of the files that the app reads and writes.
+//! What: This file is responsible for the paths of the files that the app reads and writes.
 //! Why: the app writes to the folders of the user, and each test gives its own temporary folder.
 //! How: a struct of paths. `Paths::for_user` gives the folders that macOS uses for the data and
 //! the logs of apps.

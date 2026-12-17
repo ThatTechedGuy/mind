@@ -1,5 +1,5 @@
-//! What: the rules of the depth of the blocks: the children of a block, and the legal indents
-//! and moves.
+//! What: This file is responsible for the rules of the depth of the blocks. It has the children of
+//! a block and the legal indents and moves.
 //! Why: Tab, ⇧Tab, Enter, a drag of a block, and the keys of a block selection must obey the
 //! same rules, in the Mac app and in the iPhone app.
 //! How: the page is a flat list. The children of a block are the blocks after it that are

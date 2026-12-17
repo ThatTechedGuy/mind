@@ -1,4 +1,5 @@
-//! What: the pages service: what the apps of Mind can do with pages, and the SQL of each call.
+//! What: This file is responsible for the pages service. The service gives the apps of Mind what
+//! they can do with pages. It holds the SQL of each call.
 //! Why: the views see pages, not tables. The types of the public API hide the tables, thus the
 //! tables can change and the apps do not.
 //! How: each method sends one job to the database thread and returns a future at once. The

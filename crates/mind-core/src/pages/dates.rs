@@ -1,5 +1,5 @@
-//! What: the calendar rules of the lists: the ranges of the Date filter, and the group of a
-//! page by the day that the user last worked with it.
+//! What: This file is responsible for the calendar rules of the lists. It gives the ranges of the
+//! Date filter. It also gives the group of a page, by the day that the user last worked with it.
 //! Why: the Mac app and the iPhone app must put each page in the same group. A day is not
 //! always 24 hours: the day of a change of daylight saving time has 23 or 25.
 //! How: each rule counts calendar days back from the start of today, in the time zone of the

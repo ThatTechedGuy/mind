@@ -1,6 +1,6 @@
-//! What: the table of the Library screen: the header with a checkbox, Title, Last edited time,
-//! Last visited time, and Created, one row for each note, and a line of text when the table has
-//! no rows.
+//! What: This file is responsible for the table of the Library screen. The header has a checkbox,
+//! Title, Last edited time, Last visited time, and Created. The table has one row for each note. It
+//! shows a line of text when it has no rows.
 //! Why: the table only draws what the Library container gives, thus it stays out of it. The
 //! container keeps the query, the rows, the selection, and the scroll position.
 //! How: `LibraryTable` draws the header and the body. The body is a list that the container

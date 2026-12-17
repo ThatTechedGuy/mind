@@ -42,6 +42,17 @@ jobs:
       - run: rustup toolchain install
       - run: cargo fmt --all --check
 
+  headers:
+    name: Headers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      # Each source file has a `//! What:` line that starts like this. See AGENTS.md.
+      - run: |
+          missing=$(grep -rL --include='*.rs' '^//! What: This file is responsible for ' crates)
+          test -z "$missing" || { echo "Wrong or no What line in:"; echo "$missing"; exit 1; }
+
   clippy:
     name: Clippy
     # macOS 26 on Apple Silicon: the only platform of the app.

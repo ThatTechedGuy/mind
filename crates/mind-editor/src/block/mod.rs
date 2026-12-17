@@ -1,4 +1,5 @@
-//! What: a block, one paragraph of a document, and the id of a block.
+//! What: This file is responsible for a block, one paragraph of a document. It also defines the id
+//! of a block.
 //! Why: a page is a list of blocks. Each one must have an id that does not change, thus a
 //! change to one block saves one row, and a later sync can match the rows of two devices.
 //! How: a block holds its id, one `String`, the styled ranges of the text, its kind, and its

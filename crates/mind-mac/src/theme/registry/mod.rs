@@ -1,4 +1,5 @@
-//! What: all the themes of the app: their names, appearances, colours, fonts, and textures.
+//! What: This file is responsible for all the themes of the app. It gives their names, appearances,
+//! colours, fonts, and textures.
 //! Why: a new theme must be only a new entry here, with no new code in the views.
 //! How: each theme is a `static` `ThemeVariant`. `THEMES` lists them in the order of the
 //! settings, and `find` gets one by the id that the preferences file keeps.

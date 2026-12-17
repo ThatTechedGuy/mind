@@ -1,4 +1,5 @@
-//! What: the icon of a note as the app draws it: an emoji, or a line icon of the app's own set.
+//! What: This file is responsible for the icon of a note as the app draws it. The icon is an emoji,
+//! or a line icon of the app's own set.
 //! Why: as in Notion, the user can give a note an emoji or an icon in the style of the rest of
 //! the app. The rows of the sidebar and the rename popover draw it.
 //! How: the database keeps the icon as text. An emoji is the emoji itself. A line icon is

@@ -1,4 +1,5 @@
-//! What: the side peek: a panel on the right of the tabs area that shows a second note.
+//! What: This file is responsible for the side peek. The side peek is a panel on the right of the
+//! tabs area that shows a second note.
 //! Why: as in Notion, the user reads or edits a note next to the open note, and does not lose
 //! the place in the open note.
 //! How: the tabs view keeps the note of the side peek as one more tab, which is not in the row

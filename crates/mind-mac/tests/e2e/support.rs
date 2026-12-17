@@ -1,4 +1,4 @@
-//! What: the shared setup of the end-to-end tests.
+//! What: This file is responsible for the shared setup of the end-to-end tests.
 //! Why: each test must open the app as the user does, with files that no other test uses.
 //! How: a temporary folder for the files, a function that opens the main window, and small
 //! steps that the tests share: click, read a label, and wait for the database.

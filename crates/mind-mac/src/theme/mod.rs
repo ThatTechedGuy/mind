@@ -1,5 +1,5 @@
-//! What: the theme of the app: the theme that the user selects, and the colours, fonts, sizes,
-//! and text styles that all the views draw with.
+//! What: This file is responsible for the theme of the app. It has the theme that the user selects,
+//! and the colours, fonts, sizes, and text styles that all the views draw with.
 //! Why: one copy of each value keeps all the views the same and makes a change easy.
 //! How: `registry` holds the themes, `palette` the colour roles, `content` the content colours
 //! and the look of code and links, `code` the colours of the tokens of code, `fonts` and

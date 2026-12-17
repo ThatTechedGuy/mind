@@ -77,6 +77,8 @@ Rust has no classes. These are the rules that SOLID gives here:
   never by line count only. A view with many jobs becomes a folder: `view/mod.rs` and one file
   for each job, each with `impl View` and `pub(super)` methods.
 - Each file starts with a `//!` comment of three lines or more: `What:`, `Why:`, and `How:`.
+- The `What:` line starts with "This file is responsible for" and goes on in ASD-STE100: short
+  sentences, one idea in each. It tells what the file does now. CI checks the start of the line.
 - Do not add a trait, factory, or wrapper that has only one implementation.
 - Do not add a helper that only one place uses, unless it removes real complexity.
 

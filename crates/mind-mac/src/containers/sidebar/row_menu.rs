@@ -1,4 +1,5 @@
-//! What: the menu of a note in the sidebar, which opens from the `…` button of its row.
+//! What: This file is responsible for the menu of a note in the sidebar. It opens from the `…`
+//! button of its row.
 //! Why: as in Notion, the commands for one note are next to the note in the list.
 //! How: the menu and the button are the ones that the Library also shows: see `page_menu`. The
 //! sidebar keeps the open menu, and does the commands that need the row: "Duplicate" scrolls

@@ -1,5 +1,5 @@
-//! What: the caret, the place in a document where typed text goes, and its moves by character,
-//! by word, and to the start or the end of the document.
+//! What: This file is responsible for the caret, the place in a document where typed text goes. It
+//! also moves the caret by character, by word, and to the start or the end of the document.
 //! Why: the arrow keys move the caret as in TextEdit and Notion. A character that a person
 //! sees, such as an emoji with a skin tone or a letter with a separate accent, can be many
 //! `char` values, and the caret must not go into it.

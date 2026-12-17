@@ -1,6 +1,6 @@
-//! What: the top of the Library screen: the title with the blue "Create page" button, the tabs
-//! Recents, Favorites, and Private, the search field with Sort and Filter, and, in place of the
-//! tabs while rows are selected, the bar of the selected rows.
+//! What: This file is responsible for the top of the Library screen. It has the title with the blue
+//! "Create page" button, the tabs Recents, Favorites, and Private, and the search field with Sort
+//! and Filter. While rows are selected, the bar of the selected rows takes the place of the tabs.
 //! Why: these parts only draw what the Library container gives, thus they stay out of it and
 //! the container keeps only the query and the rows.
 //! How: four components. Each click calls a callback of the container. Sort and Filter show

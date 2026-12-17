@@ -1,4 +1,5 @@
-//! What: the start of the app: the setup, the database, and the main windows.
+//! What: This file is responsible for the start of the app. It does the setup, opens the database,
+//! and opens the main windows.
 //! Why: the app and the tests must open the window in the same way.
 //! How: `run` starts the app; `init` and `open_main_window` do the work, and the tests call them.
 //! `commands` holds the commands and the menu bar, `assets` the icons, and `paths` the files.

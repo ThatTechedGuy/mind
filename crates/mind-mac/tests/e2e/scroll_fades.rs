@@ -1,4 +1,4 @@
-//! What: the test of the fades at the edges of the areas that scroll.
+//! What: This file is responsible for testing the fades at the edges of the areas that scroll.
 //! Why: content that goes under an edge must fade out. At the start and at the end of the
 //! content, no fade may cover the first or the last item.
 //! How: it puts 60 notes in a temporary database, thus the sidebar and the Library do not fit

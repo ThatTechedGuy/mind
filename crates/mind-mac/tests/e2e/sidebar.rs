@@ -1,5 +1,6 @@
-//! What: the tests of the sidebar: the list of notes, the "Create page" row and the `+`
-//! button, which each make a new note, and the button and the edge that hide and resize it.
+//! What: This file is responsible for testing the sidebar. The test checks the list of notes, the
+//! "Create page" row and the `+` button, which each make a new note, and the button and the edge
+//! that hide and resize it.
 //! Why: the sidebar must show each note in the database, with its title as the user wrote it.
 //! A new note must show in the list at once, and must still be there after the app closes. The
 //! user must be able to hide the sidebar, and to make it wider, and the tabs must move with it.

@@ -1,5 +1,5 @@
-//! What: the parts of the search window: the search field, the row of filters, one item of the
-//! list, and the preview of the selected page.
+//! What: This file is responsible for the parts of the search window. They are the search field,
+//! the row of filters, one item of the list, and the preview of the selected page.
 //! Why: these parts only draw what the search window gives, thus they stay out of it. The
 //! window keeps the query, the rows, the selection, and the keys.
 //! How: components and functions with props. Each click and each pointer move calls a callback

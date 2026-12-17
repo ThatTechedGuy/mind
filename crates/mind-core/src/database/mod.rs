@@ -1,4 +1,4 @@
-//! What: the database, the one owner of the database file.
+//! What: This file is responsible for the database. It is the one owner of the database file.
 //! Why: each SQLite call can wait for the disk. One thread makes all the calls, thus the UI
 //! thread never waits, and the database has one writer.
 //! How: `Database` is a handle that sends jobs through a channel to the database thread. Each

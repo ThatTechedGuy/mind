@@ -1,5 +1,5 @@
-//! What: the root view of the main window, with the sidebar on the left and the tabs on the
-//! right.
+//! What: This file is responsible for the root view of the main window. It has the sidebar on the
+//! left and the tabs on the right.
 //! Why: the commands that apply to the whole window, such as the settings, need one owner, and
 //! the sidebar and the tabs need one view that joins them.
 //! How: `MainWindow::open` opens a window with this view. The view handles those commands,

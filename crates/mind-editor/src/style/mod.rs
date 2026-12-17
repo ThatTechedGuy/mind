@@ -1,4 +1,5 @@
-//! What: the style of a piece of text: its marks, its text colour, its highlight, and its link.
+//! What: This file is responsible for the style of a piece of text. A style has marks, a text
+//! colour, a highlight, and a link.
 //! Why: the text of a block stays plain, thus the search and the word count read it as is. The
 //! styles go next to it, as a list of styled ranges.
 //! How: `InlineStyle` is the style of one character. `Spans` keeps the ranges of a block that

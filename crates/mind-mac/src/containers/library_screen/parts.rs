@@ -1,5 +1,5 @@
-//! What: the parts of the Library screen: the rows of the table, the section tabs, the
-//! toolbar, and the table.
+//! What: This file is responsible for the parts of the Library screen. They are the rows of the
+//! table, the section tabs, the toolbar, and the table.
 //! Why: each part is a component, thus the view gives it the data and the callbacks.
 //! How: methods of `LibraryScreen` that make the props of each component.
 

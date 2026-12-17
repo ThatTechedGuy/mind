@@ -1,5 +1,5 @@
-//! What: the people service: the profile of the user, the list of people who made pages, and
-//! the SQL of each call.
+//! What: This file is responsible for the people service. The service gives the profile of the user
+//! and the list of people who made pages. It holds the SQL of each call.
 //! Why: the user sets the name that Mind shows for them, and the search filters the pages by
 //! the person who made them.
 //! How: as in the pages service, each method sends one job to the database thread and returns

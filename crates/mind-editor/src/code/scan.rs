@@ -1,4 +1,5 @@
-//! What: the scanner that finds the coloured pieces of the text of a code block.
+//! What: This file is responsible for the scanner. The scanner finds the coloured pieces of the
+//! text of a code block.
 //! Why: the editor colours a code block each time that its text changes. One pass over the
 //! bytes is fast enough for each key, also for a long block, and it needs no parser.
 //! How: `highlight` walks the bytes from the start to the end. At each byte it tries a

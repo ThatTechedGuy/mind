@@ -1,6 +1,7 @@
-//! What: the Library screen, which a tab shows after a click on "View all" in the sidebar. It
-//! has the title "Library", a blue "Create page" button, the tabs Recents, Favorites, and
-//! Private, a search field with Sort and Filter, and a table of the notes of the selected tab.
+//! What: This file is responsible for the Library screen. A tab shows it after a click on "View
+//! all" in the sidebar. The screen has the title "Library", a blue "Create page" button, the tabs
+//! Recents, Favorites, and Private, a search field with Sort and Filter, and a table of the notes
+//! of the selected tab.
 //! Why: as in Notion, the sidebar shows only some of the notes. The Library is the place to
 //! find all of them.
 //! How: a view in the tab, in place of a note. It keeps the query and the rows, and gives them

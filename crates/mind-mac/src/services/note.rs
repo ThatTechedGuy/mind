@@ -1,4 +1,5 @@
-//! What: an open note: its text, and the save of the changes to it.
+//! What: This file is responsible for an open note. It keeps the text of the note and saves the
+//! changes to it.
 //! Why: a tab, the side peek, and a second window can show the same note. They must edit one
 //! text, or the last save would remove the changes of the other views. Mind must also save each
 //! change within 1 s, and must not write to the disk at each key.

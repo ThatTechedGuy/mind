@@ -1,4 +1,5 @@
-//! What: a document: the blocks of one page, in their order on the page.
+//! What: This file is responsible for a document. A document is the blocks of one page, in their
+//! order on the page.
 //! Why: the views draw a page and the database saves it as one list of blocks.
 //! How: a `Vec` of blocks. A view draws only the blocks on the screen, thus a long document
 //! costs only its memory. Each change is an `Op`, which `apply` does. The list is flat: the

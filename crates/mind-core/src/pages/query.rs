@@ -1,5 +1,6 @@
-//! What: the question that a list of pages asks the database, and its answer: the search text,
-//! the order, the filters, and one batch of rows.
+//! What: This file is responsible for the question that a list of pages asks the database, and its
+//! answer. The question has the search text, the order, and the filters. The answer is one batch of
+//! rows.
 //! Why: the search window and the Library show the same pages in the same ways. One query type
 //! serves both, thus the two lists agree and the SQL is in one place.
 //! How: the app fills a `PageQuery` and calls `PagesService::find`. The database returns 50 rows

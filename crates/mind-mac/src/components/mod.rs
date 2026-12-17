@@ -1,4 +1,5 @@
-//! What: the components: parts of the window that draw only what they get, as props.
+//! What: This file is responsible for the components. A component is a part of the window that
+//! draws only what it gets, as props.
 //! Why: a component has no state and calls no service, thus it is easy to read and to change.
 //! A container gives it the data and the callbacks.
 //! How: each one is a `RenderOnce` type, or a function that returns elements. A component

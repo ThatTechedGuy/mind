@@ -1,5 +1,6 @@
-//! What: the drag of a block by its drag handle, which moves the block with its children, or
-//! all the selected blocks when the block is one of them, to a new place and a new depth.
+//! What: This file is responsible for the drag of a block by its drag handle. The drag moves the
+//! block with its children to a new place and a new depth. When the block is one of the selected
+//! blocks, the drag moves all the selected blocks.
 //! Why: as in Notion, the user moves a block with the mouse. Up and down choose the place, and
 //! left and right choose the depth, thus one drag can also nest a block or move it back.
 //! How: the handle starts a GPUI drag that carries a `DraggedBlock`. The editor follows it with

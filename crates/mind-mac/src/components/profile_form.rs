@@ -1,4 +1,5 @@
-//! What: the Profile tab of the settings: the name of the user.
+//! What: This file is responsible for the Profile tab of the settings. The tab has the name of the
+//! user.
 //! Why: Mind keeps this name as the author of the pages that the user makes.
 //! How: one text field. The settings view saves each change of it to the database, and each page
 //! points to the user, thus all the pages show the new name at once.

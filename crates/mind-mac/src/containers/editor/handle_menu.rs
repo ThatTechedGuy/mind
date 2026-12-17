@@ -1,5 +1,6 @@
-//! What: the menu of the block handle, with Turn into, Duplicate, and Delete, and the `+`
-//! button, which adds a block below and opens the slash menu.
+//! What: This file is responsible for the menu of the block handle. The menu has Turn into,
+//! Duplicate, and Delete. It also handles the `+` button, which adds a block below and opens the
+//! slash menu.
 //! Why: as in Notion, the user changes, copies, and deletes a whole block with the mouse, and
 //! adds a block between two blocks.
 //! How: the view keeps the open menu and the id of its block, thus the menu stays on its block

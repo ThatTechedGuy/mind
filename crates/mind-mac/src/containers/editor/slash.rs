@@ -1,6 +1,6 @@
-//! What: the slash menu of the editor. A typed "/" opens it below the "/", and the text typed
-//! after the "/" makes the menu show fewer kinds. A pick gives the block its kind and removes
-//! the typed text.
+//! What: This file is responsible for the slash menu of the editor. A typed "/" opens it below the
+//! "/". The text typed after the "/" makes the menu show fewer kinds. A pick gives the block its
+//! kind and removes the typed text.
 //! Why: as in Notion, the user turns a block into each kind with the keyboard, and does not
 //! have to know the typed shortcuts.
 //! How: `SlashMenu` keeps the block and the place of the "/", and the active item. The items

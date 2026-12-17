@@ -1,6 +1,6 @@
-//! What: the search window that opens over the app when the user adds a tab with `+`, or clicks
-//! "Search" in the sidebar: a search field, the Sort and Date filters, a "New page"
-//! row, the recent pages, and a preview of the selected page on the right.
+//! What: This file is responsible for the search window. It opens over the app when the user adds a
+//! tab with `+`, or clicks "Search" in the sidebar. It has a search field, the Sort and Date
+//! filters, a "New page" row, the recent pages, and a preview of the selected page on the right.
 //! Why: as in the Notion app, a new tab starts with a quick way to open a page, or to make one,
 //! in that tab, and the sidebar has the same way to find a page for the current tab.
 //! How: each change of the text or of a filter sends one query to the database, which answers on

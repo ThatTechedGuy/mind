@@ -1,5 +1,5 @@
-//! What: the test of the selection: a drag, a double-click, a triple-click, Shift with the
-//! arrows, and ⌘A.
+//! What: This file is responsible for testing the selection: a drag, a double-click, a
+//! triple-click, Shift with the arrows, and ⌘A.
 //! Why: the user selects text to replace it, and later to copy, cut, and delete it. A
 //! selection over many paragraphs must remove them all, also in the database.
 //! How: it selects text in each way and types over it, then reads the page. The typed text

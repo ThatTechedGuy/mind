@@ -1,4 +1,5 @@
-//! What: the colour of each kind of token in a code block, in light and in dark.
+//! What: This file is responsible for the colour of each kind of token in a code block, in light
+//! and in dark.
 //! Why: the design standard gives the font and the fill of code (in `content`), but no colours
 //! for the tokens. One place keeps them, thus each view colours code in the same way.
 //! How: `token_colour` gives the colour of a `TokenKind` with one `match` with no `_` arm, thus

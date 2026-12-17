@@ -1,4 +1,5 @@
-//! What: the test of the selection of whole blocks, and of the actions on the selected blocks.
+//! What: This file is responsible for testing the selection of whole blocks and the actions on the
+//! selected blocks.
 //! Why: as in Notion, the user selects many blocks with Esc and ⇧↓, or with a drag in the page
 //! margin, and then indents, changes, moves, and deletes all of them with one action, which one
 //! ⌘Z takes back.

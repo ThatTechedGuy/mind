@@ -1,4 +1,4 @@
-//! What: the themes of apps: Mind, Notion, and Amp.
+//! What: This file is responsible for the themes of apps: Mind, Notion, and Amp.
 //! Why: users of those apps find their colours here.
 //! How: one `static` `ThemeVariant` for each theme, which `THEMES` lists.
 

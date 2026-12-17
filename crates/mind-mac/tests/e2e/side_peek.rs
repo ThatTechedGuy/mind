@@ -1,6 +1,6 @@
-//! What: the tests of the side peek: "Open in side peek" in the menu of a note, a rename in the
-//! side peek, the button that opens its note in a new tab, the close button, Esc, a note that
-//! goes to the Trash, and a drag of its edge.
+//! What: This file is responsible for testing the side peek. The test checks "Open in side peek" in
+//! the menu of a note, a rename in the side peek, the button that opens its note in a new tab, the
+//! close button, Esc, a note that goes to the Trash, and a drag of its edge.
 //! Why: the side peek shows a second note next to the open note. A change of its note must
 //! show in the rest of the window, and a note in the Trash must not stay on the screen. The
 //! user sets its width, but the note next to it must stay readable.

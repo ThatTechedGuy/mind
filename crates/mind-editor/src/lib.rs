@@ -1,4 +1,5 @@
-//! What: the text model of a page: its blocks and their text.
+//! What: This file is responsible for the text model of a page. The model has the blocks and their
+//! text.
 //! Why: the Mac app, and later the iPhone app, show and change the same model. It does no I/O
 //! and has no UI code, thus the compiler keeps the disk and the screen out of it.
 //! How: a `Document` is a flat list of blocks, each with a kind and a depth. The database

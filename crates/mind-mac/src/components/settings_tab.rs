@@ -1,5 +1,5 @@
-//! What: the frame of one tab of the settings: its title over a line, and room for its rows,
-//! and the label and the row of one setting.
+//! What: This file is responsible for the frame of one tab of the settings. The frame has a title
+//! over a line and room for the rows. It also has the label and the row of one setting.
 //! Why: all the tabs of the settings look the same, at the top and in each row.
 //! How: functions that return the frame, the label, and the row. A tab adds its rows to the
 //! frame. The settings view puts the tab in an area that scrolls.

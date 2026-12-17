@@ -1,4 +1,5 @@
-//! What: an operation, one change to the text or to the kinds of the blocks of a document.
+//! What: This file is responsible for an operation. An operation is one change to the text or to
+//! the kinds of the blocks of a document.
 //! Why: each edit must go to the screen, to the database, and later to undo and to sync. One
 //! value for each edit gives all of them the same change, and the block that it changed.
 //! How: an `Op` names its block by id, thus it stays correct when other blocks move. Offsets

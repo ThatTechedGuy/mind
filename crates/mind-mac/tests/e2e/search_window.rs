@@ -1,5 +1,5 @@
-//! What: the tests of the search window that `+` opens for a new tab, and that "Search" in the
-//! sidebar opens for the current tab.
+//! What: This file is responsible for testing the search window. The `+` button opens it for a new
+//! tab. "Search" in the sidebar opens it for the current tab.
 //! Why: the user opens a page in a new tab from this window: from the recent pages, by a fuzzy
 //! search of the titles, or by a word in the text of a page. ↑, ↓, Enter, and Esc work in it, and
 //! "New page" makes a page in the tab.

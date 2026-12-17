@@ -1,6 +1,6 @@
-//! What: the Appearance tab of the settings: the mode (light, dark, or the same as macOS), the
-//! theme of each mode, the random theme, the background of the side peek, and the
-//! fonts of the Typewriter Paper themes.
+//! What: This file is responsible for the Appearance tab of the settings. The tab has the mode
+//! (light, dark, or the same as macOS), the theme of each mode, the random theme, and the
+//! background of the side peek. It also shows the fonts of the Typewriter Paper themes.
 //! Why: the user selects how the app looks here.
 //! How: cards, each a small picture of the app in a theme. A click gives the new theme settings
 //! to `on_change`, and the settings view applies them and saves them in the preferences file. A switch picks random themes at each

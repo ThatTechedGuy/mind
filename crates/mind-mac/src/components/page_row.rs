@@ -1,5 +1,5 @@
-//! What: the icon of a page in a row: its own icon, such as an emoji or a line icon, or the page
-//! icon when it has none.
+//! What: This file is responsible for the icon of a page in a row. It draws the own icon of the
+//! page, such as an emoji or a line icon. When the page has none, it draws the page icon.
 //! Why: the rows of the sidebar and the rename popover show the icon of a note in the same box,
 //! thus all the titles line up.
 //! How: a function that returns a box of one width with a `NoteIcon` or the page icon in it.

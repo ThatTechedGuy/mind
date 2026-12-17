@@ -1,5 +1,5 @@
-//! What: the content colours of the design standard, and the look of code and of a link in the
-//! text of a page.
+//! What: This file is responsible for the content colours of the design standard. It also gives the
+//! look of code and of a link in the text of a page.
 //! Why: the text colour and the highlight of a piece of text are content colours, not roles of
 //! a theme. They are the same in each theme of one appearance, thus they come from one table.
 //! How: one `match` with no `_` arm gives the values of each `Colour`: the text colour is the

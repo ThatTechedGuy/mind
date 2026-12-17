@@ -1,4 +1,4 @@
-//! What: the themes of editor palettes: Gruvbox and Ayu.
+//! What: This file is responsible for the themes of editor palettes: Gruvbox and Ayu.
 //! Why: many people know these palettes from their code editors.
 //! How: one `static` `ThemeVariant` for each theme, which `THEMES` lists.
 

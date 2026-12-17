@@ -1,4 +1,5 @@
-//! What: the button of the language at the top left of a code block, such as "Rust".
+//! What: This file is responsible for the button of the language at the top left of a code block,
+//! such as "Rust".
 //! Why: as in Notion, the user sees the language of the colours, and a click on it opens the
 //! list of the languages, thus the user picks one when the guess is wrong.
 //! How: one function. It gets the name to show and the callback of a click. The editor keeps

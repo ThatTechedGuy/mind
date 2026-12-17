@@ -1,5 +1,5 @@
-//! What: the load and the save of the blocks of a page: their text, styles, kind, depth, and
-//! order.
+//! What: This file is responsible for the load and the save of the blocks of a page. It handles the
+//! text, styles, kind, depth, and order of each block.
 //! Why: each block is one row, thus a change to one block writes one row, and a new block
 //! between two blocks must not move the rows after it. The pages service has the other calls,
 //! and this file keeps the rules of the block rows in one place.

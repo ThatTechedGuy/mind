@@ -1,7 +1,7 @@
-//! What: the sidebar on the left of the window: the "Search", "Create page", and "Library"
-//! rows, the favourites, the list of notes, and the settings row. A click on a note opens it. A
-//! click on its `…` button opens the menu of the note. A double-click on a note renames it in
-//! its row.
+//! What: This file is responsible for the sidebar on the left of the window. It has the "Search",
+//! "Create page", and "Library" rows, the favourites, the list of notes, and the settings row. A
+//! click on a note opens it. A click on its `…` button opens the menu of the note. A double-click
+//! on a note renames it in its row.
 //! Why: as in Notion, the sidebar is where the user finds and makes the pages, and opens the
 //! settings.
 //! How: a view that shows one row for each of the 25 newest notes in the library, and draws

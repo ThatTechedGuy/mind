@@ -1,5 +1,5 @@
-//! What: the indent of the block of the caret, or of the selected blocks: Tab makes it one
-//! level deeper, and ⇧Tab moves it one level back.
+//! What: This file is responsible for the indent of the block of the caret, or of the selected
+//! blocks. Tab makes it one level deeper. ⇧Tab moves it one level back.
 //! Why: as in Notion, the user nests a block under the block before it with the keyboard
 //! only, and its children go with it.
 //! How: a method of `EditorView`. `mind_editor::outline` gives the op only when the rules of

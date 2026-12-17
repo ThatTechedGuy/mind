@@ -1,6 +1,7 @@
-//! What: the test of the rows of the Library: the menu of a note from a right-click and from
-//! the `…` button, the Last visited time column, the selection of rows with their checkboxes,
-//! the commands of the selection bar, and the rows at the bottom of a scrolled table.
+//! What: This file is responsible for testing the rows of the Library. The test checks the menu of
+//! a note from a right-click and from the `…` button, the Last visited time column, the selection
+//! of rows with their checkboxes, the commands of the selection bar, and the rows at the bottom of
+//! a scrolled table.
 //! Why: a row of the Library must have the same menu as the sidebar. The bulk commands must
 //! change each selected note, and "Open in tabs" must open only the notes that no tab shows.
 //! The rows must fill the table to its bottom edge at each scroll position, or rows there

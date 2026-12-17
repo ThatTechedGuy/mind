@@ -1,6 +1,7 @@
-//! What: the test of links: ⌘K and Enter give the selected words a link, a click opens it,
-//! ⌘K shows its address, "Remove link" removes it, and a click on a `file:` link opens nothing.
-//! The keys that the field does not use do not change the note.
+//! What: This file is responsible for testing links. The test checks that ⌘K and Enter give the
+//! selected words a link, that a click opens it, that ⌘K shows its address, that "Remove link"
+//! removes it, and that a click on a `file:` link opens nothing. It also checks that the keys that
+//! the field does not use do not change the note.
 //! Why: a typed address with no scheme must get "https://", and Mind must open only web and
 //! mail addresses, not a file.
 //! How: it opens a note as the user does, selects words with the keys, and types in the link

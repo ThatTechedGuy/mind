@@ -1,4 +1,5 @@
-//! What: the colour menu of the format toolbar: the ten text colours and the ten highlights.
+//! What: This file is responsible for the colour menu of the format toolbar. The menu has the ten
+//! text colours and the ten highlights.
 //! Why: as in Notion, the user gives the selected text a colour or a highlight with the mouse.
 //! The editor keeps the state, thus this part only draws.
 //! How: one `RenderOnce` type with two rows of buttons from `Colour::ALL`: an "A" in each text

@@ -1,4 +1,5 @@
-//! What: a page (one note) as the list of notes shows it, and the id of a page.
+//! What: This file is responsible for a page (one note) as the list of notes shows it. It also
+//! defines the id of a page.
 //! Why: the sidebar needs the id, the title, the icon, and the favourite state of each note, and
 //! not the text, thus a list of many notes loads fast.
 //! How: `PageId` holds a UUIDv7. These ids sort in the order that they were made, and two devices

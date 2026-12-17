@@ -1,4 +1,5 @@
-//! What: the textures that a theme can draw over the app, such as the grain of newsprint.
+//! What: This file is responsible for the textures that a theme can draw over the app, such as the
+//! grain of newsprint.
 //! Why: a theme can feel like a material, such as paper, and not only a set of flat colours.
 //! How: the app makes the tile of a texture one time, when it first draws it, and keeps it.
 //! Each frame then repeats the same tile over the window: a few image sprites from one GPU

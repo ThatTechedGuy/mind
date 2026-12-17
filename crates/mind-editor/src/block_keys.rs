@@ -1,5 +1,5 @@
-//! What: the rules of the keys that change blocks: Enter, Backspace at the start of a block,
-//! and the text that a key types into a block.
+//! What: This file is responsible for the rules of the keys that change blocks. These keys are
+//! Enter, Backspace at the start of a block, and the text that a key types into a block.
 //! Why: as in Notion, Enter ends a list and Backspace turns a block back into a paragraph. The
 //! Mac app and the iPhone app must follow the same rules, thus they are here and not in a view.
 //! How: each function reads the document and gives the ops and the caret after them. The view

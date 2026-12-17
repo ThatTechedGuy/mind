@@ -1,5 +1,6 @@
-//! What: the parts of the sidebar: the search box, the rows that do one thing, the section
-//! headers, the row of a note, the "View all" row, and the line at the bottom of the list.
+//! What: This file is responsible for the parts of the sidebar. They are the search box, the rows
+//! that do one thing, the section headers, the row of a note, the "View all" row, and the line at
+//! the bottom of the list.
 //! Why: these parts only draw what the sidebar gives, thus they stay out of it. The sidebar
 //! keeps the library, the selection, the rename, and the open menu and popover.
 //! How: functions and a component with props. Each click calls a callback of the sidebar. The

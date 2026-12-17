@@ -1,5 +1,5 @@
-//! What: fills a database with test notes, and one note with 10,000 blocks of each kind, with
-//! styles in each block.
+//! What: This file is responsible for filling a database with test notes. It makes one note with
+//! 10,000 blocks of each kind. Each block has styles.
 //! Why: the sidebar, the page view, and the speed check need notes before the app can make them.
 //! How: `cargo run -p mind-core --example seed -- <database path>`. It adds each note in one
 //! transaction through the notes API, and the long note in two. It stops if the database already

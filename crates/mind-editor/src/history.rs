@@ -1,5 +1,5 @@
-//! What: the undo history of a document: the groups of ops that ⌘Z undoes and ⇧⌘Z does
-//! again.
+//! What: This file is responsible for the undo history of a document. It keeps the groups of ops.
+//! ⌘Z undoes a group and ⇧⌘Z does it again.
 //! Why: one user action, such as a paste over a selection, is many ops, and ⌘Z must undo all
 //! of them. Fast typing is many actions, and ⌘Z must undo the typed text as one, as in TextEdit.
 //! How: the note gives each op that it does to `push`. When the action ends, `close` makes its

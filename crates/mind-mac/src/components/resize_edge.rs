@@ -1,5 +1,5 @@
-//! What: the edge of a panel that the user drags to change the width of the panel, such as the
-//! left edge of the side peek.
+//! What: This file is responsible for the edge of a panel that the user drags to change the width
+//! of the panel, such as the left edge of the side peek.
 //! Why: the user sets each panel to the width that is comfortable for the note in it.
 //! How: a GPUI Kit resize handle on the edge. It draws the divider line of the panel, shows a
 //! pill on hover and while the drag goes on, and shows the resize pointer. Its drag carries a

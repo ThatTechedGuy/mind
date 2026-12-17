@@ -1,5 +1,5 @@
-//! What: the link field of the editor: a text input with the address of the selected text, and
-//! the "Remove link" button when the text has a link.
+//! What: This file is responsible for the link field of the editor. The field is a text input with
+//! the address of the selected text. It has a "Remove link" button when the text has a link.
 //! Why: as in Notion, ⌘K or the Link button of the toolbar gives the selected text a link. The
 //! editor keeps the state and does the edit, thus this part only draws.
 //! How: one `RenderOnce` type. It gets the input and a callback for the button. A mouse down on
