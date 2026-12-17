@@ -92,7 +92,8 @@ impl EditorView {
                 );
             }
         });
-        self.list.remeasure_items(caret.block + 1..caret.block + 2);
+        let item = self.shown.borrow().item(caret.block);
+        self.list.remeasure_items(item..item + 1);
         if !mark {
             self.typed_in_slash(slash, caret.block, range.start, cx);
         }
@@ -230,50 +231,50 @@ impl EditorView {
     }
 
     /// Changes the list for `op`, which changed block `block`: a block that changed gets a
-    /// new height, and a split, a join, and whole blocks that come or go add or remove items.
-    /// Item 0 is the title, thus block `n` is item `n + 1`. An op that is not typing can
+    /// new height, and the rows that come or go, such as after a split or a click on a toggle,
+    /// add or remove items. `rows` gives the item of a block. An op that is not typing can
     /// change the numbers of a list, thus the view counts them again at the next frame.
     pub(super) fn show_edit(&self, op: &Op, block: usize, cx: &App) {
         self.format_bar.forget();
-        let item = block + 1;
-        match op {
-            Op::SplitBlock { .. } => self.list.splice(item + 1..item + 1, 1),
+        // Typed text changes no row: only its block can get a new height.
+        if let Op::InsertText { .. } | Op::DeleteText { .. } = op {
+            let item = self.shown.borrow().item(block);
+            self.list.remeasure_items(item..item + 1);
+            return;
+        }
+        let document = self.note.read(cx).document();
+        let mut shown = self.shown.borrow_mut();
+        shown.update(document, &self.list);
+        // The blocks whose rows can get a new height. The block before blocks that come or go
+        // can become the last row, or stop being it, and the last row has more space below it.
+        let changed = match op {
+            Op::SplitBlock { .. } => block..block + 2,
             Op::JoinBlocks { second, .. } => {
-                self.list.splice(item + 1..item + 2, 0);
                 self.forget_blocks([*second].into_iter());
+                block..block + 1
             }
-            // A new kind can have a new height, such as a heading.
-            Op::SetKinds { to, .. } => self.list.remeasure_items(item..item + to.len()),
-            // Bold text is wider, thus it can wrap on more lines.
-            Op::SetStyles { to, .. } => self.list.remeasure_items(item..item + to.len()),
+            // A new kind can have a new height, such as a heading. Bold text is wider, thus it
+            // can wrap on more lines.
+            Op::SetKinds { to, .. } => block..block + to.len(),
+            Op::SetStyles { to, .. } => block..block + to.len(),
             // A deeper block is narrower, thus its text can wrap on more lines.
-            Op::Indent { count, .. } => self.list.remeasure_items(item..item + count),
-            // The block before them can become the last block, or stop being it, and the last
-            // block has more space below it.
-            Op::InsertBlocks { blocks, .. } => {
-                self.list.splice(item..item, blocks.len());
-                self.list.remeasure_items(item - 1..item);
-            }
+            Op::Indent { count, .. } => block..block + count,
+            Op::InsertBlocks { blocks, .. } => block.saturating_sub(1)..block + blocks.len(),
             Op::RemoveBlocks { blocks, .. } => {
-                self.list.splice(item..item + blocks.len(), 0);
-                self.list.remeasure_items(item - 1..item);
                 self.forget_blocks(blocks.iter().map(|block| block.id()));
+                block.saturating_sub(1)..block
             }
-            // The blocks from the old place to the new place change places, and the number of
-            // items stays. The last block can change, and it has more space below it.
+            // The blocks from the old place to the new place change places.
             Op::MoveBlocks { from, count, .. } => {
-                let document = self.note.read(cx).document();
-                let old = document.index_before_move(*from, block, *count) + 1;
-                self.list
-                    .remeasure_items(old.min(item)..old.max(item) + count);
+                let old = document.index_before_move(*from, block, *count);
+                old.min(block)..old.max(block) + count
             }
-            Op::InsertText { .. } | Op::DeleteText { .. } => {}
-        }
-        self.list.remeasure_items(item..item + 1);
-        // Text does not change the numbers of a list. Each other op can.
-        if !matches!(op, Op::InsertText { .. } | Op::DeleteText { .. }) {
-            self.numbers.take();
-        }
+            Op::InsertText { .. } | Op::DeleteText { .. } => unreachable!("typing returned above"),
+        };
+        self.list.remeasure_items(shown.items(changed));
+        let last = shown.len();
+        self.list.remeasure_items(last..last + 1);
+        self.numbers.take();
     }
 
     /// Enter: the rules are in `mind_editor::block_keys::enter`. In a code block, it adds a

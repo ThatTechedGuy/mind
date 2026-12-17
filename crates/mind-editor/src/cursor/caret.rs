@@ -5,8 +5,8 @@
 //! `char` values, and the caret must not go into it.
 //! How: a block index and a byte offset in the text of that block. A move by one character
 //! goes to the next grapheme boundary of Unicode, and a move by one word to the next word
-//! boundary. At the edge of a block, a move goes on into the next block that holds text, thus
-//! it goes past a divider. The moves by line need the layout of the text on the screen, thus
+//! boundary. At the edge of a block, a move goes on into the next block that holds text and
+//! shows, thus it goes past a divider and past the children of a closed toggle. The moves by line need the layout of the text on the screen, thus
 //! the view does them.
 
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation as _};
@@ -165,14 +165,12 @@ impl Caret {
         Self::new(block.unwrap_or(0), 0)
     }
 
-    /// The caret at the end of the last block that holds text.
+    /// The caret at the end of the last block that holds text and shows.
     pub fn document_end(document: &Document) -> Self {
-        let last = document.blocks().len().saturating_sub(1);
-        let block = match document.blocks().last() {
-            Some(block) if !block.kind().has_text() => document.text_block_before(last),
-            _ => None,
-        }
-        .unwrap_or(last);
+        let len = document.blocks().len();
+        let block = document
+            .text_block_before(len)
+            .unwrap_or(len.saturating_sub(1));
         Self::new(block, text(document, block).len())
     }
 

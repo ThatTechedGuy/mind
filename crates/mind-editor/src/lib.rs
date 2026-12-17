@@ -19,4 +19,4 @@ pub use model::{
     Block, BlockId, BlockKind, Colour, Document, History, InlineStyle, Mark, Marks, Op, Span,
     Spans, link,
 };
-pub use rules::{block_keys, format, outline, shortcut};
+pub use rules::{block_keys, fold, format, outline, shortcut};

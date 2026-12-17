@@ -224,9 +224,25 @@ impl BlockView {
         let props = &self.props;
         let (block, kind, depth) = (props.block, props.kind, props.depth);
         let style = KindStyle::of(kind);
-        // Only a to-do gets the callback, thus the other blocks make no closure.
-        let on_check = matches!(kind, BlockKind::Todo { .. })
-            .then(|| self.on_click(move |editor, _, cx| editor.toggle_check(block, cx)));
+        // Only a to-do and a toggle get the callback, thus the other blocks make no closure.
+        let on_marker = match kind {
+            BlockKind::Todo { .. } => {
+                Some(self.on_click(move |editor, _, cx| editor.toggle_check(block, cx)))
+            }
+            BlockKind::Toggle { .. } => {
+                Some(self.on_click(move |editor, _, cx| editor.toggle_open(block, cx)))
+            }
+            BlockKind::Paragraph
+            | BlockKind::Heading1
+            | BlockKind::Heading2
+            | BlockKind::Heading3
+            | BlockKind::Heading4
+            | BlockKind::BulletItem
+            | BlockKind::NumberedItem
+            | BlockKind::Quote
+            | BlockKind::Divider
+            | BlockKind::Code { .. } => None,
+        };
         let on_add = self.on_click(move |editor, window, cx| editor.add_below(block, window, cx));
         let on_open = (!props.menu_open).then(|| {
             self.on_click(move |editor, window, cx| editor.open_block_menu(block, window, cx))
@@ -266,7 +282,7 @@ impl BlockView {
                 props.number,
                 style.line,
                 palette,
-                on_check,
+                on_marker,
             ))
     }
 }

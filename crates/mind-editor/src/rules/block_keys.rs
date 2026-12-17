@@ -9,7 +9,7 @@
 
 use std::borrow::Cow;
 
-use crate::{BlockId, BlockKind, Caret, Document, Op, outline};
+use crate::{BlockId, BlockKind, Caret, Document, Op, fold, outline};
 
 /// The ops of Enter at `caret`, and the caret after them. The caller removes the selected text
 /// first. `None` in a code block: there Enter types a line break.
@@ -17,7 +17,8 @@ use crate::{BlockId, BlockKind, Caret, Document, Op, outline};
 /// After a list item, the new block is the next item at the same depth. Enter in an empty
 /// nested item moves it one level back, and Enter in an empty item at the left edge makes it a
 /// paragraph, thus the list ends. At the start of the text, the text keeps its kind, and the
-/// empty block above it gets the kind of a new block. A checked to-do stays checked.
+/// empty block above it gets the kind of a new block. A checked to-do stays checked. In a
+/// toggle after the start, `fold::enter` gives the place of the new block.
 pub fn enter(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)> {
     let block = &document.blocks()[caret.block];
     let kind = block.kind();
@@ -30,6 +31,9 @@ pub fn enter(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)> {
             _ => outdent(document, caret.block),
         };
         return Some((ops, caret));
+    }
+    if let Some(toggle) = fold::enter(document, caret) {
+        return Some(toggle);
     }
     let at_start = caret.offset == 0 && !block.text().is_empty();
     let mut ops = vec![Op::SplitBlock {

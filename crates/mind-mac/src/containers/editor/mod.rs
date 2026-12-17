@@ -45,7 +45,9 @@
 //! for 10,000 blocks, it takes one frame of about half a second when the note opens.
 //!
 //! Each block has a kind and a depth. The item draws the marker of its kind and the indent of
-//! its depth, and the caret goes past a divider, which has no text.
+//! its depth, and the caret goes past a divider, which has no text. A closed toggle hides its
+//! children: the list has an item only for each block that shows, and `rows` changes the index
+//! of a block into its item. The caret goes past the hidden blocks.
 //!
 //! A typed "/" opens the slash menu, which turns the block into another kind. Tab and ⇧Tab
 //! change the depth of the block of the caret, with its children. The view counts the numbers
@@ -63,12 +65,16 @@
 //! A code block holds lines of code in one block. Enter adds a line break in it, and its text
 //! has the colours of its language.
 //!
-//! `block_drag` moves a block by its handle, `block_select` selects whole blocks, `block_view` draws one block, `caret_moves` moves the caret, `code_block` colours code, `editing` does the edits, `format` does the style keys, such as ⌘B, `format_bar` shows the format toolbar over the selected text, `handle_menu` is the menu of the
-//! block handle, `link` is the link field and opens a clicked link, `items` draws each item of the list, `keys` sends the keys to their methods, `kinds` holds the look of each kind of
-//! block, `nesting` does Tab and ⇧Tab, `slash` is the slash menu, `text_layout` asks the layout
-//! of a block where a caret is, `text_runs` gives the text of a block its styles, such as bold,
-//! and `input` is the text input of macOS. Typed text gets the style of the character before
-//! it, but not its link.
+//! `block_drag` moves a block by its handle, `block_select` selects whole blocks, `block_view`
+//! draws one block, `caret_moves` moves the caret, `code_block` colours code, `editing` does the
+//! edits, `format` does the style keys, such as ⌘B, `format_bar` shows the format toolbar over
+//! the selected text, `handle_menu` is the menu of the block handle, `link` is the link field
+//! and opens a clicked link, `items` draws each item of the list, `keys` sends the keys to their
+//! methods, `kinds` holds the look of each kind of block, `nesting` does Tab and ⇧Tab, `rows`
+//! holds the blocks that show, `slash` is the slash menu, `text_layout` asks the layout of a
+//! block where a caret is, `text_runs` gives the text of a block its styles, such as bold,
+//! `toggles` opens and closes a toggle, and `input` is the text input of macOS. Typed text gets
+//! the style of the character before it, but not its link.
 
 mod block_drag;
 mod block_select;
@@ -85,9 +91,11 @@ mod keys;
 mod kinds;
 mod link;
 mod nesting;
+mod rows;
 mod slash;
 mod text_layout;
 mod text_runs;
+mod toggles;
 
 use std::{
     cell::{Cell, RefCell},
@@ -217,6 +225,9 @@ pub struct EditorView {
     /// The view of each block that was on the screen, by its id. A key press notifies only the
     /// view of the block that it changed, thus GPUI draws the other rows from the last frame.
     rows: RefCell<HashMap<BlockId, Entity<block_view::BlockView>>>,
+    /// The blocks that show, one for each item of the list after the title. A closed toggle
+    /// hides its children.
+    shown: RefCell<rows::Rows>,
     /// The scroll position and the measured heights of the items. The list and the scrollbar
     /// share it.
     list: ListState,
@@ -276,9 +287,9 @@ impl EditorView {
                 cx.notify();
             }
         });
-        // One item for the title, and one for each block.
-        let blocks = note.read(cx).document().blocks().len();
-        let list = ListState::new(blocks + 1, ListAlignment::Top, OVERDRAW)
+        // One item for the title, and one for each block that shows.
+        let shown = rows::Rows::new(note.read(cx).document());
+        let list = ListState::new(shown.len() + 1, ListAlignment::Top, OVERDRAW)
             .with_uniform_item_height(block_height_estimate(window.rem_size()));
         Self {
             title,
@@ -302,6 +313,7 @@ impl EditorView {
             code: RefCell::default(),
             styles: RefCell::default(),
             rows: RefCell::default(),
+            shown: RefCell::new(shown),
             list,
             estimates_for: Rc::default(),
             reveal: Rc::default(),

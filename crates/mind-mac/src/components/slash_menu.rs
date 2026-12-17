@@ -90,6 +90,7 @@ fn sign(kind: BlockKind, palette: &Palette) -> impl IntoElement {
         BlockKind::BulletItem => "•",
         BlockKind::NumberedItem => "1.",
         BlockKind::Todo { .. } => "☐",
+        BlockKind::Toggle { .. } => "▸",
         BlockKind::Quote => "“",
         BlockKind::Divider => "—",
         BlockKind::Code { .. } => "</>",
