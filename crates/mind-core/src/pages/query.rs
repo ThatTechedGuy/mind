@@ -29,6 +29,14 @@ pub struct PageQuery {
     pub favourites_only: bool,
 }
 
+impl PageQuery {
+    /// Whether a list shows the rows in groups by `Recency`, such as "Today": only with no
+    /// search text and the default order, as in Notion.
+    pub fn is_grouped(&self) -> bool {
+        self.text.trim().is_empty() && self.order == PageOrder::BestMatch
+    }
+}
+
 /// The order of the rows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PageOrder {

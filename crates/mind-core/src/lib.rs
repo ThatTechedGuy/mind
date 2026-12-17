@@ -11,7 +11,7 @@ mod pages;
 mod people;
 
 pub use database::Database;
-pub use error::{Error, Result};
+pub use error::{Error, Result, full_message};
 pub use pages::{
     DateChoice, DateField, DateRange, Direction, Page, PageBatch, PageCursor, PageId, PageOrder,
     PageQuery, PageRow, PageStats, PagesService, Recency,

@@ -1,7 +1,8 @@
-//! What: the one error type of `mind-core`.
+//! What: the one error type of `mind-core`, and the full text of an error for the apps.
 //! Why: the apps match on one type and show one message, whatever part of the database failed.
 //! How: one variant for each kind of failure that a user can see. The database error is boxed,
 //! thus only the private `database` module and the repositories know the SQLite library.
+//! `full_message` joins an error and its causes, thus each app shows the same text.
 
 use std::io;
 
@@ -33,4 +34,16 @@ pub enum Error {
     /// The database thread stopped, thus it cannot do the job.
     #[error("the store thread stopped")]
     DatabaseStopped,
+}
+
+/// The message of `error` with the messages of all its causes, each after a colon, such as
+/// "the database failed: disk I/O error". The apps show it under an alert.
+pub fn full_message(error: &dyn std::error::Error) -> String {
+    let mut message = error.to_string();
+    let mut cause = error.source();
+    while let Some(next) = cause {
+        message += &format!(": {next}");
+        cause = next.source();
+    }
+    message
 }
