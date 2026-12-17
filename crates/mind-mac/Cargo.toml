@@ -10,7 +10,6 @@ publish.workspace = true
 gpui-kit.workspace = true
 # The pixel buffer of a texture tile. GPUI takes its images in this type. No decoders.
 image = { version = "0.25.10", default-features = false }
-jiff = "1.1.1"
 mind-core.workspace = true
 mind-editor.workspace = true
 

@@ -4409,7 +4409,6 @@ dependencies = [
  "futures-executor",
  "gpui-kit",
  "image",
- "jiff 1.1.1",
  "mind-core",
  "mind-editor",
  "rusqlite",
