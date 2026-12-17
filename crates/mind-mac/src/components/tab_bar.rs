@@ -31,9 +31,8 @@ use gpui_kit::{
 };
 
 use crate::{
-    app::assets::LIBRARY_ICON,
     components::{
-        OnClick,
+        LIBRARY_ICON, OnClick,
         controls::{ShowOnHover as _, icon_button},
         page_filters,
     },
