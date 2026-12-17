@@ -7,10 +7,15 @@ the same Rust core. These rules apply to people and to agents. The product is in
 ## Crates and where code goes
 
 - `mind-editor`: the text model (`Document`, `Op`, `Caret`, `Selection`, `History`). No I/O and
-  no UI code.
+  no UI code. It has `model` (blocks, styles, the document, ops, and undo), `cursor` (the caret
+  and the selections), `rules` (what a key or a command does), and `code` (the languages and
+  colours of code).
 - `mind-core`: the database and all the rules of the data: queries, saves, order keys, dates,
-  and search. No UI code.
-- `mind-ffi`: the BoltFFI bindings of the core for the iPhone app. Write
+  and search. No UI code. It has `database` (the database thread and the migrations) and one
+  folder for each feature, such as `pages` and `people`. A feature has `service.rs` (the API
+  that the apps call), `model` (its types), `rules` (rules with no SQL), and `storage` (the SQL
+  of the larger calls). A small feature, such as `people`, keeps its files in one folder.
+- `mind-ffi`: the BoltFFI bindings of the core for the iPhone app, in one file. Write
   `Result<T, MindError>` in full, because BoltFFI does not accept a `Result` alias.
 - `mind-mac`: only drawing and input. It has `theme` (tokens), `components` (stateless parts),
   `containers` (views with state), `services` (work that is not drawing), and `app` (start,
@@ -28,6 +33,10 @@ Dependencies go in one direction only. A lower layer never uses a higher layer.
   `mind-core` and `mind-editor` never use GPUI, BoltFFI, or an app crate.
 - In `mind-mac`: `app` uses `containers`, `containers` use `components` and `services`, and
   all of them use `theme`. A component never uses a container or a service.
+- In `mind-editor`: `rules` uses `cursor`, `cursor` uses `model`, and `model` uses `code`.
+- In a feature of `mind-core`: `service.rs` and `storage` are one layer, because `storage`
+  adds methods to the service. They use `rules` and `model`, and `rules` uses only `model`.
+  `rules` never runs SQL.
 - Data goes down as props and arguments. Changes go up as events (`EventEmitter`) and
   callbacks. A child never holds a strong handle to its parent: use a `WeakEntity`.
 - State that several windows share, such as the notes and the open notes, has one owner in
@@ -76,6 +85,12 @@ Rust has no classes. These are the rules that SOLID gives here:
 - A file has at most 500 lines. Split a larger file by job, such as "caret moves" and "edits",
   never by line count only. A view with many jobs becomes a folder: `view/mod.rs` and one file
   for each job, each with `impl View` and `pub(super)` methods.
+- Each crate groups its files in folders by concern, as in "Crates and where code goes". Do
+  not put many files with different jobs in one folder. A new file goes into the folder of its
+  job, and a new kind of job gets a new folder.
+- A folder is a module with a `mod.rs`. The `lib.rs` of a library crate re-exports its public
+  types and modules, thus the paths of the API do not show the folders, and a move inside the
+  crate does not change the API.
 - Each file starts with a `//!` comment of three lines or more: `What:`, `Why:`, and `How:`.
 - The `What:` line starts with "This file is responsible for" and goes on in ASD-STE100: short
   sentences, one idea in each. It tells what the file does now. CI checks the start of the line.
