@@ -1,0 +1,13 @@
+//! What: This file is responsible for the rules of the keys and the commands. A rule tells
+//! which ops a key or a command gives.
+//! Why: as in Notion, Enter ends a list, "# " makes a heading, and ⌘B toggles bold. The Mac app
+//! and the iPhone app must give the same result, thus the rules are here and not in a view.
+//! How: each function reads the document and a place in it, and gives the ops and the caret
+//! after them. `block_keys` holds Enter and Backspace, `outline` the depth of the blocks,
+//! `shortcut` the typed shortcuts, and `format` the style commands. This is the top layer: it
+//! uses `cursor` and `model`.
+
+pub mod block_keys;
+pub mod format;
+pub mod outline;
+pub mod shortcut;
