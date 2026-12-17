@@ -20,16 +20,15 @@ use std::rc::Rc;
 use crate::{
     app::commands::CloseSettings,
     components::{
-        controls::{ControlStates as _, icon_button},
+        controls::{icon_button, nav_row, section_header},
         profile_form::ProfileForm,
         scroll_fades::scroll_fades,
         theme_cards::ThemeCards,
     },
     services::{alert, preferences::Preferences},
     theme::{
-        CONTROL_HEIGHT, MODAL_HEIGHT, MODAL_WIDTH, Palette, RADIUS_LARGE, RADIUS_SMALL, ROW_HEIGHT,
-        SPACE, SPACE_2XS, SPACE_M, TEXT_BODY, TEXT_SMALL, TOP_BAR_HEIGHT, Theme, WEIGHT_MEDIUM,
-        modal_shadow,
+        CONTROL_HEIGHT, MODAL_HEIGHT, MODAL_WIDTH, Palette, RADIUS_LARGE, SPACE, SPACE_2XS,
+        SPACE_M, TOP_BAR_HEIGHT, Theme, modal_shadow,
     },
 };
 
@@ -192,46 +191,28 @@ impl Settings {
             .px(SPACE)
             .pt(SPACE_M)
             .bg(palette.bg_chrome)
-            .child(
-                div()
-                    .h(ROW_HEIGHT)
-                    .px(SPACE)
-                    .flex()
-                    .items_center()
-                    .text_size(TEXT_SMALL)
-                    .font_weight(WEIGHT_MEDIUM)
-                    .text_color(palette.content_secondary)
-                    .child("Settings"),
-            )
+            .child(section_header("Settings", palette))
             .children(TABS.iter().map(|&(tab, id, label, icon)| {
                 let selected = tab == self.open_tab;
-                div()
-                    .id(id)
-                    .h(ROW_HEIGHT)
-                    .px(SPACE)
-                    .flex()
-                    .items_center()
-                    .gap(SPACE)
-                    .rounded(RADIUS_SMALL)
-                    .font_weight(WEIGHT_MEDIUM)
-                    .text_color(if selected {
-                        palette.content_primary
-                    } else {
-                        palette.content_secondary
-                    })
-                    .when(selected, |this| this.bg(palette.bg_hover))
-                    // Keep a hover style on every row, also the selected one, where it changes
-                    // nothing. GPUI tracks hover only on an element with a hover style. A row that
-                    // had none while selected keeps a stale "hovered" look when it is deselected.
-                    .control_states(palette)
-                    // `notify` tells GPUI that this view changed and must draw again.
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                // The row keeps the hover style of `nav_row` also when it is selected, where it
+                // changes nothing. GPUI tracks hover only on an element with a hover style. A
+                // row that had none while selected keeps a stale "hovered" look when it is
+                // deselected.
+                // `notify` tells GPUI that this view changed and must draw again.
+                nav_row(
+                    id,
+                    icon,
+                    label,
+                    palette,
+                    cx.listener(move |this, _, _, cx| {
                         this.open_tab = tab;
                         cx.notify();
-                    }))
-                    .child(div().text_size(TEXT_BODY).child(icon))
-                    .child(label)
-                    .test_support()
+                    }),
+                )
+                .when(selected, |this| {
+                    this.bg(palette.bg_hover)
+                        .text_color(palette.content_primary)
+                })
             }))
     }
 }

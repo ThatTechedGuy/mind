@@ -13,11 +13,11 @@ use gpui_kit::{
 };
 
 use crate::{
-    components::{OnClick, controls::icon_button},
-    theme::{
-        BORDER, CONTROL_HEIGHT, LINK_FIELD_WIDTH, RADIUS_LARGE, RADIUS_SMALL, SPACE, SPACE_2XS,
-        Theme,
+    components::{
+        OnClick,
+        controls::{floating_panel, icon_button},
     },
+    theme::{CONTROL_HEIGHT, LINK_FIELD_WIDTH, RADIUS_SMALL, SPACE, SPACE_2XS, Theme},
 };
 
 /// The link field.
@@ -41,20 +41,13 @@ impl RenderOnce for LinkField {
                 .test_support()
                 .aria_label("Remove link")
         });
-        div()
-            .id("link-field")
+        floating_panel("link-field", palette)
             .w(LINK_FIELD_WIDTH)
             .p(SPACE_2XS)
             .flex()
             .items_center()
             .gap(SPACE_2XS)
-            .rounded(RADIUS_LARGE)
-            .bg(palette.bg_elevated)
-            .border(BORDER)
-            .border_color(palette.divider)
-            .shadow_md()
             // The text under the field must not get the click.
-            .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()

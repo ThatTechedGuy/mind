@@ -21,8 +21,11 @@ use gpui_kit::{
 use mind_editor::{Mark, Marks};
 
 use crate::{
-    components::{OnClick, OnPick, controls::icon_button},
-    theme::{BORDER, CONTROL_HEIGHT, FORMAT_TOOLBAR_HEIGHT, RADIUS_LARGE, SPACE_2XS, Theme},
+    components::{
+        OnClick, OnPick,
+        controls::{floating_panel, icon_button},
+    },
+    theme::{CONTROL_HEIGHT, FORMAT_TOOLBAR_HEIGHT, SPACE_2XS, Theme},
 };
 
 /// The format toolbar.
@@ -80,19 +83,12 @@ impl RenderOnce for FormatToolbar {
             .test_support()
             .aria_label("colour")
             .aria_expanded(self.colours_open);
-        div()
-            .id("format-toolbar")
+        floating_panel("format-toolbar", palette)
             .h(FORMAT_TOOLBAR_HEIGHT)
             .p(SPACE_2XS)
             .flex()
             .items_center()
-            .rounded(RADIUS_LARGE)
-            .bg(palette.bg_elevated)
-            .border(BORDER)
-            .border_color(palette.divider)
-            .shadow_md()
             // The text under the toolbar must not get the click, and the text keeps the focus.
-            .occlude()
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();
                 cx.stop_propagation();

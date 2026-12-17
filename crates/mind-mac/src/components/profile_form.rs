@@ -9,8 +9,8 @@ use gpui_kit::{
 };
 
 use crate::{
-    components::settings_tab::settings_tab,
-    theme::{CONTROL_HEIGHT, RADIUS_SMALL, SPACE_IN_BORDER, SPACE_M, SPACE_XL, TEXT_SMALL, Theme},
+    components::settings_tab::{setting_label, settings_tab},
+    theme::{CONTROL_HEIGHT, RADIUS_SMALL, SPACE_IN_BORDER, SPACE_M, SPACE_XL, Theme},
 };
 
 /// The Profile tab.
@@ -24,12 +24,13 @@ impl RenderOnce for ProfileForm {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
         settings_tab("Profile", palette)
-            .child(div().pt(SPACE_XL).child("Preferred name"))
             .child(
-                div()
-                    .text_size(TEXT_SMALL)
-                    .text_color(palette.content_secondary)
-                    .child("Mind shows this name on the pages that you make."),
+                setting_label(
+                    "Preferred name",
+                    "Mind shows this name on the pages that you make.",
+                    palette,
+                )
+                .pt(SPACE_XL),
             )
             .child(
                 div()

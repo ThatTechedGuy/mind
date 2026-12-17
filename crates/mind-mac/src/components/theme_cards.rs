@@ -18,7 +18,11 @@ use gpui_kit::{
 };
 
 use crate::{
-    components::{OnPick, paper_fonts::paper_fonts_section, settings_tab::settings_tab},
+    components::{
+        OnPick,
+        paper_fonts::paper_fonts_section,
+        settings_tab::{setting_label, setting_row, settings_tab},
+    },
     theme::{
         Appearance, Palette, RADIUS_LARGE, SPACE, SPACE_L, SPACE_M, SPACE_XL, SPACE_XS, TEXT_SMALL,
         TEXT_UI, THEMES, Texture, Theme, ThemeMode, ThemeSettings, ThemeVariant, WEIGHT_MEDIUM,
@@ -90,61 +94,50 @@ fn random_theme_row(
     palette: &'static Palette,
     on_change: &OnPick<ThemeSettings>,
 ) -> Div {
-    div()
-        .pt(SPACE_XL)
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(SPACE_L)
-        .child(
-            div().child("Random theme").child(
+    setting_row(
+        "Random theme",
+        "Pick a new light theme and dark theme each time Mind starts.",
+        palette,
+        div()
+            .flex()
+            .items_center()
+            .gap(SPACE_L)
+            .child(
                 div()
+                    .id("theme-shuffle")
+                    .px(SPACE)
+                    .py(SPACE_XS)
+                    .rounded(RADIUS_LARGE)
+                    .border_1()
+                    .border_color(palette.border_primary)
                     .text_size(TEXT_SMALL)
-                    .text_color(palette.content_secondary)
-                    .child("Pick a new light theme and dark theme each time Mind starts."),
+                    .cursor_pointer()
+                    .hover(|style| style.bg(palette.bg_hover))
+                    .active(|style| style.bg(palette.bg_pressed))
+                    .on_click({
+                        let on_change = on_change.clone();
+                        move |_, window, cx| {
+                            change(&on_change, window, cx, |edited| {
+                                *edited = edited.shuffled();
+                            });
+                        }
+                    })
+                    .child("Shuffle now")
+                    .test_support(),
+            )
+            .child(
+                Switch::new("random-theme-switch")
+                    .checked(settings.random)
+                    .color(palette.accent)
+                    .on_click({
+                        let on_change = on_change.clone();
+                        move |checked, window, cx| {
+                            let random = *checked;
+                            change(&on_change, window, cx, |edited| edited.random = random);
+                        }
+                    }),
             ),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(SPACE_L)
-                .child(
-                    div()
-                        .id("theme-shuffle")
-                        .px(SPACE)
-                        .py(SPACE_XS)
-                        .rounded(RADIUS_LARGE)
-                        .border_1()
-                        .border_color(palette.border_primary)
-                        .text_size(TEXT_SMALL)
-                        .cursor_pointer()
-                        .hover(|style| style.bg(palette.bg_hover))
-                        .active(|style| style.bg(palette.bg_pressed))
-                        .on_click({
-                            let on_change = on_change.clone();
-                            move |_, window, cx| {
-                                change(&on_change, window, cx, |edited| {
-                                    *edited = edited.shuffled();
-                                });
-                            }
-                        })
-                        .child("Shuffle now")
-                        .test_support(),
-                )
-                .child(
-                    Switch::new("random-theme-switch")
-                        .checked(settings.random)
-                        .color(palette.accent)
-                        .on_click({
-                            let on_change = on_change.clone();
-                            move |checked, window, cx| {
-                                let random = *checked;
-                                change(&on_change, window, cx, |edited| edited.random = random);
-                            }
-                        }),
-                ),
-        )
+    )
 }
 
 /// The switch that gives the side peek a background a little different from the page.
@@ -153,34 +146,23 @@ fn side_peek_row(
     palette: &'static Palette,
     on_change: &OnPick<ThemeSettings>,
 ) -> Div {
-    div()
-        .pt(SPACE_XL)
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(SPACE_L)
-        .child(
-            div().child("Side peek background").child(
-                div()
-                    .text_size(TEXT_SMALL)
-                    .text_color(palette.content_secondary)
-                    .child("Give the side peek a background a little different from the page."),
-            ),
-        )
-        .child(
-            Switch::new("side-peek-tint-switch")
-                .checked(settings.side_peek_tinted)
-                .color(palette.accent)
-                .on_click({
-                    let on_change = on_change.clone();
-                    move |checked, window, cx| {
-                        let tinted = *checked;
-                        change(&on_change, window, cx, |edited| {
-                            edited.side_peek_tinted = tinted;
-                        });
-                    }
-                }),
-        )
+    setting_row(
+        "Side peek background",
+        "Give the side peek a background a little different from the page.",
+        palette,
+        Switch::new("side-peek-tint-switch")
+            .checked(settings.side_peek_tinted)
+            .color(palette.accent)
+            .on_click({
+                let on_change = on_change.clone();
+                move |checked, window, cx| {
+                    let tinted = *checked;
+                    change(&on_change, window, cx, |edited| {
+                        edited.side_peek_tinted = tinted;
+                    });
+                }
+            }),
+    )
 }
 
 /// A titled row of cards, with a hint below the title.
@@ -190,24 +172,15 @@ fn section(
     palette: &Palette,
     cards: impl IntoIterator<Item = impl IntoElement>,
 ) -> Div {
-    div()
-        .pt(SPACE_XL)
-        .child(title)
-        .child(
-            div()
-                .text_size(TEXT_SMALL)
-                .text_color(palette.content_secondary)
-                .child(hint),
-        )
-        .child(
-            div()
-                .pt(SPACE_L)
-                .flex()
-                // `flex_wrap` moves a card to the next row when the panel is too narrow.
-                .flex_wrap()
-                .gap(SPACE_L)
-                .children(cards),
-        )
+    setting_label(title, hint, palette).pt(SPACE_XL).child(
+        div()
+            .pt(SPACE_L)
+            .flex()
+            // `flex_wrap` moves a card to the next row when the panel is too narrow.
+            .flex_wrap()
+            .gap(SPACE_L)
+            .children(cards),
+    )
 }
 
 /// The cards of all the themes of one appearance. A click selects the theme for its mode.

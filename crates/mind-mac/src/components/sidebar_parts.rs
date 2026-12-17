@@ -17,11 +17,11 @@ use gpui_kit::{
 use crate::{
     components::{
         OnClick,
-        controls::{ControlStates as _, icon_button},
+        controls::{ControlStates as _, icon_button, nav_row, section_header},
     },
     theme::{
         BORDER, ICON_BUTTON, Palette, RADIUS_SMALL, ROW_HEIGHT, SPACE, SPACE_IN_BORDER, SPACE_XS,
-        TEXT_BODY, TEXT_SMALL, Theme, WEIGHT_MEDIUM, WEIGHT_REGULAR,
+        TEXT_BODY, Theme, WEIGHT_REGULAR,
     },
 };
 
@@ -63,44 +63,9 @@ pub fn search_box(
         .test_support()
 }
 
-/// A row that does one thing, such as "Create page", "Library", or "Settings": an icon and a
-/// label in medium weight, thus it stands out from the titles of the notes.
-pub fn nav_row(
-    id: &'static str,
-    icon: IconName,
-    label: &'static str,
-    palette: &'static Palette,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement + Styled {
-    div()
-        .id(id)
-        .h(ROW_HEIGHT)
-        .px(SPACE)
-        .flex()
-        .items_center()
-        .gap(SPACE)
-        .rounded(RADIUS_SMALL)
-        .font_weight(WEIGHT_MEDIUM)
-        .text_color(palette.content_secondary)
-        .control_states(palette)
-        .on_click(on_click)
-        // An icon takes the text size of its parent as its size.
-        .child(div().text_size(TEXT_BODY).child(icon))
-        .child(label)
-        .test_support()
-}
-
 /// The "Favourites" header, in the same style as the "Private" header.
 pub fn favourites_header(palette: &Palette) -> Div {
-    div()
-        .h(ROW_HEIGHT)
-        .px(SPACE)
-        .flex()
-        .items_center()
-        .text_size(TEXT_SMALL)
-        .font_weight(WEIGHT_MEDIUM)
-        .text_color(palette.content_secondary)
-        .child("Favourites")
+    section_header("Favourites", palette)
 }
 
 /// The "Private" header with its `+` button, which makes a note. As in Notion, the `+` button
@@ -109,19 +74,11 @@ pub fn private_header(
     palette: &'static Palette,
     on_create: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
-    div()
+    section_header("Private", palette)
         .group("private-header")
-        .h(ROW_HEIGHT)
-        .pl(SPACE)
         // The `+` button is a box, thus less space on its side.
         .pr(SPACE_XS)
-        .flex()
-        .items_center()
         .justify_between()
-        .text_size(TEXT_SMALL)
-        .font_weight(WEIGHT_MEDIUM)
-        .text_color(palette.content_secondary)
-        .child("Private")
         .child(
             icon_button("new-page", IconName::Plus, ICON_BUTTON, palette)
                 // A clear colour, not `invisible`, keeps the button in its place and lets it
@@ -140,28 +97,17 @@ pub fn view_all_row(
     palette: &'static Palette,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    div()
-        .id("view-all")
-        .w_full()
-        .h(ROW_HEIGHT)
-        .px(SPACE)
-        .flex()
-        .items_center()
-        .gap(SPACE)
-        .rounded(RADIUS_SMALL)
-        .font_weight(WEIGHT_REGULAR)
-        .text_color(palette.content_secondary)
-        .control_states(palette)
-        .on_click(on_click)
-        .child(
-            div()
-                .flex_none()
-                .text_size(TEXT_BODY)
-                .child(IconName::Ellipsis),
-        )
-        .child("View all")
-        .test_support()
-        .into_any_element()
+    // As the titles of the notes above it, it is in regular weight.
+    nav_row(
+        "view-all",
+        IconName::Ellipsis,
+        "View all",
+        palette,
+        on_click,
+    )
+    .w_full()
+    .font_weight(WEIGHT_REGULAR)
+    .into_any_element()
 }
 
 /// The row of one note: its icon, its title or the input of a rename, and its `…` button.
