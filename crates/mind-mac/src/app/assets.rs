@@ -7,10 +7,7 @@
 
 use std::borrow::Cow;
 
-use gpui_kit::{AssetSource, Result, SharedString, assets::IconName};
-
-/// The icon of the Library: books on a shelf. The sidebar row and the tab of the Library show it.
-pub const LIBRARY_ICON: IconName = IconName::LibraryBig;
+use gpui_kit::{AssetSource, Result, SharedString};
 
 // Add the name of an icon here when the app uses one that is not in the default set.
 gpui_kit::assets::icon_assets!(
@@ -157,6 +154,7 @@ impl AssetSource for Assets {
 mod tests {
     use super::*;
     use crate::components::{format_toolbar::look, note_icon::LINE_ICONS};
+    use gpui_kit::assets::IconName;
     use mind_editor::Mark;
 
     /// Each icon of the icon picker and of the format toolbar loads. An icon that is not in

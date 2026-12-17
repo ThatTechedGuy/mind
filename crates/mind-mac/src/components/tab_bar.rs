@@ -31,8 +31,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    app::assets::LIBRARY_ICON,
-    components::{OnClick, controls::icon_button, page_filters},
+    components::{LIBRARY_ICON, OnClick, controls::icon_button, page_filters},
     theme::{
         BORDER, ICON_BUTTON, ICON_SIZE, LINE_UI, SIDEBAR_BUTTON_SPACE, SIDEBAR_BUTTON_X, SPACE,
         SPACE_L, SPACE_XS, TAB_BAR_BUTTON, TAB_BAR_HEIGHT, TAB_CLOSE_MIN_WIDTH, TAB_MAX_WIDTH,

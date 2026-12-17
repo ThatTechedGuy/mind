@@ -2,11 +2,11 @@
 //! right.
 //! Why: the commands that apply to the whole window, such as the settings, need one owner, and
 //! the sidebar and the tabs need one view that joins them.
-//! How: the view handles those commands, draws its two parts in a row, and the settings over
-//! them. When the sidebar tells it to open a note, it tells the tabs, or opens
-//! a new window with the same library. When the tabs add a tab, or the user clicks "Search"
-//! in the sidebar, the view opens the search window over the app, and shows the page that the
-//! user picks in the active tab.
+//! How: `MainWindow::open` opens a window with this view. The view handles those commands,
+//! draws its two parts in a row, and the settings over them. When the sidebar tells it to open
+//! a note, it tells the tabs, or opens a new window with the same library. When the tabs add a
+//! tab, or the user clicks "Search" in the sidebar, the view opens the search window over the
+//! app, and shows the page that the user picks in the active tab.
 //!
 //! The view also owns the width of the sidebar and whether it shows. A button next to the
 //! window buttons hides and shows the sidebar. A drag of the right edge of the sidebar changes
@@ -15,14 +15,15 @@
 use std::{rc::Rc, time::Duration};
 
 use gpui_kit::{
-    App, DragMoveEvent, Entity, FocusHandle, Rems, Subscription, Task, Window,
+    AnyWindowHandle, App, Bounds, DragMoveEvent, Entity, FocusHandle, Rems, Result, Subscription,
+    Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
     assets::IconName,
     component::{
         Sizable as _,
         button::{Button, ButtonVariants as _},
         resizable::HandleEdge,
     },
-    div,
+    div, point,
     prelude::*,
     rems,
 };
@@ -30,7 +31,7 @@ use mind_core::{Page, PeopleService};
 
 use crate::{
     app::{
-        self, Paths,
+        Paths,
         commands::{
             CloseSettings, CloseSidePeek, CloseWindow, Minimize, NewTab, OpenSettings, RenameNote,
             ReopenClosedTab, ToggleSidebar, ZoomWindow,
@@ -51,8 +52,8 @@ use crate::{
         library::{Library, LibraryEvent},
     },
     theme::{
-        SIDEBAR_BUTTON_X, SIDEBAR_MAX_WIDTH, SIDEBAR_WIDTH, TAB_BAR_HEIGHT, TEXT_UI, Texture,
-        Theme, ThemeMode,
+        REM_SIZE, SIDEBAR_BUTTON_X, SIDEBAR_MAX_WIDTH, SIDEBAR_WIDTH, TAB_BAR_HEIGHT, TEXT_UI,
+        TOP_BAR_HEIGHT, TRAFFIC_LIGHTS, Texture, Theme, ThemeMode, WINDOW_MIN_SIZE, WINDOW_SIZE,
     },
 };
 
@@ -184,6 +185,37 @@ impl MainWindow {
         }
     }
 
+    /// Opens one more main window on the notes in `library`. All the windows share the
+    /// library, thus they share one database and show the same notes. When `page` is given, its
+    /// tab shows it. The task ends when the window is open.
+    pub fn open(
+        paths: Paths,
+        library: Entity<Library>,
+        page: Option<Page>,
+        cx: &mut App,
+    ) -> Task<Result<(AnyWindowHandle, Entity<MainWindow>)>> {
+        let mut bounds = Bounds::centered(None, WINDOW_SIZE, cx);
+        // As on macOS, each new window is a little lower and to the right, thus it does not hide
+        // the window under it exactly.
+        let step = TOP_BAR_HEIGHT.to_pixels(REM_SIZE);
+        bounds.origin += point(step, step) * cx.windows().len() as f32;
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(WINDOW_MIN_SIZE),
+            // As in Notion, the sidebar goes up to the top edge and the window buttons sit on it.
+            titlebar: Some(TitlebarOptions {
+                title: Some("Mind".into()),
+                appears_transparent: true,
+                traffic_light_position: Some(TRAFFIC_LIGHTS),
+            }),
+            // `..` takes all the other fields from the default options.
+            ..WindowOptions::default()
+        };
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| Self::new(paths, library, page, window, cx))
+        })
+    }
+
     /// The tabs area of the window.
     pub fn tabs(&self) -> &Entity<TabsView> {
         &self.tabs
@@ -194,7 +226,7 @@ impl MainWindow {
         let (paths, library) = (self.paths.clone(), self.library.clone());
         // The new window opens after this update, because GPUI updates one window at a time.
         cx.defer(move |cx| {
-            let window = app::new_window(paths, library, Some(page), cx);
+            let window = Self::open(paths, library, Some(page), cx);
             cx.spawn(async move |cx| {
                 if let Err(error) = window.await {
                     cx.update(|cx| {
