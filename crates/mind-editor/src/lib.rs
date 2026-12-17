@@ -5,12 +5,14 @@
 //! makes a document from its rows, and a view draws it. Each edit is an `Op`, a `Caret` is the
 //! place where the next edit goes, a `Selection` is the text that the next edit replaces, and
 //! a `History` keeps the edits for undo. `shortcut` reads the typed shortcuts, such as "# ",
-//! and `outline` holds the rules of the depth. A `BlockSelection` is a range of whole blocks.
+//! and `outline` holds the rules of the depth. `block_keys` holds the rules of
+//! Enter and Backspace. A `BlockSelection` is a range of whole blocks.
 //! `style` holds the styles of the text, such as bold, as ranges next to the plain text, and
 //! `format` holds the commands that change them.
 //! `code` holds the languages of a code block and the colours of its text.
 
 mod block;
+pub mod block_keys;
 mod block_selection;
 mod caret;
 pub mod code;

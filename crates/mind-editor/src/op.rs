@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use crate::{Block, BlockId, BlockKind, Spans};
+use crate::{Block, BlockId, BlockKind, Document, Spans};
 
 /// One change to the text or to the kinds of a document.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,6 +156,36 @@ impl Op {
             | Self::Indent { block, .. }
             | Self::MoveBlocks { block, .. } => *block,
             Self::InsertBlocks { blocks, .. } | Self::RemoveBlocks { blocks, .. } => blocks[0].id(),
+        }
+    }
+
+    /// Gives `save` each block whose row a save must write after this op. `document` is the
+    /// document after the op, and `index` is the index that `Document::apply` returned. A
+    /// change of styles gives only the blocks with new styles, such as the two ends of a colour
+    /// pick after ⌘A. A block can come more than once.
+    pub fn changed_blocks(&self, document: &Document, index: usize, mut save: impl FnMut(BlockId)) {
+        save(self.block());
+        // The number of whole blocks from `index` that the op changed.
+        let count = match self {
+            Self::SplitBlock { new, .. } => return save(*new),
+            Self::JoinBlocks { second, .. } => return save(*second),
+            Self::SetStyles { from, to, .. } => {
+                let blocks = &document.blocks()[index..index + to.len()];
+                let changed = blocks.iter().zip(from.iter().zip(to.iter()));
+                for (block, _) in changed.filter(|(_, (old, new))| old != new) {
+                    save(block.id());
+                }
+                return;
+            }
+            Self::InsertBlocks { blocks, .. } | Self::RemoveBlocks { blocks, .. } => {
+                return blocks.iter().for_each(|block| save(block.id()));
+            }
+            Self::InsertText { .. } | Self::DeleteText { .. } => return,
+            Self::SetKinds { to, .. } => to.len(),
+            Self::Indent { count, .. } | Self::MoveBlocks { count, .. } => *count,
+        };
+        for block in &document.blocks()[index..index + count] {
+            save(block.id());
         }
     }
 
