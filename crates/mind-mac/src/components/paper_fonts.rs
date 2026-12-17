@@ -21,10 +21,10 @@ use crate::{
     components::{
         page_filters,
         popup_side::{Align, dropdown},
+        settings_tab::setting_row,
     },
     theme::{
-        FONT_CHOICES, PAPER_FONTS, Palette, SPACE_L, SPACE_XL, TEXT_SMALL, Theme, ThemeFonts,
-        ThemeSettings, font_label,
+        FONT_CHOICES, PAPER_FONTS, Palette, SPACE_L, Theme, ThemeFonts, ThemeSettings, font_label,
     },
 };
 
@@ -38,36 +38,23 @@ pub(crate) fn paper_fonts_section(
     on_change: &OnPick<ThemeSettings>,
 ) -> Div {
     div()
-        .pt(SPACE_XL)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(SPACE_L)
-                .child(
-                    div().child("Typewriter Paper fonts").child(
-                        div()
-                            .text_size(TEXT_SMALL)
-                            .text_color(palette.content_secondary)
-                            .child("The fonts of the Typewriter Paper themes."),
-                    ),
-                )
-                .child(
-                    Button::new("paper-fonts-reset")
-                        .outline()
-                        .small()
-                        .label("Reset to default")
-                        .on_click({
-                            let on_change = on_change.clone();
-                            move |_, window, cx| {
-                                change(&on_change, window, cx, |edited| {
-                                    edited.paper_fonts = PAPER_FONTS;
-                                });
-                            }
-                        }),
-                ),
-        )
+        .child(setting_row(
+            "Typewriter Paper fonts",
+            "The fonts of the Typewriter Paper themes.",
+            palette,
+            Button::new("paper-fonts-reset")
+                .outline()
+                .small()
+                .label("Reset to default")
+                .on_click({
+                    let on_change = on_change.clone();
+                    move |_, window, cx| {
+                        change(&on_change, window, cx, |edited| {
+                            edited.paper_fonts = PAPER_FONTS;
+                        });
+                    }
+                }),
+        ))
         .child(font_row(
             on_change,
             "paper-font-ui",

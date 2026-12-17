@@ -11,10 +11,10 @@ use gpui_kit::{App, MouseButton, TestSupportExt as _, Window, div, prelude::*};
 use mind_editor::{Colour, format::Paint};
 
 use crate::{
-    components::OnPick,
+    components::{OnPick, controls::floating_panel},
     theme::{
-        BORDER, CONTROL_HEIGHT, ICON_SIZE, RADIUS_CHECKBOX, RADIUS_LARGE, RADIUS_SMALL, SPACE_2XS,
-        SPACE_XS, TEXT_SMALL, Theme, WEIGHT_BOLD, highlight_fill, text_colour,
+        BORDER, CONTROL_HEIGHT, ICON_SIZE, RADIUS_CHECKBOX, RADIUS_SMALL, SPACE_2XS, SPACE_XS,
+        TEXT_SMALL, Theme, WEIGHT_BOLD, highlight_fill, text_colour,
     },
 };
 
@@ -69,19 +69,12 @@ impl RenderOnce for ColourMenu {
             })
         });
         let row = || div().flex().items_center();
-        div()
-            .id("colour-menu")
+        floating_panel("colour-menu", palette)
             .p(SPACE_XS)
             .flex()
             .flex_col()
             .gap(SPACE_2XS)
-            .rounded(RADIUS_LARGE)
-            .bg(palette.bg_elevated)
-            .border(BORDER)
-            .border_color(palette.divider)
-            .shadow_md()
             // The text under the menu must not get the click, and the text keeps the focus.
-            .occlude()
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();
                 cx.stop_propagation();

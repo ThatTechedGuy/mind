@@ -25,12 +25,14 @@ use mind_core::{DateChoice, PageOrder};
 
 use crate::{
     components::{
-        OnClick, OnPick, page_filters,
+        OnClick, OnPick,
+        controls::section_header,
+        page_filters,
         popup_side::{Align, dropdown},
     },
     theme::{
         LINE_UI, Palette, RADIUS_FULL, RADIUS_SMALL, ROW_HEIGHT, SPACE, SPACE_L, SPACE_XL,
-        TEXT_BODY, TEXT_PREVIEW_TITLE, TEXT_SMALL, Theme, WEIGHT_BOLD, WEIGHT_MEDIUM,
+        TEXT_BODY, TEXT_PREVIEW_TITLE, TEXT_SMALL, Theme, WEIGHT_BOLD,
     },
 };
 
@@ -133,17 +135,7 @@ impl RenderOnce for SearchFilters {
 
 /// The name of a group of rows, such as "Today".
 pub fn group_header(name: &'static str, palette: &Palette) -> AnyElement {
-    div()
-        .h(ROW_HEIGHT)
-        .px(SPACE)
-        .pt(SPACE)
-        .flex()
-        .items_center()
-        .text_size(TEXT_SMALL)
-        .font_weight(WEIGHT_MEDIUM)
-        .text_color(palette.content_secondary)
-        .child(name)
-        .into_any_element()
+    section_header(name, palette).pt(SPACE).into_any_element()
 }
 
 /// One item of the list that a click opens: "New page" or a page.
