@@ -102,6 +102,9 @@ pub(super) struct BlockView {
     editor: WeakEntity<EditorView>,
     /// The id of the editor, which a drag of the block handle carries.
     editor_id: EntityId,
+    /// The keyboard focus of the editor, for the text input that the row of the caret
+    /// registers.
+    focus: FocusHandle,
     /// The text layout of the last render, or `None` for a divider.
     layout: Option<TextLayout>,
     /// The text layouts of the blocks on the screen, by index, which the editor shares. A
@@ -111,18 +114,20 @@ pub(super) struct BlockView {
 }
 
 impl BlockView {
-    /// Makes the view of a block with `props`, in the editor `editor` with the text layouts
-    /// `layouts`.
+    /// Makes the view of a block with `props`, in the editor `editor` with the keyboard focus
+    /// `focus` and the text layouts `layouts`.
     pub fn new(
         props: BlockProps,
         editor: WeakEntity<EditorView>,
         editor_id: EntityId,
+        focus: FocusHandle,
         layouts: Rc<RefCell<HashMap<usize, TextLayout>>>,
     ) -> Self {
         Self {
             props,
             editor,
             editor_id,
+            focus,
             layout: None,
             layouts,
         }
@@ -327,14 +332,24 @@ impl Render for BlockView {
             // The caret paints after the text has its layout of this frame.
             .when_some(caret, |this, (offset, upstream)| {
                 let layout = layout.clone();
+                let (editor, focus) = (self.editor.clone(), self.focus.clone());
                 this.child(
                     canvas(
                         |_, _, _| {},
-                        move |_, (), window, _| {
+                        move |bounds, (), window, cx| {
                             let top = caret_top(&layout, offset, upstream);
                             let width = CARET_WIDTH.to_pixels(window.rem_size());
                             let size = size(width, layout.line_height());
                             window.paint_quad(fill(Bounds::new(top, size), color));
+                            // GPUI does not paint the list into a scroll layer while the list
+                            // holds the text input of the focus. In a layer, GPUI draws each
+                            // row on the screen again at each key. The editor registers the
+                            // same input after the list, and macOS uses the last one, thus this
+                            // one changes only the layer.
+                            if let Some(editor) = editor.upgrade() {
+                                let input = ElementInputHandler::new(bounds, editor);
+                                window.handle_input(&focus, input, cx);
+                            }
                         },
                     )
                     .absolute()
