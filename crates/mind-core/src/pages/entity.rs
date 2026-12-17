@@ -115,12 +115,17 @@ impl Page {
     /// order of the Favourites section. Two pages with the same time keep the order of their
     /// ids, thus each app shows the same order.
     pub fn favourite_order(pages: &[Page]) -> Vec<PageId> {
-        let mut favourites: Vec<(SystemTime, PageId)> = pages
+        Self::favourites(pages).into_iter().map(Page::id).collect()
+    }
+
+    /// The favourites of `pages`, in the order that the user added them.
+    pub fn favourites(pages: &[Page]) -> Vec<&Page> {
+        let mut favourites: Vec<&Page> = pages
             .iter()
-            .filter_map(|page| Some((page.favourite?, page.id)))
+            .filter(|page| page.favourite.is_some())
             .collect();
-        favourites.sort();
-        favourites.into_iter().map(|(_, id)| id).collect()
+        favourites.sort_by_key(|page| (page.favourite, page.id));
+        favourites
     }
 
     /// The time that the page was made. A UUIDv7 holds the time that it was made, thus the

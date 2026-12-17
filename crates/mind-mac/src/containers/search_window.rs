@@ -21,7 +21,7 @@ use gpui_kit::{
     prelude::*,
     relative, uniform_list,
 };
-use mind_core::{DateChoice, Page, PageId, PageOrder, PageQuery, Recency};
+use mind_core::{DateChoice, Page, PageId, PageQuery, Recency};
 
 use crate::{
     components::{
@@ -184,7 +184,7 @@ impl SearchWindow {
     fn group(&mut self) {
         self.items.clear();
         self.items.push(Item::NewPage);
-        let grouped = self.query.text.trim().is_empty() && self.query.order == PageOrder::BestMatch;
+        let grouped = self.query.is_grouped();
         let now = SystemTime::now();
         let mut last = None;
         for (index, row) in self.list.rows.iter().enumerate() {
