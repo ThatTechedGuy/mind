@@ -153,7 +153,7 @@ pub fn checkbox(
             // As in Notion, a checked box has the accent fill, with a mark in the colour for text on it.
             Some(_) => this.bg(palette.accent).text_color(palette.on_accent),
             None => this
-                .border_1()
+                .border(BORDER)
                 .border_color(palette.content_tertiary)
                 .hover(|style| style.bg(palette.bg_hover)),
         })

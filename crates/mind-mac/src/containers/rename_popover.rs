@@ -35,7 +35,8 @@ use crate::{
     },
     services::library::Library,
     theme::{
-        PICKER_POPOVER_HEIGHT, PICKER_WIDTH, RADIUS_SMALL, ROW_HEIGHT, SPACE, SPACE_XS, Theme,
+        BORDER, PICKER_POPOVER_HEIGHT, PICKER_WIDTH, RADIUS_SMALL, ROW_HEIGHT, SPACE, SPACE_XS,
+        Theme,
     },
 };
 
@@ -143,7 +144,7 @@ impl Render for RenamePopover {
                     .items_center()
                     .justify_center()
                     .rounded(RADIUS_SMALL)
-                    .border_1()
+                    .border(BORDER)
                     .border_color(palette.border_primary)
                     .cursor_pointer()
                     .hover(|style| style.bg(palette.bg_hover))
@@ -166,7 +167,7 @@ impl Render for RenamePopover {
                     .flex()
                     .items_center()
                     .rounded(RADIUS_SMALL)
-                    .border_1()
+                    .border(BORDER)
                     .border_color(palette.border_primary)
                     .bg(palette.bg_base)
                     .child(self.input.clone())
@@ -178,7 +179,7 @@ impl Render for RenamePopover {
             let (tab_view, pick_view) = (view.clone(), view);
             div()
                 .pt(SPACE_XS)
-                .border_t_1()
+                .border_t(BORDER)
                 .border_color(palette.divider)
                 .child(IconPicker {
                     tab: self.tab,

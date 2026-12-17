@@ -27,7 +27,7 @@ use crate::{
     },
     services::{alert, preferences::Preferences},
     theme::{
-        CONTROL_HEIGHT, MODAL_HEIGHT, MODAL_WIDTH, Palette, RADIUS_LARGE, SPACE, SPACE_2XS,
+        BORDER, CONTROL_HEIGHT, MODAL_HEIGHT, MODAL_WIDTH, Palette, RADIUS_LARGE, SPACE, SPACE_2XS,
         SPACE_M, TOP_BAR_HEIGHT, Theme, modal_shadow,
     },
 };
@@ -150,7 +150,7 @@ impl Render for Settings {
                     .rounded(RADIUS_LARGE)
                     .overflow_hidden()
                     .bg(palette.bg_elevated)
-                    .border_1()
+                    .border(BORDER)
                     .border_color(palette.divider)
                     .shadow(modal_shadow())
                     // A click in the panel must not reach the backdrop, which closes it.

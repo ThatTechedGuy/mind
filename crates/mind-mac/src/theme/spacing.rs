@@ -91,6 +91,9 @@ pub const CARET_WIDTH: Rems = dp(2.);
 /// The width of a border or a divider line, and of the underline of the marked text.
 pub const BORDER: Rems = dp(1.);
 
+/// The width of the line under the active tab of a picker, such as "Emoji" in the icon picker.
+pub const TAB_UNDERLINE: Rems = dp(2.);
+
 /// The space between the edge of a box with a border, such as a tab, a field, or a button, and
 /// its text: `SPACE` less `BORDER`. With the border, the text is one space in, as in a row with
 /// no border.

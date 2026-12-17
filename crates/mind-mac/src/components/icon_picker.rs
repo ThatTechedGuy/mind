@@ -5,7 +5,7 @@
 //! How: a component that draws the open tab, in groups, each with its name above it. A click
 //! on a tab or a cell calls a callback of the container, which keeps the open tab.
 
-use crate::theme::{PICKER_HEIGHT, PICKER_WIDTH};
+use crate::theme::{BORDER, PICKER_HEIGHT, PICKER_WIDTH, TAB_UNDERLINE};
 use gpui_kit::{
     AnyElement, App, Div, ScrollHandle, SharedString, TestSupportExt as _, Window, div, prelude::*,
 };
@@ -125,7 +125,7 @@ fn header(
         .flex()
         .items_center()
         .justify_between()
-        .border_b_1()
+        .border_b(BORDER)
         .border_color(palette.divider)
         .child(
             div()
@@ -178,11 +178,12 @@ fn tab_name(
         .id(id)
         .px(SPACE)
         .py(SPACE_XS)
-        .border_b_2()
+        .border_b(TAB_UNDERLINE)
+        // A clear line keeps the height of each tab the same.
         .border_color(if active {
             palette.content_primary
         } else {
-            gpui_kit::transparent_black().into()
+            palette.content_primary.alpha(0.)
         })
         .text_size(TEXT_SMALL)
         .font_weight(WEIGHT_MEDIUM)

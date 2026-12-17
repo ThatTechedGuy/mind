@@ -123,7 +123,7 @@ impl RenderOnce for TabBar {
                         .flex_none()
                         .w(inset)
                         .h_full()
-                        .border_b_1()
+                        .border_b(BORDER)
                         .border_color(palette.divider)
                         .on_mouse_down(MouseButton::Left, move_window),
                 )
@@ -151,7 +151,7 @@ impl RenderOnce for TabBar {
                     .px(SPACE)
                     .flex()
                     .items_center()
-                    .border_b_1()
+                    .border_b(BORDER)
                     .border_color(palette.divider)
                     .child(
                         icon_button("new-tab", IconName::Plus, TAB_BAR_BUTTON, palette)
@@ -168,7 +168,7 @@ impl RenderOnce for TabBar {
                 div()
                     .flex_1()
                     .h_full()
-                    .border_b_1()
+                    .border_b(BORDER)
                     .border_color(palette.divider)
                     .on_mouse_down(MouseButton::Left, move_window),
             )
@@ -225,15 +225,15 @@ impl TabBar {
             .items_center()
             .gap(SPACE)
             .overflow_hidden()
-            .border_l_1()
-            .when(index + 1 == self.tabs.len(), |this| this.border_r_1())
-            // The line under an inactive tab takes 1 px of its height. The same space under
+            .border_l(BORDER)
+            .when(index + 1 == self.tabs.len(), |this| this.border_r(BORDER))
+            // The line under an inactive tab takes `BORDER` of its height. The same space under
             // the active tab keeps the titles of all the tabs on one line.
             .map(|this| {
                 if active {
                     this.pb(BORDER)
                 } else {
-                    this.border_b_1()
+                    this.border_b(BORDER)
                 }
             })
             .border_color(palette.divider)
