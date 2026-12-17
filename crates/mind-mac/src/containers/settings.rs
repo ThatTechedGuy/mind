@@ -12,7 +12,6 @@ use gpui_kit::{
     base::input::{InputEvent, InputState},
     div,
     prelude::*,
-    relative,
 };
 use mind_core::PeopleService;
 use std::rc::Rc;
@@ -20,16 +19,13 @@ use std::rc::Rc;
 use crate::{
     app::commands::CloseSettings,
     components::{
-        controls::{icon_button, nav_row, section_header},
+        controls::{icon_button, modal_panel, nav_row, section_header},
         profile_form::ProfileForm,
         scroll_fades::scroll_fades,
         theme_cards::ThemeCards,
     },
     services::{alert, preferences::Preferences},
-    theme::{
-        BORDER, CONTROL_HEIGHT, MODAL_HEIGHT, MODAL_WIDTH, Palette, RADIUS_LARGE, SPACE, SPACE_2XS,
-        SPACE_M, TOP_BAR_HEIGHT, Theme, modal_shadow,
-    },
+    theme::{CONTROL_HEIGHT, Palette, SPACE, SPACE_2XS, SPACE_M, TOP_BAR_HEIGHT, Theme},
 };
 
 /// The settings screen. It opens on the first tab.
@@ -138,23 +134,8 @@ impl Render for Settings {
                 window.dispatch_action(Box::new(CloseSettings), cx);
             })
             .child(
-                div()
-                    .id("settings")
-                    .w(MODAL_WIDTH)
-                    .h(MODAL_HEIGHT)
-                    // In a small window, the panel gets smaller to fit in the margin.
-                    .max_w(relative(1.))
-                    .max_h(relative(1.))
-                    .flex()
+                modal_panel("settings", palette)
                     .flex_row()
-                    .rounded(RADIUS_LARGE)
-                    .overflow_hidden()
-                    .bg(palette.bg_elevated)
-                    .border(BORDER)
-                    .border_color(palette.divider)
-                    .shadow(modal_shadow())
-                    // A click in the panel must not reach the backdrop, which closes it.
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(self.tab_list(palette, cx))
                     .child(
                         div()

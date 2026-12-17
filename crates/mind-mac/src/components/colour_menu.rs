@@ -43,10 +43,7 @@ impl RenderOnce for ColourMenu {
                 .hover(|style| style.bg(palette.bg_hover))
                 .on_click(move |_, window, cx| on_pick(paint, window, cx))
                 .test_support()
-                .aria_label(match paint {
-                    Paint::Text(colour) => format!("{} text", colour.name()),
-                    Paint::Highlight(colour) => format!("{} highlight", colour.name()),
-                })
+                .aria_label(paint.name())
         };
         let texts = Colour::ALL.into_iter().enumerate().map(|(index, colour)| {
             button("colour-text", index, Paint::Text(colour))

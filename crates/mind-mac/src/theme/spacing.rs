@@ -225,6 +225,9 @@ pub const PROFILE_FIELD_WIDTH: Rems = dp(280.);
 /// The height of the search field at the top of the search window.
 pub const SEARCH_FIELD_HEIGHT: Rems = dp(52.);
 
+/// The part of the width of the search window that the preview of a page takes.
+pub const SEARCH_PREVIEW_SHARE: f32 = 0.45;
+
 /// The width of each time column of the Library table.
 pub const TABLE_DATE_WIDTH: Rems = dp(140.);
 

@@ -23,6 +23,16 @@ pub enum Paint {
     Highlight(Colour),
 }
 
+impl Paint {
+    /// The name of the paint for a person, such as "red text" or "red highlight".
+    pub fn name(self) -> String {
+        match self {
+            Self::Text(colour) => format!("{} text", colour.name()),
+            Self::Highlight(colour) => format!("{} highlight", colour.name()),
+        }
+    }
+}
+
 /// True when block `block` can show styles: it has text, and it is not a code block.
 fn can_style(block: &Block) -> bool {
     block.kind().has_text() && !matches!(block.kind(), BlockKind::Code { .. })

@@ -4,13 +4,12 @@
 //! points to the user, thus all the pages show the new name at once.
 
 use crate::theme::PROFILE_FIELD_WIDTH;
-use gpui_kit::{
-    App, Entity, TestSupportExt as _, Window, base::input::InputState, div, prelude::*,
-};
+use gpui_kit::{App, Entity, TestSupportExt as _, Window, base::input::InputState, prelude::*};
 
 use crate::{
+    components::controls::field_box,
     components::settings_tab::{setting_label, settings_tab},
-    theme::{BORDER, CONTROL_HEIGHT, RADIUS_SMALL, SPACE_IN_BORDER, SPACE_M, SPACE_XL, Theme},
+    theme::{CONTROL_HEIGHT, SPACE_M, SPACE_XL, Theme},
 };
 
 /// The Profile tab.
@@ -33,17 +32,10 @@ impl RenderOnce for ProfileForm {
                 .pt(SPACE_XL),
             )
             .child(
-                div()
-                    .id("profile-name")
+                field_box("profile-name", palette)
                     .mt(SPACE_M)
                     .w(PROFILE_FIELD_WIDTH)
                     .h(CONTROL_HEIGHT)
-                    .px(SPACE_IN_BORDER)
-                    .flex()
-                    .items_center()
-                    .rounded(RADIUS_SMALL)
-                    .border(BORDER)
-                    .border_color(palette.border_primary)
                     .bg(palette.bg_base)
                     .child(self.name.clone())
                     .test_support()

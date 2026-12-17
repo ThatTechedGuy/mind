@@ -59,6 +59,14 @@ pub fn sort_label(order: PageOrder) -> Option<&'static str> {
         .map(|(_, label)| *label)
 }
 
+/// The label of the Sort button: "Sort" with no pick, or "Sort: Title: A to Z".
+pub fn sort_button_label(order: Option<PageOrder>) -> String {
+    match order.and_then(sort_label) {
+        Some(label) => format!("Sort: {label}"),
+        None => "Sort".to_owned(),
+    }
+}
+
 /// The label of a choice of the Date filter in the menus.
 pub fn date_label(choice: DateChoice) -> &'static str {
     match choice {
