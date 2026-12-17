@@ -1,5 +1,5 @@
-//! What: the test of the block handle: its menu with Turn into, Duplicate, and Delete, its `+`
-//! button, and Backspace after a divider.
+//! What: This file is responsible for testing the block handle. The test checks its menu with Turn
+//! into, Duplicate, and Delete, its `+` button, and Backspace after a divider.
 //! Why: as in Notion, the user changes, copies, deletes, and adds whole blocks with the mouse.
 //! A block goes with its children, and ⌘Z brings a deleted block back.
 //! How: it opens an empty note as the user does, types a small list, and clicks the handle and

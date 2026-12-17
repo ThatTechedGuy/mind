@@ -1,5 +1,5 @@
-//! What: the test of the colour menu: a text colour and a highlight on a word, the dark values
-//! in a dark theme, "Default", and undo after each pick.
+//! What: This file is responsible for testing the colour menu. The test checks a text colour and a
+//! highlight on a word, the dark values in a dark theme, "Default", and undo after each pick.
 //! Why: a pick must change only the colour that it names, "Default" must remove it, and one
 //! ⌘Z must take back one pick.
 //! How: it opens a note as the user does, selects a word with the keys, and clicks the colour

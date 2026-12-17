@@ -1,5 +1,5 @@
-//! What: the fonts part of the Appearance tab: a menu for each font of the Typewriter Paper
-//! themes, a switch for the sidebar font, and a reset button.
+//! What: This file is responsible for the fonts part of the Appearance tab. It has a menu for each
+//! font of the Typewriter Paper themes, a switch for the sidebar font, and a reset button.
 //! Why: only the Typewriter Paper themes let the user pick fonts, thus this part shows only
 //! while one of them shows.
 //! How: free functions that make the rows. A pick gives the new theme settings to the

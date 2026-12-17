@@ -1,4 +1,5 @@
-//! What: the one error type of `mind-core`, and the full text of an error for the apps.
+//! What: This file is responsible for the one error type of `mind-core`. It also gives the full
+//! text of an error to the apps.
 //! Why: the apps match on one type and show one message, whatever part of the database failed.
 //! How: one variant for each kind of failure that a user can see. The database error is boxed,
 //! thus only the private `database` module and the repositories know the SQLite library.

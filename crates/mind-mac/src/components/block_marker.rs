@@ -1,5 +1,5 @@
-//! What: the marker at the left of a block: the bullet of a list item, the number of a
-//! numbered item, the checkbox of a to-do, and the line of a quote.
+//! What: This file is responsible for the marker at the left of a block. It draws the bullet of a
+//! list item, the number of a numbered item, the checkbox of a to-do, and the line of a quote.
 //! Why: the editor and, later, the menus that show a block draw the same markers. A marker
 //! only draws what it gets, thus it stays out of the editor.
 //! How: one function. It gets the kind, the depth, the number, and the line height of the

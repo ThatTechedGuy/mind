@@ -1,4 +1,5 @@
-//! What: the test of a click on a note in the sidebar, which shows its title and text.
+//! What: This file is responsible for testing a click on a note in the sidebar. The click shows the
+//! title and the text of the note.
 //! Why: the user opens each note this way, also a note of 10,000 paragraphs, which must open
 //! and scroll to its end.
 //! How: it puts a short note and a long note in a temporary database, clicks each row, and

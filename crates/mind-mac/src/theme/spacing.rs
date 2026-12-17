@@ -1,5 +1,5 @@
-//! What: the sizes of the app: the spacing scale, the widths and heights of its parts, and the
-//! corner radii.
+//! What: This file is responsible for the sizes of the app. They are the spacing scale, the widths
+//! and heights of its parts, and the corner radii.
 //! Why: one copy of each size keeps the edges of all the parts in line and makes a change easy.
 //! How: constants. Each padding, margin, gap, and offset of the app is one of them. A size is
 //! in rems, written as its pixels at 100% zoom with `dp`. A rem is 16 px at 100%, and the main

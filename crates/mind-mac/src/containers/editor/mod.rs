@@ -1,4 +1,5 @@
-//! What: the view of an open note: its title, then its paragraphs, in one column that scrolls.
+//! What: This file is responsible for the view of an open note. The view has the title, then the
+//! paragraphs, in one column that scrolls.
 //! Why: a note can have 10,000 paragraphs, and the window must still draw at 120 fps. Thus
 //! the view must not lay out or draw the paragraphs that are not on the screen.
 //! How: a GPUI `list`. It asks this view for an item only when that item comes on the screen,

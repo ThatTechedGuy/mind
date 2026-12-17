@@ -1,4 +1,5 @@
-//! What: the containers: the views that hold state, call the services, and handle events.
+//! What: This file is responsible for the containers. A container is a view that holds state, calls
+//! the services, and handles events.
 //! Why: a reader finds each part of the window here, and finds its drawing-only parts in
 //! `components`.
 //! How: one module for each view. `main_window` is the root, and it places the others.

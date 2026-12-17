@@ -1,6 +1,6 @@
-//! What: the preferences of the user that stay after a restart: the theme mode, the light and
-//! dark themes, the random theme, the background of the side peek, the fonts of the
-//! Typewriter Paper themes, and the zoom.
+//! What: This file is responsible for the preferences of the user that stay after a restart. They
+//! are the theme mode, the light and dark themes, the random theme, the background of the side
+//! peek, the fonts of the Typewriter Paper themes, and the zoom.
 //! Why: the user sets them one time, not at each start.
 //! How: a small text file of `key = value` lines, next to the database. The app reads it one
 //! time at the start, and writes it again after each change. A missing or broken file, an

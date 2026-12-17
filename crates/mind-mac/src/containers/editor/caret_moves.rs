@@ -1,5 +1,5 @@
-//! What: the moves of the caret and the selection in the editor: a click, a drag, the arrows,
-//! and the lines on the screen.
+//! What: This file is responsible for the moves of the caret and the selection in the editor. They
+//! are a click, a drag, the arrows, and the lines on the screen.
 //! Why: the moves by character and by word are in `mind-editor`, but a click and the moves by
 //! line need the layout of the text on the screen, thus the view does them.
 //! How: methods of `EditorView` that put a new `Selection` in the view.

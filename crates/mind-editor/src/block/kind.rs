@@ -1,4 +1,5 @@
-//! What: the kind of a block, such as a heading or a to-do, with its name and its code.
+//! What: This file is responsible for the kind of a block, such as a heading or a to-do. It gives
+//! each kind a name and a code.
 //! Why: each part of Mind that knows the kinds, such as the menus, the save, and the drawing,
 //! must use the same list. A new kind is then one new variant, and the compiler shows each
 //! `match` that must change.

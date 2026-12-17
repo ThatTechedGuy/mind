@@ -1,4 +1,4 @@
-//! What: the icons inside the program file.
+//! What: This file is responsible for the icons inside the program file.
 //! Why: the default icons of GPUI Kit do not have some icons of the app, such as the pen of the
 //! "Create page" row and the lock of a private note. The full icon set has them, but it adds
 //! 7 MB to the program.

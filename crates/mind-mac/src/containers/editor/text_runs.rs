@@ -1,5 +1,6 @@
-//! What: the text of a block with its styles, the selection or the marked text over them, and a
-//! description of the styles for VoiceOver and the tests.
+//! What: This file is responsible for the text of a block with its styles. It puts the selection or
+//! the marked text over the styles. It also gives a description of the styles for VoiceOver and the
+//! tests.
 //! Why: the item of a block draws its text in one GPUI `StyledText`, which takes one list of
 //! ranges with no overlap. The spans, the selection, and the marked text each give ranges.
 //! How: the start and the end of each span and of the selection or the marked text cut the

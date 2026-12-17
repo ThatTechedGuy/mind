@@ -1,5 +1,5 @@
-//! What: the order keys of the blocks of a page: a key for a new block between two blocks, and
-//! new keys for all the blocks of a page.
+//! What: This file is responsible for the order keys of the blocks of a page. It makes a key for a
+//! new block between two blocks. It also makes new keys for all the blocks of a page.
 //! Why: a new paragraph must write one row, not move the rows after it, and the keys must stay
 //! short, also after many paragraphs at one place.
 //! How: keys are hexadecimal text that sorts as the blocks do. A key at the end is the next key

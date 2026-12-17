@@ -1,5 +1,6 @@
-//! What: the colours of the text of a code block: its language, the language that the text
-//! looks like, and the kind of each word and sign, such as a keyword or a string.
+//! What: This file is responsible for the colours of the text of a code block. It has the language
+//! of the block, the language that the text looks like, and the kind of each word and sign, such as
+//! a keyword or a string.
 //! Why: the Mac app and the iPhone app must colour code in the same way. These rules have no
 //! UI code, thus each app only gives each kind of token its colour.
 //! How: `Language` is the list of the languages, and `rules` holds the words and signs of

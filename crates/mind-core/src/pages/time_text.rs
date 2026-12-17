@@ -1,5 +1,5 @@
-//! What: the text of the times of a page: "just now", "5m ago", "Dec 3" for the lists and the
-//! bar of a note, and "Dec 5, 2026, 7:43 PM" for the menu of a note.
+//! What: This file is responsible for the text of the times of a page. The lists and the bar of a
+//! note show "just now", "5m ago", or "Dec 3". The menu of a note shows "Dec 5, 2026, 7:43 PM".
 //! Why: each view of each app must show a time in the same words. One place holds the rule,
 //! thus the Mac app and the iPhone app cannot drift apart.
 //! How: plain functions of a `SystemTime`, in the time zone of the device, with `jiff`. A

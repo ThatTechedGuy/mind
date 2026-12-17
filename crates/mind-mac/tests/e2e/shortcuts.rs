@@ -1,4 +1,4 @@
-//! What: the tests of the keyboard shortcuts ⌘T, ⌘⇧T, ⌘+, and ⌘−.
+//! What: This file is responsible for testing the keyboard shortcuts ⌘T, ⌘⇧T, ⌘+, and ⌘−.
 //! Why: the owner approved only these shortcuts. Each must do what the user expects: ⌘T as the
 //! `+` of the tab bar, ⌘⇧T opens the tab that closed last or does nothing, and the zoom makes
 //! all of the app bigger or smaller and stays after a restart.

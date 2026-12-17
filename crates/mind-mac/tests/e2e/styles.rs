@@ -1,5 +1,6 @@
-//! What: the test of the styles of text: each piece of a styled note shows its style, typed
-//! text gets the style before it, undo gives back a removed style, and a copy keeps the styles.
+//! What: This file is responsible for testing the styles of text. The test checks that each piece
+//! of a styled note shows its style, that typed text gets the style before it, that undo gives back
+//! a removed style, and that a copy keeps the styles.
 //! Why: a note with bold, code, and links must look the same each time that it opens, and an
 //! edit must not lose the styles of the text around it.
 //! How: it saves a note with each style into a temporary database, opens it as the user does,

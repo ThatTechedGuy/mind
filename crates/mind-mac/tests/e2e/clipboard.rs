@@ -1,4 +1,4 @@
-//! What: the test of the clipboard: ⌘C, ⌘X, and ⌘V.
+//! What: This file is responsible for testing the clipboard: ⌘C, ⌘X, and ⌘V.
 //! Why: the user moves text between notes and other apps as plain text. Each line of pasted
 //! text must become one paragraph, also in the database.
 //! How: it copies and cuts selections and reads the test clipboard, then puts text with three

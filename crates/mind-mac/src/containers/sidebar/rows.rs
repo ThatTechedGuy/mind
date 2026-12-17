@@ -1,4 +1,5 @@
-//! What: the rows of the sidebar: the favourites and the newest private notes.
+//! What: This file is responsible for the rows of the sidebar. They are the favourites and the
+//! newest private notes.
 //! Why: each row has the same menu, rename popover, and clicks, in both sections.
 //! How: methods of `Sidebar` that make the elements of the rows from the library.
 

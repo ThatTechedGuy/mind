@@ -1,5 +1,6 @@
-//! What: the test of the kinds of blocks: each block shows the marker of its kind, the caret
-//! goes past a divider, and a copy of the note keeps the kinds and the depths.
+//! What: This file is responsible for testing the kinds of blocks. The test checks that each block
+//! shows the marker of its kind, that the caret goes past a divider, and that a copy of the note
+//! keeps the kinds and the depths.
 //! Why: a page of headings, lists, to-dos, and quotes must look the same each time that it
 //! opens, and a copy must not turn its blocks into plain paragraphs.
 //! How: it saves a note with each kind into a temporary database, opens it as the user does,

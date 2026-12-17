@@ -1,5 +1,5 @@
-//! What: where a menu or popover opens next to the button or row that opens it, and how tall it
-//! can be there.
+//! What: This file is responsible for the place where a menu or popover opens next to the button or
+//! row that opens it. It also gives how tall the menu can be there.
 //! Why: a menu must never cover the place that opens it. GPUI Kit puts a menu below its
 //! trigger, and when the menu is too tall for the window, it moves the menu up over the trigger.
 //! How: `PopupSide::of` takes the bounds of the trigger, and `within` also takes the area that

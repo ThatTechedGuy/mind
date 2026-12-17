@@ -1,5 +1,5 @@
-//! What: the parts of a code block in the editor: the colours of its text and the menu of its
-//! language. `block_view` draws its frame.
+//! What: This file is responsible for the parts of a code block in the editor. They are the colours
+//! of its text and the menu of its language. `block_view` draws its frame.
 //! Why: a code block shows its text in the colours of its language, as in Notion. Typing must
 //! stay fast, also in a long page with many code blocks.
 //! How: `mind_editor::code` gives the language and the tokens. The view keeps them for each

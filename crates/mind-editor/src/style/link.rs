@@ -1,5 +1,5 @@
-//! What: the rules of a link address: the address that typed text gives, and the addresses
-//! that Mind opens.
+//! What: This file is responsible for the rules of a link address. It gives the address that typed
+//! text gives. It also gives the addresses that Mind opens.
 //! Why: the Mac app and the iPhone app must save the same address for the same typed text, and
 //! must open the same addresses. A link must not open a file or run a script.
 //! How: typed text with no scheme, such as "example.com", gets "https://". A scheme is the

@@ -1,5 +1,5 @@
-//! What: the SQL and the matching of `PagesService::find`: one batch of the pages that match a
-//! query.
+//! What: This file is responsible for the SQL and the matching of `PagesService::find`. It gives
+//! one batch of the pages that match a query.
 //! Why: the search window must answer each key the user types in a few milliseconds, also
 //! with thousands of pages, and the lists must open at once and load more as they scroll.
 //! How: with no search text, SQL sorts and filters the pages and returns one batch with

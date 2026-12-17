@@ -1,5 +1,5 @@
-//! What: the format toolbar: one button for each mark, such as Bold, the Link button, and the
-//! button of the colour menu, above the selected text.
+//! What: This file is responsible for the format toolbar. It shows above the selected text. It has
+//! one button for each mark, such as Bold, the Link button, and the button of the colour menu.
 //! Why: as in Notion, the user gives the selected text a style with the mouse, and sees which
 //! styles all of the text has. The editor keeps the state, thus this part only draws.
 //! How: one `RenderOnce` type. It gets the marks that all of the selected text has, and a

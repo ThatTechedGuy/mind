@@ -1,4 +1,5 @@
-//! What: the test of the sidebar limit, "View all", and the Library screen.
+//! What: This file is responsible for testing the sidebar limit, "View all", and the Library
+//! screen.
 //! Why: with many notes, the sidebar shows only the 25 newest. "View all" must open the Library
 //! in the tab with all the notes. A row and the "Create page" button must open a note.
 //! How: it puts 30 notes in a temporary database, reads the rows, scrolls to "View all" and

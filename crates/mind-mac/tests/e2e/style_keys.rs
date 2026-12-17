@@ -1,5 +1,5 @@
-//! What: the test of the style keys: ⌘B, ⌘I, and ⌘U on selected text and on the text typed
-//! next, with undo and the save.
+//! What: This file is responsible for testing the style keys ⌘B, ⌘I, and ⌘U on selected text and on
+//! the text typed next, with undo and the save.
 //! Why: a style key must give the same result each time: it adds the mark, or it removes the
 //! mark when all of the selected text has it. One ⌘Z must take back one key, also over many
 //! blocks, and the database must keep the styles.

@@ -1,5 +1,5 @@
-//! What: the selection of whole blocks in the editor, and the actions that change all the
-//! selected blocks: ⇧⌘↑ and ⇧⌘↓ move them, and Backspace removes them.
+//! What: This file is responsible for the selection of whole blocks in the editor. It also has the
+//! actions that change all the selected blocks. ⇧⌘↑ and ⇧⌘↓ move them. Backspace removes them.
 //! Why: as in Notion, the user selects many blocks with the keyboard or with a drag in the
 //! page margin, and then changes all of them with one action.
 //! How: the view keeps a `BlockSelection` and no caret while blocks are selected. Esc selects

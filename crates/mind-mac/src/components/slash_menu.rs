@@ -1,5 +1,5 @@
-//! What: the slash menu: the kinds of block that the user can pick after typing "/", with the
-//! active item in the hover fill.
+//! What: This file is responsible for the slash menu. The menu shows the kinds of block that the
+//! user can pick after typing "/". The active item has the hover fill.
 //! Why: as in Notion, the user turns a block into each kind with the keyboard, and sees the
 //! names of the kinds. The editor keeps the state of the menu, thus this part only draws.
 //! How: one `RenderOnce` type. It gets the kinds that match, the index of the active item, the

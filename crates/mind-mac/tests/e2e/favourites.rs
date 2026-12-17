@@ -1,5 +1,5 @@
-//! What: the test of the favourites: "Add to favourites" and "Remove from favourites" in the
-//! menu of a note, and the "Favourites" section of the sidebar.
+//! What: This file is responsible for testing the favourites. The test checks "Add to favourites"
+//! and "Remove from favourites" in the menu of a note, and the "Favourites" section of the sidebar.
 //! Why: a favourite must show in its own section, in the order that the user added it, and
 //! must still be a favourite after the app closes.
 //! How: it puts two notes in a temporary database, opens the menu from the `…` button of a row

@@ -1,4 +1,4 @@
-//! What: the test of typing in the text of a note, and of its save.
+//! What: This file is responsible for testing typing in the text of a note, and its save.
 //! Why: the user writes in each note. Each change must show at once, and must be in the
 //! database within 1 s, also when the window closes before that.
 //! How: it clicks after the end of a paragraph, types, and presses Backspace, also on an emoji

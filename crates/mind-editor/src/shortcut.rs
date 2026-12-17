@@ -1,5 +1,5 @@
-//! What: the typed shortcuts at the start of a block, such as "#", "-", and "[]" with a space
-//! after them.
+//! What: This file is responsible for the typed shortcuts at the start of a block, such as "#",
+//! "-", and "[]" with a space after them.
 //! Why: as in Notion, the user makes a heading, a list item, a to-do, a quote, a divider, or code
 //! with the keyboard only. The Mac app and the iPhone app must know the same shortcuts.
 //! How: `PREFIXES` is the one list of the shortcuts. When the user types a space and the text

@@ -1,4 +1,4 @@
-//! What: a person who makes pages, and the id of a person.
+//! What: This file is responsible for a person who makes pages. It also defines the id of a person.
 //! Why: the search can show only the pages that one person made, and the profile of the user
 //! has a name that the user can change.
 //! How: each page points to the id of its person, thus a new name shows on all the pages at

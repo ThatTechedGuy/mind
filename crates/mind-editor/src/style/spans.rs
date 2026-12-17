@@ -1,4 +1,5 @@
-//! What: the styled ranges of the text of one block, and how an edit of the text moves them.
+//! What: This file is responsible for the styled ranges of the text of one block. It also moves
+//! them when an edit changes the text.
 //! Why: each edit, undo, and save must keep the styles on the same characters. Only these
 //! methods change a list, thus each list stays in one form.
 //! How: a sorted list of byte ranges, each with a style that is not plain. Two ranges never

@@ -1,4 +1,5 @@
-//! What: the change of offsets between UTF-8 bytes and UTF-16 code units.
+//! What: This file is responsible for the change of offsets between UTF-8 bytes and UTF-16 code
+//! units.
 //! Why: Rust text is UTF-8, but the text input of macOS gives and asks for ranges in UTF-16.
 //! An emoji is 4 bytes and 2 UTF-16 units, and "é" is 2 bytes and 1 unit.
 //! How: a walk over the characters of the text, which adds the length of each.

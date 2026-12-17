@@ -1,5 +1,5 @@
-//! What: the test of text from the input method of macOS: an accent that it composes, and an
-//! emoji.
+//! What: This file is responsible for testing text from the input method of macOS. The test checks
+//! an accent that the method composes, and an emoji.
 //! Why: macOS composes "é" from ⌥E and E. First it sends "´" as marked text, then "é" in its
 //! place. The ranges are in UTF-16, and an emoji is two UTF-16 units, thus a wrong conversion
 //! puts text in the wrong place or splits a character.

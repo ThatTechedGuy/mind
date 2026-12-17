@@ -1,4 +1,5 @@
-//! What: the row of tabs at the top of the tabs area, and the `+` button that adds a tab.
+//! What: This file is responsible for the row of tabs at the top of the tabs area. It also has the
+//! `+` button that adds a tab.
 //! Why: the user sees which notes are open, goes to one with a click, and closes the ones that
 //! are not needed.
 //! How: one element for each tab, as in the tab bar of the Notion app. The tabs are square

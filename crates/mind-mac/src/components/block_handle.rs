@@ -1,5 +1,6 @@
-//! What: the handle at the left of a block: the `+` button, which adds a block below, and the
-//! drag handle, which opens the menu of the block and moves the block.
+//! What: This file is responsible for the handle at the left of a block. The handle has the `+`
+//! button and the drag handle. The `+` button adds a block below. The drag handle opens the menu of
+//! the block and moves the block.
 //! Why: as in Notion, the commands for one block are next to the block, and show only while
 //! the pointer is on it, thus they do not take space from the text.
 //! How: one function. It draws a box of no width at the start of the text of the block, and

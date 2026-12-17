@@ -1,5 +1,5 @@
-//! What: the selected rows of the Library and the commands for all of them: open in tabs, add
-//! to the favourites, edit the icon, and move to the Trash.
+//! What: This file is responsible for the selected rows of the Library. It also has the commands
+//! for all of them: open in tabs, add to the favourites, edit the icon, and move to the Trash.
 //! Why: as in Notion, the checkbox of each row lets the user change many notes at once.
 //! How: the screen keeps the ids of the selected notes. While some are selected, a bar in place
 //! of the tabs shows the commands, and each command asks the library for the change.

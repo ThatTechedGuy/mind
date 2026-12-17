@@ -1,4 +1,4 @@
-//! What: the test of undo: ⌘Z and ⇧⌘Z.
+//! What: This file is responsible for testing undo: ⌘Z and ⇧⌘Z.
 //! Why: fast typing must go back as one group, as in TextEdit, and a pause must start a new
 //! group. An undo of Enter must join the paragraphs again, also in the database.
 //! How: it types one key at a time with the test clock, undoes and redoes, and reads the page

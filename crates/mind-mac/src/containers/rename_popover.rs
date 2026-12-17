@@ -1,6 +1,6 @@
-//! What: the rename popover of a note: in one line, a button with the icon of the note and a
-//! text input with its title. The icon button opens the icon picker, which sets or removes the
-//! icon of the note.
+//! What: This file is responsible for the rename popover of a note. It has, in one line, a button
+//! with the icon of the note and a text input with its title. The icon button opens the icon
+//! picker. The picker sets or removes the icon of the note.
 //! Why: as in Notion, "Rename" in the menu of a note changes its title and its icon in one
 //! place. The sidebar and the Library open the same popover under the row of the note. The
 //! title changes at once in each place that shows it.

@@ -1,4 +1,5 @@
-//! What: the tables of the database, and the change of an older database to the current tables.
+//! What: This file is responsible for the tables of the database. It also changes an older database
+//! to the current tables.
 //! Why: a database file lives longer than one version of the app. Each version must open the
 //! files of the older versions, and must not write to the files of a newer version.
 //! How: SQLite keeps a number in `user_version`. `STEPS` holds one SQL script for each schema

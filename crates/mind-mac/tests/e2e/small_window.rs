@@ -1,5 +1,5 @@
-//! What: the test of the Library screen and the slash menu at 150% zoom in the smallest
-//! window.
+//! What: This file is responsible for testing the Library screen and the slash menu at 150% zoom in
+//! the smallest window.
 //! Why: at this size, the Library column went over the sidebar, its right end went out of the
 //! window, and the slash menu went over the tab bar.
 //! How: it zooms to 150% and makes the window 720 × 480, as the user can. Then it opens the

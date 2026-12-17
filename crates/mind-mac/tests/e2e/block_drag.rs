@@ -1,4 +1,4 @@
-//! What: the test of the drag of a block by its drag handle.
+//! What: This file is responsible for testing the drag of a block by its drag handle.
 //! Why: as in Notion, the user moves a block with its children with the mouse. Up and down
 //! choose the place, and left and right choose the depth, within the rules of the depth.
 //! How: it opens a note with bullets, a paragraph, and a to-do with a child, and drags the

@@ -1,5 +1,5 @@
-//! What: the style keys of the editor, such as ⌘B, the Format menu, and a pick in the colour
-//! menu.
+//! What: This file is responsible for the style keys of the editor, such as ⌘B, the Format menu,
+//! and a pick in the colour menu.
 //! Why: the rule of a style command is in `mind-editor`, thus the iPhone app gets the same
 //! result. The view only sends the command and shows its result.
 //! How: with selected text, `mind_editor::format` gives one op for all the selected blocks,

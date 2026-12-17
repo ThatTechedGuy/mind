@@ -1,5 +1,6 @@
-//! What: the icon picker: an "Emoji" tab and an "Icons" tab with the line icons of the app, and a
-//! "Remove" button. A pick sets the icon of a note, and "Remove" removes it.
+//! What: This file is responsible for the icon picker. The picker has an "Emoji" tab, an "Icons"
+//! tab with the line icons of the app, and a "Remove" button. A pick sets the icon of a note.
+//! "Remove" removes it.
 //! Why: the rename popover of a row and "Edit icon" for the selected rows of the Library pick an
 //! icon in the same way. One component keeps them the same.
 //! How: a component that draws the open tab, in groups, each with its name above it. A click

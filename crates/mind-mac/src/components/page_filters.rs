@@ -1,6 +1,6 @@
-//! What: the parts that the search window and the Library share to sort and filter pages: the
-//! choices of Sort and of the Date filter, their menus, and the title of a page with the letters
-//! of the search in bold.
+//! What: This file is responsible for the parts that the search window and the Library share to
+//! sort and filter pages. These parts are the choices of Sort and of the Date filter, their menus,
+//! and the title of a page with the letters of the search in bold.
 //! Why: both lists show the same pages in the same ways. One copy of each choice and each menu
 //! keeps them the same.
 //! How: constants for the choices, and functions that fill a GPUI Kit menu. A click on an item

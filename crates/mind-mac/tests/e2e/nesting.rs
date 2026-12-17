@@ -1,5 +1,5 @@
-//! What: the test of Tab, ⇧Tab, and Enter in nested list items, and of the numbers of a nested
-//! numbered list.
+//! What: This file is responsible for testing Tab, ⇧Tab, and Enter in nested list items, and the
+//! numbers of a nested numbered list.
 //! Why: as in Notion, the user nests a block with its children with the keyboard only. The
 //! rules of the depth must hold, and the numbers must start again at each level.
 //! How: it opens an empty note as the user does, and types a bulleted list. A bullet shows the

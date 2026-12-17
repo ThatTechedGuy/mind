@@ -1,5 +1,5 @@
-//! What: the API of `mind-core` for the iPhone app: the notes, their search, and their
-//! changes, as Swift types and `async` methods.
+//! What: This file is responsible for the API of `mind-core` for the iPhone app. The API has the
+//! notes, their search, and their changes. It gives them as Swift types and `async` methods.
 //! Why: the iPhone app draws its own UI in SwiftUI, and gets the same notes, rules, and
 //! database as the Mac app. BoltFFI makes the Swift code from this crate.
 //! How: `Store` opens the database and has one method for each call of the services. The

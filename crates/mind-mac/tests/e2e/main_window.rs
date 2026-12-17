@@ -1,4 +1,4 @@
-//! What: the test of the empty window: the sidebar and the page.
+//! What: This file is responsible for testing the empty window: the sidebar and the page.
 //! Why: these parts are the base of the app, and the user sees them first.
 //! How: it opens the app and checks where the parts are.
 

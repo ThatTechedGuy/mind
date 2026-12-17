@@ -1,4 +1,4 @@
-//! What: the test of the slash menu.
+//! What: This file is responsible for testing the slash menu.
 //! Why: as in Notion, "/" must show the kinds of block, the typed text must make the list
 //! shorter, the keys must pick a kind, and Esc must close the menu and keep the text.
 //! How: it opens an empty note as the user does, and types "/" and the text after it, one key

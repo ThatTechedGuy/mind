@@ -1,4 +1,5 @@
-//! What: the fades at the top and at the bottom of an area that scrolls.
+//! What: This file is responsible for the fades at the top and at the bottom of an area that
+//! scrolls.
 //! Why: all the lists and pages of the app must show their edges the same way. Content that
 //! goes under an edge fades out, thus the user sees that there is more of it.
 //! How: an element that goes over the area, after the content. At each frame, it reads the

@@ -1,4 +1,5 @@
-//! What: closing tabs, the menu of a tab, and ⌘⇧T, which opens the tab that closed last.
+//! What: This file is responsible for closing tabs and the menu of a tab. It also handles ⌘⇧T,
+//! which opens the tab that closed last.
 //! Why: as in a browser, a tab closes from its ×, from its menu in groups, or when its note
 //! goes to the Trash, and the last closed tab can come back.
 //! How: methods of `TabsView`. Each closed tab with a note or the Library goes on a list.

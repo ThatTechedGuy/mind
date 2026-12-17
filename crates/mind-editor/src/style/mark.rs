@@ -1,4 +1,4 @@
-//! What: the marks of text, such as bold, and a set of them.
+//! What: This file is responsible for the marks of text, such as bold, and a set of marks.
 //! Why: the toolbar, the shortcuts, the database, and the views must use the same list of
 //! marks, thus a new mark is one new entry here.
 //! How: `Mark` is an enum, and `Mark::ALL` lists each one. `Marks` keeps a set of marks as

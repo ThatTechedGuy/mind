@@ -1,7 +1,7 @@
-//! What: the menu of a note: Add to favourites (or Remove from favourites), Duplicate, Rename,
-//! Move to trash, Open in new tab, Open in new window, and Open in side peek, and at the bottom,
-//! when the note was last changed and how long its text is. It also has the `…` button that
-//! opens it from a row.
+//! What: This file is responsible for the menu of a note. The items are Add to favourites (or
+//! Remove from favourites), Duplicate, Rename, Move to trash, Open in new tab, Open in new window,
+//! and Open in side peek. At the bottom, it shows when the note was last changed and how long its
+//! text is. It also has the `…` button that opens the menu from a row.
 //! Why: as in Notion, the commands for one note are next to the note in each list. The sidebar
 //! and the Library show the same menu, thus a note has the same commands in each place.
 //! How: `page_menu` fills a GPUI Kit menu. It does the favourite and the Trash on the library

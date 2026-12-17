@@ -1,4 +1,5 @@
-//! What: the alert that tells the user that Mind could not save a change.
+//! What: This file is responsible for the alert that tells the user that Mind could not save a
+//! change.
 //! Why: Mind shows each change at once and saves it on the database thread. When the save
 //! fails, such as on a full disk, the screen shows a change that the next start will not have.
 //! A Mac app from Finder has no visible error output, thus only an alert reaches the user.

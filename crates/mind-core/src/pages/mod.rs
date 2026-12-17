@@ -1,5 +1,5 @@
-//! What: the pages feature: a page and its id, the questions that the lists ask, the service
-//! that the apps call, and the SQL behind it.
+//! What: This file is responsible for the pages feature. The feature has a page and its id, the
+//! questions that the lists ask, the service that the apps call, and the SQL behind it.
 //! Why: all the code of the pages is in one folder, thus a change to the pages stays here.
 //! How: `entity` and `query` hold the types. `service` is the API, with the SQL of each call.
 //! `search` holds the SQL and the matching of `PagesService::find`, `blocks` the load and the

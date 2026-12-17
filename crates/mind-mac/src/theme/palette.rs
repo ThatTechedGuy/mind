@@ -1,4 +1,5 @@
-//! What: the colour roles of a theme, the red of commands that delete, and the shadows.
+//! What: This file is responsible for the colour roles of a theme, the red of commands that delete,
+//! and the shadows.
 //! Why: the views draw with roles, such as "the page body", not with colours. Thus each theme
 //! is only a new set of values, and no view changes.
 //! How: `Palette` names the roles. Each theme in `registry` gives one `Palette` constant, made

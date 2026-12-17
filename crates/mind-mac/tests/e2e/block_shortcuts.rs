@@ -1,5 +1,5 @@
-//! What: the test of the typed shortcuts at the start of a block, of Enter and Backspace in a
-//! list, and of a click on the checkbox of a to-do.
+//! What: This file is responsible for testing the typed shortcuts at the start of a block, Enter
+//! and Backspace in a list, and a click on the checkbox of a to-do.
 //! Why: as in Notion, the user makes each kind of block with the keyboard only. ⌘Z must give
 //! the typed prefix back, and the database must keep the kinds.
 //! How: it opens an empty note as the user does, and types each prefix and a space, one key at

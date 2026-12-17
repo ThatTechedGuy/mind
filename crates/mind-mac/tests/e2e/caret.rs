@@ -1,4 +1,5 @@
-//! What: the test of the caret moves: a click, the arrows, and ⌥ and ⌘ with the arrows.
+//! What: This file is responsible for testing the caret moves: a click, the arrows, and ⌥ and ⌘
+//! with the arrows.
 //! Why: the user moves the caret with these keys before each edit. A wrong move puts the text
 //! in the wrong place, or in the middle of an emoji.
 //! How: it clicks in a note, then presses each key. After each key, it types a mark, reads

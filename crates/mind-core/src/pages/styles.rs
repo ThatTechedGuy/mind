@@ -1,4 +1,5 @@
-//! What: the bytes of the styles of a block in the `styles` column.
+//! What: This file is responsible for the bytes of the styles of a block. They are in the `styles`
+//! column.
 //! Why: most blocks have no styles, thus the column must cost nothing for them, and a styled
 //! block must cost a few bytes, not one row for each span.
 //! How: a block with no styles has no bytes. Each span is: the gap after the span before it

@@ -1,5 +1,5 @@
-//! What: the selection, the text between two places in a document, which the next edit
-//! replaces.
+//! What: This file is responsible for the selection. The selection is the text between two places
+//! in a document. The next edit replaces it.
 //! Why: the user selects text with the mouse and the keys, and the selection can go over many
 //! blocks. Typed text, Backspace, cut, and paste replace all of it, and copy reads it.
 //! How: an anchor, where the selection started, and a head, which moves. The head is the

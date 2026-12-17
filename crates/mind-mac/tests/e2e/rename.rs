@@ -1,5 +1,5 @@
-//! What: the test of a rename: from the big title on the page, from a double-click on the row
-//! in the sidebar, and with ⌘⇧R.
+//! What: This file is responsible for testing a rename: from the big title on the page, from a
+//! double-click on the row in the sidebar, and with ⌘⇧R.
 //! Why: the new title must show in each place at once: the sidebar row, the tab, the bar, and
 //! the title on the page. It must still be there after the app closes.
 //! How: it opens a note, types at the end of the title on the page, then double-clicks the

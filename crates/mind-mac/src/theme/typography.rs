@@ -1,4 +1,4 @@
-//! What: the text sizes, line heights, and weights of the app.
+//! What: This file is responsible for the text sizes, line heights, and weights of the app.
 //! Why: one copy of each value keeps the text of all the views the same and makes a change easy.
 //! How: constants in rems, as the sizes in `spacing`, thus text follows the zoom. The views take the font family from the main window.
 

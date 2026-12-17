@@ -1,5 +1,5 @@
-//! What: the format toolbar of the editor and its colour menu: where they show, when they
-//! show, and what their buttons do.
+//! What: This file is responsible for the format toolbar of the editor and its colour menu. It
+//! decides where and when they show. It also handles what their buttons do.
 //! Why: as in Notion, the toolbar shows above the selected text when a selection ends, thus
 //! the user gives the text a style with the mouse. It must not cover the text, and it must not
 //! take the keyboard focus from the text.

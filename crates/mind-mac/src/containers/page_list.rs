@@ -1,5 +1,5 @@
-//! What: the rows of a list of notes that loads in batches: the rows that came, the cursor of
-//! the next batch, and the batch that the database is doing.
+//! What: This file is responsible for the rows of a list of notes that loads in batches. It keeps
+//! the rows that came, the cursor of the next batch, and the batch that the database is doing.
 //! Why: the search window and the Library screen load their rows in the same way. One copy
 //! keeps the rules the same: a new query drops the answer of the old one, a next batch skips
 //! the rows that the list already shows, and a failed batch lets the next scroll ask again.

@@ -1,4 +1,5 @@
-//! What: the themes with their own style: Typewriter Paper, Pink, and Red.
+//! What: This file is responsible for the themes with their own style: Typewriter Paper, Pink, and
+//! Red.
 //! Why: these themes change the fonts or the texture, or colour all of the app.
 //! How: one `static` `ThemeVariant` for each theme, which `THEMES` lists.
 

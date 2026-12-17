@@ -1,4 +1,5 @@
-//! What: the ten content colours of the design standard, for the text and for a highlight.
+//! What: This file is responsible for the ten content colours of the design standard. They are for
+//! the text and for a highlight.
 //! Why: the colour menu, the database, and the views must use the same list, thus a new colour
 //! is one new entry here.
 //! How: `Colour` is an enum, and `Colour::ALL` lists each one, "default" first. Its code is

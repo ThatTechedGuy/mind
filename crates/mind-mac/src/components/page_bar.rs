@@ -1,5 +1,5 @@
-//! What: the bar above the open note: its title, a lock with "Private", the time that the note
-//! was last edited, and the `…` menu.
+//! What: This file is responsible for the bar above the open note. The bar has the title, a lock
+//! with "Private", the time that the note was last edited, and the `…` menu.
 //! Why: as in Notion, the bar tells the user which note this is and where it is, and holds the
 //! commands for the whole note, such as "Move to trash".
 //! How: a row made from the note of the active tab, which the tabs container gives. The time

@@ -1,6 +1,6 @@
-//! What: the tests of the menu of a note in the sidebar: the time of the last change and the
-//! length of the text at its bottom, "Duplicate", "Open in new tab", "Move to trash", and
-//! "Open in new window".
+//! What: This file is responsible for testing the menu of a note in the sidebar. The test checks
+//! the time of the last change and the length of the text at its bottom, "Duplicate", "Open in new
+//! tab", "Move to trash", and "Open in new window".
 //! Why: a note that goes to the Trash must close its tabs in each window. A note in a second
 //! window must show a rename from the first window at once. A copy must have all the text of
 //! the note, and must still be there after the app closes.

@@ -1,4 +1,5 @@
-//! What: the commands of the app, their keyboard shortcuts, and the menu bar.
+//! What: This file is responsible for the commands of the app, their keyboard shortcuts, and the
+//! menu bar.
 //! Why: one list of commands lets a shortcut, a menu item, a click, and a test do the same thing.
 //! How: each command is an action type. A view that handles it registers a listener. The
 //! commands of the whole app, such as the zoom, have a global listener here.

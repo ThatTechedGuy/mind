@@ -1,5 +1,6 @@
-//! What: the view of one block of the editor: its row with the space of its depth, the block
-//! handle, its marker, and its text with the selection, the marked text, and the caret.
+//! What: This file is responsible for the view of one block of the editor. The view has the row
+//! with the space of its depth, the block handle, the marker, and the text with the selection, the
+//! marked text, and the caret.
 //! Why: a key press must draw again only the block that it changed. The editor builds again on
 //! each key, and its list asks for each item on the screen. When the item draws the block
 //! itself, each key builds, lays out, and paints all the rows on the screen. A view entity

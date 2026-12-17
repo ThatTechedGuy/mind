@@ -1,5 +1,6 @@
-//! What: how each kind of block looks in the editor: its text size, line height, weight, font,
-//! and the space around it, and the line of a divider.
+//! What: This file is responsible for how each kind of block looks in the editor. It gives the text
+//! size, line height, weight, font, and the space around the block. It also gives the line of a
+//! divider.
 //! Why: the item of the list draws all the kinds. One `match` with no `_` arm keeps the look
 //! of each kind in one place, thus a new kind is one new arm, and the compiler finds it.
 //! How: `KindStyle` holds the tokens of a kind from the theme. `divider` draws the line of a

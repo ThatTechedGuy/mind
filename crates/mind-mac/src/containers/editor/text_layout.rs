@@ -1,5 +1,6 @@
-//! What: the questions that the editor asks the text layout of a block: the caret nearest to a
-//! point, the place of a caret, and whether a soft wrap is at an offset.
+//! What: This file is responsible for the questions that the editor asks the text layout of a
+//! block. They are the caret nearest to a point, the place of a caret, and whether a soft wrap is
+//! at an offset.
 //! Why: a click, ↑ and ↓, ⌘← and ⌘→, and the text input of macOS all need them, and they need
 //! only the layout, not the view.
 //! How: functions of a GPUI `TextLayout` and the text of the block.

@@ -1,5 +1,6 @@
-//! What: the list of notes that all the windows share, the list of favourites, and the changes
-//! to them: rename, a new icon, add to the favourites or remove from them, and move to the Trash.
+//! What: This file is responsible for the list of notes that all the windows share, and the list of
+//! favourites. It also has the changes to them: rename, a new icon, add to the favourites or remove
+//! from them, and move to the Trash.
 //! Why: two windows can show the same note. A change in one window must show in the other at
 //! once: in each sidebar, each tab, and each open page.
 //! How: one GPUI entity for the whole app holds the services and the list. The views read and

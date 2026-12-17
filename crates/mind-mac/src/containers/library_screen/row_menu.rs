@@ -1,5 +1,5 @@
-//! What: the menu of a row of the Library, which opens from the `…` button of the row or at the
-//! pointer on a right-click.
+//! What: This file is responsible for the menu of a row of the Library. It opens from the `…`
+//! button of the row, or at the pointer on a right-click.
 //! Why: as in the sidebar, the commands for one note are next to the note in the list.
 //! How: the menu is the one that the sidebar also shows: see `page_menu`. The screen keeps the
 //! open menu and does the commands that need the row: "Rename" opens the rename popover under

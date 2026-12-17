@@ -1,5 +1,5 @@
-//! What: the test of Enter, which cuts a paragraph in two, and of Backspace at the start of a
-//! paragraph, which joins it to the paragraph before.
+//! What: This file is responsible for testing Enter, which cuts a paragraph in two, and Backspace
+//! at the start of a paragraph, which joins it to the paragraph before.
 //! Why: the user makes and joins paragraphs all the time. The paragraphs must stay in their
 //! order in the database, and a new paragraph must not write all the rows after it.
 //! How: it cuts and joins paragraphs with the keys, and reads the page after each step. It

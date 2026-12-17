@@ -1,4 +1,4 @@
-//! What: the settings screen. It opens over the window, as in Notion.
+//! What: This file is responsible for the settings screen. It opens over the window, as in Notion.
 //! Why: the user changes how Mind works here, such as the theme.
 //! How: a view that the main window makes when the settings open and drops when they close.
 //! It keeps the open tab, thus a click on a tab draws the panel again at once.

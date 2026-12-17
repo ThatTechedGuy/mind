@@ -1,5 +1,5 @@
-//! What: the test of code blocks: the language that the text looks like, line breaks in the
-//! code, and the language that the user picks.
+//! What: This file is responsible for testing code blocks. The test checks the language that the
+//! text looks like, line breaks in the code, and the language that the user picks.
 //! Why: code must show the colours of its language with no work from the user. When the guess
 //! is wrong, the pick must stay after ⌘Z and ⇧⌘Z, and after the app closes.
 //! How: it saves a note with Rust code into a temporary database, opens it as the user does,
