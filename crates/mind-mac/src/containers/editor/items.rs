@@ -108,7 +108,8 @@ impl EditorView {
             None => {
                 let (editor, editor_id) = (cx.weak_entity(), cx.entity_id());
                 let layouts = self.layouts.clone();
-                let row = cx.new(|_| BlockView::new(props, editor, editor_id, layouts));
+                let focus = self.focus.clone();
+                let row = cx.new(|_| BlockView::new(props, editor, editor_id, focus, layouts));
                 self.rows.borrow_mut().insert(id, row.clone());
                 row
             }
