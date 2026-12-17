@@ -27,8 +27,7 @@ use gpui_kit::{
     div,
     prelude::*,
 };
-use jiff::{Timestamp, tz::TimeZone};
-use mind_core::{Page, PageStats};
+use mind_core::{Page, PageStats, date_time};
 
 use crate::{
     app::commands::RenameNote,
@@ -253,7 +252,7 @@ pub fn menu_button(
 fn footer(stats: Option<PageStats>, palette: &Palette) -> AnyElement {
     let (edited, length) = match stats {
         Some(stats) => (
-            edited_time(stats.edited()),
+            date_time(stats.edited()),
             format!(
                 "{}, {}",
                 count(stats.words(), "word"),
@@ -297,15 +296,6 @@ fn footer(stats: Option<PageStats>, palette: &Palette) -> AnyElement {
                 .aria_label(length),
         )
         .into_any_element()
-}
-
-/// The time of the last change, in the time zone of the Mac: "Dec 5, 2026, 7:43 PM".
-fn edited_time(time: std::time::SystemTime) -> String {
-    Timestamp::try_from(time).map_or(String::new(), |time| {
-        time.to_zoned_datetime(TimeZone::system())
-            .strftime("%b %-d, %Y, %-I:%M %p")
-            .to_string()
-    })
 }
 
 /// "1 word", "2 words".
