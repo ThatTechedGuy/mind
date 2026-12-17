@@ -17,13 +17,10 @@ use nucleo_matcher::{
 use rusqlite::{Connection, ToSql, types::Value};
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use super::{
-    query::{milliseconds, time},
-    service::PagesService,
-};
 use crate::{
     DateField, Direction, Page, PageBatch, PageCursor, PageId, PageOrder, PageQuery, PageRow,
-    Result,
+    PagesService, Result,
+    pages::model::{milliseconds, time},
 };
 
 /// The number of rows in one batch. A search window shows about 12 rows, thus a batch fills

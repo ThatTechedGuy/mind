@@ -6,7 +6,8 @@
 //! future does not borrow the service, thus a view can keep it in a background task. A job
 //! that writes uses one transaction, thus a crash leaves all of the change or none of it.
 //! `prepare_cached` parses each SQL text one time for the life of the connection. The search
-//! is in `search`, and the load and the save of the blocks are in `blocks`.
+//! is in `storage/search.rs`, and the load and the save of the blocks are in
+//! `storage/blocks.rs`.
 
 use std::time::SystemTime;
 
@@ -15,9 +16,9 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::{
-    blocks::load,
-    order_keys::order_key,
-    query::{milliseconds, time},
+    model::{milliseconds, time},
+    rules::order_keys::order_key,
+    storage::blocks::load,
 };
 use crate::{Database, Page, PageId, PageStats, Result};
 

@@ -1,47 +1,25 @@
-//! What: This file is responsible for the order keys of the blocks of a page. It makes a key for a
-//! new block between two blocks. It also makes new keys for all the blocks of a page.
+//! What: This file is responsible for the order keys of the blocks of a page. It makes the key of
+//! the block at an index of a new page. It also makes a key for a new block between two blocks.
 //! Why: a new paragraph must write one row, not move the rows after it, and the keys must stay
 //! short, also after many paragraphs at one place.
 //! How: keys are hexadecimal text that sorts as the blocks do. A key at the end is the next key
-//! of 8 digits, a key in the middle is between its neighbours, and a save renumbers a page when
-//! a key gets longer than `LONGEST_KEY`.
-
-use rusqlite::Connection;
-use uuid::Uuid;
-
-use crate::PageId;
+//! of 8 digits, and a key in the middle is between its neighbours. When a key gets longer than
+//! `LONGEST_KEY`, the save in `storage/blocks.rs` renumbers the page. This file has no SQL.
 
 /// The order key of the block at `index` in a new page: 8 hexadecimal digits, from 1. Keys of
 /// the same length sort as text in the same order as their numbers. A key for a new block
 /// between two keys is longer: "00000001" < "000000018" < "00000002".
-pub(super) fn order_key(index: usize) -> String {
+pub(in crate::pages) fn order_key(index: usize) -> String {
     format!("{:08x}", index + 1)
 }
 
 /// The longest order key that a save keeps. A longer key renumbers the blocks of its page.
-pub(super) const LONGEST_KEY: usize = 16;
-
-/// Gives the blocks of page `id` the keys of a new page, `order_key(0)` and on, in their order.
-/// The keys are unique in a page, thus the blocks first get keys that start with "z", after all
-/// the hexadecimal keys, and then their new keys.
-pub(super) fn renumber(db: &Connection, id: PageId) -> rusqlite::Result<()> {
-    db.prepare_cached("UPDATE block SET order_key = 'z' || order_key WHERE page_id = ?1")?
-        .execute([id.0])?;
-    let ids = db
-        .prepare_cached("SELECT id FROM block WHERE page_id = ?1 ORDER BY order_key")?
-        .query_map([id.0], |row| row.get::<_, Uuid>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut update = db.prepare_cached("UPDATE block SET order_key = ?2 WHERE id = ?1")?;
-    for (index, block) in ids.into_iter().enumerate() {
-        update.execute((block, order_key(index)))?;
-    }
-    Ok(())
-}
+pub(in crate::pages) const LONGEST_KEY: usize = 16;
 
 /// An order key between `before` and `after`, which sorts after `before` and before `after`.
 /// `None` is no block after. The keys are hexadecimal digits, compared as text. When the two
 /// keys have no key of their length between them, the new key is one digit longer.
-pub(super) fn key_between(before: &str, after: Option<&str>) -> String {
+pub(in crate::pages) fn key_between(before: &str, after: Option<&str>) -> String {
     // After the last block, the next key of 8 digits, thus a page that grows at its end keeps
     // keys of 8 digits, as a new page has.
     if after.is_none() {

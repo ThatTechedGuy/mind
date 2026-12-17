@@ -5,7 +5,9 @@
 //! and this file keeps the rules of the block rows in one place.
 //! How: `load` reads the rows in the order of their keys. `save_blocks` writes the blocks that
 //! changed in one transaction, and gives a new block or a moved block an order key between the
-//! keys of its neighbours. The other rows keep their keys. `save_changes` makes that list from a document and the ids that an app changed.
+//! keys of its neighbours. The other rows keep their keys. When a key gets too long,
+//! `renumber` gives the page new keys. `save_changes` makes the list of the changed blocks from
+//! a document and the ids that an app changed.
 
 use std::collections::HashSet;
 
@@ -13,15 +15,17 @@ use mind_editor::{Block, BlockId, BlockKind, Document, Spans};
 use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior};
 use uuid::Uuid;
 
-use super::{
-    order_keys::{LONGEST_KEY, key_between, renumber},
-    service::now,
-    styles::{decode, encode},
+use super::styles::{decode, encode};
+use crate::{
+    PageId, PagesService, Result,
+    pages::{
+        rules::order_keys::{LONGEST_KEY, key_between, order_key},
+        service::now,
+    },
 };
-use crate::{PageId, PagesService, Result};
 
 /// Reads the blocks of page `id`, in their order on the page.
-pub(super) fn load(db: &Connection, id: PageId) -> rusqlite::Result<Vec<Block>> {
+pub(in crate::pages) fn load(db: &Connection, id: PageId) -> rusqlite::Result<Vec<Block>> {
     // The `UNIQUE (page_id, order_key)` index gives the rows in order, with no sort.
     db.prepare_cached(
         "SELECT id, text, kind, depth, styles FROM block WHERE page_id = ?1 ORDER BY order_key",
@@ -180,4 +184,21 @@ impl PagesService {
         let removed = ids.into_iter().collect();
         self.save_blocks(id, changed, removed)
     }
+}
+
+/// Gives the blocks of page `id` the keys of a new page, `order_key(0)` and on, in their order.
+/// The keys are unique in a page, thus the blocks first get keys that start with "z", after all
+/// the hexadecimal keys, and then their new keys.
+fn renumber(db: &Connection, id: PageId) -> rusqlite::Result<()> {
+    db.prepare_cached("UPDATE block SET order_key = 'z' || order_key WHERE page_id = ?1")?
+        .execute([id.0])?;
+    let ids = db
+        .prepare_cached("SELECT id FROM block WHERE page_id = ?1 ORDER BY order_key")?
+        .query_map([id.0], |row| row.get::<_, Uuid>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut update = db.prepare_cached("UPDATE block SET order_key = ?2 WHERE id = ?1")?;
+    for (index, block) in ids.into_iter().enumerate() {
+        update.execute((block, order_key(index)))?;
+    }
+    Ok(())
 }
