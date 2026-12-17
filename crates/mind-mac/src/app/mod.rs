@@ -9,19 +9,15 @@ mod paths;
 
 pub use paths::Paths;
 
-use crate::theme::{REM_SIZE, TRAFFIC_LIGHTS, WINDOW_MIN_SIZE, WINDOW_SIZE};
 use std::{env, path::Path, process, process::Command, thread};
 
-use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Result, Task, TitlebarOptions,
-    WindowBounds, WindowOptions, point,
-};
-use mind_core::{Database, Page, PeopleService};
+use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, Result, Task};
+use mind_core::{Database, PeopleService};
 
 use crate::{
     containers::main_window::MainWindow,
     services::{library::Library, preferences::Preferences},
-    theme::{TOP_BAR_HEIGHT, Theme},
+    theme::Theme,
 };
 
 /// Starts the app and opens the main window. It returns when the user quits.
@@ -134,7 +130,7 @@ pub fn open_main_window(
         Err(error) => return Task::ready(Err(error.into())),
     };
     let library = cx.new(|cx| Library::new(&db, cx));
-    new_window(paths, library, None, cx)
+    MainWindow::open(paths, library, None, cx)
 }
 
 /// Gives the user the full name of the Mac account, the first time that Mind starts with a
@@ -160,35 +156,4 @@ fn name_me(people: PeopleService, cx: &App) {
         }
     })
     .detach();
-}
-
-/// Opens one more main window on the notes in `library`. All the windows share the library,
-/// thus they share one database and show the same notes. When `page` is given, its tab shows it.
-/// The task ends when the window is open.
-pub(crate) fn new_window(
-    paths: Paths,
-    library: Entity<Library>,
-    page: Option<Page>,
-    cx: &mut App,
-) -> Task<Result<(AnyWindowHandle, Entity<MainWindow>)>> {
-    let mut bounds = Bounds::centered(None, WINDOW_SIZE, cx);
-    // As on macOS, each new window is a little lower and to the right, thus it does not hide
-    // the window under it exactly.
-    let step = TOP_BAR_HEIGHT.to_pixels(REM_SIZE);
-    bounds.origin += point(step, step) * cx.windows().len() as f32;
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        window_min_size: Some(WINDOW_MIN_SIZE),
-        // As in Notion, the sidebar goes up to the top edge and the window buttons sit on it.
-        titlebar: Some(TitlebarOptions {
-            title: Some("Mind".into()),
-            appears_transparent: true,
-            traffic_light_position: Some(TRAFFIC_LIGHTS),
-        }),
-        // `..` takes all the other fields from the default options.
-        ..WindowOptions::default()
-    };
-    gpui_kit::open_window(options, cx, |window, cx| {
-        cx.new(|cx| MainWindow::new(paths, library, page, window, cx))
-    })
 }

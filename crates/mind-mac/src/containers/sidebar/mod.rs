@@ -45,9 +45,9 @@ use gpui_kit::{
 use mind_core::{Page, PageId};
 
 use crate::{
-    app::{assets::LIBRARY_ICON, commands::OpenSettings},
+    app::commands::OpenSettings,
     components::{
-        OnClick, UNTITLED,
+        LIBRARY_ICON, OnClick, UNTITLED,
         controls::nav_row,
         page_row::page_icon,
         scroll_fades::scroll_fades,
