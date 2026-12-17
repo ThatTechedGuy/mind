@@ -32,7 +32,11 @@ use gpui_kit::{
 
 use crate::{
     app::assets::LIBRARY_ICON,
-    components::{OnClick, controls::icon_button, page_filters},
+    components::{
+        OnClick,
+        controls::{ShowOnHover as _, icon_button},
+        page_filters,
+    },
     theme::{
         BORDER, ICON_BUTTON, ICON_SIZE, LINE_UI, SIDEBAR_BUTTON_SPACE, SIDEBAR_BUTTON_X, SPACE,
         SPACE_L, SPACE_XS, TAB_BAR_BUTTON, TAB_BAR_HEIGHT, TAB_CLOSE_MIN_WIDTH, TAB_MAX_WIDTH,
@@ -311,10 +315,9 @@ impl TabBar {
                             if active { palette.bg_base } else { hover },
                             space / (space + solid),
                         ))
-                        // Opacity 0, not `invisible`, keeps the button in its place and lets it
-                        // get the click.
-                        .opacity(0.)
-                        .group_hover(group, |style| style.opacity(1.))
+                        // Clear, not `invisible`, thus the button keeps its place and gets the
+                        // click.
+                        .show_on_hover(group)
                         .child(
                             icon_button(
                                 ("close-tab", index as u64),

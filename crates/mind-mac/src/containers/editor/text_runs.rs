@@ -19,6 +19,7 @@ use gpui_kit::{
 use mind_editor::{
     Colour, InlineStyle, Mark, Spans,
     code::{Token, detect, highlight},
+    format::Paint,
 };
 
 use crate::theme::{
@@ -164,10 +165,10 @@ pub(super) fn describe(text: &str, spans: &Spans) -> Option<SharedString> {
             let style = &span.style;
             let mut names: Vec<String> = style.marks.iter().map(|m| m.name().into()).collect();
             if style.colour != Colour::Default {
-                names.push(format!("{} text", style.colour.name()));
+                names.push(Paint::Text(style.colour).name());
             }
             if style.highlight != Colour::Default {
-                names.push(format!("{} highlight", style.highlight.name()));
+                names.push(Paint::Highlight(style.highlight).name());
             }
             if let Some(link) = &style.link {
                 names.push(format!("link {link}"));

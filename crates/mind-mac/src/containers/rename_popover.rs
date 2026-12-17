@@ -29,6 +29,7 @@ use mind_core::PageId;
 use crate::{
     components::{
         UNTITLED,
+        controls::field_box,
         icon_picker::{IconPicker, PickerTab},
         page_row::page_icon,
         popup_side::{Align, beside},
@@ -158,17 +159,10 @@ impl Render for RenamePopover {
                     .test_support(),
             )
             .child(
-                div()
-                    .id("rename-title")
+                field_box("rename-title", palette)
                     .flex_1()
                     .min_w_0()
                     .h(ROW_HEIGHT)
-                    .px(SPACE)
-                    .flex()
-                    .items_center()
-                    .rounded(RADIUS_SMALL)
-                    .border(BORDER)
-                    .border_color(palette.border_primary)
                     .bg(palette.bg_base)
                     .child(self.input.clone())
                     .test_support()

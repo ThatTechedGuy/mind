@@ -5,7 +5,7 @@
 //! How: components and functions with props. Each click and each pointer move calls a callback
 //! of the window. A filter that is set shows its value in blue, as in Notion.
 
-use crate::theme::SEARCH_FIELD_HEIGHT;
+use crate::theme::{SEARCH_FIELD_HEIGHT, SEARCH_PREVIEW_SHARE};
 use std::rc::Rc;
 
 use gpui_kit::{
@@ -88,13 +88,10 @@ impl RenderOnce for SearchFilters {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = *Theme::global(cx);
         let palette = theme.palette();
-        let sort_label = match self.order {
-            PageOrder::BestMatch => "Sort".to_owned(),
-            order => format!(
-                "Sort: {}",
-                page_filters::sort_label(order).unwrap_or("Best match")
-            ),
-        };
+        // The search counts Best match as no pick.
+        let sort_label = page_filters::sort_button_label(
+            (self.order != PageOrder::BestMatch).then_some(self.order),
+        );
         let date_label = self.date.map_or("Date".to_owned(), |date| {
             format!("Date: {}", page_filters::date_label(date))
         });
@@ -204,7 +201,7 @@ impl RenderOnce for SearchPreview {
         let pane = div()
             .id("search-preview")
             .flex_none()
-            .w(relative(0.45))
+            .w(relative(SEARCH_PREVIEW_SHARE))
             .h_full()
             .overflow_hidden()
             .px(SPACE_XL)

@@ -19,12 +19,13 @@ use gpui_kit::{
     base::input::{Enter, Escape, InputEvent, InputState, MoveDown, MoveUp},
     div,
     prelude::*,
-    relative, uniform_list,
+    uniform_list,
 };
 use mind_core::{DateChoice, Page, PageId, PageQuery, Recency};
 
 use crate::{
     components::{
+        controls::modal_panel,
         page_filters::title_text,
         scroll_fades::scroll_fades,
         search_parts::{
@@ -34,10 +35,7 @@ use crate::{
     },
     containers::page_list::{LOAD_FAILED, PageList},
     services::library::Library,
-    theme::{
-        BORDER, MODAL_HEIGHT, MODAL_WIDTH, RADIUS_LARGE, SPACE, SPACE_2XL, SPACE_XL, SPACE_XS,
-        TOP_BAR_HEIGHT, Theme, modal_shadow,
-    },
+    theme::{BORDER, SPACE, SPACE_2XL, SPACE_XL, SPACE_XS, TOP_BAR_HEIGHT, Theme},
 };
 
 /// The number of paragraphs that the preview shows. More do not fit in the panel.
@@ -301,21 +299,8 @@ impl Render for SearchWindow {
                 cx.listener(|_, _, _, cx| cx.emit(SearchEvent::Close)),
             )
             .child(
-                div()
-                    .id("search-window")
-                    .w(MODAL_WIDTH)
-                    .h(MODAL_HEIGHT)
-                    // In a small window, the panel gets smaller to fit in the margin.
-                    .max_w(relative(1.))
-                    .max_h(relative(1.))
-                    .flex()
+                modal_panel("search-window", palette)
                     .flex_col()
-                    .rounded(RADIUS_LARGE)
-                    .overflow_hidden()
-                    .bg(palette.bg_elevated)
-                    .border(BORDER)
-                    .border_color(palette.divider)
-                    .shadow(modal_shadow())
                     // The field has these keys. The window catches them first, thus ↑ and ↓
                     // move in the list and not in the field.
                     .capture_action(cx.listener(|this, _: &MoveUp, _, cx| {
@@ -334,8 +319,6 @@ impl Render for SearchWindow {
                         cx.stop_propagation();
                         cx.emit(SearchEvent::Close);
                     }))
-                    // A click in the panel must not reach the backdrop, which closes it.
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(SearchField {
                         input: self.input.clone(),
                     })

@@ -33,7 +33,7 @@ use crate::{
     app::commands::RenameNote,
     components::{
         OnClick,
-        controls::{menu_icon, trash_item},
+        controls::{ShowOnHover as _, menu_icon, trash_item},
         popup_side::{Align, PopupSide},
     },
     services::library::Library,
@@ -231,10 +231,7 @@ pub fn menu_button(
         .id(("row-menu-box", index as u64))
         .flex_none()
         // A clear button, not a hidden one, keeps its place, thus the title does not move.
-        .when(!menu_is_open, |this| {
-            this.opacity(0.)
-                .group_hover(group.clone(), |style| style.opacity(1.))
-        })
+        .when(!menu_is_open, |this| this.show_on_hover(group.clone()))
         .on_click(move |_, window, cx| {
             // The click must not also reach the row, which would open the note.
             cx.stop_propagation();

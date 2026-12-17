@@ -1,7 +1,7 @@
 //! What: the small controls that many views share: the pointer states of a control, a button
 //! with only an icon, a button of a bar, the icon of a menu item, the "Move to trash" item, a
-//! checkbox, a row that does one thing, the frame of a floating panel, and the header of a
-//! section.
+//! checkbox, a row that does one thing, the frame of a floating panel, the panel of a modal,
+//! the box of a text field, the header of a section, and a part that shows on hover.
 //! Why: each view drew these parts itself, and the copies went out of step: the bar of the
 //! selected Library rows had a grey "Move to trash", while the menus had a red one. One copy
 //! of each part keeps all the views the same.
@@ -10,8 +10,8 @@
 //! gives GPUI Kit, and a button with `destructive`, which takes the same `RED`.
 
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Div, ElementId, Role, SharedString, Stateful, TestSupportExt as _,
-    Toggled, Window,
+    AnyElement, App, ClickEvent, Div, ElementId, MouseButton, Role, SharedString, Stateful,
+    TestSupportExt as _, Toggled, Window,
     assets::IconName,
     component::{
         Icon,
@@ -20,13 +20,15 @@ use gpui_kit::{
     },
     div,
     prelude::*,
+    relative,
 };
 
 use crate::{
     components::OnClick,
     theme::{
-        BORDER, CONTROL_HEIGHT, ICON_SIZE, Palette, RADIUS_CHECKBOX, RADIUS_LARGE, RADIUS_SMALL,
-        RED, ROW_HEIGHT, SPACE, SPACE_XS, TEXT_BODY, TEXT_SMALL, Theme, WEIGHT_MEDIUM,
+        BORDER, CONTROL_HEIGHT, ICON_SIZE, MODAL_HEIGHT, MODAL_WIDTH, Palette, RADIUS_CHECKBOX,
+        RADIUS_LARGE, RADIUS_SMALL, RED, ROW_HEIGHT, SPACE, SPACE_IN_BORDER, SPACE_XS, TEXT_BODY,
+        TEXT_SMALL, Theme, WEIGHT_MEDIUM, modal_shadow,
     },
 };
 
@@ -47,6 +49,18 @@ pub trait ControlStates: StatefulInteractiveElement + Styled {
 }
 
 impl<E: StatefulInteractiveElement + Styled> ControlStates for E {}
+
+/// A part that shows only while the pointer is in its hover group, such as the `…` button of a
+/// row. It is clear, not hidden, thus it keeps its place and the pointer finds it there.
+pub trait ShowOnHover: InteractiveElement + Styled {
+    /// Makes the part clear, and opaque while the pointer is in `group`.
+    fn show_on_hover(self, group: impl Into<SharedString>) -> Self {
+        self.opacity(0.)
+            .group_hover(group, |style| style.opacity(1.))
+    }
+}
+
+impl<E: InteractiveElement + Styled> ShowOnHover for E {}
 
 /// A square button with only an icon, such as × or +: `size` wide and high, with the icon in
 /// grey at its centre.
@@ -158,10 +172,7 @@ pub fn checkbox(
                 .hover(|style| style.bg(palette.bg_hover)),
         })
         // A clear box, not a hidden one, keeps its place, thus the title does not move.
-        .when(!shown && mark.is_none(), |this| {
-            this.opacity(0.)
-                .group_hover(group, |style| style.opacity(1.))
-        })
+        .when(!shown && mark.is_none(), |this| this.show_on_hover(group))
         .when_some(on_toggle, |this, on_toggle| {
             this.cursor_pointer().on_click(move |_, window, cx| {
                 cx.stop_propagation();
@@ -229,4 +240,38 @@ pub fn nav_row(
         .child(div().flex_none().text_size(TEXT_BODY).child(icon))
         .child(label)
         .test_support()
+}
+
+/// The panel of a modal, such as the search window or the settings: the size of a modal, round
+/// corners, the raised fill, a thin line, and the shadow of a modal. In a small window, it gets
+/// smaller to fit in the margin. A click in the panel does not reach the backdrop, which
+/// closes it.
+pub fn modal_panel(id: impl Into<ElementId>, palette: &Palette) -> Stateful<Div> {
+    div()
+        .id(id)
+        .w(MODAL_WIDTH)
+        .h(MODAL_HEIGHT)
+        .max_w(relative(1.))
+        .max_h(relative(1.))
+        .flex()
+        .rounded(RADIUS_LARGE)
+        .overflow_hidden()
+        .bg(palette.bg_elevated)
+        .border(BORDER)
+        .border_color(palette.divider)
+        .shadow(modal_shadow())
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+}
+
+/// The box of a text field: a thin line with round corners, and its text one space in. The
+/// caller adds its size and its fill.
+pub fn field_box(id: impl Into<ElementId>, palette: &Palette) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px(SPACE_IN_BORDER)
+        .flex()
+        .items_center()
+        .rounded(RADIUS_SMALL)
+        .border(BORDER)
+        .border_color(palette.border_primary)
 }

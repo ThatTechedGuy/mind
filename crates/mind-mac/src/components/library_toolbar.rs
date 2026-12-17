@@ -25,7 +25,7 @@ use mind_core::{DateChoice, PageOrder};
 use crate::{
     components::{
         OnClick, OnPick,
-        controls::{bar_button, destructive},
+        controls::{bar_button, destructive, field_box},
         icon_picker::IconPicker,
         page_filters,
         popup_side::{Align, beside, dropdown},
@@ -179,9 +179,7 @@ impl RenderOnce for LibraryToolbar {
         let palette = theme.palette();
         let sort_label = match self.picked_order {
             _ if self.recents => "Sort: Last opened".to_owned(),
-            None => "Sort".to_owned(),
-            Some(order) => page_filters::sort_label(order)
-                .map_or("Sort".to_owned(), |label| format!("Sort: {label}")),
+            order => page_filters::sort_button_label(order),
         };
         let filters = usize::from(self.date.is_some());
         let filter_label = match filters {
@@ -206,18 +204,11 @@ impl RenderOnce for LibraryToolbar {
             .flex()
             .gap(SPACE)
             .child(
-                div()
-                    .id("library-search")
+                field_box("library-search", palette)
                     .flex_1()
                     .min_w_0()
                     .h(CONTROL_HEIGHT)
-                    .px(SPACE_IN_BORDER)
-                    .flex()
-                    .items_center()
                     .gap(SPACE)
-                    .rounded(RADIUS_SMALL)
-                    .border(BORDER)
-                    .border_color(palette.border_primary)
                     .child(
                         div()
                             .flex_none()

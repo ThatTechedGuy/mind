@@ -15,7 +15,10 @@ use gpui_kit::{
 };
 
 use crate::{
-    components::{OnClick, controls::icon_button},
+    components::{
+        OnClick,
+        controls::{ShowOnHover as _, icon_button},
+    },
     theme::{
         BLOCK_ADD_SIZE, BLOCK_HANDLE_ICON, BLOCK_HANDLE_WIDTH, BLOCK_PADDING_X, Palette,
         RADIUS_HANDLE,
@@ -69,10 +72,7 @@ pub fn block_handle<T: 'static>(
         // A click on the handle does not also put the caret in the text.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         // A clear button keeps its place, thus the pointer finds it where it shows.
-        .when(!open, |this| {
-            this.opacity(0.)
-                .group_hover(group, |style| style.opacity(1.))
-        })
+        .when(!open, |this| this.show_on_hover(group))
         .child(add)
         .child(handle);
     div()

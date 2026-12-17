@@ -27,7 +27,7 @@ use crate::{
         page_filters,
         popup_side::{Align, dropdown},
     },
-    theme::{SPACE, SPACE_XS, TOP_BAR_HEIGHT, Theme},
+    theme::{SPACE, SPACE_L, SPACE_XS, TOP_BAR_HEIGHT, Theme},
 };
 
 /// What the active tab shows.
@@ -56,7 +56,7 @@ impl RenderOnce for PageBar {
             .id("page-header")
             .flex_none()
             .h(TOP_BAR_HEIGHT)
-            .pl(SPACE * 2.)
+            .pl(SPACE_L)
             // The `…` button is a box, thus its edge, not its icon, is one space from the edge.
             .pr(SPACE)
             .flex()
