@@ -44,7 +44,7 @@ pub fn search_box(
         .items_center()
         .gap(SPACE)
         .rounded(RADIUS_SMALL)
-        .border_1()
+        .border(BORDER)
         .border_color(palette.border_primary)
         .bg(palette.bg_base)
         .font_weight(WEIGHT_REGULAR)

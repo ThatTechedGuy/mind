@@ -31,8 +31,9 @@ use crate::{
         popup_side::{Align, beside, dropdown},
     },
     theme::{
-        CONTROL_HEIGHT, LINE_HEADING, PICKER_POPOVER_HEIGHT, RADIUS_FULL, RADIUS_SMALL, SPACE,
-        SPACE_IN_BORDER, SPACE_XS, TEXT_BODY, TEXT_HEADING, Theme, WEIGHT_BOLD, WEIGHT_MEDIUM,
+        BORDER, CONTROL_HEIGHT, LINE_HEADING, PICKER_POPOVER_HEIGHT, RADIUS_FULL, RADIUS_SMALL,
+        SPACE, SPACE_IN_BORDER, SPACE_XS, TEXT_BODY, TEXT_HEADING, Theme, WEIGHT_BOLD,
+        WEIGHT_MEDIUM,
     },
 };
 
@@ -215,7 +216,7 @@ impl RenderOnce for LibraryToolbar {
                     .items_center()
                     .gap(SPACE)
                     .rounded(RADIUS_SMALL)
-                    .border_1()
+                    .border(BORDER)
                     .border_color(palette.border_primary)
                     .child(
                         div()
@@ -394,7 +395,7 @@ fn tool_button(id: &'static str, icon: IconName, label: String, theme: Theme) ->
         .h(CONTROL_HEIGHT)
         .px(SPACE_IN_BORDER)
         .gap(SPACE)
-        .border_1()
+        .border(BORDER)
         .border_color(palette.border_primary)
         .text_color(palette.content_secondary)
 }

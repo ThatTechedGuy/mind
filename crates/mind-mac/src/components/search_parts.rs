@@ -31,7 +31,7 @@ use crate::{
         popup_side::{Align, dropdown},
     },
     theme::{
-        LINE_UI, Palette, RADIUS_FULL, RADIUS_SMALL, ROW_HEIGHT, SPACE, SPACE_L, SPACE_XL,
+        BORDER, LINE_UI, Palette, RADIUS_FULL, RADIUS_SMALL, ROW_HEIGHT, SPACE, SPACE_L, SPACE_XL,
         TEXT_BODY, TEXT_PREVIEW_TITLE, TEXT_SMALL, Theme, WEIGHT_BOLD,
     },
 };
@@ -213,7 +213,7 @@ impl RenderOnce for SearchPreview {
             .flex_col()
             .gap(SPACE)
             .bg(palette.bg_chrome)
-            .border_l_1()
+            .border_l(BORDER)
             .border_color(palette.divider);
         let Some((title, lines)) = self.page else {
             return pane.into_any_element();
@@ -258,7 +258,7 @@ fn filter(id: &'static str, icon: IconName, label: String, theme: Theme) -> Butt
         .ghost()
         .small()
         .rounded(ButtonRounded::Size(theme.to_px(RADIUS_FULL)))
-        .border_1()
+        .border(BORDER)
         .border_color(palette.border_primary)
         .icon(icon)
         .label(label)

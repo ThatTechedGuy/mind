@@ -35,7 +35,7 @@ use crate::{
     containers::page_list::{LOAD_FAILED, PageList},
     services::library::Library,
     theme::{
-        MODAL_HEIGHT, MODAL_WIDTH, RADIUS_LARGE, SPACE, SPACE_2XL, SPACE_XL, SPACE_XS,
+        BORDER, MODAL_HEIGHT, MODAL_WIDTH, RADIUS_LARGE, SPACE, SPACE_2XL, SPACE_XL, SPACE_XS,
         TOP_BAR_HEIGHT, Theme, modal_shadow,
     },
 };
@@ -313,7 +313,7 @@ impl Render for SearchWindow {
                     .rounded(RADIUS_LARGE)
                     .overflow_hidden()
                     .bg(palette.bg_elevated)
-                    .border_1()
+                    .border(BORDER)
                     .border_color(palette.divider)
                     .shadow(modal_shadow())
                     // The field has these keys. The window catches them first, thus ↑ and ↓
@@ -345,7 +345,7 @@ impl Render for SearchWindow {
                             .flex_1()
                             .min_h_0()
                             .flex()
-                            .border_t_1()
+                            .border_t(BORDER)
                             .border_color(palette.divider)
                             .child(self.list(cx))
                             .child(self.preview()),

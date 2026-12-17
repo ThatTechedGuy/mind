@@ -24,8 +24,8 @@ use crate::{
         OnClick, OnPick, controls::checkbox, page_filters::title_text, page_row::page_icon,
     },
     theme::{
-        ICON_BUTTON, ICON_SIZE, Palette, SPACE, SPACE_XS, TABLE_DATE_WIDTH, TABLE_ROW_HEIGHT,
-        TABLE_TITLE_MIN_WIDTH, Theme, WEIGHT_REGULAR,
+        BORDER, ICON_BUTTON, ICON_SIZE, Palette, SPACE, SPACE_XS, TABLE_DATE_WIDTH,
+        TABLE_ROW_HEIGHT, TABLE_TITLE_MIN_WIDTH, Theme, WEIGHT_REGULAR,
     },
 };
 
@@ -322,7 +322,7 @@ fn table_row(divider: Rgba) -> Div {
         .flex()
         .items_center()
         .gap(SPACE)
-        .border_b_1()
+        .border_b(BORDER)
         .border_color(divider)
         .font_weight(WEIGHT_REGULAR)
 }

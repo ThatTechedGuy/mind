@@ -9,7 +9,7 @@
 //! its fonts, a switch for the sidebar font, and a reset button show.
 
 use crate::theme::{
-    THEME_PICTURE_BORDER, THEME_PICTURE_HEIGHT, THEME_PICTURE_SIDEBAR, THEME_PICTURE_TEXT,
+    BORDER, THEME_PICTURE_BORDER, THEME_PICTURE_HEIGHT, THEME_PICTURE_SIDEBAR, THEME_PICTURE_TEXT,
     THEME_PICTURE_TITLE, THEME_PICTURE_WIDTH,
 };
 use gpui_kit::{
@@ -108,7 +108,7 @@ fn random_theme_row(
                     .px(SPACE)
                     .py(SPACE_XS)
                     .rounded(RADIUS_LARGE)
-                    .border_1()
+                    .border(BORDER)
                     .border_color(palette.border_primary)
                     .text_size(TEXT_SMALL)
                     .cursor_pointer()
@@ -287,7 +287,7 @@ fn card(
                 .h(THEME_PICTURE_HEIGHT)
                 .rounded(RADIUS_LARGE)
                 .overflow_hidden()
-                .border_2()
+                .border(THEME_PICTURE_BORDER)
                 .border_color(border)
                 // On every card, also the selected one, as on the settings tabs: GPUI tracks
                 // hover only on an element with a hover style.
@@ -374,7 +374,7 @@ fn small_app(theme: &ThemeVariant) -> Div {
                 .px(SPACE)
                 .pt(SPACE_L)
                 .bg(palette.bg_chrome)
-                .border_r_1()
+                .border_r(BORDER)
                 .border_color(palette.divider)
                 .children(
                     [0.8, 0.6, 0.7]

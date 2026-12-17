@@ -10,7 +10,7 @@ use gpui_kit::{
 
 use crate::{
     components::settings_tab::{setting_label, settings_tab},
-    theme::{CONTROL_HEIGHT, RADIUS_SMALL, SPACE_IN_BORDER, SPACE_M, SPACE_XL, Theme},
+    theme::{BORDER, CONTROL_HEIGHT, RADIUS_SMALL, SPACE_IN_BORDER, SPACE_M, SPACE_XL, Theme},
 };
 
 /// The Profile tab.
@@ -42,7 +42,7 @@ impl RenderOnce for ProfileForm {
                     .flex()
                     .items_center()
                     .rounded(RADIUS_SMALL)
-                    .border_1()
+                    .border(BORDER)
                     .border_color(palette.border_primary)
                     .bg(palette.bg_base)
                     .child(self.name.clone())
