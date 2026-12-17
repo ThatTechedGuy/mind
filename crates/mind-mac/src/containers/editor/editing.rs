@@ -3,11 +3,9 @@
 //! Why: each edit is a list of `Op` values that the shared `Note` does, saves, and keeps for
 //! undo, and the view then moves its caret and measures the blocks that changed.
 //! How: methods of `EditorView`. The text input of macOS calls `replace`. A typed space can
-//! complete a shortcut, such as "# ", and `mind_editor::shortcut` gives its ops. As in Notion,
-//! Enter in a list item makes the next item. Enter in an empty nested item moves it one level
-//! back. Enter in an empty item at the left edge, or Backspace at the start of a block that is
-//! not a paragraph, makes it a paragraph. Backspace at the start of a nested paragraph moves it
-//! one level back. Backspace at the start of a block after a divider removes the divider.
+//! complete a shortcut, such as "# ", and `mind_editor::shortcut` gives its ops. The rules of
+//! Enter and of Backspace at the start of a block, such as the end of a list, are in
+//! `mind_editor::block_keys`, thus the iPhone app gets the same rules.
 
 use super::*;
 
@@ -51,10 +49,7 @@ impl EditorView {
             mind_editor::format::typed_style(document, Caret::new(caret.block, range.start))
         });
         // Only code has line breaks. In the other blocks, Enter makes a new block.
-        let new: String = match kind {
-            BlockKind::Code { .. } => new.replace("\r\n", "\n"),
-            _ => new.chars().filter(|c| !matches!(c, '\n' | '\r')).collect(),
-        };
+        let new = block_keys::typed_text(kind, new).into_owned();
         // Only a typed space completes a shortcut, not text that an input method composes.
         let space = !mark && new == " ";
         let slash = new == "/";
@@ -281,55 +276,20 @@ impl EditorView {
         }
     }
 
-    /// Cuts the block at the caret into two blocks, and puts the caret at the start of the
-    /// second, as Enter does. In a code block, it adds a line break. After a list item, the new block is the next item at the same
-    /// depth. As in Notion, Enter in an empty nested item moves it one level back, and Enter
-    /// in an empty item at the left edge makes it a paragraph, thus the list ends.
+    /// Enter: the rules are in `mind_editor::block_keys::enter`. In a code block, it adds a
+    /// line break.
     pub(super) fn enter(&mut self, _: &Enter, _: &mut Window, cx: &mut Context<Self>) {
         let Some(caret) = self.delete_selection(cx) else {
             return;
         };
-        let block = &self.note.read(cx).document().blocks()[caret.block];
-        let kind = block.kind();
-        // Code keeps its lines in one block.
-        if matches!(kind, BlockKind::Code { .. }) {
-            self.replace(None, "\n", false, None, cx);
-            return;
+        match block_keys::enter(self.note.read(cx).document(), caret) {
+            Some((ops, after)) => self.apply_keys(ops, caret, after, cx),
+            None => self.replace(None, "\n", false, None, cx),
         }
-        if kind.is_list_item() && block.text().is_empty() {
-            match block.depth() {
-                0 => self.set_kind(caret.block, BlockKind::Paragraph, cx),
-                _ => self.indent(-1, cx),
-            }
-            return;
-        }
-        // At the start of the text, the text keeps its kind, and the empty block above it
-        // gets the kind of a new block, as in Notion. A checked to-do stays checked.
-        let at_start = caret.offset == 0 && !block.text().is_empty();
-        let split = Op::SplitBlock {
-            block: block.id(),
-            at: caret.offset,
-            new: BlockId::new(),
-            kind: if at_start { kind } else { kind.after_enter() },
-            depth: block.depth(),
-        };
-        let mut ops = vec![split];
-        if at_start && kind.after_enter() != kind {
-            ops.push(Op::SetKinds {
-                block: block.id(),
-                from: vec![kind],
-                to: vec![kind.after_enter()],
-            });
-        }
-        self.apply(ops, cx);
-        self.move_to(Caret::new(caret.block + 1, 0), false, false, cx);
     }
 
-    /// Removes the character before the caret. At the start of a block that is not a
-    /// paragraph, it makes the block a paragraph, as in Notion. At the start of a nested
-    /// paragraph, it moves the paragraph one level back. At the start of a paragraph at the left
-    /// edge, it joins the paragraph to the block before it. When text is selected, it removes
-    /// that text.
+    /// Backspace: removes the selected text, or else the character before the caret. At the
+    /// start of a block, the rules are in `mind_editor::block_keys::backspace_at_start`.
     pub(super) fn backspace(&mut self, _: &Backspace, _: &mut Window, cx: &mut Context<Self>) {
         let Some(selection) = self.selection else {
             return;
@@ -341,49 +301,27 @@ impl EditorView {
         }
         let caret = selection.head;
         let document = self.note.read(cx).document();
-        let block = &document.blocks()[caret.block];
-        if caret.offset == 0 && block.kind() != BlockKind::Paragraph {
-            self.set_kind(caret.block, BlockKind::Paragraph, cx);
-            return;
-        }
-        // As in Notion, a nested block moves one level back first. A join or the removal of a
-        // divider before it would put its children two levels below the block before them.
-        if caret.offset == 0 && block.depth() > 0 {
-            self.indent(-1, cx);
-            return;
-        }
-        if caret.offset == 0 && caret.block > 0 {
-            let first = &document.blocks()[caret.block - 1];
-            // A join would put the text into a block that shows no text. As in Notion, the
-            // divider goes, and the caret stays at the start of its block.
-            if !first.kind().has_text() {
-                let op = Op::RemoveBlocks {
-                    after: caret
-                        .block
-                        .checked_sub(2)
-                        .map(|i| document.blocks()[i].id()),
-                    blocks: vec![first.clone()],
-                };
-                self.edit(op, Caret::new(caret.block - 1, 0), cx);
-                return;
-            }
-            let op = Op::JoinBlocks {
-                block: first.id(),
-                at: first.text().len(),
-                second: block.id(),
-                kind: block.kind(),
-                depth: block.depth(),
-            };
-            let caret = Caret::new(caret.block - 1, first.text().len());
-            self.edit(op, caret, cx);
+        if let Some((ops, after)) = block_keys::backspace_at_start(document, caret) {
+            self.apply_keys(ops, caret, after, cx);
             return;
         }
         let start = caret.left(document);
         if start.block == caret.block && start.offset < caret.offset {
-            let text = self.note.read(cx).document().blocks()[caret.block].text();
+            let text = document.blocks()[caret.block].text();
             let utf16 = |offset| utf16::utf16_offset(text, offset);
             let range = utf16(start.offset)..utf16(caret.offset);
             self.replace(Some(range), "", false, None, cx);
+        }
+    }
+
+    /// Does the ops of a key, from `block_keys`, and moves the caret from `caret` to `after`.
+    /// A caret that stays keeps the style for the next typed text.
+    fn apply_keys(&mut self, ops: Vec<Op>, caret: Caret, after: Caret, cx: &mut Context<Self>) {
+        self.apply(ops, cx);
+        if after == caret {
+            cx.notify();
+        } else {
+            self.move_to(after, false, false, cx);
         }
     }
 }

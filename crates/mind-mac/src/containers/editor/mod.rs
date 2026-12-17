@@ -118,7 +118,7 @@ use gpui_kit::{
 };
 use mind_editor::{
     BlockId, BlockKind, BlockSelection, Caret, Document, InlineStyle, Op, Selection, Spans,
-    shortcut, utf16,
+    block_keys, shortcut, utf16,
 };
 
 use text_layout::{caret_at, caret_top, edge_line_caret};
