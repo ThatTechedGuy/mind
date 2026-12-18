@@ -15,6 +15,7 @@
 //! its file, its width, and its shape in its kind (`picture`), thus a new width is one
 //! `SetKinds` op. An HTML artifact keeps its mode, code or page, and the height of its page in
 //! its kind (`artifact`), thus a switch of the mode is one `SetKinds` op. Its text is the HTML.
+//! `with_size` gives a picture or an artifact the size from a drag of its edge.
 //! `is_code` tells which kinds keep their text as code, with its line breaks.
 
 mod artifact;
@@ -397,6 +398,17 @@ impl BlockKind {
             | Self::Tabs { .. }
             | Self::Tab
             | Self::Artifact(_) => None,
+        }
+    }
+
+    /// This kind with the size `size` from a drag of its edge, in pixels at 100% zoom: the width
+    /// of a picture, or the height of the page of an artifact, in the limits of the kind. The
+    /// other kinds stay the same.
+    pub fn with_size(self, size: f32) -> Self {
+        match (self.picture(), self.artifact()) {
+            (Some(picture), _) => Self::Image(picture.with_width(size)),
+            (None, Some(artifact)) => Self::Artifact(artifact.with_height(size)),
+            (None, None) => self,
         }
     }
 

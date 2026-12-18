@@ -13,51 +13,31 @@
 
 use std::{fs, path::PathBuf, sync::Arc};
 
-use gpui_kit::{
-    Div, EntityId, ExternalPaths, Image, MouseUpEvent, PathPromptOptions, Stateful, WeakEntity,
-};
+use gpui_kit::{EntityId, ExternalPaths, Image, PathPromptOptions, WeakEntity};
 use mind_core::{Error, MAX_ASSET_BYTES};
 use mind_editor::{Picture, pictures};
 
-use super::*;
+use super::{
+    resize::{ResizeBlock, on_resize},
+    *,
+};
 use crate::{
     components::{
-        OnClick, OnPick,
+        OnClick,
         image_frame::{add_image, image_frame},
     },
     services::alert,
-    theme::{Palette, REM_SIZE, dp},
+    theme::{Palette, dp},
 };
 
 /// The message of the alert when a picture is not added.
 const PICTURE_NOT_ADDED: &str = "Mind could not add the picture";
 
-/// The value that a drag of the edge of a picture carries: the view and the block. Two views of
-/// one note get the same drag, thus each view follows only its own.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct ResizePicture {
-    /// The view of the edge.
-    view: EntityId,
-    /// The picture block.
-    block: BlockId,
-}
-
-/// A drag of the edge of a picture, while it goes on.
-#[derive(Clone, Copy)]
-pub(super) struct PictureResize {
-    /// The picture block.
-    block: BlockId,
-    /// The width under the pointer, in pixels at 100% zoom.
-    width: f32,
-}
-
 /// All that the row of a picture block shows of its picture.
 #[derive(Clone)]
 pub(super) struct PictureProps {
-    /// The values of the picture.
+    /// The values of the picture, with the width of a drag of its edge.
     picture: Picture,
-    /// The width on the page, in pixels at 100% zoom.
-    width: f32,
     /// The bytes of the picture, or `None` while they load.
     image: Option<Arc<Image>>,
 }
@@ -71,7 +51,7 @@ impl PartialEq for PictureProps {
             (None, None) => true,
             _ => false,
         };
-        self.picture == other.picture && self.width == other.width && same_image
+        self.picture == other.picture && same_image
     }
 }
 
@@ -95,20 +75,14 @@ pub(super) fn picture_body(
         });
         return add_image(block, on_add, palette);
     };
-    let editor = editor.clone();
-    let on_resize: OnPick<Pixels> = Rc::new(move |width, window, cx| {
-        let _ = editor.update(cx, |editor, cx| {
-            editor.resize_picture(id, width, window, cx)
-        });
-    });
-    let drag = ResizePicture { view, block: id };
+    let drag = ResizeBlock { view, block: id };
     let frame = image_frame(
         block,
-        dp(props.width),
+        dp(props.picture.shown_width() as f32),
         ratio,
         props.image.clone(),
         drag,
-        on_resize,
+        on_resize(editor, id),
         palette,
     );
     div().flex_1().min_w_0().child(frame).into_any_element()
@@ -128,14 +102,15 @@ fn read_file(path: PathBuf) -> mind_core::Result<Vec<u8>> {
 
 impl EditorView {
     /// The picture of block `id` of kind `kind`, or `None` for a kind that is not a picture.
-    /// The first ask of a picture starts the read of its bytes.
+    /// During a drag of its edge, it has the width under the pointer. The first ask of a picture
+    /// starts the read of its bytes.
     pub(super) fn picture_props(
         &self,
         id: BlockId,
         kind: BlockKind,
         cx: &mut App,
     ) -> Option<PictureProps> {
-        let picture = kind.picture()?;
+        let picture = self.resized(id, kind).picture()?;
         let image = picture.asset.and_then(|asset| {
             // A read first: the update is necessary only for the first ask.
             self.pictures.read(cx).image(asset).unwrap_or_else(|| {
@@ -144,15 +119,7 @@ impl EditorView {
                 None
             })
         });
-        let width = self
-            .picture_resize
-            .filter(|resize| resize.block == id)
-            .map_or(picture.shown_width() as f32, |resize| resize.width);
-        Some(PictureProps {
-            picture,
-            width,
-            image,
-        })
+        Some(PictureProps { picture, image })
     }
 
     /// Adds the picture on the clipboard at the block of the caret, or at the selected block.
@@ -259,57 +226,5 @@ impl EditorView {
         self.apply(ops, cx);
         self.select_blocks(BlockSelection::block(at), cx);
         cx.notify();
-    }
-
-    /// Follows a drag of the edge of picture `block` to the frame width `width`.
-    fn resize_picture(
-        &mut self,
-        block: BlockId,
-        width: Pixels,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let width = f32::from(width) / f32::from(window.rem_size()) * f32::from(REM_SIZE);
-        let width = width.max(f32::from(Picture::MIN_WIDTH));
-        self.picture_resize = Some(PictureResize { block, width });
-        cx.notify();
-    }
-
-    /// Ends the drag of the edge of a picture. With `keep`, the picture gets the new width in
-    /// one `SetKinds` op.
-    fn end_picture_resize(&mut self, keep: bool, cx: &mut Context<Self>) {
-        let Some(resize) = self.picture_resize.take() else {
-            return;
-        };
-        cx.notify();
-        let document = self.note.read(cx).document();
-        let Some(index) = document.index_of(resize.block) else {
-            return;
-        };
-        let kind = document.blocks()[index].kind();
-        let Some(picture) = kind.picture().filter(|_| keep) else {
-            return;
-        };
-        let new = BlockKind::Image(picture.with_width(resize.width));
-        if new != kind {
-            self.set_kind(index, new, cx);
-        }
-    }
-
-    /// Adds the listeners of a drag of the edge of a picture to the editor element. A mouse up
-    /// in the editor keeps the new width, and a mouse up outside it gives the old width back.
-    pub(super) fn follow_picture_resize(
-        element: Stateful<Div>,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        element
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseUpEvent, _, cx| this.end_picture_resize(true, cx)),
-            )
-            .on_mouse_up_out(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseUpEvent, _, cx| this.end_picture_resize(false, cx)),
-            )
     }
 }

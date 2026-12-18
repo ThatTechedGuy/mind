@@ -12,15 +12,11 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, Axis, DragMoveEvent, Image, MouseButton, Pixels, Rems, TestSupportExt as _,
-    component::resizable::HandleEdge, div, img, prelude::*,
+    AnyElement, Axis, Image, MouseButton, Pixels, Rems, TestSupportExt as _, div, img, prelude::*,
 };
 
 use crate::{
-    components::{
-        OnClick, OnPick,
-        resize_edge::{dragged_size, resize_edge},
-    },
+    components::{OnClick, OnPick, resize_edge::with_trailing_edge},
     theme::{Palette, RADIUS_SMALL, SPACE, SPACE_M},
 };
 
@@ -38,7 +34,7 @@ pub fn image_frame<T: Copy + PartialEq + 'static>(
     palette: &Palette,
 ) -> AnyElement {
     let loaded = image.is_some();
-    div()
+    let frame = div()
         .id(("image", block as u64))
         .relative()
         .w(width)
@@ -47,24 +43,9 @@ pub fn image_frame<T: Copy + PartialEq + 'static>(
         .rounded(RADIUS_SMALL)
         .overflow_hidden()
         .bg(palette.bg_hover)
-        .children(image.map(|image| img(image).size_full()))
-        // Each frame gets the moves of each drag of the type, thus it checks that the drag is
-        // its own.
-        .on_drag_move(move |event: &DragMoveEvent<T>, window, cx| {
-            if *event.drag(cx) == drag {
-                on_resize(
-                    dragged_size(Axis::Horizontal, HandleEdge::Trailing, event),
-                    window,
-                    cx,
-                );
-            }
-        })
-        .child(resize_edge(
-            ("image-edge", block as u64),
-            Axis::Horizontal,
-            HandleEdge::Trailing,
-            drag,
-        ))
+        .children(image.map(|image| img(image).size_full()));
+    let edge = ("image-edge", block as u64);
+    with_trailing_edge(frame, edge, Axis::Horizontal, drag, on_resize)
         .test_support()
         .aria_label("image")
         .aria_value(if loaded { "loaded" } else { "loading" })
