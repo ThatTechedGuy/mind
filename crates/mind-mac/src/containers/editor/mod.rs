@@ -74,9 +74,10 @@
 //! format toolbar over the selected text, `handle_menu` is the menu of the block handle, `image`
 //! adds pictures and sets their width, `link` is the link field and opens a clicked link, `items`
 //! draws each item of the list, `keys` sends the keys to their methods, `kinds` holds the look of
-//! each kind of block, `nesting` does Tab and ⇧Tab, `render` draws the view, `rows` holds the
-//! blocks that show, `slash` is the slash menu, `tabs` picks, adds, renames, and deletes the tabs
-//! of a tabs block, `list_heights` keeps the heights of the items, `text_layout` asks the layout of
+//! each kind of block, `nesting` does Tab and ⇧Tab, `render` draws the view, `resize` sets the
+//! size of a picture or a page with a drag of its edge, `rows` holds the blocks that show,
+//! `slash` is the slash menu, `tabs` picks, adds, renames, and deletes the tabs of a tabs block,
+//! `list_heights` keeps the heights of the items, `text_layout` asks the layout of
 //! a block where a caret is, `text_runs` gives the text of a block its styles, such as bold,
 //! `toggles` opens and closes a toggle, and `input` is the text input of macOS. Typed text gets the
 //! style of the character before it, but not its link.
@@ -103,6 +104,7 @@ mod link;
 mod list_heights;
 mod nesting;
 mod render;
+mod resize;
 mod rows;
 mod slash;
 mod tabs;
@@ -217,9 +219,9 @@ pub struct EditorView {
     tab_rename: Option<tabs::TabRename>,
     /// The pictures of the notes, which all the views share.
     pictures: Entity<Pictures>,
-    /// The drag of the edge of a picture, while it goes on.
-    picture_resize: Option<image::PictureResize>,
-    /// The web views of the pages of the artifacts, and the drag of the edge of a page.
+    /// The drag of the edge of a picture or of the page of an artifact, while it goes on.
+    block_resize: Option<resize::BlockResize>,
+    /// The web views of the pages of the artifacts, and the artifact that fills the window.
     artifacts: artifact::Artifacts,
     /// The drag of a block handle, while it goes on.
     block_drag: Option<block_drag::BlockDrag>,
@@ -339,7 +341,7 @@ impl EditorView {
             callout_colours: None,
             tab_rename: None,
             pictures,
-            picture_resize: None,
+            block_resize: None,
             artifacts: artifact::Artifacts::new(web_views, full_view_focus),
             block_drag: None,
             block_selection: None,

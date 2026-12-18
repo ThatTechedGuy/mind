@@ -11,16 +11,10 @@
 //! `on_resize`. The frame has the id `("artifact", block)` and the label "artifact page", and its
 //! edge has the id `("artifact-edge", block)`, for the tests.
 
-use gpui_kit::{
-    AnyElement, Axis, DragMoveEvent, Pixels, Rems, TestSupportExt as _,
-    component::resizable::HandleEdge, div, prelude::*,
-};
+use gpui_kit::{AnyElement, Axis, Pixels, Rems, TestSupportExt as _, div, prelude::*};
 
 use crate::{
-    components::{
-        OnPick,
-        resize_edge::{dragged_size, resize_edge},
-    },
+    components::{OnPick, resize_edge::with_trailing_edge},
     theme::{BORDER, Palette, RADIUS_SMALL},
 };
 
@@ -50,21 +44,9 @@ pub fn artifact_frame<T: Copy + PartialEq + 'static>(
         .border_color(palette.border_primary)
         .bg(palette.bg_base)
         .children(page)
-        // Each frame gets the moves of each drag of the type, thus it checks that the drag is
-        // its own.
-        .on_drag_move(move |event: &DragMoveEvent<T>, window, cx| {
-            if *event.drag(cx) == drag {
-                let height = dragged_size(Axis::Vertical, HandleEdge::Trailing, event);
-                on_resize(height, window, cx);
-            }
-        })
         .when(height.is_some(), |this| {
-            this.child(resize_edge(
-                ("artifact-edge", block as u64),
-                Axis::Vertical,
-                HandleEdge::Trailing,
-                drag,
-            ))
+            let edge = ("artifact-edge", block as u64);
+            with_trailing_edge(this, edge, Axis::Vertical, drag, on_resize)
         })
         .test_support()
         .aria_label("artifact page")
