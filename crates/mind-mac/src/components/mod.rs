@@ -9,6 +9,7 @@
 
 pub mod block_handle;
 pub mod block_marker;
+pub mod callout_box;
 pub mod code_language;
 pub mod colour_menu;
 pub mod controls;

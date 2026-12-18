@@ -87,6 +87,16 @@ impl KindStyle {
                 top: SPACE_NONE,
                 bottom: SPACE_NONE,
             },
+            // A callout has body text in a box, with the space of a code block around the box.
+            BlockKind::Callout { .. } => Self {
+                size: TEXT_BODY,
+                line: LINE_BODY,
+                weight: WEIGHT_REGULAR,
+                heading: false,
+                code: false,
+                top: SPACE_XS,
+                bottom: SPACE_XS,
+            },
             BlockKind::Code { .. } => Self {
                 size: TEXT_CODE,
                 line: LINE_CODE,

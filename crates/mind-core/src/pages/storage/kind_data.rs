@@ -4,12 +4,12 @@
 //! not fit in a code, such as the width of a picture. The kinds of today must cost no bytes.
 //! How: `encode` gives the bytes of a kind, and `decode` gives the kind back from its code and
 //! its bytes. A toggle and each toggle heading have one byte: 1 when it is open, 0 when it is
-//! closed. The other kinds
-//! have no bytes, because their codes hold their values. Each `match` has no `_` arm, thus a
+//! closed. A callout has one byte: the code of its colour. The other kinds have no bytes,
+//! because their codes hold their values. Each `match` has no `_` arm, thus a
 //! new kind must say its bytes. `decode` refuses bytes that do not fit the kind, because they
 //! are damage.
 
-use mind_editor::BlockKind;
+use mind_editor::{BlockKind, Colour};
 
 /// The bytes of the values of `kind` that its code does not hold. Empty for most kinds.
 pub(super) fn encode(kind: BlockKind) -> Vec<u8> {
@@ -19,6 +19,7 @@ pub(super) fn encode(kind: BlockKind) -> Vec<u8> {
         | BlockKind::ToggleHeading2 { open }
         | BlockKind::ToggleHeading3 { open }
         | BlockKind::ToggleHeading4 { open } => vec![u8::from(open)],
+        BlockKind::Callout { colour } => vec![colour.code()],
         BlockKind::Paragraph
         | BlockKind::Heading1
         | BlockKind::Heading2
@@ -47,6 +48,10 @@ pub(super) fn decode(code: u8, bytes: &[u8]) -> Option<BlockKind> {
             bytes,
         ) => match bytes {
             [open @ (0 | 1)] => Some(kind.with_open(*open == 1)),
+            _ => None,
+        },
+        (BlockKind::Callout { .. }, bytes) => match bytes {
+            [code] => Colour::from_code(*code).map(|colour| BlockKind::Callout { colour }),
             _ => None,
         },
         (
@@ -91,6 +96,9 @@ mod tests {
                 BlockKind::Code { .. } => BlockKind::Code {
                     language: [None, Some(Language::ALL[below(Language::ALL.len())])][below(2)],
                 },
+                BlockKind::Callout { .. } => BlockKind::Callout {
+                    colour: Colour::ALL[below(Colour::ALL.len())],
+                },
                 // A toggle or a toggle heading gets a random open state.
                 kind => kind.with_open(below(2) == 0),
             };
@@ -109,5 +117,12 @@ mod tests {
             assert_eq!(decode(kind.code(), &[]), None, "{kind:?}");
             assert_eq!(decode(kind.code(), &[2]), None, "{kind:?}");
         }
+        // A callout with no byte, or with a byte that is not a colour, is damage.
+        let callout = BlockKind::Callout {
+            colour: Colour::Gray,
+        }
+        .code();
+        assert_eq!(decode(callout, &[]), None);
+        assert_eq!(decode(callout, &[Colour::ALL.len() as u8]), None);
     }
 }

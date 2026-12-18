@@ -1,6 +1,6 @@
 //! What: This file is responsible for the view of one block of the editor. The view has the row
 //! with the space of its depth, the block handle, the marker, and the text with the selection, the
-//! marked text, and the caret.
+//! marked text, and the caret. The marker and the text of a callout are in its box.
 //! Why: a key press must draw again only the block that it changed. The editor builds again on
 //! each key, and its list asks for each item on the screen. When the item draws the block
 //! itself, each key builds, lays out, and paints all the rows on the screen. A view entity
@@ -25,7 +25,7 @@ use super::{
 };
 use crate::{
     components::{
-        OnClick, block_handle::block_handle, block_marker::block_marker,
+        OnClick, block_handle::block_handle, block_marker::block_marker, callout_box::callout_box,
         code_language::code_language,
     },
     theme::{BLOCK_INDENT, CODE_PADDING, CODE_PADDING_TOP, Palette, RADIUS_SMALL, code_fill},
@@ -219,11 +219,10 @@ impl BlockView {
             .child(code_language(block, name, on_click, theme.palette()))
     }
 
-    /// The row up to the text: the space of the depth, the block handle, and the marker.
-    fn row(&self, palette: &Palette) -> Stateful<Div> {
+    /// The marker of the block, such as its bullet, or `None` for a kind with no marker.
+    fn marker(&self, palette: &Palette) -> Option<AnyElement> {
         let props = &self.props;
-        let (block, kind, depth) = (props.block, props.kind, props.depth);
-        let style = KindStyle::of(kind);
+        let (block, kind) = (props.block, props.kind);
         // Only a to-do, a toggle, and a toggle heading get the callback, thus the other blocks
         // make no closure.
         let on_marker = match kind {
@@ -246,8 +245,26 @@ impl BlockView {
             | BlockKind::NumberedItem
             | BlockKind::Quote
             | BlockKind::Divider
-            | BlockKind::Code { .. } => None,
+            | BlockKind::Code { .. }
+            | BlockKind::Callout { .. } => None,
         };
+        let line = KindStyle::of(kind).line;
+        block_marker(
+            block,
+            kind,
+            props.depth,
+            props.number,
+            line,
+            palette,
+            on_marker,
+        )
+    }
+
+    /// The row up to the marker: the space of the depth and the block handle.
+    fn row(&self, palette: &Palette) -> Stateful<Div> {
+        let props = &self.props;
+        let (block, depth) = (props.block, props.depth);
+        let style = KindStyle::of(props.kind);
         let on_add = self.on_click(move |editor, window, cx| editor.add_below(block, window, cx));
         let on_open = (!props.menu_open).then(|| {
             self.on_click(move |editor, window, cx| editor.open_block_menu(block, window, cx))
@@ -280,15 +297,6 @@ impl BlockView {
             .when(props.dragged, |this| this.opacity(DRAGGED_OPACITY))
             .child(div().flex_none().w(BLOCK_INDENT * f32::from(depth)))
             .child(handle)
-            .children(block_marker(
-                block,
-                kind,
-                depth,
-                props.number,
-                style.line,
-                palette,
-                on_marker,
-            ))
     }
 }
 
@@ -383,8 +391,13 @@ impl Render for BlockView {
             .as_ref()
             .and_then(|styles| styles.0.said.clone());
         let (text, selected) = (props.text.clone(), props.selected);
+        // A callout draws its marker, the icon, and its text in its box.
+        let marker = self.marker(palette);
+        let row = match kind.colour() {
+            Some(colour) => row.child(callout_box(block, colour, marker, body, dark)),
+            None => row.children(marker).child(body),
+        };
         let element = row
-            .child(body)
             .on_mouse_down(
                 MouseButton::Left,
                 self.on(move |editor, event: &MouseDownEvent, window, cx| {

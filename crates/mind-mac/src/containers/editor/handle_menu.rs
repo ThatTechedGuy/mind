@@ -1,13 +1,13 @@
 //! What: This file is responsible for the menu of the block handle. The menu has Turn into,
-//! Duplicate, and Delete. It also handles the `+` button, which adds a block below and opens the
-//! slash menu.
+//! Duplicate, and Delete, and Colour on a callout. It also handles the `+` button, which adds a
+//! block below and opens the slash menu.
 //! Why: as in Notion, the user changes, copies, and deletes a whole block with the mouse, and
 //! adds a block between two blocks.
 //! How: the view keeps the open menu and the id of its block, thus the menu stays on its block
 //! when other blocks come or go. It draws the menu below or above the drag handle. Each command gives ops from `mind_editor`: `turn_into` for a
 //! new kind, and `outline::duplicate` and `outline::remove`, which take the children of the
-//! block with it. On a selected block, Turn into and Delete change all the selected blocks. A
-//! command is one click, thus it is one undo group. After it, the text has the focus again.
+//! block with it. Colour opens the colour menu of the callout at the place of this menu. On a
+//! selected block, Turn into and Delete change all the selected blocks. A command is one click, thus it is one undo group. After it, the text has the focus again.
 
 use gpui_kit::{
     Anchor, DismissEvent, Entity, Focusable as _, Window, anchored,
@@ -32,6 +32,8 @@ use crate::{
 enum BlockCommand {
     /// Give the block this kind.
     TurnInto(BlockKind),
+    /// Open the colour menu of the callout.
+    Colour,
     /// Put a copy of the block and its children below them.
     Duplicate,
     /// Remove the block and its children.
@@ -60,7 +62,8 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let id = self.note.read(cx).document().blocks()[block].id();
+        let data = &self.note.read(cx).document().blocks()[block];
+        let (id, callout) = (data.id(), data.kind().colour().is_some());
         let view = cx.weak_entity();
         self.open_menu(
             id,
@@ -92,6 +95,13 @@ impl EditorView {
                         cx,
                         kinds,
                     )
+                    .when(callout, |menu| {
+                        menu.item(
+                            PopupMenuItem::new("Colour")
+                                .icon(menu_icon(IconName::Palette, palette))
+                                .on_click(command(BlockCommand::Colour)),
+                        )
+                    })
                     .item(
                         PopupMenuItem::new("Duplicate")
                             .icon(menu_icon(IconName::Copy, palette))
@@ -183,12 +193,16 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.block_menu = None;
+        let menu = self.block_menu.take();
         let document = self.note.read(cx).document();
         let Some(block) = document.index_of(id) else {
             return;
         };
         window.focus(&self.focus, cx);
+        if let (BlockCommand::Colour, Some(menu)) = (command, menu) {
+            self.open_callout_colours(id, menu.at, menu.side.anchor, cx);
+            return;
+        }
         // On a selected block, Turn into and Delete change all the selected blocks.
         if let Some(selection) = self.block_selection
             && self
@@ -209,11 +223,12 @@ impl EditorView {
                     self.remove_blocks(cx);
                     return;
                 }
-                BlockCommand::Duplicate => {}
+                BlockCommand::Colour | BlockCommand::Duplicate => {}
             }
         }
         let document = self.note.read(cx).document();
         let (ops, caret) = match command {
+            BlockCommand::Colour => return,
             BlockCommand::TurnInto(kind) => shortcut::turn_into(document, block, 0..0, kind),
             // The copy starts after the last child of the block.
             BlockCommand::Duplicate => (

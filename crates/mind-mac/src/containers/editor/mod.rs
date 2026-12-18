@@ -66,19 +66,21 @@
 //! has the colours of its language.
 //!
 //! `block_drag` moves a block by its handle, `block_select` selects whole blocks, `block_view`
-//! draws one block, `caret_moves` moves the caret, `code_block` colours code, `editing` does the
-//! edits, `format` does the style keys, such as ⌘B, `format_bar` shows the format toolbar over
-//! the selected text, `handle_menu` is the menu of the block handle, `link` is the link field
-//! and opens a clicked link, `items` draws each item of the list, `keys` sends the keys to their
-//! methods, `kinds` holds the look of each kind of block, `nesting` does Tab and ⇧Tab, `rows`
-//! holds the blocks that show, `slash` is the slash menu, `text_layout` asks the layout of a
-//! block where a caret is, `text_runs` gives the text of a block its styles, such as bold,
-//! `toggles` opens and closes a toggle, and `input` is the text input of macOS. Typed text gets
-//! the style of the character before it, but not its link.
+//! draws one block, `callout` is the colour menu of a callout, `caret_moves` moves the caret,
+//! `code_block` colours code, `editing` does the edits, `format` does the style keys, such as
+//! ⌘B, `format_bar` shows the format toolbar over the selected text, `handle_menu` is the menu
+//! of the block handle, `link` is the link field and opens a clicked link, `items` draws each
+//! item of the list, `keys` sends the keys to their methods, `kinds` holds the look of each
+//! kind of block, `nesting` does Tab and ⇧Tab, `rows` holds the blocks that show,
+//! `slash` is the slash menu, `text_layout` asks the layout of a block where a caret is,
+//! `text_runs` gives the text of a block its styles, such as bold, `toggles` opens and closes a
+//! toggle, and `input` is the text input of macOS. Typed text gets the style of the character
+//! before it, but not its link.
 
 mod block_drag;
 mod block_select;
 mod block_view;
+mod callout;
 mod caret_moves;
 mod code_block;
 mod editing;
@@ -194,6 +196,8 @@ pub struct EditorView {
     links: link::Links,
     /// The menu of the block handle, while it is open.
     block_menu: Option<handle_menu::BlockMenu>,
+    /// The colour menu of a callout, while it is open.
+    callout_colours: Option<callout::CalloutColours>,
     /// The drag of a block handle, while it goes on.
     block_drag: Option<block_drag::BlockDrag>,
     /// The selected whole blocks. While it is set, the view has no caret.
@@ -302,6 +306,7 @@ impl EditorView {
             format_bar: format_bar::FormatBar::default(),
             links: link::Links::default(),
             block_menu: None,
+            callout_colours: None,
             block_drag: None,
             block_selection: None,
             selected_blocks: None,
@@ -487,6 +492,7 @@ impl Render for EditorView {
             .children(format_toolbar)
             .children(link_field)
             .children(self.block_menu_view(cx))
+            .children(self.callout_colours_view(cx))
             .test_support()
     }
 }

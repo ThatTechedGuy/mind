@@ -214,6 +214,15 @@ pub const CODE_PADDING: Rems = dp(16.);
 /// The padding above the text of a code block, with space for the button of its language.
 pub const CODE_PADDING_TOP: Rems = dp(36.);
 
+/// The padding of a callout, as in the design standard.
+pub const CALLOUT_PADDING: Rems = dp(16.);
+
+/// The padding of a callout on the side of its icon.
+pub const CALLOUT_PADDING_ICON: Rems = dp(12.);
+
+/// The space between the icon of a callout and its text.
+pub const CALLOUT_GAP: Rems = dp(8.);
+
 /// The space below a heading 1 block.
 pub const HEADING_1_BOTTOM: Rems = dp(4.);
 

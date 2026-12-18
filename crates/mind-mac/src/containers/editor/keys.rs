@@ -34,6 +34,7 @@ impl EditorView {
                 // The title input sends Esc here also. Only the text of the blocks uses it.
                 let blocks = this.focus.is_focused(window);
                 if this.close_colour_menu(cx)
+                    || this.close_callout_colours(cx)
                     || this.slash_escape(cx)
                     || (blocks && this.escape_blocks(cx))
                 {
