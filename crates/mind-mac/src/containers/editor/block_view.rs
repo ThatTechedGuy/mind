@@ -220,12 +220,18 @@ impl BlockView {
     fn code_frame(&self, body: Div, shown: Option<Language>, theme: &Theme) -> Div {
         let (block, id) = (self.props.block, self.props.id);
         let palette = theme.palette();
-        let top = match self.props.artifact {
-            Some(_) => div()
+        let top = match &self.props.artifact {
+            Some(values) => div()
                 .absolute()
                 .top(SPACE_XS)
                 .left(SPACE_XS)
-                .child(mode_bar(&self.editor, (block, id), false, palette))
+                .right(SPACE_XS)
+                .child(mode_bar(
+                    &self.editor,
+                    (block, id),
+                    (false, values.internet),
+                    palette,
+                ))
                 .into_any_element(),
             None => {
                 let on_click = self.on_click(move |editor, window, cx| {

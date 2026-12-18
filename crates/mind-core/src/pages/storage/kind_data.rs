@@ -6,8 +6,9 @@
 //! its bytes. A toggle and each toggle heading have one byte: 1 when it is open, 0 when it is
 //! closed. A callout has one byte: the code of its colour. A tabs block has one byte: the index
 //! of its active tab. A picture has 10 bytes: its width (2), and the width (4) and the height (4)
-//! of its file, little-endian. An artifact has 3 bytes: 1 when it shows its page and 0 when it
-//! shows its code, then the height of its page (2), little-endian. The id of the file of a
+//! of its file, little-endian. An artifact has 3 bytes: its flags, then the height of its page
+//! (2), little-endian. Flag 1 is on when it shows its page, and flag 2 is on when it has the
+//! internet. An artifact of step 4.6 has flag 2 off, thus it opens with no internet. The id of the file of a
 //! picture is in the `asset` column, which `asset` gives, thus the database can find the files
 //! that the blocks use. The other kinds, also a tab, have no bytes, because their codes hold
 //! their values. Each `match` has no `_` arm, thus a new kind must say its bytes. `decode`
@@ -35,7 +36,8 @@ pub(super) fn encode(kind: BlockKind) -> Vec<u8> {
         }
         BlockKind::Artifact(artifact) => {
             let [h0, h1] = artifact.height.to_le_bytes();
-            vec![u8::from(artifact.page), h0, h1]
+            let flags = u8::from(artifact.page) | (u8::from(artifact.internet) << 1);
+            vec![flags, h0, h1]
         }
         BlockKind::Paragraph
         | BlockKind::Heading1
@@ -98,8 +100,9 @@ pub(super) fn decode(code: u8, bytes: &[u8], asset: Option<Uuid>) -> Option<Bloc
             }))
         }
         (BlockKind::Artifact(_), bytes) => match bytes {
-            [page @ (0 | 1), h0, h1] => Some(BlockKind::Artifact(Artifact {
-                page: *page == 1,
+            [flags @ 0..=3, h0, h1] => Some(BlockKind::Artifact(Artifact {
+                page: flags & 1 != 0,
+                internet: flags & 2 != 0,
                 height: u16::from_le_bytes([*h0, *h1]),
             })),
             _ => None,
@@ -128,9 +131,9 @@ mod tests {
 
     use super::*;
 
-    /// Random kinds with random values, also a tab, a tabs block, a picture, and an artifact, go
-    /// to a code, bytes, and a file, and back with no change. Bytes or a file that do not fit the
-    /// kind are damage.
+    /// Random kinds with random values, also a tab, a tabs block, a picture, and an artifact with
+    /// each state of its internet switch, go to a code, bytes, and a file, and back with no
+    /// change. Bytes or a file that do not fit the kind are damage.
     #[test]
     fn random_kinds_go_to_bytes_and_back() {
         let mut seed = 11u64;
@@ -163,6 +166,7 @@ mod tests {
                 }),
                 BlockKind::Artifact(_) => BlockKind::Artifact(Artifact {
                     page: below(2) == 0,
+                    internet: below(2) == 0,
                     height: below(65_536) as u16,
                 }),
                 // A toggle or a toggle heading gets a random open state.
@@ -204,9 +208,16 @@ mod tests {
             decode(BlockKind::Image(Picture::EMPTY).code(), &[], None),
             None
         );
-        // An artifact with no bytes, or with a mode that is not 0 or 1, is damage.
+        // An artifact with no bytes, or with a flag that is not known, is damage. An artifact
+        // of step 4.6, with only the flag of the page, has no internet.
         let artifact = BlockKind::Artifact(Artifact::NEW).code();
         assert_eq!(decode(artifact, &[], None), None);
-        assert_eq!(decode(artifact, &[2, 0, 1], None), None);
+        assert_eq!(decode(artifact, &[4, 0, 1], None), None);
+        let old = BlockKind::Artifact(Artifact {
+            page: true,
+            internet: false,
+            height: 400,
+        });
+        assert_eq!(decode(artifact, &[1, 0x90, 0x01], None), Some(old));
     }
 }

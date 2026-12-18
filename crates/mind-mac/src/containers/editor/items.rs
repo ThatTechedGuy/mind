@@ -35,7 +35,7 @@ impl EditorView {
     }
 
     /// All that the row of block `block` shows in this frame.
-    fn block_props(&self, block: usize, window: &mut Window, cx: &mut App) -> BlockProps {
+    fn block_props(&self, block: usize, window: &mut Window, cx: &mut Context<Self>) -> BlockProps {
         let (id, kind, text) = {
             let data = &self.note.read(cx).document().blocks()[block];
             (

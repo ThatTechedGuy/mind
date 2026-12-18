@@ -3,7 +3,8 @@
 //! Why: the headless tests cannot run WebKit. A fake web view in the tests must take the place of
 //! WebKit, thus the editor sees a web view only through one trait. This is the one trait of the
 //! slice, and it has two implementations: WebKit and the fake of the tests.
-//! How: `WebView` is the trait. `MakeWebView` makes a web view in a window. `open_main_window`
+//! How: `WebView` is the trait. `MakeWebView` makes a web view in a window, and gives it the
+//! `OnLink` that gets each address that the web view refused. `open_main_window`
 //! gets it from its caller: the app gives `webkit`, which makes a `mind_webview::WebView`, and a
 //! test gives its fake. The library keeps it, and gives it to each editor.
 
@@ -11,7 +12,7 @@ use std::rc::Rc;
 
 use gpui_kit::{AnyElement, App, Result, Window};
 
-pub use mind_webview::Page;
+pub use mind_webview::{OnLink, Page};
 
 /// A web view that shows one page.
 pub trait WebView {
@@ -23,8 +24,9 @@ pub trait WebView {
     fn element(&self) -> AnyElement;
 }
 
-/// Makes a web view in a window that shows a page.
-pub type MakeWebView = Rc<dyn Fn(Page, &mut Window, &mut App) -> Result<Rc<dyn WebView>>>;
+/// Makes a web view in a window that shows a page, and gives each address that the web view
+/// refused to the `OnLink`.
+pub type MakeWebView = Rc<dyn Fn(Page, OnLink, &mut Window, &mut App) -> Result<Rc<dyn WebView>>>;
 
 impl WebView for mind_webview::WebView {
     fn load(&self, page: Page) {
@@ -38,8 +40,8 @@ impl WebView for mind_webview::WebView {
 
 /// Makes the WebKit web views of the app.
 pub fn webkit() -> MakeWebView {
-    Rc::new(|page, window, cx| {
-        let view = mind_webview::WebView::new(page, window, cx)?;
+    Rc::new(|page, on_link, window, cx| {
+        let view = mind_webview::WebView::new(page, on_link, window, cx)?;
         Ok(Rc::new(view))
     })
 }
