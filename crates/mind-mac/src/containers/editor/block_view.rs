@@ -1,6 +1,7 @@
 //! What: This file is responsible for the view of one block of the editor. The view has the row
 //! with the space of its depth, the block handle, the marker, and the text with the selection, the
-//! marked text, and the caret. The marker and the text of a callout are in its box.
+//! marked text, and the caret. The marker and the text of a callout are in its box. A tabs block
+//! shows the names of its tabs.
 //! Why: a key press must draw again only the block that it changed. The editor builds again on
 //! each key, and its list asks for each item on the screen. When the item draws the block
 //! itself, each key builds, lays out, and paints all the rows on the screen. A view entity
@@ -20,6 +21,7 @@ use super::{
     block_drag::DraggedBlock,
     code_block::{BlockStyles, CodeColours},
     kinds::{KindStyle, divider},
+    tabs::{TabsProps, tab_strip},
     text_runs::{InlineCode, styled_text},
     *,
 };
@@ -91,6 +93,8 @@ pub(super) struct BlockProps {
     pub styles: Option<Shared<BlockStyles>>,
     /// The colours of a code block.
     pub code: Option<Shared<CodeColours>>,
+    /// The names and the active tab of a tabs block.
+    pub tabs: Option<TabsProps>,
     /// The size of a rem. A new zoom draws the row again.
     pub rem_size: Pixels,
 }
@@ -246,7 +250,9 @@ impl BlockView {
             | BlockKind::Quote
             | BlockKind::Divider
             | BlockKind::Code { .. }
-            | BlockKind::Callout { .. } => None,
+            | BlockKind::Callout { .. }
+            | BlockKind::Tabs { .. }
+            | BlockKind::Tab => None,
         };
         let line = KindStyle::of(kind).line;
         block_marker(
@@ -309,10 +315,14 @@ impl Render for BlockView {
         let (block, kind) = (props.block, props.kind);
         if !kind.has_text() {
             self.layout = None;
-            // A divider takes no caret, thus a click selects the block, and a drag from it
-            // selects more blocks.
+            // A divider and a tabs block take no caret, thus a click selects the block, and a
+            // drag from it selects more blocks. A tabs block shows the names of its tabs.
+            let body = match &props.tabs {
+                Some(tabs) => tab_strip(&self.editor, block, tabs).into_any_element(),
+                None => divider(palette),
+            };
             return row
-                .child(divider(palette))
+                .child(body)
                 .on_mouse_down(
                     MouseButton::Left,
                     self.on(move |editor, _: &MouseDownEvent, window, cx| {

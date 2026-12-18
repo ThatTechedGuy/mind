@@ -32,6 +32,7 @@ pub mod settings_tab;
 pub mod sidebar_parts;
 pub mod slash_menu;
 pub mod tab_bar;
+pub mod tab_strip;
 pub mod theme_cards;
 pub mod undo_toast;
 

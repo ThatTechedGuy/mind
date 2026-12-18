@@ -39,6 +39,7 @@ mod small_window;
 mod style_keys;
 mod styles;
 mod support;
+mod tab_blocks;
 mod tabs;
 mod toggle_headings;
 mod toggles;

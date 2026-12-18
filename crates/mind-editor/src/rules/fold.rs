@@ -1,28 +1,50 @@
 //! What: This file is responsible for the blocks that show. A closed toggle or toggle heading
-//! hides its children. The file also has the place of a new block that Enter makes in a toggle.
-//! Why: the page stays one flat list, and the kind of a block holds its open state. Thus the
-//! Mac app and the iPhone app must find the same blocks that show, and Enter must put a new
-//! block at the same place, outside the hidden blocks.
-//! How: `shown` walks the page one time. It keeps the depth of the last block that hides its
-//! children, and skips the deeper blocks after it. `enter` gives the ops of Enter in a toggle.
+//! hides its children. A tabs block hides its tabs and the blocks of each tab that is not
+//! active. The file also has the place of a new block that Enter makes in a toggle.
+//! Why: the page stays one flat list, and the kind of a block holds its open state and its
+//! active tab. Thus the Mac app and the iPhone app must find the same blocks that show, and
+//! Enter must put a new block at the same place, outside the hidden blocks.
+//! How: `shown` walks the page one time. At a block that hides its children, it jumps to the
+//! part of them that shows, from `Document::shown_children`: past all of them for a closed
+//! toggle, or to the blocks of the active tab. A stack keeps the end of each active tab that
+//! the walk is in, and at that end the walk jumps past the other tabs. Thus each block costs
+//! one step, and a hidden block costs none. `enter` gives the ops of Enter in a toggle.
 //! In an open toggle, the new block is its first child. In a closed toggle, the new block is
 //! the next toggle after the hidden blocks: a split, and then a move of the new block. These
 //! are ops of today, thus undo and the save need no change. A toggle heading obeys the same
 //! rules, but after a closed toggle heading the new block is a paragraph, as after a heading.
 
-use crate::{BlockId, BlockKind, Caret, Document, Op, outline};
+use crate::{BlockId, BlockKind, Caret, Document, Op};
 
 /// The indexes of the blocks that show, in the order of the page. A block does not show when a
-/// block before it, of which it is a child, hides its children.
+/// block before it, of which it is a child, hides it. `Document::shown_block` gives the same
+/// answer for one block, with a walk back.
 pub fn shown(document: &Document) -> Vec<usize> {
-    let mut hidden_under: Option<u8> = None;
-    let mut shown = Vec::with_capacity(document.blocks().len());
-    for (index, block) in document.blocks().iter().enumerate() {
-        if hidden_under.is_some_and(|depth| block.depth() > depth) {
+    let blocks = document.blocks();
+    let mut shown = Vec::with_capacity(blocks.len());
+    // For each active tab that the walk is in: the end of its blocks, and the end of its tabs
+    // block.
+    let mut tabs: Vec<(usize, usize)> = Vec::new();
+    let mut at = 0;
+    while at < blocks.len() {
+        if let Some(&(tab_end, tabs_end)) = tabs.last()
+            && at >= tab_end
+        {
+            tabs.pop();
+            at = at.max(tabs_end);
             continue;
         }
-        shown.push(index);
-        hidden_under = block.kind().hides_children().then_some(block.depth());
+        shown.push(at);
+        at = match blocks[at].kind().hides_children() {
+            false => at + 1,
+            true => {
+                let part = document.shown_children(at);
+                if !part.is_empty() {
+                    tabs.push((part.end, document.children_end(at)));
+                }
+                part.start
+            }
+        };
     }
     shown
 }
@@ -57,7 +79,7 @@ pub fn enter(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)> {
         return Some((ops, Caret::new(caret.block + 1, 0)));
     }
     // The index after the hidden children, before the split.
-    let end = outline::children_end(document, caret.block);
+    let end = document.children_end(caret.block);
     if end > caret.block + 1 {
         ops.push(Op::MoveBlocks {
             block: new,

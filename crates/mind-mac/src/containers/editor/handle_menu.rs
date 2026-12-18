@@ -233,7 +233,7 @@ impl EditorView {
             // The copy starts after the last child of the block.
             BlockCommand::Duplicate => (
                 vec![outline::duplicate(document, block)],
-                Caret::new(outline::children_end(document, block), 0),
+                Caret::new(document.children_end(block), 0),
             ),
             BlockCommand::Delete => (
                 outline::remove(document, outline::with_children(document, block)),
@@ -262,7 +262,7 @@ impl EditorView {
     pub(super) fn add_below(&mut self, block: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.block_menu = None;
         let document = self.note.read(cx).document();
-        let end = outline::children_end(document, block);
+        let end = document.children_end(block);
         let op = Op::InsertBlocks {
             after: Some(document.blocks()[end - 1].id()),
             blocks: vec![

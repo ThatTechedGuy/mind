@@ -223,6 +223,9 @@ pub const CALLOUT_PADDING_ICON: Rems = dp(12.);
 /// The space between the icon of a callout and its text.
 pub const CALLOUT_GAP: Rems = dp(8.);
 
+/// The width of the input of a tab name while the user renames the tab.
+pub const TAB_NAME_FIELD_WIDTH: Rems = dp(160.);
+
 /// The space below a heading 1 block.
 pub const HEADING_1_BOTTOM: Rems = dp(4.);
 

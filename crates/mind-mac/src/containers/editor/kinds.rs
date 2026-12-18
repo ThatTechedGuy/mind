@@ -78,7 +78,9 @@ impl KindStyle {
             | BlockKind::Todo { .. }
             | BlockKind::Toggle { .. }
             | BlockKind::Quote
-            | BlockKind::Divider => Self {
+            | BlockKind::Divider
+            | BlockKind::Tabs { .. }
+            | BlockKind::Tab => Self {
                 size: TEXT_BODY,
                 line: LINE_BODY,
                 weight: WEIGHT_REGULAR,

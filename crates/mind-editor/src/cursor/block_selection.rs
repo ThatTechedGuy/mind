@@ -53,11 +53,10 @@ impl BlockSelection {
     /// The selection with its head moved down, or up when `down` is false, as ⇧↓ and ⇧↑ do.
     /// The head skips the blocks that do not change the range, such as the children of a
     /// selected block, thus each step adds or removes a block. The head goes only to a block
-    /// that shows: it goes past the hidden children of a closed toggle. At the edge of the
+    /// that shows: it goes past the hidden children of a closed toggle and the hidden blocks of a
+    /// tabs block. At the edge of the
     /// page, it stays.
     pub fn extend(self, down: bool, document: &Document) -> Self {
-        let blocks = document.blocks();
-        let len = blocks.len();
         let range = self.range(document);
         let mut head = self.head;
         // Down from the last block of the range, the head first skips the children in the
@@ -66,19 +65,9 @@ impl BlockSelection {
             head = range.end - 1;
         }
         while let Some(next) = match down {
-            true => {
-                // Down from a closed toggle, the next row is after its hidden children.
-                let depth = blocks[head].depth();
-                let after = head + 1;
-                let next = match blocks[head].kind().hides_children() {
-                    true => blocks[after..]
-                        .iter()
-                        .position(|block| block.depth() <= depth)
-                        .map_or(len, |found| after + found),
-                    false => after,
-                };
-                (next < len).then_some(next)
-            }
+            // Down, the next row is after the hidden blocks, such as the children of a closed
+            // toggle.
+            true => document.next_shown(head),
             // Up, the row above shows the block before the head, or hides it.
             false => head
                 .checked_sub(1)
