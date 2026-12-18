@@ -135,6 +135,21 @@ const STEPS: &[&str] = &[
     "
     ALTER TABLE block ADD COLUMN data BLOB NOT NULL DEFAULT x'';
     ",
+    // Version 9: the files of the pages, such as pictures (decision 4 of Slice 4). `asset` holds
+    // each file once: `format` is the code of `AssetFormat`, and `bytes` the file. The `asset`
+    // column of a block points to its file, and NULL means no file, thus the blocks of older
+    // versions have none. `REFERENCES` stops a block that points to a file that is not there.
+    // The partial index finds the block of a file fast, thus the removal of the files that no
+    // block uses at the start reads only the blocks with a file.
+    "
+    CREATE TABLE asset (
+        id     BLOB PRIMARY KEY NOT NULL,
+        format INTEGER NOT NULL,
+        bytes  BLOB NOT NULL
+    ) STRICT;
+    ALTER TABLE block ADD COLUMN asset BLOB REFERENCES asset (id);
+    CREATE INDEX block_asset ON block (asset) WHERE asset IS NOT NULL;
+    ",
 ];
 
 /// The schema version that this build writes.
@@ -244,6 +259,12 @@ mod tests {
             .query_row("SELECT data FROM block", [], |row| row.get(0))
             .unwrap();
         assert!(data.is_empty());
+        // An old block has no file.
+        let asset: Option<Vec<u8>> = Connection::open(&path)
+            .unwrap()
+            .query_row("SELECT asset FROM block", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(asset, None);
 
         drop((pages, db));
         let _ = fs::remove_dir_all(folder);

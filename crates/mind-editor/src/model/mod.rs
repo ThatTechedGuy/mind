@@ -12,7 +12,7 @@ mod history;
 mod op;
 mod style;
 
-pub use block::{Block, BlockId, BlockKind};
+pub use block::{AssetId, Block, BlockId, BlockKind, Picture};
 pub use document::Document;
 pub use history::History;
 pub use op::Op;

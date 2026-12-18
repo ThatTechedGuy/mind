@@ -92,7 +92,8 @@ pub fn block_marker(
         | BlockKind::Divider
         | BlockKind::Code { .. }
         | BlockKind::Tabs { .. }
-        | BlockKind::Tab => return None,
+        | BlockKind::Tab
+        | BlockKind::Image(_) => return None,
     };
     Some(
         marker_box(line)

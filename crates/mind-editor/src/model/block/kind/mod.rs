@@ -1,21 +1,25 @@
-//! What: This file is responsible for the kind of a block, such as a heading or a to-do. It gives
-//! each kind a name and a code. It also tells what a kind does, such as whether it hides its
-//! children.
+//! What: This file is responsible for the kind of a block, such as a heading or a to-do. It tells
+//! what a kind does, such as whether it hides its children.
 //! Why: each part of Mind that knows the kinds, such as the menus, the save, and the drawing,
 //! must use the same list. A new kind is then one new variant, and the compiler shows each
 //! `match` that must change.
-//! How: one enum. `BlockKind::ALL` is the list that the menus show. `code` and `from_code`
-//! give the number that the database keeps. A code never changes after a release, because the
-//! files of older versions keep it. A code block keeps its language in its kind, thus a new
-//! language is an undo step with no new op. The kinds from Slice 4 have codes from 64, because
-//! the codes from 12 to 63 are for the languages of code. The code of such a kind names only the
-//! kind, and the database keeps its values, such as the open state of a toggle, in other bytes.
-//! A toggle and the four toggle headings can hide their children. `open` and `with_open` give
-//! their open state, thus the other rules need not name each of the five kinds. A callout keeps
-//! the colour of its fill in its kind, thus a new colour is also one `SetKinds` op. `colour` and
-//! `with_colour` give that colour. A tabs block keeps the index of its active tab in its kind,
-//! thus a pick of a tab is also one `SetKinds` op. Its children are its tabs, and the blocks of
-//! a tab are the children of the tab. `active_tab` and `with_active_tab` give that index.
+//! How: one enum. `BlockKind::ALL` is the list that the menus show. `names` gives the names of
+//! the menus, and `codes` the numbers that the database keeps. A code block keeps its language
+//! in its kind, thus a new language is an undo step with no new op. A toggle and the four toggle
+//! headings can hide their children. `open` and `with_open` give their open state, thus the
+//! other rules need not name each of the five kinds. A callout keeps the colour of its fill in
+//! its kind, thus a new colour is also one `SetKinds` op. `colour` and `with_colour` give that
+//! colour. A tabs block keeps the index of its active tab in its kind, thus a pick of a tab is
+//! also one `SetKinds` op. Its children are its tabs, and the blocks of a tab are the children of
+//! the tab. `active_tab` and `with_active_tab` give that index. A picture block keeps the id of
+//! its file, its width, and its shape in its kind (`picture`), thus a new width is one
+//! `SetKinds` op.
+
+mod codes;
+mod names;
+mod picture;
+
+pub use picture::Picture;
 
 use crate::{Colour, code::Language};
 
@@ -92,36 +96,16 @@ pub enum BlockKind {
     /// One tab of a tabs block. Its text is the name of the tab, and its children are the
     /// blocks of the tab. The row of the tabs block shows the name, thus the tab has no row.
     Tab,
+    /// A picture from a file. It has no text, thus the caret goes past it, and a click selects
+    /// the block.
+    Image(Picture),
 }
-
-/// The database code of a code block with no language. A code block with a language has the
-/// code after it plus the code of the language.
-const CODE_AUTO: u8 = 11;
-
-/// The database code of a toggle. The codes from `CODE_AUTO + 1` to 63 are for the languages.
-const TOGGLE: u8 = 64;
-
-/// The database codes of the toggle headings 1 to 4.
-const TOGGLE_HEADING_1: u8 = 65;
-const TOGGLE_HEADING_2: u8 = 66;
-const TOGGLE_HEADING_3: u8 = 67;
-const TOGGLE_HEADING_4: u8 = 68;
-
-/// The database code of a callout.
-const CALLOUT: u8 = 69;
-
-/// The database codes of a tabs block and of a tab.
-const TABS: u8 = 70;
-const TAB: u8 = 71;
-
-/// The database code of a code block in the first language. The languages end before `TOGGLE`.
-const CODE_LANGUAGE: u8 = CODE_AUTO + 1;
 
 impl BlockKind {
     /// All the kinds, in the order of the menus. A new to-do is not checked, and a new toggle
-    /// is open, thus the user can type its first child. A new callout is gray. A tab is not in
-    /// the list, because only a tabs block makes a tab.
-    pub const ALL: [Self; 18] = [
+    /// is open, thus the user can type its first child. A new callout is gray, and a new picture
+    /// block has no file. A tab is not in the list, because only a tabs block makes a tab.
+    pub const ALL: [Self; 19] = [
         Self::Paragraph,
         Self::Heading1,
         Self::Heading2,
@@ -142,70 +126,12 @@ impl BlockKind {
             colour: Colour::Gray,
         },
         Self::Tabs { active: 0 },
+        Self::Image(Picture::EMPTY),
     ];
 
-    /// The name of the kind in the menus, as in Notion.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Paragraph => "Text",
-            Self::Heading1 => "Heading 1",
-            Self::Heading2 => "Heading 2",
-            Self::Heading3 => "Heading 3",
-            Self::Heading4 => "Heading 4",
-            Self::BulletItem => "Bulleted list",
-            Self::NumberedItem => "Numbered list",
-            Self::Todo { .. } => "To-do list",
-            Self::Quote => "Quote",
-            Self::Divider => "Divider",
-            Self::Code { .. } => "Code",
-            Self::Toggle { .. } => "Toggle list",
-            Self::ToggleHeading1 { .. } => "Toggle heading 1",
-            Self::ToggleHeading2 { .. } => "Toggle heading 2",
-            Self::ToggleHeading3 { .. } => "Toggle heading 3",
-            Self::ToggleHeading4 { .. } => "Toggle heading 4",
-            Self::Callout { .. } => "Callout",
-            Self::Tabs { .. } => "Tabs",
-            Self::Tab => "Tab",
-        }
-    }
-
-    /// The short name of the kind that the slash menu also finds, as in Notion: "h1" for a
-    /// heading 1.
-    fn short_name(self) -> &'static str {
-        match self {
-            Self::Heading1 => "h1",
-            Self::Heading2 => "h2",
-            Self::Heading3 => "h3",
-            Self::Heading4 => "h4",
-            Self::Paragraph
-            | Self::BulletItem
-            | Self::NumberedItem
-            | Self::Todo { .. }
-            | Self::Quote
-            | Self::Divider
-            | Self::Code { .. }
-            | Self::Toggle { .. }
-            | Self::ToggleHeading1 { .. }
-            | Self::ToggleHeading2 { .. }
-            | Self::ToggleHeading3 { .. }
-            | Self::ToggleHeading4 { .. }
-            | Self::Callout { .. }
-            | Self::Tabs { .. }
-            | Self::Tab => "",
-        }
-    }
-
-    /// True when the name of the kind has `query` in it, or `query` is its short name, with no
-    /// regard to capitals. The slash menu shows only these kinds while the user types after
-    /// "/".
-    pub fn matches(self, query: &str) -> bool {
-        let query = query.to_lowercase();
-        self.name().to_lowercase().contains(&query) || self.short_name() == query
-    }
-
     /// The kind that Turn into gives a block of kind `old`: `self`, but a to-do keeps its
-    /// check, a code block keeps its language, a callout keeps its colour, and a toggle or a
-    /// toggle heading keeps its open state. A closed toggle that becomes a kind that cannot hide
+    /// check, a code block keeps its language, a callout keeps its colour, a picture keeps its
+    /// file, and a toggle or a toggle heading keeps its open state. A closed toggle that becomes a kind that cannot hide
     /// its children shows them.
     pub fn turn(self, old: Self) -> Self {
         let same = matches!(
@@ -213,6 +139,7 @@ impl BlockKind {
             (Self::Todo { .. }, Self::Todo { .. })
                 | (Self::Code { .. }, Self::Code { .. })
                 | (Self::Callout { .. }, Self::Callout { .. })
+                | (Self::Image(_), Self::Image(_))
         );
         match (same, old.open()) {
             (true, _) => old,
@@ -224,7 +151,7 @@ impl BlockKind {
     /// True when a block of this kind holds text and can hold the caret.
     pub fn has_text(self) -> bool {
         match self {
-            Self::Divider | Self::Tabs { .. } => false,
+            Self::Divider | Self::Tabs { .. } | Self::Image(_) => false,
             Self::Paragraph
             | Self::Heading1
             | Self::Heading2
@@ -274,7 +201,8 @@ impl BlockKind {
             | Self::Code { .. }
             | Self::Callout { .. }
             | Self::Tabs { .. }
-            | Self::Tab => None,
+            | Self::Tab
+            | Self::Image(_) => None,
         }
     }
 
@@ -300,7 +228,8 @@ impl BlockKind {
             | Self::Code { .. }
             | Self::Callout { .. }
             | Self::Tabs { .. }
-            | Self::Tab => self,
+            | Self::Tab
+            | Self::Image(_) => self,
         }
     }
 
@@ -325,7 +254,8 @@ impl BlockKind {
             | Self::ToggleHeading3 { .. }
             | Self::ToggleHeading4 { .. }
             | Self::Tabs { .. }
-            | Self::Tab => None,
+            | Self::Tab
+            | Self::Image(_) => None,
         }
     }
 
@@ -358,7 +288,8 @@ impl BlockKind {
             | Self::ToggleHeading3 { .. }
             | Self::ToggleHeading4 { .. }
             | Self::Callout { .. }
-            | Self::Tab => None,
+            | Self::Tab
+            | Self::Image(_) => None,
         }
     }
 
@@ -392,7 +323,8 @@ impl BlockKind {
             | Self::ToggleHeading4 { .. }
             | Self::Callout { .. }
             | Self::Tabs { .. }
-            | Self::Tab => false,
+            | Self::Tab
+            | Self::Image(_) => false,
         }
     }
 
@@ -417,73 +349,34 @@ impl BlockKind {
             | Self::ToggleHeading4 { .. }
             | Self::Callout { .. }
             | Self::Tabs { .. }
-            | Self::Tab => Self::Paragraph,
+            | Self::Tab
+            | Self::Image(_) => Self::Paragraph,
         }
     }
 
-    /// The number that the database keeps for this kind. A checked to-do has its own code,
-    /// and so has a code block in each language. A toggle, each toggle heading, and a callout
-    /// have one code: the database keeps the open state and the colour in other bytes. A tabs
-    /// block has one code, and the database keeps its active tab in other bytes.
-    pub fn code(self) -> u8 {
+    /// The values of a picture block. `None` for the other kinds.
+    pub fn picture(self) -> Option<Picture> {
         match self {
-            Self::Paragraph => 0,
-            Self::Heading1 => 1,
-            Self::Heading2 => 2,
-            Self::Heading3 => 3,
-            Self::Heading4 => 4,
-            Self::BulletItem => 5,
-            Self::NumberedItem => 6,
-            Self::Todo { checked: false } => 7,
-            Self::Todo { checked: true } => 8,
-            Self::Quote => 9,
-            Self::Divider => 10,
-            Self::Code { language: None } => CODE_AUTO,
-            Self::Code {
-                language: Some(language),
-            } => CODE_AUTO + 1 + language.code(),
-            Self::Toggle { .. } => TOGGLE,
-            Self::ToggleHeading1 { .. } => TOGGLE_HEADING_1,
-            Self::ToggleHeading2 { .. } => TOGGLE_HEADING_2,
-            Self::ToggleHeading3 { .. } => TOGGLE_HEADING_3,
-            Self::ToggleHeading4 { .. } => TOGGLE_HEADING_4,
-            Self::Callout { .. } => CALLOUT,
-            Self::Tabs { .. } => TABS,
-            Self::Tab => TAB,
+            Self::Image(picture) => Some(picture),
+            Self::Paragraph
+            | Self::Heading1
+            | Self::Heading2
+            | Self::Heading3
+            | Self::Heading4
+            | Self::BulletItem
+            | Self::NumberedItem
+            | Self::Todo { .. }
+            | Self::Quote
+            | Self::Divider
+            | Self::Code { .. }
+            | Self::Toggle { .. }
+            | Self::ToggleHeading1 { .. }
+            | Self::ToggleHeading2 { .. }
+            | Self::ToggleHeading3 { .. }
+            | Self::ToggleHeading4 { .. }
+            | Self::Callout { .. }
+            | Self::Tabs { .. }
+            | Self::Tab => None,
         }
-    }
-
-    /// The kind with this code, or `None` for a code that this version does not know. A kind
-    /// whose values are not in its code gets its default values: an open toggle or toggle
-    /// heading, a gray callout, and a tabs block with the first tab active.
-    pub fn from_code(code: u8) -> Option<Self> {
-        Some(match code {
-            0 => Self::Paragraph,
-            1 => Self::Heading1,
-            2 => Self::Heading2,
-            3 => Self::Heading3,
-            4 => Self::Heading4,
-            5 => Self::BulletItem,
-            6 => Self::NumberedItem,
-            7 => Self::Todo { checked: false },
-            8 => Self::Todo { checked: true },
-            9 => Self::Quote,
-            10 => Self::Divider,
-            CODE_AUTO => Self::Code { language: None },
-            TOGGLE => Self::Toggle { open: true },
-            TOGGLE_HEADING_1 => Self::ToggleHeading1 { open: true },
-            TOGGLE_HEADING_2 => Self::ToggleHeading2 { open: true },
-            TOGGLE_HEADING_3 => Self::ToggleHeading3 { open: true },
-            TOGGLE_HEADING_4 => Self::ToggleHeading4 { open: true },
-            CALLOUT => Self::Callout {
-                colour: Colour::Gray,
-            },
-            TABS => Self::Tabs { active: 0 },
-            TAB => Self::Tab,
-            CODE_LANGUAGE..TOGGLE => Self::Code {
-                language: Some(Language::from_code(code - CODE_LANGUAGE)?),
-            },
-            _ => return None,
-        })
     }
 }

@@ -18,6 +18,7 @@ mod colour_menu;
 mod editor;
 mod favourites;
 mod format_toolbar;
+mod images;
 mod library_rows;
 mod library_screen;
 mod links;

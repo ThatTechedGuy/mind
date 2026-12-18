@@ -6,11 +6,13 @@
 //! depth. The page stays one flat
 //! list: the depth is the level of the indent, and the blocks after a block that are deeper
 //! are its children. The kind and the depth are small values, thus they need no allocation.
-//! `kind` holds the list of the kinds.
+//! `kind` holds the list of the kinds, and `asset` the id of a file, such as a picture.
 
+mod asset;
 mod kind;
 
-pub use kind::BlockKind;
+pub use asset::AssetId;
+pub use kind::{BlockKind, Picture};
 
 use uuid::Uuid;
 

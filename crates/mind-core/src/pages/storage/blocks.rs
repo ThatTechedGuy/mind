@@ -1,5 +1,5 @@
 //! What: This file is responsible for the load and the save of the blocks of a page. It handles the
-//! text, styles, kind, values of the kind, depth, and order of each block.
+//! text, styles, kind, values of the kind, file, depth, and order of each block.
 //! Why: each block is one row, thus a change to one block writes one row, and a new block
 //! between two blocks must not move the rows after it. The pages service has the other calls,
 //! and this file keeps the rules of the block rows in one place.
@@ -31,14 +31,14 @@ use crate::{
 pub(in crate::pages) fn load(db: &Connection, id: PageId) -> rusqlite::Result<Vec<Block>> {
     // The `UNIQUE (page_id, order_key)` index gives the rows in order, with no sort.
     db.prepare_cached(
-        "SELECT id, text, kind, depth, styles, data FROM block WHERE page_id = ?1 \
+        "SELECT id, text, kind, depth, styles, data, asset FROM block WHERE page_id = ?1 \
          ORDER BY order_key",
     )?
     .query_map([id.0], |row| {
         let code: u8 = row.get(2)?;
         // Mind refuses a file of a newer schema, thus each code is known, and its values fit
         // it. A kind that does not is damage, and the open fails.
-        let kind = kind_data::decode(code, row.get_ref(5)?.as_blob()?)
+        let kind = kind_data::decode(code, row.get_ref(5)?.as_blob()?, row.get(6)?)
             .ok_or(rusqlite::Error::IntegralValueOutOfRange(2, code.into()))?;
         let text: String = row.get(1)?;
         let id = BlockId::from_uuid(row.get(0)?);
@@ -83,7 +83,8 @@ impl PagesService {
                     delete.execute([block.uuid()])?;
                 }
                 let mut update = transaction.prepare_cached(
-                    "UPDATE block SET kind = ?2, depth = ?3, styles = ?4, data = ?5 WHERE id = ?1",
+                    "UPDATE block SET kind = ?2, depth = ?3, styles = ?4, data = ?5, asset = ?6 \
+                     WHERE id = ?1",
                 )?;
                 // The search index changes for each row where the statement sets the text,
                 // also to the same text. An indent or a move of many blocks keeps their text,
@@ -99,11 +100,12 @@ impl PagesService {
                 )?;
                 let mut move_row = transaction.prepare_cached(
                     "UPDATE block SET order_key = ?2, kind = ?3, depth = ?4, styles = ?5, \
-                     data = ?6 WHERE id = ?1",
+                     data = ?6, asset = ?7 WHERE id = ?1",
                 )?;
                 let mut insert = transaction.prepare_cached(
-                    "INSERT INTO block (id, page_id, order_key, text, kind, depth, styles, data) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    "INSERT INTO block \
+                     (id, page_id, order_key, text, kind, depth, styles, data, asset) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 )?;
                 // The key of the last block that the loop saved. Blocks that change together,
                 // such as an indent of many blocks, come one after the other, thus the loop
@@ -116,6 +118,7 @@ impl PagesService {
                     let (kind, depth) = (block.kind().code(), block.depth());
                     let styles = encode(block.spans());
                     let data = kind_data::encode(block.kind());
+                    let asset = kind_data::asset(block.kind());
                     let before: String = match (after, last.take()) {
                         (None, _) => String::new(),
                         (Some(after), Some((id, key))) if id == *after => key,
@@ -128,7 +131,7 @@ impl PagesService {
                     // place, and keeps its key.
                     let key = match next {
                         Some((key, next)) if next == uuid => {
-                            update.execute((uuid, kind, depth, &styles, &data))?;
+                            update.execute((uuid, kind, depth, &styles, &data, asset))?;
                             update_text.execute((uuid, text))?;
                             key
                         }
@@ -137,9 +140,10 @@ impl PagesService {
                         next => {
                             let key = key_between(&before, next.map(|(key, _)| key).as_deref());
                             long_key |= key.len() > LONGEST_KEY;
-                            if move_row.execute((uuid, &key, kind, depth, &styles, &data))? == 0 {
+                            let values = (uuid, &key, kind, depth, &styles, &data, asset);
+                            if move_row.execute(values)? == 0 {
                                 insert.execute((
-                                    uuid, id.0, &key, text, kind, depth, &styles, &data,
+                                    uuid, id.0, &key, text, kind, depth, &styles, &data, asset,
                                 ))?;
                             } else {
                                 update_text.execute((uuid, text))?;

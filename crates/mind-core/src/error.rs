@@ -32,6 +32,19 @@ pub enum Error {
         known: u32,
     },
 
+    /// A file is larger than the limit of Mind.
+    #[error("the file is larger than {} MB", limit / (1024 * 1024))]
+    TooLarge {
+        /// The size of the file, in bytes.
+        size: usize,
+        /// The largest size that Mind keeps, in bytes.
+        limit: usize,
+    },
+
+    /// A file is not a PNG, a JPEG, a GIF, or a WebP picture, or its header is damaged.
+    #[error("the file is not a PNG, JPEG, GIF, or WebP picture")]
+    NotAPicture,
+
     /// The database thread stopped, thus it cannot do the job.
     #[error("the store thread stopped")]
     DatabaseStopped,

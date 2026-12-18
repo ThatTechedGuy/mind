@@ -89,8 +89,9 @@ impl KindStyle {
                 top: SPACE_NONE,
                 bottom: SPACE_NONE,
             },
-            // A callout has body text in a box, with the space of a code block around the box.
-            BlockKind::Callout { .. } => Self {
+            // A callout has body text in a box, with the space of a code block around the box. A
+            // picture has the same space around it.
+            BlockKind::Callout { .. } | BlockKind::Image(_) => Self {
                 size: TEXT_BODY,
                 line: LINE_BODY,
                 weight: WEIGHT_REGULAR,

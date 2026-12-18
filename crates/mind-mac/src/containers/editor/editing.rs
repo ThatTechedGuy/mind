@@ -186,8 +186,11 @@ impl EditorView {
     }
 
     /// Replaces the selection with the text on the clipboard. Each line of the text after the
-    /// first becomes a new paragraph.
+    /// first becomes a new paragraph. A picture on the clipboard becomes a picture block.
     pub(super) fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
+        if self.paste_picture(cx) {
+            return;
+        }
         let (Some(selection), Some(text)) = (
             self.selection,
             cx.read_from_clipboard().and_then(|item| item.text()),
