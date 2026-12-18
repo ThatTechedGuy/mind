@@ -9,9 +9,10 @@
 //! thus it draws over the sidebar, and the menus of the editor draw over it. The row gives the same
 //! web view the frame of the box, thus the page does not load again. The other web views do not
 //! paint while the full view shows, because a native view would draw over the box. The editor adds
-//! `FULL_VIEW_CONTEXT` to its keys, where Esc sends `CloseFullView`. When the focus leaves the
-//! editor, such as for the settings or the search window, the full view closes, because they would
-//! draw under it.
+//! `FULL_VIEW_CONTEXT` to its keys, where Esc sends `CloseFullView`. The list keeps no height for
+//! the empty item, thus the view keeps the scroll place of the list and gives it back at the end.
+//! When the focus leaves the editor, such as for the settings or the search window, the full view
+//! closes, because they would draw under it.
 
 use gpui_kit::{Div, Stateful, anchored, deferred};
 
@@ -63,9 +64,20 @@ impl EditorView {
     }
 
     /// Shows artifact `full` in all of the window, or no artifact. The list measures the items
-    /// of the old and the new artifact again, because an item in the full view is empty.
+    /// of the old and the new artifact again, because an item in the full view is empty. An
+    /// empty item can make the list scroll back, thus the list gets its scroll place of before
+    /// the full view again when the full view closes.
     fn set_full_view(&mut self, full: Option<BlockId>, cx: &mut Context<Self>) {
         let old = std::mem::replace(&mut self.artifacts.full, full);
+        match (old, full) {
+            (None, Some(_)) => self.artifacts.scroll = Some(self.list.logical_scroll_top()),
+            (Some(_), None) => {
+                if let Some(scroll) = self.artifacts.scroll.take() {
+                    self.list.scroll_to(scroll);
+                }
+            }
+            (None, None) | (Some(_), Some(_)) => {}
+        }
         let document = self.note.read(cx).document();
         let shown = self.shown.borrow();
         for id in [old, full].into_iter().flatten() {

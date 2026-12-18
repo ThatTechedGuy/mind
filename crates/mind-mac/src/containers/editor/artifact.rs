@@ -24,7 +24,7 @@ use std::{
     time::Instant,
 };
 
-use gpui_kit::{Div, EntityId, MouseUpEvent, Stateful, WeakEntity};
+use gpui_kit::{Div, EntityId, ListOffset, MouseUpEvent, Stateful, WeakEntity};
 use mind_editor::{Artifact, artifact};
 
 use super::{block_view::BLOCK_GROUP, *};
@@ -107,6 +107,9 @@ pub(super) struct Artifacts {
     /// The artifact that fills the window, or `None`. It is a state of the view, not of the
     /// block, thus it has no undo and no save.
     pub(super) full: Option<BlockId>,
+    /// The scroll place of the list when the full view opened. The list gets it again when the
+    /// full view closes.
+    pub(super) scroll: Option<ListOffset>,
     /// The time when a page of this view last opened a link in the browser.
     last_link: Option<Instant>,
 }
@@ -121,6 +124,7 @@ impl Artifacts {
             resize: None,
             _full_view_focus: full_view_focus,
             full: None,
+            scroll: None,
             last_link: None,
         }
     }
