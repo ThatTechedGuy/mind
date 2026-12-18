@@ -31,6 +31,7 @@ impl BlockKind {
             Self::Tabs { .. } => "Tabs",
             Self::Tab => "Tab",
             Self::Image(_) => "Image",
+            Self::Artifact(_) => "HTML artifact",
         }
     }
 
@@ -57,7 +58,8 @@ impl BlockKind {
             | Self::ToggleHeading4 { .. }
             | Self::Callout { .. }
             | Self::Tabs { .. }
-            | Self::Tab => "",
+            | Self::Tab
+            | Self::Artifact(_) => "",
         }
     }
 

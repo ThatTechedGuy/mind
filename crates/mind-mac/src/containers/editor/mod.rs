@@ -65,7 +65,8 @@
 //! A code block holds lines of code in one block. Enter adds a line break in it, and its text
 //! has the colours of its language.
 //!
-//! `block_drag` moves a block by its handle, `block_select` selects whole blocks, `block_view`
+//! `artifact` switches an HTML artifact between its code and its page, and keeps the web views
+//! of the pages on the screen. `block_drag` moves a block by its handle, `block_select` selects whole blocks, `block_view`
 //! draws one block, `callout` is the colour menu of a callout, `caret_moves` moves the caret,
 //! `code_block` colours code, `editing` does the edits, `format` does the style keys, such as
 //! ⌘B, `format_bar` shows the format toolbar over the selected text, `handle_menu` is the menu
@@ -79,6 +80,7 @@
 //! toggle, and `input` is the text input of macOS. Typed text gets the style of the character
 //! before it, but not its link.
 
+mod artifact;
 mod block_drag;
 mod block_select;
 mod block_view;
@@ -145,6 +147,7 @@ use crate::{
     services::{
         note::{Edited, Note},
         pictures::Pictures,
+        web_views::MakeWebView,
     },
     theme::{
         BLOCK_GAP, BLOCK_PADDING_X, BLOCK_PADDING_Y, BORDER, CARET_WIDTH, LINE_BODY, LINE_TITLE,
@@ -212,6 +215,8 @@ pub struct EditorView {
     pictures: Entity<Pictures>,
     /// The drag of the edge of a picture, while it goes on.
     picture_resize: Option<image::PictureResize>,
+    /// The web views of the pages of the artifacts, and the drag of the edge of a page.
+    artifacts: artifact::Artifacts,
     /// The drag of a block handle, while it goes on.
     block_drag: Option<block_drag::BlockDrag>,
     /// The selected whole blocks. While it is set, the view has no caret.
@@ -267,12 +272,12 @@ pub struct EditorView {
 }
 
 impl EditorView {
-    /// Makes the view of a note with this title, the text in `note`, and the pictures in
-    /// `pictures`, on the background that `background` gives.
+    /// Makes the view of a note with this title, the text in `note`, the pictures in `pictures`,
+    /// and the web views of the artifacts from `web_views`, on the background of `background`.
     pub fn new(
         title: &str,
         note: Entity<Note>,
-        pictures: Entity<Pictures>,
+        (pictures, web_views): (Entity<Pictures>, MakeWebView),
         background: fn(&Theme) -> Rgba,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -329,6 +334,7 @@ impl EditorView {
             tab_rename: None,
             pictures,
             picture_resize: None,
+            artifacts: artifact::Artifacts::new(web_views),
             block_drag: None,
             block_selection: None,
             selected_blocks: None,
@@ -428,6 +434,7 @@ impl Render for EditorView {
             .map(|this| Self::listen_format_keys(this, cx))
             .map(|this| Self::follow_block_drag(this, cx))
             .map(|this| Self::follow_picture_resize(this, cx))
+            .map(|this| Self::follow_artifact_resize(this, cx))
             .map(|this| Self::follow_text_drag(this, cx))
             .on_mouse_move(cx.listener(|this, event, _, cx| this.follow_margin_drag(event, cx)))
             .relative()
@@ -452,10 +459,13 @@ impl Render for EditorView {
                 let list = self.list.clone();
                 let estimates_for = self.estimates_for.clone();
                 let reveal = self.reveal.clone();
+                let pages = self.artifacts.pages.clone();
                 canvas(
                     move |_, window, _| {
                         Self::keep_estimates(&list, &estimates_for, window);
                         Self::reveal_measured(&list, &reveal, window);
+                        // A page whose row left the screen drops its web view.
+                        pages.sweep();
                     },
                     // The text input of macOS sends the typed text to this view while it has
                     // the focus.

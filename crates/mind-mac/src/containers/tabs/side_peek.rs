@@ -12,7 +12,7 @@
 
 use crate::theme::SIDE_PEEK_MIN_WIDTH;
 use gpui_kit::{
-    Context, DragMoveEvent, TestSupportExt as _, Window,
+    Axis, Context, DragMoveEvent, TestSupportExt as _, Window,
     assets::IconName,
     component::{
         Sizable as _,
@@ -27,7 +27,7 @@ use mind_core::{Page, PageId};
 
 use super::{Tab, TabsView};
 use crate::{
-    components::resize_edge::{dragged_width, resize_edge},
+    components::resize_edge::{dragged_size, resize_edge},
     theme::{SPACE_M, SPACE_XS, TOP_BAR_HEIGHT, Theme},
 };
 
@@ -105,7 +105,7 @@ impl TabsView {
     ) {
         let area = event.bounds.size.width;
         let min = Theme::global(cx).to_px(SIDE_PEEK_MIN_WIDTH);
-        let width = dragged_width(HandleEdge::Leading, event)
+        let width = dragged_size(Axis::Horizontal, HandleEdge::Leading, event)
             .min(area - min)
             .max(min);
         self.peek_share = width / area;
@@ -167,6 +167,7 @@ impl TabsView {
                 // child, thus it is on top of the bar and the note.
                 .child(resize_edge(
                     "side-peek-edge",
+                    Axis::Horizontal,
                     HandleEdge::Leading,
                     ResizeSidePeek,
                 ))

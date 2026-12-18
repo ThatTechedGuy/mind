@@ -241,9 +241,10 @@ impl TabsView {
                     let note_edits = cx.subscribe(&note, move |this, _, _: &Edited, cx| {
                         this.edited(find, id, cx)
                     });
-                    let pictures = this.library.read(cx).pictures().clone();
+                    let library = this.library.read(cx);
+                    let media = (library.pictures().clone(), library.web_views().clone());
                     let editor = cx.new(|cx| {
-                        EditorView::new(page.title(), note, pictures, background, window, cx)
+                        EditorView::new(page.title(), note, media, background, window, cx)
                     });
                     let title_edits =
                         cx.subscribe(&editor, move |this, _, TitleEdited(title), cx| {

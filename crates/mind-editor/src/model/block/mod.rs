@@ -12,7 +12,7 @@ mod asset;
 mod kind;
 
 pub use asset::AssetId;
-pub use kind::{BlockKind, Picture};
+pub use kind::{Artifact, BlockKind, Picture};
 
 use uuid::Uuid;
 

@@ -3,11 +3,13 @@
 //! Why: as in Notion, Enter ends a list, "# " makes a heading, and ⌘B toggles bold. The Mac app
 //! and the iPhone app must give the same result, thus the rules are here and not in a view.
 //! How: each function reads the document and a place in it, and gives the ops and the caret
-//! after them. `block_keys` holds Enter and Backspace, `fold` the blocks that a closed toggle
+//! after them. `artifact` holds the policy of the page of an HTML artifact, `block_keys` holds
+//! Enter and Backspace, `fold` the blocks that a closed toggle
 //! hides, `outline` the depth of the blocks, `pictures` the place of
 //! a new picture, `shortcut` the typed shortcuts, `tabs` the ops of a
 //! tabs block, and `format` the style commands. This is the top layer: it uses `cursor` and `model`.
 
+pub mod artifact;
 pub mod block_keys;
 pub mod fold;
 pub mod format;

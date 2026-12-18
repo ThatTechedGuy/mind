@@ -15,8 +15,8 @@
 use std::{rc::Rc, time::Duration};
 
 use gpui_kit::{
-    AnyWindowHandle, App, Bounds, DragMoveEvent, Entity, FocusHandle, Rems, Result, Subscription,
-    Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
+    AnyWindowHandle, App, Axis, Bounds, DragMoveEvent, Entity, FocusHandle, Rems, Result,
+    Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
     assets::IconName,
     component::{
         Sizable as _,
@@ -38,7 +38,7 @@ use crate::{
         },
     },
     components::{
-        resize_edge::{dragged_width, resize_edge},
+        resize_edge::{dragged_size, resize_edge},
         undo_toast::UndoToast,
     },
     containers::{
@@ -310,7 +310,7 @@ impl MainWindow {
     /// 480 px. `event` comes from the root, which starts at the left edge of the sidebar.
     fn resize_sidebar(&mut self, event: &DragMoveEvent<ResizeSidebar>, cx: &mut Context<Self>) {
         let theme = Theme::global(cx);
-        let width = dragged_width(HandleEdge::Trailing, event)
+        let width = dragged_size(Axis::Horizontal, HandleEdge::Trailing, event)
             .round()
             .clamp(theme.to_px(SIDEBAR_WIDTH), theme.to_px(SIDEBAR_MAX_WIDTH));
         // The width is kept in rems, thus the sidebar keeps its share of the app at each zoom.
@@ -424,6 +424,7 @@ impl Render for MainWindow {
                         .child(self.sidebar.clone())
                         .child(resize_edge(
                             "sidebar-edge",
+                            Axis::Horizontal,
                             HandleEdge::Trailing,
                             ResizeSidebar,
                         )),

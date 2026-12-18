@@ -6,7 +6,7 @@
 //! from 12 to 63 are for the languages of code. The code of such a kind names only the kind,
 //! and the database keeps its values, such as the open state of a toggle, in other bytes.
 
-use super::{BlockKind, Picture};
+use super::{Artifact, BlockKind, Picture};
 use crate::{Colour, code::Language};
 
 /// The database code of a code block with no language. A code block with a language has the
@@ -32,13 +32,17 @@ const TAB: u8 = 71;
 /// The database code of a picture block.
 const IMAGE: u8 = 72;
 
+/// The database code of an HTML artifact.
+const ARTIFACT: u8 = 73;
+
 /// The database code of a code block in the first language. The languages end before `TOGGLE`.
 const CODE_LANGUAGE: u8 = CODE_AUTO + 1;
 
 impl BlockKind {
     /// The number that the database keeps for this kind. A checked to-do has its own code,
     /// and so has a code block in each language. A toggle, each toggle heading, a callout, a
-    /// tabs block, and a picture have one code: the database keeps their values in other bytes.
+    /// tabs block, a picture, and an artifact have one code: the database keeps their values in
+    /// other bytes.
     pub fn code(self) -> u8 {
         match self {
             Self::Paragraph => 0,
@@ -65,12 +69,14 @@ impl BlockKind {
             Self::Tabs { .. } => TABS,
             Self::Tab => TAB,
             Self::Image(_) => IMAGE,
+            Self::Artifact(_) => ARTIFACT,
         }
     }
 
     /// The kind with this code, or `None` for a code that this version does not know. A kind
     /// whose values are not in its code gets its default values: an open toggle or toggle
-    /// heading, a gray callout, a tabs block with the first tab active, and an empty picture.
+    /// heading, a gray callout, a tabs block with the first tab active, an empty picture, and a
+    /// new artifact.
     pub fn from_code(code: u8) -> Option<Self> {
         Some(match code {
             0 => Self::Paragraph,
@@ -96,6 +102,7 @@ impl BlockKind {
             TABS => Self::Tabs { active: 0 },
             TAB => Self::Tab,
             IMAGE => Self::Image(Picture::EMPTY),
+            ARTIFACT => Self::Artifact(Artifact::NEW),
             CODE_LANGUAGE..TOGGLE => Self::Code {
                 language: Some(Language::from_code(code - CODE_LANGUAGE)?),
             },

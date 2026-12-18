@@ -18,6 +18,7 @@ use gpui_kit::{Div, EntityId, Stateful, StyledText, WeakEntity, combine_highligh
 use mind_editor::code::Language;
 
 use super::{
+    artifact::{ArtifactProps, mode_bar, page_body},
     block_drag::DraggedBlock,
     code_block::{BlockStyles, CodeColours},
     image::{PictureProps, picture_body},
@@ -31,7 +32,9 @@ use crate::{
         OnClick, block_handle::block_handle, block_marker::block_marker, callout_box::callout_box,
         code_language::code_language,
     },
-    theme::{BLOCK_INDENT, CODE_PADDING, CODE_PADDING_TOP, Palette, RADIUS_SMALL, code_fill},
+    theme::{
+        BLOCK_INDENT, CODE_PADDING, CODE_PADDING_TOP, Palette, RADIUS_SMALL, SPACE_XS, code_fill,
+    },
 };
 
 /// The hover group of the item of a block. The block handle shows while the pointer is on it.
@@ -98,6 +101,8 @@ pub(super) struct BlockProps {
     pub tabs: Option<TabsProps>,
     /// The picture of a picture block.
     pub picture: Option<PictureProps>,
+    /// The mode, the height, and the web view of an HTML artifact.
+    pub artifact: Option<ArtifactProps>,
     /// The size of a rem. A new zoom draws the row again.
     pub rem_size: Pixels,
 }
@@ -210,20 +215,33 @@ impl BlockView {
     }
 
     /// Gives `body`, the text of a code block, the fill and the padding of a code block, and
-    /// the button of `shown`, its language.
+    /// the button of `shown`, its language. The code of an artifact gets the switch to its page
+    /// in the place of the button.
     fn code_frame(&self, body: Div, shown: Option<Language>, theme: &Theme) -> Div {
-        let block = self.props.block;
-        let on_click = self.on_click(move |editor, window, cx| {
-            editor.open_language_menu(block, window, cx);
-        });
-        let name = shown.unwrap_or(Language::PlainText).name();
+        let (block, id) = (self.props.block, self.props.id);
+        let palette = theme.palette();
+        let top = match self.props.artifact {
+            Some(_) => div()
+                .absolute()
+                .top(SPACE_XS)
+                .left(SPACE_XS)
+                .child(mode_bar(&self.editor, (block, id), false, palette))
+                .into_any_element(),
+            None => {
+                let on_click = self.on_click(move |editor, window, cx| {
+                    editor.open_language_menu(block, window, cx);
+                });
+                let name = shown.unwrap_or(Language::PlainText).name();
+                code_language(block, name, on_click, palette).into_any_element()
+            }
+        };
         body.relative()
             .bg(code_fill(theme.is_dark()))
             .rounded(RADIUS_SMALL)
             .px(CODE_PADDING)
             .pb(CODE_PADDING)
             .pt(CODE_PADDING_TOP)
-            .child(code_language(block, name, on_click, theme.palette()))
+            .child(top)
     }
 
     /// The marker of the block, such as its bullet, or `None` for a kind with no marker.
@@ -256,7 +274,8 @@ impl BlockView {
             | BlockKind::Callout { .. }
             | BlockKind::Tabs { .. }
             | BlockKind::Tab
-            | BlockKind::Image(_) => None,
+            | BlockKind::Image(_)
+            | BlockKind::Artifact(_) => None,
         };
         let line = KindStyle::of(kind).line;
         block_marker(
@@ -319,16 +338,19 @@ impl Render for BlockView {
         let (block, kind) = (props.block, props.kind);
         if !kind.has_text() {
             self.layout = None;
-            // A divider, a tabs block, and a picture take no caret, thus a click selects the
-            // block, and a drag from it selects more blocks. A tabs block shows the names of its
-            // tabs.
-            let body = match (&props.tabs, &props.picture) {
-                (Some(tabs), _) => tab_strip(&self.editor, block, tabs).into_any_element(),
-                (None, Some(picture)) => {
-                    let at = (block, props.id);
+            // A divider, a tabs block, a picture, and the page of an artifact take no caret, thus
+            // a click selects the block, and a drag from it selects more blocks. A tabs block
+            // shows the names of its tabs.
+            let at = (block, props.id);
+            let body = match (&props.tabs, &props.picture, &props.artifact) {
+                (Some(tabs), _, _) => tab_strip(&self.editor, block, tabs).into_any_element(),
+                (None, Some(picture), _) => {
                     picture_body(&self.editor, self.editor_id, at, picture, palette)
                 }
-                (None, None) => divider(palette),
+                (None, None, Some(page)) => {
+                    page_body(&self.editor, self.editor_id, at, page, palette)
+                }
+                (None, None, None) => divider(palette),
             };
             return row
                 .child(body)

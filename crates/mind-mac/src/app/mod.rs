@@ -17,7 +17,11 @@ use mind_core::{Database, PeopleService};
 
 use crate::{
     containers::main_window::MainWindow,
-    services::{library::Library, preferences::Preferences},
+    services::{
+        library::Library,
+        preferences::Preferences,
+        web_views::{self, MakeWebView},
+    },
     theme::Theme,
 };
 
@@ -30,7 +34,7 @@ pub fn run() {
         init(cx);
         start_updater();
         // The window opens after this closure returns, thus the rest waits for the task.
-        let main = open_main_window(Paths::for_user(), cx);
+        let main = open_main_window(Paths::for_user(), web_views::webkit(), cx);
         cx.spawn(async move |cx| match main.await {
             Ok((_, main)) => cx.update(|cx| {
                 let people = main.read(cx).people_service(cx).clone();
@@ -111,9 +115,11 @@ pub fn init(cx: &mut App) {
 }
 
 /// Applies the saved theme, and opens the notes database and the main window: the sidebar and
-/// the tabs. The task ends when the window is open.
+/// the tabs. The editors make the web views of the artifacts with `web_views`: WebKit in the app,
+/// and a fake in the tests. The task ends when the window is open.
 pub fn open_main_window(
     paths: Paths,
+    web_views: MakeWebView,
     cx: &mut App,
 ) -> Task<Result<(AnyWindowHandle, Entity<MainWindow>)>> {
     let mut settings = Preferences::load(paths.preferences.clone(), cx);
@@ -130,7 +136,7 @@ pub fn open_main_window(
         Ok(db) => db,
         Err(error) => return Task::ready(Err(error.into())),
     };
-    let library = cx.new(|cx| Library::new(&db, cx));
+    let library = cx.new(|cx| Library::new(&db, web_views, cx));
     MainWindow::open(paths, library, None, cx)
 }
 

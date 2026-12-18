@@ -1,0 +1,138 @@
+//! What: This file is responsible for a WebKit web view in a GPUI window on macOS. It is the only
+//! file of Mind with `unsafe` code.
+//! Why: GPUI Fast shows a native view of macOS between the GPUI content and the menus, and `wry`
+//! makes a `WKWebView`. Both calls that join them are `unsafe`, because the compiler cannot see
+//! that the view is alive and that it is in no other view.
+//! How: `WebView::new` makes an empty `NSView`, the host, and gives it to GPUI as a
+//! `NativeView`. GPUI puts the host in the window at once, and from then on sets its frame,
+//! hides it when its element did not paint, and puts the menus over it. Then `wry` puts the
+//! `WKWebView` into the host, and the web view follows the size of the host. The struct keeps
+//! the host for the life of the web view, thus safe code cannot give GPUI a dead view. The web
+//! view gets its page from a handler of the address of the page, which gives the HTML from
+//! memory with the `Content-Security-Policy` header. It refuses each address that the page may
+//! not go to and each new window. Its data store is in memory only, and the page has no message
+//! path to the app, because the web view has no IPC handler.
+
+use std::{
+    borrow::Cow,
+    ffi::c_void,
+    ptr::NonNull,
+    sync::{Arc, Mutex, PoisonError},
+};
+
+use anyhow::Context as _;
+use gpui_kit::{AnyElement, App, IntoElement as _, NativeView, Result, Window};
+use objc2::{MainThreadMarker, rc::Retained};
+use objc2_app_kit::{NSAutoresizingMaskOptions, NSView};
+use wry::{
+    NewWindowResponse, WebViewBuilder, WebViewExtMacOS as _,
+    http::{Response, StatusCode, header::CONTENT_TYPE},
+    raw_window_handle::{
+        AppKitWindowHandle, HandleError, HasWindowHandle, RawWindowHandle, WindowHandle,
+    },
+};
+
+use crate::Page;
+
+/// A WebKit web view in a GPUI window. Dropping it removes it from the window.
+pub struct WebView {
+    /// The web view of `wry`, inside `host`.
+    webview: wry::WebView,
+    /// The page that the web view shows. The handler of the page address reads it.
+    shown: Arc<Mutex<Page>>,
+    /// The handle with which GPUI places and shows `host`.
+    native: NativeView,
+    /// The view that holds the web view. GPUI also keeps it while `native` lives.
+    _host: Retained<NSView>,
+}
+
+/// The host view, as the parent window that `wry` asks for.
+struct Host<'a>(&'a NSView);
+
+impl HasWindowHandle for Host<'_> {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        let view = NonNull::from(self.0).cast::<c_void>();
+        let raw = RawWindowHandle::AppKit(AppKitWindowHandle::new(view));
+        // SAFETY: the handle points to the view that `self` borrows, thus the view lives for
+        // longer than the handle, which borrows `self`.
+        Ok(unsafe { WindowHandle::borrow_raw(raw) })
+    }
+}
+
+impl WebView {
+    /// Makes a web view in `window` that shows `page`. It fails when it is not on the main
+    /// thread, or when WebKit fails.
+    pub fn new(page: Page, window: &mut Window, cx: &mut App) -> Result<Self> {
+        let main = MainThreadMarker::new().context("a web view needs the main thread")?;
+        let host = NSView::new(main);
+        let view = NonNull::from(&*host).cast::<c_void>();
+        // SAFETY: `view` points to a live `NSView` that is in no view: it is new. `Self` keeps
+        // it alive while it keeps `native`. Only GPUI sets its frame, hides it, and orders it.
+        let native = unsafe { NativeView::new(view, window, cx) }?;
+        let (url, scheme) = (page.url, page.url.split("://").next().unwrap_or_default());
+        let shown = Arc::new(Mutex::new(page));
+        let (served, rules) = (shown.clone(), shown.clone());
+        let webview = WebViewBuilder::new()
+            .with_url(url)
+            .with_custom_protocol(scheme.to_owned(), move |_, request| {
+                respond(&served, &request.uri().to_string())
+            })
+            .with_navigation_handler(move |to| (lock(&rules).may_go)(&to))
+            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_incognito(true)
+            .with_devtools(false)
+            .with_focused(false)
+            .build_as_child(&Host(&host))
+            .context("WebKit did not make the web view")?;
+        // The web view fills the host, also when GPUI gives the host a new size.
+        let page_view = webview.webview();
+        page_view.setFrame(host.bounds());
+        page_view.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+        Ok(Self {
+            webview,
+            shown,
+            native,
+            _host: host,
+        })
+    }
+
+    /// Shows `page` in place of the page that the web view shows.
+    pub fn load(&self, page: Page) {
+        let url = page.url;
+        *lock(&self.shown) = page;
+        if let Err(error) = self.webview.load_url(url) {
+            eprintln!("mind: the web view did not load the page: {error}");
+        }
+    }
+
+    /// The element that shows the web view. The element fills its parent.
+    pub fn element(&self) -> AnyElement {
+        self.native.clone().into_any_element()
+    }
+}
+
+/// The page in `page`. A panic in another thread does not change a `Page`, thus a poisoned lock
+/// still holds a correct page.
+fn lock(page: &Mutex<Page>) -> std::sync::MutexGuard<'_, Page> {
+    page.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The answer to a request of the web view for `uri`: the HTML of `page` at an address that the
+/// page may go to, and no content at the others. Each answer has the policy header.
+fn respond(page: &Mutex<Page>, uri: &str) -> Response<Cow<'static, [u8]>> {
+    let page = lock(page);
+    let (status, body) = match (page.may_go)(uri) {
+        true => (StatusCode::OK, page.html.clone().into_bytes()),
+        false => (StatusCode::NOT_FOUND, Vec::new()),
+    };
+    Response::builder()
+        .status(status)
+        .header(CONTENT_TYPE, "text/html; charset=utf-8")
+        .header("Content-Security-Policy", page.csp)
+        // Only a header that is not valid fails, and an empty answer then shows nothing.
+        .body(Cow::Owned(body))
+        .unwrap_or_default()
+}

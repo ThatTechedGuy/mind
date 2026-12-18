@@ -11,7 +11,8 @@
 //! the list loads again from the database.
 //!
 //! At the start, the library removes the files that no block uses, such as the picture of a
-//! removed block. It also keeps the pictures, which all the views share.
+//! removed block. It also keeps the pictures, which all the views share, and the maker of the
+//! web views of the artifacts.
 //!
 //! The library also keeps the open notes. Each note has one `Note` while a view shows it, thus
 //! all the views of a note edit the same text. When the app quits, each note saves its changes.
@@ -28,7 +29,7 @@ use mind_core::{
 };
 use mind_editor::Document;
 
-use crate::services::{alert, note::Note, pictures::Pictures};
+use crate::services::{alert, note::Note, pictures::Pictures, web_views::MakeWebView};
 
 /// The message of the alert when the files that no block uses stay in the database.
 const PICTURES_NOT_REMOVED: &str = "Mind could not remove the pictures that no note uses";
@@ -62,11 +63,14 @@ pub struct Library {
     open_notes: HashMap<PageId, WeakEntity<Note>>,
     /// The pictures of the notes, which all the views share.
     pictures: Entity<Pictures>,
+    /// Makes the web views of the artifacts.
+    web_views: MakeWebView,
 }
 
 impl Library {
-    /// Makes the library and starts to load the notes from `db`.
-    pub fn new(db: &Database, cx: &mut Context<Self>) -> Self {
+    /// Makes the library and starts to load the notes from `db`. The editors make the web views
+    /// of the artifacts with `web_views`.
+    pub fn new(db: &Database, web_views: MakeWebView, cx: &mut Context<Self>) -> Self {
         let assets = AssetsService::new(db);
         // The database does its jobs in order, thus this removal runs before each edit, and no
         // undo history can need a file that it removes.
@@ -85,6 +89,7 @@ impl Library {
             trashed: Vec::new(),
             open_notes: HashMap::new(),
             pictures: cx.new(|_| Pictures::new(assets)),
+            web_views,
         };
         library.reload(cx);
         // The app waits for the saves before it stops.
@@ -213,6 +218,11 @@ impl Library {
     /// The pictures of the notes, for the views of the notes.
     pub fn pictures(&self) -> &Entity<Pictures> {
         &self.pictures
+    }
+
+    /// Makes the web views of the artifacts, for the views of the notes.
+    pub fn web_views(&self) -> &MakeWebView {
+        &self.web_views
     }
 
     /// The people service, for the profile.

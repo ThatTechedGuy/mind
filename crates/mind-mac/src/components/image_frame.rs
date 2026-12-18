@@ -12,14 +12,14 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, DragMoveEvent, Image, MouseButton, Pixels, Rems, TestSupportExt as _,
+    AnyElement, Axis, DragMoveEvent, Image, MouseButton, Pixels, Rems, TestSupportExt as _,
     component::resizable::HandleEdge, div, img, prelude::*,
 };
 
 use crate::{
     components::{
         OnClick, OnPick,
-        resize_edge::{dragged_width, resize_edge},
+        resize_edge::{dragged_size, resize_edge},
     },
     theme::{Palette, RADIUS_SMALL, SPACE, SPACE_M},
 };
@@ -52,11 +52,16 @@ pub fn image_frame<T: Copy + PartialEq + 'static>(
         // its own.
         .on_drag_move(move |event: &DragMoveEvent<T>, window, cx| {
             if *event.drag(cx) == drag {
-                on_resize(dragged_width(HandleEdge::Trailing, event), window, cx);
+                on_resize(
+                    dragged_size(Axis::Horizontal, HandleEdge::Trailing, event),
+                    window,
+                    cx,
+                );
             }
         })
         .child(resize_edge(
             ("image-edge", block as u64),
+            Axis::Horizontal,
             HandleEdge::Trailing,
             drag,
         ))

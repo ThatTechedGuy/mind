@@ -1,12 +1,16 @@
 //! What: This file is responsible for the shared setup of the end-to-end tests.
 //! Why: each test must open the app as the user does, with files that no other test uses.
 //! How: a temporary folder for the files, a function that opens the main window, and small
-//! steps that the tests share: click, read a label, and wait for the database.
+//! steps that the tests share: click, read a label, and wait for the database. The headless
+//! tests cannot run WebKit, thus `FakeWebViews` takes its place: it keeps each page that the
+//! app gives a web view, and the place where the row painted the web view.
 
 use std::{
+    cell::{Cell, RefCell},
     env, fs,
     path::PathBuf,
     process,
+    rc::{Rc, Weak},
     sync::atomic::{AtomicU32, Ordering},
     thread,
     time::Duration,
@@ -14,13 +18,14 @@ use std::{
 
 use futures_executor::block_on;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, Window,
-    test::TestWindowExt as _,
+    AnyElement, AnyWindowHandle, AppContext as _, Bounds, ElementId, Entity, IntoElement as _,
+    Pixels, Styled as _, TestAppContext, Window, canvas, test::TestWindowExt as _,
 };
 use mind_core::{Page, PageId, PagesService};
 use mind_mac::{
     app::{self, Paths},
     containers::main_window::MainWindow,
+    services::web_views::{self, MakeWebView, WebView},
 };
 
 /// A folder of temporary files for one test. It is deleted when the test ends.
@@ -58,11 +63,79 @@ impl Drop for TempFolder {
     }
 }
 
+/// A web view of the tests in the place of WebKit. It keeps what the app asks of it.
+pub struct FakeWebView {
+    /// Each page that the app gave the web view, the first one first.
+    pub pages: RefCell<Vec<web_views::Page>>,
+    /// The place where the row painted the web view in the last frame that painted it.
+    pub bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+}
+
+impl WebView for FakeWebView {
+    fn load(&self, page: web_views::Page) {
+        self.pages.borrow_mut().push(page);
+    }
+
+    fn element(&self) -> AnyElement {
+        let bounds = self.bounds.clone();
+        canvas(
+            move |place, window, _| {
+                // As a native view of GPUI, it tells the window that it placed a view, thus a
+                // scroll lays out its row again.
+                window.note_native_view_placement();
+                bounds.set(Some(place));
+            },
+            |_, (), _, _| {},
+        )
+        .size_full()
+        .into_any_element()
+    }
+}
+
+/// The fake web views of one app. The app owns each web view, thus the fake keeps a weak handle.
+#[derive(Default)]
+pub struct FakeWebViews(RefCell<Vec<Weak<FakeWebView>>>);
+
+impl FakeWebViews {
+    /// The maker of the web views that the app gets.
+    pub fn maker(self: &Rc<Self>) -> MakeWebView {
+        let made = self.clone();
+        Rc::new(move |page, _, _| {
+            let view = Rc::new(FakeWebView {
+                pages: RefCell::new(vec![page]),
+                bounds: Rc::default(),
+            });
+            made.0.borrow_mut().push(Rc::downgrade(&view));
+            Ok(view)
+        })
+    }
+
+    /// The web views that the app keeps now.
+    pub fn alive(&self) -> Vec<Rc<FakeWebView>> {
+        self.0.borrow().iter().filter_map(Weak::upgrade).collect()
+    }
+
+    /// The number of web views that the app made.
+    pub fn made(&self) -> usize {
+        self.0.borrow().len()
+    }
+}
+
 /// Starts the app and opens its main window, as the app does when the user opens it.
 pub fn open_app(paths: Paths, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<MainWindow>) {
+    open_app_with(paths, &Rc::default(), cx)
+}
+
+/// Starts the app with the fake web views `web_views`, and opens its main window.
+pub fn open_app_with(
+    paths: Paths,
+    web_views: &Rc<FakeWebViews>,
+    cx: &mut TestAppContext,
+) -> (AnyWindowHandle, Entity<MainWindow>) {
+    let maker = web_views.maker();
     let window = cx.update(|cx| {
         app::init(cx);
-        app::open_main_window(paths, cx)
+        app::open_main_window(paths, maker, cx)
     });
     cx.foreground_executor()
         .block_test(window)
