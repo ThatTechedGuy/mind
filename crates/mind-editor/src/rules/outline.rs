@@ -10,7 +10,9 @@
 //! `BlockSelection`. `indent` gives an `Op::Indent` only when the rules let it, and `remove`
 //! removes the blocks. `drop_depths` gives the legal depths for a drag at a place, `move_to`
 //! gives the `Op::MoveBlocks` of the drag, and `move_step` moves the blocks past the block
-//! above or below, as ⇧⌘↑ and ⇧⌘↓ do. These rules do not look at the kind of a block.
+//! above or below, as ⇧⌘↑ and ⇧⌘↓ do. A drop goes after the hidden children of a closed
+//! toggle, and not into them, thus the blocks that move stay on the screen. The other rules do
+//! not look at the kind of a block, thus the hidden children move with their toggle.
 
 use std::ops::{Range, RangeInclusive};
 
@@ -97,8 +99,10 @@ pub fn remove(document: &Document, blocks: Range<usize>) -> Vec<Op> {
 /// the end of the page when `at` is the number of blocks. A gap in the blocks is their own
 /// place. The first block is at most one level deeper than the block before the gap. The
 /// least deep of `blocks` is not less deep than the block after the gap, thus it does not take
-/// that block as a child. `None` when no depth obeys the two rules, such as for blocks at many
-/// depths at the top of the page.
+/// that block as a child. When the row above the gap hides its children, such as a closed
+/// toggle, the first block is at most at the depth of that row, thus it does not go into the
+/// hidden blocks. `None` when no depth obeys the rules, such as for blocks at many depths at
+/// the top of the page.
 pub fn drop_depths(
     document: &Document,
     blocks: Range<usize>,
@@ -111,7 +115,11 @@ pub fn drop_depths(
     };
     let first = all[blocks.start].depth();
     let least = all[blocks].iter().map(Block::depth).min().unwrap_or(first);
-    let deepest = before.map_or(0, |before| all[before].depth().saturating_add(1));
+    let deepest = before.map_or(0, |before| {
+        let row = &all[document.shown_block(before)];
+        row.depth()
+            .saturating_add(u8::from(!row.kind().hides_children()))
+    });
     let after = all.get(after).map_or(0, Block::depth);
     let lowest = after.checked_add(first - least)?;
     (lowest <= deepest).then_some(lowest..=deepest)

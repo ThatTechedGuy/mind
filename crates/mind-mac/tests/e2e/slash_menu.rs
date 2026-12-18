@@ -57,11 +57,20 @@ fn slash_menu_filters_picks_with_the_keys_and_closes_with_escape(cx: &mut TestAp
     let all: Vec<_> = BlockKind::ALL.map(|kind| kind.name().to_owned()).to_vec();
     assert_eq!(items(window, cx), all);
 
-    // "/hea" shows only the four headings.
+    // "/hea" shows only the four headings and the four toggle headings.
     keys(&["'hea"], window, cx);
     assert_eq!(
         items(window, cx),
-        ["Heading 1", "Heading 2", "Heading 3", "Heading 4"]
+        [
+            "Heading 1",
+            "Heading 2",
+            "Heading 3",
+            "Heading 4",
+            "Toggle heading 1",
+            "Toggle heading 2",
+            "Toggle heading 3",
+            "Toggle heading 4"
+        ]
     );
 
     // The short name of a heading also finds it, as in Notion.

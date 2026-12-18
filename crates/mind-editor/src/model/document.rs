@@ -77,6 +77,29 @@ impl Document {
         None
     }
 
+    /// The index of the block whose row shows block `index`: the block, or the first block
+    /// before it that hides it, such as a closed toggle. A hidden block has no row, thus a
+    /// caret, a selection, or a drop that comes to it goes to that block.
+    pub fn shown_block(&self, index: usize) -> usize {
+        // The walk goes back and looks only at the parents of the block: a parent is less deep
+        // than all the blocks after it, up to the block. It stops at the left edge. The last
+        // parent that it finds to hide its children is the first one on the page.
+        let mut shown = index;
+        let mut parents_under = self.blocks[index].depth();
+        for (at, block) in self.blocks[..index].iter().enumerate().rev() {
+            if parents_under == 0 {
+                break;
+            }
+            if block.depth() < parents_under {
+                parents_under = block.depth();
+                if block.kind().hides_children() {
+                    shown = at;
+                }
+            }
+        }
+        shown
+    }
+
     /// The number that each block shows, by the index of the block: from 1 for a numbered
     /// item, and 0 for the other blocks. The count goes over the numbered items at the same
     /// depth and skips their children, thus each level of a list has its own numbers. A block

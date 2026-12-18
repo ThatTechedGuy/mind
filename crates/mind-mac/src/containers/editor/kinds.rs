@@ -3,7 +3,8 @@
 //! divider.
 //! Why: the item of the list draws all the kinds. One `match` with no `_` arm keeps the look
 //! of each kind in one place, thus a new kind is one new arm, and the compiler finds it.
-//! How: `KindStyle` holds the tokens of a kind from the theme. `divider` draws the line of a
+//! How: `KindStyle` holds the tokens of a kind from the theme. A toggle heading has the look of
+//! its heading. `divider` draws the line of a
 //! divider block, which has no text.
 
 use gpui_kit::{AnyElement, Div, FontWeight, Rems, div, prelude::*};
@@ -47,25 +48,25 @@ impl KindStyle {
             bottom,
         };
         match kind {
-            BlockKind::Heading1 => heading(
+            BlockKind::Heading1 | BlockKind::ToggleHeading1 { .. } => heading(
                 TEXT_HEADING_1,
                 LINE_HEADING_1,
                 HEADING_1_TOP,
                 HEADING_1_BOTTOM,
             ),
-            BlockKind::Heading2 => heading(
+            BlockKind::Heading2 | BlockKind::ToggleHeading2 { .. } => heading(
                 TEXT_HEADING_2,
                 LINE_HEADING_2,
                 HEADING_2_TOP,
                 HEADING_BOTTOM,
             ),
-            BlockKind::Heading3 => heading(
+            BlockKind::Heading3 | BlockKind::ToggleHeading3 { .. } => heading(
                 TEXT_HEADING_3,
                 LINE_HEADING_3,
                 HEADING_3_TOP,
                 HEADING_BOTTOM,
             ),
-            BlockKind::Heading4 => heading(
+            BlockKind::Heading4 | BlockKind::ToggleHeading4 { .. } => heading(
                 TEXT_HEADING_4,
                 LINE_HEADING_4,
                 HEADING_3_TOP,
