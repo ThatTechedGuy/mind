@@ -241,6 +241,9 @@ pub struct EditorView {
     /// The text layout of each block in the last frame, by the index of the block. It gives
     /// the caret for a click, and the place of the caret.
     layouts: Rc<RefCell<HashMap<usize, text_layout::BlockLayout>>>,
+    /// The place of the caret in this frame, which the row of the caret puts in it when it
+    /// lays out, or `None` when no row drew the caret.
+    caret_place: text_layout::PlaceCell,
     /// The number of each numbered item, by the index of the block, from
     /// `Document::list_numbers`. `None` until the next frame that draws a numbered item, after
     /// an edit that can change them.
@@ -350,6 +353,7 @@ impl EditorView {
             goal_x: None,
             focus,
             layouts: Rc::default(),
+            caret_place: Rc::default(),
             numbers: RefCell::default(),
             code: RefCell::default(),
             styles: RefCell::default(),

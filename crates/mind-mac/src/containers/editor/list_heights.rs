@@ -1,5 +1,6 @@
 //! What: This file is responsible for the heights of the items of the list of the editor. It
-//! gives the list its estimated heights again, and it scrolls a new block onto the screen.
+//! gives the list its estimated heights again, and it scrolls a new block onto the screen. In a
+//! block higher than the screen, it scrolls the caret onto the screen.
 //! Why: the list forgets its estimated heights when its width or the zoom changes, and then the
 //! scrollbar shows only the measured blocks. A new block has no height before the list lays it
 //! out, thus a scroll to it before the layout can stop short of it.
@@ -35,21 +36,38 @@ impl EditorView {
     /// Scrolls the item in `reveal` onto the screen when it is not all on the screen. It runs
     /// after the list laid out this frame, thus a new block has its height. Before the layout,
     /// it has none, and a new block below the screen stayed below it. GPUI also moves an item
-    /// that is already on the screen to the bottom edge, thus the view checks first.
+    /// that is already on the screen to the bottom edge, thus the view checks first. An item
+    /// higher than the screen cannot be all on it: then `caret`, the place of the caret in this
+    /// frame, comes onto the screen.
     pub(super) fn reveal_measured(
         list: &ListState,
         reveal: &Cell<Option<usize>>,
+        caret: Option<Bounds<Pixels>>,
         window: &mut Window,
     ) {
         let Some(item) = reveal.take() else {
             return;
         };
         let view = list.viewport_bounds();
-        let shown = list
-            .bounds_for_item(item)
-            .is_some_and(|bounds| bounds.top() >= view.top() && bounds.bottom() <= view.bottom());
-        if !shown {
-            list.scroll_to_reveal_item(item);
+        let bounds = list.bounds_for_item(item);
+        let tall = bounds.is_some_and(|bounds| bounds.size.height > view.size.height);
+        // The distance to scroll down, or up when it is below zero.
+        let delta = match caret {
+            Some(caret) if tall => {
+                (caret.top() - view.top()).min(Pixels::ZERO)
+                    + (caret.bottom() - view.bottom()).max(Pixels::ZERO)
+            }
+            _ if bounds.is_some_and(|b| b.top() >= view.top() && b.bottom() <= view.bottom()) => {
+                Pixels::ZERO
+            }
+            _ => {
+                list.scroll_to_reveal_item(item);
+                window.on_next_frame(|window, _| window.refresh());
+                return;
+            }
+        };
+        if delta != Pixels::ZERO {
+            list.scroll_by(delta);
             // This frame is already drawing, thus the next frame shows the new place.
             window.on_next_frame(|window, _| window.refresh());
         }

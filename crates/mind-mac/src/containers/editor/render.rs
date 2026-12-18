@@ -20,6 +20,7 @@ impl Render for EditorView {
         let drop_line = self.drop_line(window, cx);
         // The list asks for the blocks on the screen again in this frame.
         self.layouts.borrow_mut().clear();
+        self.caret_place.set(None);
         self.selected_blocks = self.selected_range(cx);
         let view = cx.entity();
         let focus = self.focus.clone();
@@ -74,11 +75,12 @@ impl Render for EditorView {
                 let list = self.list.clone();
                 let estimates_for = self.estimates_for.clone();
                 let reveal = self.reveal.clone();
+                let caret_place = self.caret_place.clone();
                 let pages = self.artifacts.pages.clone();
                 canvas(
                     move |_, window, _| {
                         Self::keep_estimates(&list, &estimates_for, window);
-                        Self::reveal_measured(&list, &reveal, window);
+                        Self::reveal_measured(&list, &reveal, caret_place.get(), window);
                         // A page whose row left the screen drops its web view.
                         pages.sweep();
                     },

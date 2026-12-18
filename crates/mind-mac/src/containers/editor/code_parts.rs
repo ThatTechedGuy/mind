@@ -147,17 +147,16 @@ impl Render for CodePart {
         let wrong_box =
             move |text: Bounds<Pixels>| boxed.get().is_some_and(|h| h != text.size.height);
         let measure = keep_place(self.place.clone(), wrong_box);
-        div()
-            .relative()
-            .w_full()
-            .child(styled)
-            .child(measure.absolute().size_full())
+        div().relative().w_full().child(styled).child(measure)
     }
 }
 
-/// A canvas over its parent that puts the place of the parent in `place` when it lays out, and
-/// asks for a frame that draws all again when `wrong` is true for the place.
+/// A canvas over all its parent that puts the place of the parent in `place` when it lays out,
+/// and asks for a frame that draws all again when `wrong` is true for the place. The parent must
+/// be `relative`.
 fn keep_place(place: PlaceCell, wrong: impl Fn(Bounds<Pixels>) -> bool + 'static) -> Canvas<()> {
+    // An absolute child with no inset goes after the children before it, thus a canvas after
+    // the text gave the bottom of the part as its top.
     canvas(
         move |bounds, window, _| {
             place.set(Some(bounds));
@@ -167,6 +166,8 @@ fn keep_place(place: PlaceCell, wrong: impl Fn(Bounds<Pixels>) -> bool + 'static
         },
         |_, _, _, _| {},
     )
+    .absolute()
+    .inset_0()
 }
 
 /// The text `text` of a code block in parts of `PART_LINES` lines, with the colours `tokens`
@@ -226,7 +227,7 @@ pub(super) fn code_parts(
             (_, Some(far)) => {
                 let measure = keep_place(place, move |now| now.intersects(&screen));
                 let empty = div().relative().w_full().h(far.size.height);
-                column.child(empty.child(measure.absolute().size_full()))
+                column.child(empty.child(measure))
             }
             (Some(kept), None) => {
                 let style = StyleRefinement::default().w_full().h(kept.size.height);
