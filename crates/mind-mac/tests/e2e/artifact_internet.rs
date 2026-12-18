@@ -14,7 +14,9 @@
 use std::rc::Rc;
 
 use futures_executor::block_on;
-use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, TestAppContext, VisualTestContext, test::TestWindowExt as _,
+};
 use mind_core::{Database, PagesService};
 use mind_editor::artifact::{INTERNET, NO_INTERNET};
 
@@ -100,7 +102,18 @@ fn an_artifact_gets_the_internet_and_opens_links_only_while_its_switch_is_on(
     click_link("file:///etc/hosts", &web_views, cx);
     click_link("javascript:alert(1)", &web_views, cx);
     assert_eq!(cx.opened_url(), None);
+    // While the window of Mind is not in front, such as after a link took the browser to the
+    // front, a script of the page opens nothing.
+    VisualTestContext::from_window(window, cx).deactivate_window();
     click_link("https://example.com", &web_views, cx);
+    assert_eq!(cx.opened_url(), None);
+    cx.update_window(window, |_, window, _| window.activate_window())
+        .unwrap();
+    click_link("https://example.com", &web_views, cx);
+    assert_eq!(cx.opened_url().as_deref(), Some("https://example.com"));
+    // A script can ask for many links at once. Mind opens the next link only after a gap, thus
+    // the page cannot fill the browser with windows.
+    click_link("https://example.com/again", &web_views, cx);
     assert_eq!(cx.opened_url().as_deref(), Some("https://example.com"));
 
     // ⌘Z turns the switch off again, and the page gets the policy of no internet. A link to
