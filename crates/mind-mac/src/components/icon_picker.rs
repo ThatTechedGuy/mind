@@ -6,7 +6,7 @@
 //! How: a component that draws the open tab, in groups, each with its name above it. A click
 //! on a tab or a cell calls a callback of the container, which keeps the open tab.
 
-use crate::theme::{BORDER, PICKER_HEIGHT, PICKER_WIDTH, TAB_UNDERLINE};
+use crate::theme::{BORDER, PICKER_HEIGHT, PICKER_WIDTH};
 use gpui_kit::{
     AnyElement, App, Div, ScrollHandle, SharedString, TestSupportExt as _, Window, div, prelude::*,
 };
@@ -17,6 +17,7 @@ use crate::{
         controls::ControlStates as _,
         note_icon::{LINE_ICONS, line_icon_value},
         scroll_fades::scroll_fades,
+        tab_strip,
     },
     theme::{
         Palette, RADIUS_SMALL, ROW_HEIGHT, SPACE, SPACE_2XS, SPACE_XS, TEXT_BODY, TEXT_SMALL,
@@ -173,28 +174,10 @@ fn tab_name(
     on_tab: &OnPick<PickerTab>,
     palette: &'static Palette,
 ) -> impl IntoElement {
-    let active = tab == open;
     let on_tab = on_tab.clone();
-    div()
-        .id(id)
-        .px(SPACE)
-        .py(SPACE_XS)
-        .border_b(TAB_UNDERLINE)
-        // A clear line keeps the height of each tab the same.
-        .border_color(if active {
-            palette.content_primary
-        } else {
-            palette.content_primary.alpha(0.)
-        })
+    tab_strip::tab_name(id, tab == open, palette)
         .text_size(TEXT_SMALL)
         .font_weight(WEIGHT_MEDIUM)
-        .text_color(if active {
-            palette.content_primary
-        } else {
-            palette.content_secondary
-        })
-        .cursor_pointer()
-        .hover(|style| style.text_color(palette.content_primary))
         .on_click(move |_, window, cx| on_tab(tab, window, cx))
         .child(text)
         .test_support()

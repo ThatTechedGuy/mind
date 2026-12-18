@@ -81,6 +81,7 @@ impl EditorView {
             hand: self.links.hand(block),
             styles: self.block_styles(data).map(Shared),
             code,
+            tabs: self.tabs_props(block, cx),
             rem_size: window.rem_size(),
         }
     }

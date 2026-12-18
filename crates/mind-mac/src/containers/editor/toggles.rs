@@ -6,8 +6,6 @@
 //! removes the rows of the children. A caret in a child that the click hides goes to the end
 //! of the toggle line, thus the caret is never in a hidden block.
 
-use mind_editor::outline;
-
 use super::*;
 
 impl EditorView {
@@ -19,7 +17,7 @@ impl EditorView {
         let Some(open) = kind.open() else {
             return;
         };
-        let children = block + 1..outline::children_end(document, block);
+        let children = block + 1..document.children_end(block);
         let end = document.blocks()[block].text().len();
         self.set_kind(block, kind.with_open(!open), cx);
         let hides_caret = self.selection.is_some_and(|s| {

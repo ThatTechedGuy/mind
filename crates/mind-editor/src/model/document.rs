@@ -4,8 +4,11 @@
 //! How: a `Vec` of blocks. A view draws only the blocks on the screen, thus a long document
 //! costs only its memory. Each change is an `Op`, which `apply` does. The list is flat: the
 //! depth of a block gives its indent, thus the views draw the list directly. A closed toggle
-//! hides the deeper blocks after it, thus the searches for the next block of the caret skip
-//! them.
+//! hides the deeper blocks after it, and a tabs block hides its tabs and the blocks of each tab
+//! that is not active. `shown_children` gives the part of the children that shows, thus the
+//! searches for the next block of the caret skip the hidden blocks.
+
+use std::ops::Range;
 
 use crate::{Block, BlockId, BlockKind, Op};
 
@@ -31,59 +34,111 @@ impl Document {
         self.blocks.iter().position(|block| block.id() == id)
     }
 
+    /// The index after the last child of block `index`: the first block after it that is not
+    /// deeper than it, or the end of the page.
+    pub fn children_end(&self, index: usize) -> usize {
+        let depth = self.blocks[index].depth();
+        let after = index + 1;
+        self.blocks[after..]
+            .iter()
+            .position(|block| block.depth() <= depth)
+            .map_or(self.blocks.len(), |found| after + found)
+    }
+
+    /// The indexes of the tabs of block `index`: its children one level deeper than it. A tabs
+    /// block shows their texts as the names of its tabs.
+    pub fn tabs(&self, index: usize) -> Vec<usize> {
+        let depth = self.blocks[index].depth() + 1;
+        self.blocks[index + 1..self.children_end(index)]
+            .iter()
+            .enumerate()
+            .filter(|(_, block)| block.depth() == depth)
+            .map(|(at, _)| index + 1 + at)
+            .collect()
+    }
+
+    /// The index of the active tab of tabs block `index`. An index after the last tab gives
+    /// the last tab. `None` for a block that is not a tabs block, or that has no tab.
+    pub fn active_tab(&self, index: usize) -> Option<usize> {
+        let active = self.blocks[index].kind().active_tab()?;
+        let tabs = self.tabs(index);
+        tabs.get(active).or(tabs.last()).copied()
+    }
+
+    /// The children of block `index` that show while it shows. All its children, but a closed
+    /// toggle shows none of them, and a tabs block shows only the blocks of its active tab. An
+    /// empty range starts at the end of the children, thus a walk goes on from there.
+    pub fn shown_children(&self, index: usize) -> Range<usize> {
+        let end = self.children_end(index);
+        if !self.blocks[index].kind().hides_children() {
+            return index + 1..end;
+        }
+        match self
+            .active_tab(index)
+            .map(|tab| tab + 1..self.children_end(tab))
+        {
+            Some(part) if !part.is_empty() => part,
+            _ => end..end,
+        }
+    }
+
+    /// The index of the next block after block `index` that shows. Block `index` can be hidden.
+    pub fn next_shown(&self, index: usize) -> Option<usize> {
+        let mut at = match self.blocks[index].kind().hides_children() {
+            true => self.shown_children(index).start,
+            false => index + 1,
+        };
+        // After the blocks of an active tab come the other tabs. The walk goes past them, to
+        // the end of the blocks that their tabs block hides.
+        while at < self.blocks.len() {
+            let row = self.shown_block(at);
+            if row == at {
+                return Some(at);
+            }
+            at = self.children_end(row);
+        }
+        None
+    }
+
     /// The index of the nearest block before block `index` that can hold the caret and shows.
     /// A divider cannot hold the caret, and the children of a closed toggle do not show, thus
     /// the caret goes past them. `index` can be the number of blocks, for the last such block.
     pub fn text_block_before(&self, index: usize) -> Option<usize> {
-        // The block that the walk found, and the depth that its nearest parent has under. A
-        // parent that hides its children takes the place of the block.
-        let mut found = None;
-        let mut parents_under = u8::MAX;
-        for (at, block) in self.blocks[..index].iter().enumerate().rev() {
-            let kind = block.kind();
-            if found.is_none() {
-                if kind.has_text() {
-                    (found, parents_under) = (Some(at), block.depth());
-                }
-            } else if block.depth() < parents_under {
-                parents_under = block.depth();
-                if kind.hides_children() {
-                    found = kind.has_text().then_some(at);
-                }
+        let mut at = index;
+        while let Some(before) = at.checked_sub(1) {
+            let row = self.shown_block(before);
+            // A hidden block after the blocks of an active tab: the row above is in that tab.
+            let part = self.shown_children(row);
+            if row != before && !part.is_empty() && before >= part.end {
+                at = part.end;
+                continue;
             }
-            // A block at the left edge has no parent, thus it shows.
-            if found.is_some() && parents_under == 0 {
-                break;
+            if self.blocks[row].kind().has_text() {
+                return Some(row);
             }
+            at = row;
         }
-        found
+        None
     }
 
     /// The index of the nearest block after block `index` that can hold the caret and shows.
     /// Block `index` must show.
     pub fn text_block_after(&self, index: usize) -> Option<usize> {
-        // The depth of the last block that hides its children: the deeper blocks after it are
-        // its hidden children.
-        let mut hidden_under: Option<u8> = None;
-        for (at, block) in self.blocks.iter().enumerate().skip(index) {
-            if hidden_under.is_some_and(|depth| block.depth() > depth) {
-                continue;
-            }
-            if at > index && block.kind().has_text() {
-                return Some(at);
-            }
-            hidden_under = block.kind().hides_children().then_some(block.depth());
+        let mut at = self.next_shown(index)?;
+        while !self.blocks[at].kind().has_text() {
+            at = self.next_shown(at)?;
         }
-        None
+        Some(at)
     }
 
     /// The index of the block whose row shows block `index`: the block, or the first block
-    /// before it that hides it, such as a closed toggle. A hidden block has no row, thus a
-    /// caret, a selection, or a drop that comes to it goes to that block.
+    /// before it that hides it, such as a closed toggle, or a tabs block for a tab and for the
+    /// blocks of a tab that is not active. A hidden block has no row, thus a caret, a
+    /// selection, or a drop that comes to it goes to that block.
     pub fn shown_block(&self, index: usize) -> usize {
         // The walk goes back and looks only at the parents of the block: a parent is less deep
         // than all the blocks after it, up to the block. It stops at the left edge. The last
-        // parent that it finds to hide its children is the first one on the page.
+        // parent that it finds to hide the block is the first one on the page.
         let mut shown = index;
         let mut parents_under = self.blocks[index].depth();
         for (at, block) in self.blocks[..index].iter().enumerate().rev() {
@@ -92,7 +147,7 @@ impl Document {
             }
             if block.depth() < parents_under {
                 parents_under = block.depth();
-                if block.kind().hides_children() {
+                if block.kind().hides_children() && !self.shown_children(at).contains(&index) {
                     shown = at;
                 }
             }

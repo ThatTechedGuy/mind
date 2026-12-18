@@ -26,10 +26,11 @@ pub fn enter(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)> {
         return None;
     }
     if kind.is_list_item() && block.text().is_empty() {
-        let ops = match block.depth() {
-            0 => vec![paragraph(document, caret.block)],
-            _ => outdent(document, caret.block),
-        };
+        // At the left edge, or in a tab where the item cannot move back, it becomes a paragraph.
+        let mut ops = outdent(document, caret.block);
+        if ops.is_empty() {
+            ops.push(paragraph(document, caret.block));
+        }
         return Some((ops, caret));
     }
     if let Some(toggle) = fold::enter(document, caret) {
@@ -58,7 +59,8 @@ pub fn enter(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)> {
 /// the left edge: then Backspace removes the character before the caret, if one is there.
 ///
 /// A block that is not a paragraph becomes a paragraph. A nested paragraph moves one level
-/// back. A divider before the block goes. Else the block joins the block before it.
+/// back. A divider before the block goes. Else the block joins the block before it, when that
+/// block shows.
 pub fn backspace_at_start(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)> {
     if caret.offset != 0 {
         return None;
@@ -69,11 +71,21 @@ pub fn backspace_at_start(document: &Document, caret: Caret) -> Option<(Vec<Op>,
         return Some((vec![paragraph(document, caret.block)], caret));
     }
     // A join or the removal of a divider before a nested block would put its children two
-    // levels below the block before them, thus it moves one level back first.
+    // levels below the block before them, thus it moves one level back first. In a tab, the
+    // rules do not let a block move back, thus it joins.
     if block.depth() > 0 {
-        return Some((outdent(document, caret.block), caret));
+        let ops = outdent(document, caret.block);
+        if !ops.is_empty() {
+            return Some((ops, caret));
+        }
     }
-    let first = &blocks[caret.block.checked_sub(1)?];
+    let before = caret.block.checked_sub(1)?;
+    // The block before does not show, such as the tab of the first block of a tab: nothing
+    // changes.
+    if document.shown_block(before) != before {
+        return Some((Vec::new(), caret));
+    }
+    let first = &blocks[before];
     // A join would put the text into a block that shows no text. The divider goes, and the
     // caret stays at the start of its block.
     if !first.kind().has_text() {

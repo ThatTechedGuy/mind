@@ -72,7 +72,8 @@
 //! of the block handle, `link` is the link field and opens a clicked link, `items` draws each
 //! item of the list, `keys` sends the keys to their methods, `kinds` holds the look of each
 //! kind of block, `nesting` does Tab and ⇧Tab, `rows` holds the blocks that show,
-//! `slash` is the slash menu, `text_layout` asks the layout of a block where a caret is,
+//! `slash` is the slash menu, `tabs` picks, adds, renames, and deletes the tabs of a tabs block,
+//! `list_heights` keeps the heights of the items, `text_layout` asks the layout of a block where a caret is,
 //! `text_runs` gives the text of a block its styles, such as bold, `toggles` opens and closes a
 //! toggle, and `input` is the text input of macOS. Typed text gets the style of the character
 //! before it, but not its link.
@@ -92,9 +93,11 @@ mod items;
 mod keys;
 mod kinds;
 mod link;
+mod list_heights;
 mod nesting;
 mod rows;
 mod slash;
+mod tabs;
 mod text_layout;
 mod text_runs;
 mod toggles;
@@ -198,6 +201,8 @@ pub struct EditorView {
     block_menu: Option<handle_menu::BlockMenu>,
     /// The colour menu of a callout, while it is open.
     callout_colours: Option<callout::CalloutColours>,
+    /// The rename of a tab, while the input of its name is open.
+    tab_rename: Option<tabs::TabRename>,
     /// The drag of a block handle, while it goes on.
     block_drag: Option<block_drag::BlockDrag>,
     /// The selected whole blocks. While it is set, the view has no caret.
@@ -307,6 +312,7 @@ impl EditorView {
             links: link::Links::default(),
             block_menu: None,
             callout_colours: None,
+            tab_rename: None,
             block_drag: None,
             block_selection: None,
             selected_blocks: None,
@@ -363,48 +369,6 @@ impl EditorView {
             input.focus(window, cx);
             input.select_all(window, cx);
         });
-    }
-
-    /// Gives the estimated heights back to the list when its width or the zoom changed since
-    /// the last time. It runs in each frame, after the list laid out its items.
-    fn keep_estimates(
-        list: &ListState,
-        estimates_for: &Cell<Option<(Pixels, Pixels)>>,
-        window: &mut Window,
-    ) {
-        let now = (list.viewport_bounds().size.width, window.rem_size());
-        if estimates_for.replace(Some(now)) == Some(now) {
-            return;
-        }
-        // At a new width, the list forgot all its heights, thus nothing more is lost. At a new
-        // zoom, all its heights are wrong. The reset also moves the list to the top, thus the
-        // view puts it back.
-        let top = list.logical_scroll_top();
-        list.reset_with_uniform_height(list.item_count(), block_height_estimate(now.1));
-        list.scroll_to(top);
-        // After a reset, the list ignores the scroll wheel until it lays out again, and an
-        // idle window does not lay out. This frame is already drawing, thus a refresh now does
-        // nothing: the view asks for one more frame.
-        window.on_next_frame(|window, _| window.refresh());
-    }
-
-    /// Scrolls the item in `reveal` onto the screen when it is not all on the screen. It runs
-    /// after the list laid out this frame, thus a new block has its height. Before the layout,
-    /// it has none, and a new block below the screen stayed below it. GPUI also moves an item
-    /// that is already on the screen to the bottom edge, thus the view checks first.
-    fn reveal_measured(list: &ListState, reveal: &Cell<Option<usize>>, window: &mut Window) {
-        let Some(item) = reveal.take() else {
-            return;
-        };
-        let view = list.viewport_bounds();
-        let shown = list
-            .bounds_for_item(item)
-            .is_some_and(|bounds| bounds.top() >= view.top() && bounds.bottom() <= view.bottom());
-        if !shown {
-            list.scroll_to_reveal_item(item);
-            // This frame is already drawing, thus the next frame shows the new place.
-            window.on_next_frame(|window, _| window.refresh());
-        }
     }
 }
 

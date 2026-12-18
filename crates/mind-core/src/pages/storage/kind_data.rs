@@ -4,7 +4,8 @@
 //! not fit in a code, such as the width of a picture. The kinds of today must cost no bytes.
 //! How: `encode` gives the bytes of a kind, and `decode` gives the kind back from its code and
 //! its bytes. A toggle and each toggle heading have one byte: 1 when it is open, 0 when it is
-//! closed. A callout has one byte: the code of its colour. The other kinds have no bytes,
+//! closed. A callout has one byte: the code of its colour. A tabs block has one byte: the index
+//! of its active tab. The other kinds, also a tab, have no bytes,
 //! because their codes hold their values. Each `match` has no `_` arm, thus a
 //! new kind must say its bytes. `decode` refuses bytes that do not fit the kind, because they
 //! are damage.
@@ -20,6 +21,7 @@ pub(super) fn encode(kind: BlockKind) -> Vec<u8> {
         | BlockKind::ToggleHeading3 { open }
         | BlockKind::ToggleHeading4 { open } => vec![u8::from(open)],
         BlockKind::Callout { colour } => vec![colour.code()],
+        BlockKind::Tabs { active } => vec![active],
         BlockKind::Paragraph
         | BlockKind::Heading1
         | BlockKind::Heading2
@@ -30,7 +32,8 @@ pub(super) fn encode(kind: BlockKind) -> Vec<u8> {
         | BlockKind::Todo { .. }
         | BlockKind::Quote
         | BlockKind::Divider
-        | BlockKind::Code { .. } => Vec::new(),
+        | BlockKind::Code { .. }
+        | BlockKind::Tab => Vec::new(),
     }
 }
 
@@ -54,6 +57,10 @@ pub(super) fn decode(code: u8, bytes: &[u8]) -> Option<BlockKind> {
             [code] => Colour::from_code(*code).map(|colour| BlockKind::Callout { colour }),
             _ => None,
         },
+        (BlockKind::Tabs { .. }, bytes) => match bytes {
+            [active] => Some(BlockKind::Tabs { active: *active }),
+            _ => None,
+        },
         (
             BlockKind::Paragraph
             | BlockKind::Heading1
@@ -65,7 +72,8 @@ pub(super) fn decode(code: u8, bytes: &[u8]) -> Option<BlockKind> {
             | BlockKind::Todo { .. }
             | BlockKind::Quote
             | BlockKind::Divider
-            | BlockKind::Code { .. },
+            | BlockKind::Code { .. }
+            | BlockKind::Tab,
             bytes,
         ) => bytes.is_empty().then_some(kind),
     }
@@ -77,7 +85,8 @@ mod tests {
 
     use super::*;
 
-    /// Random kinds with random values go to a code and bytes, and back with no change. Bytes
+    /// Random kinds with random values, also a tab and a tabs block, go to a code and bytes, and
+    /// back with no change. Bytes
     /// that do not fit the kind are damage.
     #[test]
     fn random_kinds_go_to_bytes_and_back() {
@@ -88,8 +97,10 @@ mod tests {
                 .wrapping_add(1_442_695_040_888_963_407);
             (seed >> 33) as usize % n
         };
+        // A tab is not in the menus, thus not in `ALL`.
+        let kinds: Vec<_> = BlockKind::ALL.into_iter().chain([BlockKind::Tab]).collect();
         for _ in 0..500 {
-            let kind = match BlockKind::ALL[below(BlockKind::ALL.len())] {
+            let kind = match kinds[below(kinds.len())] {
                 BlockKind::Todo { .. } => BlockKind::Todo {
                     checked: below(2) == 0,
                 },
@@ -98,6 +109,9 @@ mod tests {
                 },
                 BlockKind::Callout { .. } => BlockKind::Callout {
                     colour: Colour::ALL[below(Colour::ALL.len())],
+                },
+                BlockKind::Tabs { .. } => BlockKind::Tabs {
+                    active: below(256) as u8,
                 },
                 // A toggle or a toggle heading gets a random open state.
                 kind => kind.with_open(below(2) == 0),
@@ -124,5 +138,7 @@ mod tests {
         .code();
         assert_eq!(decode(callout, &[]), None);
         assert_eq!(decode(callout, &[Colour::ALL.len() as u8]), None);
+        // A tabs block with no byte is damage.
+        assert_eq!(decode(BlockKind::Tabs { active: 0 }.code(), &[]), None);
     }
 }

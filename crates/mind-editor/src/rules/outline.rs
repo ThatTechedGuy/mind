@@ -11,33 +11,37 @@
 //! removes the blocks. `drop_depths` gives the legal depths for a drag at a place, `move_to`
 //! gives the `Op::MoveBlocks` of the drag, and `move_step` moves the blocks past the block
 //! above or below, as ⇧⌘↑ and ⇧⌘↓ do. A drop goes after the hidden children of a closed
-//! toggle, and not into them, thus the blocks that move stay on the screen. The other rules do
-//! not look at the kind of a block, thus the hidden children move with their toggle.
+//! toggle, and not into them, thus the blocks that move stay on the screen. An indent or a move
+//! never puts a block one level under a block that hides its children, thus a line of a tab
+//! does not become a tab. The other rules do not look at the kind of a block, thus the hidden
+//! children move with their toggle.
 
 use std::ops::{Range, RangeInclusive};
 
 use crate::{Block, BlockId, Document, Op};
 
-/// The index after the last child of block `index`: the first block after it that is not
-/// deeper than it, or the end of the page.
-pub fn children_end(document: &Document, index: usize) -> usize {
-    let blocks = document.blocks();
-    let depth = blocks[index].depth();
-    let after = index + 1;
-    blocks[after..]
-        .iter()
-        .position(|block| block.depth() <= depth)
-        .map_or(blocks.len(), |found| after + found)
-}
-
 /// Block `index` and its children.
 pub fn with_children(document: &Document, index: usize) -> Range<usize> {
-    index..children_end(document, index)
+    index..document.children_end(index)
+}
+
+/// True when a block at `depth` at gap `at` is a child of a block that hides its children,
+/// one level under it. Such a block never shows, and under a tabs block it is a tab. The walk
+/// skips `moved`, the blocks that a move takes away.
+fn under_hiding_parent(document: &Document, at: usize, depth: u8, moved: Range<usize>) -> bool {
+    document.blocks()[..at]
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(index, _)| !moved.contains(index))
+        .find(|(_, block)| block.depth() < depth)
+        .is_some_and(|(_, parent)| parent.kind().hides_children())
 }
 
 /// The op that moves `blocks` `by` levels deeper, or back for a negative `by`. `None` when the
 /// rules do not let it: the first block would be more than one level deeper than the block
-/// before it, or a depth would go below 0.
+/// before it, a depth would go below 0, or the first block would go under a block that hides
+/// its children, such as out of a tab into the row of the tab names.
 pub fn indent(document: &Document, blocks: Range<usize>, by: i8) -> Option<Op> {
     let all = document.blocks();
     let depth = all[blocks.start].depth().checked_add_signed(by)?;
@@ -51,6 +55,7 @@ pub fn indent(document: &Document, blocks: Range<usize>, by: i8) -> Option<Op> {
         && all[blocks.clone()]
             .iter()
             .all(|block| block.depth().checked_add_signed(by).is_some());
+    let legal = legal && !under_hiding_parent(document, blocks.start, depth, 0..0);
     legal.then(|| Op::Indent {
         block: all[blocks.start].id(),
         count: blocks.len(),
@@ -127,7 +132,8 @@ pub fn drop_depths(
 
 /// The op that moves `blocks` to gap `at`, with the first of them at `depth`, as a drag does.
 /// The other blocks keep their depth relative to the first. `None` when `drop_depths` does not
-/// have `depth`, or when the blocks stay as they are.
+/// have `depth`, when the first block would go under a block that hides its children, such as
+/// a tab, or when the blocks stay as they are.
 pub fn move_to(document: &Document, blocks: Range<usize>, at: usize, depth: u8) -> Option<Op> {
     let all = document.blocks();
     if !drop_depths(document, blocks.clone(), at)?.contains(&depth) {
@@ -139,7 +145,8 @@ pub fn move_to(document: &Document, blocks: Range<usize>, at: usize, depth: u8) 
         .iter()
         .all(|block| block.depth().checked_add_signed(by).is_some());
     let before = |at: usize| at.checked_sub(1).map(|before| all[before].id());
-    (fits && !(same_place && by == 0)).then(|| Op::MoveBlocks {
+    let hidden = under_hiding_parent(document, at, depth, blocks.clone());
+    (fits && !hidden && !(same_place && by == 0)).then(|| Op::MoveBlocks {
         block: all[blocks.start].id(),
         count: blocks.len(),
         from: before(blocks.start),
@@ -157,7 +164,7 @@ pub fn move_step(document: &Document, blocks: Range<usize>, down: bool) -> Optio
     let all = document.blocks();
     let depth = all[blocks.start].depth();
     let at = match down {
-        true => (blocks.end < all.len()).then(|| children_end(document, blocks.end))?,
+        true => (blocks.end < all.len()).then(|| document.children_end(blocks.end))?,
         false => all[..blocks.start]
             .iter()
             .rposition(|block| block.depth() <= depth)?,

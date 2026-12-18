@@ -11,7 +11,7 @@
 
 use std::ops::Range;
 
-use crate::{BlockId, BlockKind, Caret, Document, Op};
+use crate::{BlockId, BlockKind, Caret, Document, Op, tabs};
 
 /// Each prefix, and the kind that it gives when a space comes after it.
 const PREFIXES: [(&str, BlockKind); 11] = [
@@ -47,13 +47,18 @@ pub fn after_space(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)
 /// caret after them. A divider holds no text, thus the text after `typed` goes into a new
 /// paragraph below the divider, and the caret goes there. When text comes before `typed`, it
 /// stays in the block, and the divider is a new block after it. A to-do keeps its check. No
-/// ops when the block already has the kind and no text is typed.
+/// ops when the block already has the kind and no text is typed. A tabs block comes from
+/// `tabs::make`.
 pub fn turn_into(
     document: &Document,
     block: usize,
     typed: Range<usize>,
     kind: BlockKind,
 ) -> (Vec<Op>, Caret) {
+    // A tabs block has its tabs as children, thus its own rule makes it.
+    if kind.active_tab().is_some() {
+        return tabs::make(document, block, typed);
+    }
     let data = &document.blocks()[block];
     let (id, at, depth) = (data.id(), typed.start, data.depth());
     let kind = kind.turn(data.kind());
