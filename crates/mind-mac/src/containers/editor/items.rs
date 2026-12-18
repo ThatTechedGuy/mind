@@ -63,14 +63,31 @@ impl EditorView {
             .map(|selection| selection.head)
             .filter(|caret| caret.block == block)
             .map(|caret| (caret.offset, self.upstream));
-        let code = match kind {
-            BlockKind::Code { language } => Some(Shared(self.code_colours(data, language))),
+        let language = match kind {
+            BlockKind::Code { language } => Some(language),
             // The code of an artifact has the colours of HTML.
-            BlockKind::Artifact(values) if !values.page => {
-                Some(Shared(self.code_colours(data, Some(Language::Html))))
-            }
-            _ => None,
+            BlockKind::Artifact(values) => (!values.page).then_some(Some(Language::Html)),
+            BlockKind::Paragraph
+            | BlockKind::Heading1
+            | BlockKind::Heading2
+            | BlockKind::Heading3
+            | BlockKind::Heading4
+            | BlockKind::BulletItem
+            | BlockKind::NumberedItem
+            | BlockKind::Todo { .. }
+            | BlockKind::Quote
+            | BlockKind::Divider
+            | BlockKind::Toggle { .. }
+            | BlockKind::ToggleHeading1 { .. }
+            | BlockKind::ToggleHeading2 { .. }
+            | BlockKind::ToggleHeading3 { .. }
+            | BlockKind::ToggleHeading4 { .. }
+            | BlockKind::Callout { .. }
+            | BlockKind::Tabs { .. }
+            | BlockKind::Tab
+            | BlockKind::Image(_) => None,
         };
+        let code = language.map(|language| Shared(self.code_colours(data, language)));
         BlockProps {
             block,
             id: data.id(),
