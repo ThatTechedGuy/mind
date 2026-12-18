@@ -22,6 +22,7 @@ gpui_kit::assets::icon_assets!(
         ArrowUpDown,
         ChevronsRight,
         Maximize2,
+        Minimize2,
         ListFilter,
         Clock,
         LibraryBig,

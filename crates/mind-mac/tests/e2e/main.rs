@@ -5,6 +5,7 @@
 //! and examines the window and the files. All the tests are one program, thus it builds fast.
 
 mod accents;
+mod artifact_full_view;
 mod artifact_internet;
 mod artifacts;
 mod block_drag;
