@@ -17,7 +17,10 @@ use gpui_kit::{
     test::TestWindowExt as _,
 };
 use mind_core::{Database, PagesService};
-use mind_mac::theme::{TAB_BAR_HEIGHT, WINDOW_MIN_SIZE};
+use mind_mac::{
+    app::commands::OpenSettings,
+    theme::{TAB_BAR_HEIGHT, WINDOW_MIN_SIZE},
+};
 
 use crate::support::{FakeWebViews, click, keys, label, open_app_with, wait_until};
 
@@ -62,12 +65,6 @@ fn open_full_view(window: AnyWindowHandle, cx: &mut TestAppContext) {
     })
     .unwrap();
     click(("artifact-full", 0u32), window, cx);
-}
-
-/// True when `shown` has the size and the left edge of `row`. The list can scroll a little
-/// when the item of the row is empty in the full view, thus the top can change.
-fn in_row(shown: Bounds<Pixels>, row: Bounds<Pixels>) -> bool {
-    shown.size == row.size && shown.left() == row.left()
 }
 
 /// True when the button of the full view of artifact 0 shows.
@@ -131,13 +128,14 @@ fn an_artifact_fills_the_window_and_goes_back_into_its_row(cx: &mut TestAppConte
 
     // The close button gives the web view the frame of the row again.
     click(("artifact-full", 0u32), window, cx);
-    assert!(in_row(places(&web_views, window, cx).0, row));
+    // The list keeps its scroll, thus the row is at the same place.
+    assert_eq!(places(&web_views, window, cx).0, row);
 
     // Esc in the full view does the same.
     open_full_view(window, cx);
-    assert!(!in_row(places(&web_views, window, cx).0, row));
+    assert_ne!(places(&web_views, window, cx).0, row);
     keys(&["escape"], window, cx);
-    assert!(in_row(places(&web_views, window, cx).0, row));
+    assert_eq!(places(&web_views, window, cx).0, row);
     assert_eq!(web_views.made(), 1);
     assert_eq!(web_views.alive()[0].pages.borrow().len(), 1);
 
@@ -195,4 +193,28 @@ fn an_artifact_fills_the_window_and_goes_back_into_its_row(cx: &mut TestAppConte
         code.left() >= sidebar.right(),
         "the code is in its row again"
     );
+
+    // The settings take the focus, and they draw under the full view. Thus the full view closes
+    // when they open. A window that is not in front gets no focus events.
+    cx.update_window(window, |_, window, _| window.activate_window())
+        .unwrap();
+    open_full_view(window, cx);
+    draw(window, cx);
+    let full_view = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, _| {
+            window.try_find("artifact-full-view").is_some()
+        })
+        .unwrap()
+    };
+    assert!(full_view(cx));
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_action(Box::new(OpenSettings), cx);
+    })
+    .unwrap();
+    draw(window, cx);
+    assert!(!full_view(cx), "the full view closes for the settings");
+    cx.update_window(window, |_, window, _| {
+        assert!(window.find("settings").visible());
+    })
+    .unwrap();
 }

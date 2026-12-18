@@ -48,7 +48,8 @@ pub fn after_space(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)
 /// paragraph below the divider, and the caret goes there. When text comes before `typed`, it
 /// stays in the block, and the divider is a new block after it. A to-do keeps its check. No
 /// ops when the block already has the kind and no text is typed. A tabs block comes from
-/// `tabs::make`.
+/// `tabs::make`, and `tabs::turn` makes the tabs of a tabs block that gets another kind
+/// paragraphs.
 pub fn turn_into(
     document: &Document,
     block: usize,
@@ -84,11 +85,7 @@ pub fn turn_into(
     };
     if kind.has_text() || at == 0 {
         if kind != data.kind() {
-            ops.push(Op::SetKinds {
-                block: id,
-                from: vec![data.kind()],
-                to: vec![kind],
-            });
+            ops.push(tabs::turn(document, block, kind));
         }
         if kind.has_text() {
             return (ops, Caret::new(block, at));

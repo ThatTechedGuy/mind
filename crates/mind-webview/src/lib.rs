@@ -30,6 +30,9 @@ pub struct Page {
     /// True for each address that the page may go to. The web view refuses the others, and
     /// each new window.
     pub may_go: fn(&str) -> bool,
+    /// True when the page may use WebRTC. The header cannot stop WebRTC, which can send data to
+    /// any address, thus a page that must not send data out gets false.
+    pub webrtc: bool,
 }
 
 /// Gets each address that a web view refused: a move of the page to another address, such as a

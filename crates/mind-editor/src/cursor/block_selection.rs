@@ -7,7 +7,8 @@
 //! goes from the first of the two to the last, and on over the children of each block in it.
 //! The functions of `outline` take this range, thus the blocks obey the rules of the depth. The
 //! anchor and the head are always blocks that show, and the range holds the hidden children of
-//! a closed toggle in it.
+//! a closed toggle in it. A range that goes out of a tab also holds its tabs block, thus a
+//! command never changes a hidden tab that the user does not see in the selection.
 
 use std::ops::Range;
 
@@ -33,15 +34,30 @@ impl BlockSelection {
 
     /// The selected blocks: from the first of the anchor and the head to the last, and the
     /// children of each block in it. A block after them that is deeper than the least deep of
-    /// them is a child of one of them.
+    /// them is a child of one of them. A selection that goes out of a tab starts at its tabs
+    /// block, thus it never holds the hidden tabs without the row that shows them.
     pub fn range(self, document: &Document) -> Range<usize> {
         let blocks = document.blocks();
-        let (start, last) = (self.anchor.min(self.head), self.anchor.max(self.head));
+        let (mut start, last) = (self.anchor.min(self.head), self.anchor.max(self.head));
         let least = blocks[start..=last]
             .iter()
             .map(Block::depth)
             .min()
             .unwrap_or(0);
+        // The walk goes back over the parents of the first block that the range takes, and
+        // runs only when the range goes out of that parent.
+        let mut parents_under = blocks[start].depth();
+        for (at, block) in blocks[..start].iter().enumerate().rev() {
+            if parents_under <= least {
+                break;
+            }
+            if block.depth() < parents_under {
+                parents_under = block.depth();
+                if block.depth() >= least && block.kind().hides_children() {
+                    start = at;
+                }
+            }
+        }
         let after = last + 1;
         let end = blocks[after..]
             .iter()

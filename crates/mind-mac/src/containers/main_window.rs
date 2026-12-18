@@ -348,6 +348,9 @@ impl MainWindow {
     fn open_settings(&mut self, _: &OpenSettings, window: &mut Window, cx: &mut Context<Self>) {
         let people = self.library.read(cx).people_service().clone();
         self.settings = Some(cx.new(|cx| Settings::new(people, window, cx)));
+        // The settings draw over the note, thus the keys must not go to the note. The full view
+        // of an artifact closes when the editor loses the focus, because it would draw over them.
+        window.focus(&self.focus, cx);
         // `notify` tells GPUI that this view changed and must draw again.
         cx.notify();
     }

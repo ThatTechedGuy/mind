@@ -3,34 +3,35 @@
 //! page on the screen, opens the links of a page by the policy, and sets the height of a page with
 //! a drag of its bottom edge.
 //! Why: the mode, the internet switch, and the height are in the kind of the block, thus each
-//! change is one `SetKinds` op of today: the database keeps it, each view of the note shows it, and ⌘Z takes it back. A web
-//! view costs memory and CPU, thus only a page on the screen has one.
-//! How: `artifact_props` gives the row of an artifact its mode, its height, and its web view. For
-//! a page, it asks `Pages` for the web view of the block. `Pages` makes the web view the first
-//! time, through the `MakeWebView` of the app, and gives it a new page only when the HTML or the
-//! internet switch changed.
-//! Each item that the list lays out marks its block. After the list, `Pages::sweep` drops each
-//! web view whose row the list did not lay out, thus a row that leaves the screen drops its web
-//! view. The row holds only a weak handle, thus `Pages` is the one owner. The page of each web
-//! view has the policy of `mind_editor::artifact` for its switch. The web view gives each address
-//! that it refused to `open_page_link`, which reads the switch of the block at that time, and opens
-//! the address in the browser only when `artifact::opens` allows it. During a drag of the edge, the
-//! view keeps the height in `ArtifactResize`, and the mouse up gives one `SetKinds`. `full` is the
-//! artifact that fills the window, which `full_view` draws.
+//! change is one `SetKinds` op of today: the database keeps it, each view of the note shows it, and
+//! ⌘Z takes it back. A web view costs memory and CPU, thus only a page on the screen has one.
+//! How: `artifact_props` gives the row of an artifact its mode, its height, and its web view. For a
+//! page, it asks `Pages` for the web view of the block. `Pages` makes the web view the first time,
+//! through the `MakeWebView` of the app, and gives it a new page only when the HTML or the internet
+//! switch changed. Each item that the list lays out marks its block. After the list, `Pages::sweep`
+//! drops each web view whose row the list did not lay out, thus a row that leaves the screen drops
+//! its web view. The row holds only a weak handle, thus `Pages` is the one owner. The page of each
+//! web view has the policy of `mind_editor::artifact` for its switch. The web view gives each
+//! address that it refused to `open_page_link`, which reads the switch of the block at that time,
+//! and opens the address in the browser only when `artifact::opens` allows it and a window of Mind
+//! is in front. `Artifacts` keeps the time of the last link that opened, for the gap of the policy.
+//! During a drag of the edge, the view keeps the height in `ArtifactResize`, and the mouse up gives
+//! one `SetKinds`. `full` is the artifact that fills the window, which `full_view` draws.
 
 use std::{
     collections::HashSet,
     rc::{Rc, Weak},
+    time::Instant,
 };
 
-use gpui_kit::{Div, EntityId, MouseUpEvent, Stateful, WeakEntity};
+use gpui_kit::{Div, EntityId, ListOffset, MouseUpEvent, Stateful, WeakEntity};
 use mind_editor::{Artifact, artifact};
 
 use super::{block_view::BLOCK_GROUP, *};
 use crate::{
     components::{OnClick, OnPick, artifact_bar::artifact_bar, artifact_frame::artifact_frame},
     services::web_views::{MakeWebView, OnLink, Page, WebView},
-    theme::{Palette, REM_SIZE, SPACE_XS, dp},
+    theme::{REM_SIZE, SPACE_XS, dp},
 };
 
 /// The value that a drag of the bottom edge of a page carries: the view and the block. Two views
@@ -106,6 +107,11 @@ pub(super) struct Artifacts {
     /// The artifact that fills the window, or `None`. It is a state of the view, not of the
     /// block, thus it has no undo and no save.
     pub(super) full: Option<BlockId>,
+    /// The scroll place of the list when the full view opened. The list gets it again when the
+    /// full view closes.
+    pub(super) scroll: Option<ListOffset>,
+    /// The time when a page of this view last opened a link in the browser.
+    last_link: Option<Instant>,
 }
 
 impl Artifacts {
@@ -118,6 +124,8 @@ impl Artifacts {
             resize: None,
             _full_view_focus: full_view_focus,
             full: None,
+            scroll: None,
+            last_link: None,
         }
     }
 }
@@ -160,6 +168,7 @@ fn page(html: &str, internet: bool) -> Page {
         html: html.to_owned(),
         csp: artifact::policy(internet),
         may_go: artifact::may_go,
+        webrtc: artifact::webrtc(internet),
     }
 }
 
@@ -171,7 +180,7 @@ pub(super) fn mode_bar(
     (block, id): (usize, BlockId),
     page: bool,
     props: &ArtifactProps,
-    palette: &Palette,
+    theme: &Theme,
 ) -> impl IntoElement {
     let pick_editor = editor.clone();
     let on_pick: OnPick<bool> = Rc::new(move |page, window, cx| {
@@ -195,7 +204,7 @@ pub(super) fn mode_bar(
         on_pick,
         on_internet,
         full_button,
-        palette,
+        (theme.palette(), theme.fonts().ui),
     )
 }
 
@@ -207,9 +216,10 @@ pub(super) fn page_body(
     view: EntityId,
     (block, id): (usize, BlockId),
     props: &ArtifactProps,
-    palette: &Palette,
+    theme: &Theme,
 ) -> AnyElement {
-    let bar = mode_bar(editor, (block, id), true, props, palette);
+    let palette = theme.palette();
+    let bar = mode_bar(editor, (block, id), true, props, theme);
     let editor = editor.clone();
     let on_resize: OnPick<Pixels> = Rc::new(move |height, window, cx| {
         let _ = editor.update(cx, |editor, cx| {
@@ -365,15 +375,18 @@ impl EditorView {
     }
 
     /// Opens `url`, an address that the page of artifact `block` refused, in the browser when
-    /// the policy allows it now: only while the switch of the block is on, and only a link that
-    /// the link rule opens.
+    /// the policy allows it now: only while the switch of the block is on, only a link that the
+    /// link rule opens, and only after a gap since the last link. A window of Mind must be in
+    /// front, thus a script cannot open links while the browser is in front.
     fn open_page_link(&mut self, block: BlockId, url: &str, cx: &mut Context<Self>) {
         let document = self.note.read(cx).document();
         let internet = document
             .index_of(block)
             .and_then(|index| document.blocks()[index].kind().artifact())
             .is_some_and(|values| values.internet);
-        if artifact::opens(url, internet) {
+        let since_last = self.artifacts.last_link.map(|at| at.elapsed());
+        if cx.active_window().is_some() && artifact::opens(url, internet, since_last) {
+            self.artifacts.last_link = Some(Instant::now());
             cx.open_url(url);
         }
     }

@@ -14,7 +14,9 @@
 use std::rc::Rc;
 
 use futures_executor::block_on;
-use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, TestAppContext, VisualTestContext, test::TestWindowExt as _,
+};
 use mind_core::{Database, PagesService};
 use mind_editor::artifact::{INTERNET, NO_INTERNET};
 
@@ -27,12 +29,14 @@ fn draw(window: AnyWindowHandle, cx: &mut TestAppContext) {
         .unwrap();
 }
 
-/// The policy of the last page of the only web view that the app keeps.
-fn shown_policy(web_views: &FakeWebViews) -> &'static str {
+/// The policy of the last page of the only web view that the app keeps: its header, and true
+/// when it may use WebRTC.
+fn shown_policy(web_views: &FakeWebViews) -> (&'static str, bool) {
     let alive = web_views.alive();
     assert_eq!(alive.len(), 1, "the app keeps one web view");
     let pages = alive[0].pages.borrow();
-    pages.last().expect("the web view has a page").csp
+    let page = pages.last().expect("the web view has a page");
+    (page.csp, page.webrtc)
 }
 
 /// Clicks a link to `url` in the page of the only web view, and lets the app answer.
@@ -71,7 +75,7 @@ fn an_artifact_gets_the_internet_and_opens_links_only_while_its_switch_is_on(
     });
 
     // A new artifact has the switch off, also in its code. Its page gets the policy of no
-    // internet.
+    // internet, and no WebRTC, which the header cannot stop.
     click(("block", 0u32), window, cx);
     keys(&["'/html", "enter"], window, cx);
     cx.update_window(window, |_, window, cx| window.input("<a href=x>x</a>", cx))
@@ -80,7 +84,7 @@ fn an_artifact_gets_the_internet_and_opens_links_only_while_its_switch_is_on(
     assert!(!switch_on(window, cx));
     click(("artifact-page", 0u32), window, cx);
     draw(window, cx);
-    assert_eq!(shown_policy(&web_views), NO_INTERNET);
+    assert_eq!(shown_policy(&web_views), (NO_INTERNET, false));
     assert!(!switch_on(window, cx));
 
     // While the switch is off, a link to the web opens nothing.
@@ -92,7 +96,7 @@ fn an_artifact_gets_the_internet_and_opens_links_only_while_its_switch_is_on(
     click(("artifact-internet", 0u32), window, cx);
     draw(window, cx);
     assert!(switch_on(window, cx));
-    assert_eq!(shown_policy(&web_views), INTERNET);
+    assert_eq!(shown_policy(&web_views), (INTERNET, true));
     assert_eq!(web_views.made(), 1);
 
     // While the switch is on, a `file:` link and a script address open nothing, and a link to
@@ -100,7 +104,18 @@ fn an_artifact_gets_the_internet_and_opens_links_only_while_its_switch_is_on(
     click_link("file:///etc/hosts", &web_views, cx);
     click_link("javascript:alert(1)", &web_views, cx);
     assert_eq!(cx.opened_url(), None);
+    // While the window of Mind is not in front, such as after a link took the browser to the
+    // front, a script of the page opens nothing.
+    VisualTestContext::from_window(window, cx).deactivate_window();
     click_link("https://example.com", &web_views, cx);
+    assert_eq!(cx.opened_url(), None);
+    cx.update_window(window, |_, window, _| window.activate_window())
+        .unwrap();
+    click_link("https://example.com", &web_views, cx);
+    assert_eq!(cx.opened_url().as_deref(), Some("https://example.com"));
+    // A script can ask for many links at once. Mind opens the next link only after a gap, thus
+    // the page cannot fill the browser with windows.
+    click_link("https://example.com/again", &web_views, cx);
     assert_eq!(cx.opened_url().as_deref(), Some("https://example.com"));
 
     // ⌘Z turns the switch off again, and the page gets the policy of no internet. A link to
@@ -108,7 +123,7 @@ fn an_artifact_gets_the_internet_and_opens_links_only_while_its_switch_is_on(
     keys(&["cmd-z"], window, cx);
     draw(window, cx);
     assert!(!switch_on(window, cx));
-    assert_eq!(shown_policy(&web_views), NO_INTERNET);
+    assert_eq!(shown_policy(&web_views), (NO_INTERNET, false));
     click_link("https://example.com/after-undo", &web_views, cx);
     assert_eq!(cx.opened_url().as_deref(), Some("https://example.com"));
 }
