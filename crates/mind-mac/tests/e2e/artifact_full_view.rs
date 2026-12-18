@@ -149,6 +149,16 @@ fn an_artifact_fills_the_window_and_goes_back_into_its_row(cx: &mut TestAppConte
     cx.update_window(window, |_, window, cx| window.scroll("editor", delta, cx))
         .unwrap();
     draw(window, cx);
+    // In the narrow row, the bar stays one line high: the page starts just below it.
+    cx.update_window(window, |_, window, _| {
+        let code = window.find(("artifact-code", 0u32)).bounds();
+        let page = window.find(("artifact", 0u32)).bounds();
+        assert!(
+            page.top() - code.bottom() < code.size.height,
+            "the bar is too high: {code:?} {page:?}"
+        );
+    })
+    .unwrap();
     open_full_view(window, cx);
     let (full, sidebar, tabs, area) = places(&web_views, window, cx);
     assert!(full.left() < sidebar.right() && full.top() >= tabs);

@@ -116,6 +116,8 @@ pub fn artifact_bar(
                 .ml_auto()
                 .min_w_0()
                 .overflow_hidden()
+                // A label on many lines would make the bar high.
+                .whitespace_nowrap()
                 .text_color(palette.content_secondary)
                 .child(switch),
         )
