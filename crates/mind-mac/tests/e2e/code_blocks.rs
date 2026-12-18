@@ -7,7 +7,8 @@
 //! and reads the button of the language. It types "``` " and JSON with Enter in an empty
 //! paragraph. Then it picks Shell in the menu of the button, undoes and redoes the pick, and
 //! reads the database. The second test opens a code block of 45 lines, which draws in two parts,
-//! and moves the caret up and down over the edge with the arrow keys.
+//! and moves the caret up and down over the edge with the arrow keys. The caret goes two lines
+//! past the edge each time, thus a part with a line too many or a line too few fails it.
 
 use std::{thread, time::Duration};
 
@@ -141,16 +142,16 @@ fn the_caret_moves_over_the_edge_of_two_parts_of_code(cx: &mut TestAppContext) {
         window.try_find(("block", 0u32)).is_some()
     });
 
-    // The caret goes to the end of line 45, in the second part. Five lines up is the last line
-    // of the first part, and one line down is the first line of the second part.
+    // The caret goes to the end of line 45, in the second part. Six lines up is line 39, in the
+    // first part, and two lines down is line 41, in the second part. Thus the caret crosses
+    // the edge in each direction, and an empty line at the edge would catch it.
     click(("block", 0u32), window, cx);
-    keys(
-        &["cmd-down", "up", "up", "up", "up", "up", "'x", "down", "'y"],
-        window,
-        cx,
-    );
+    let up = ["up"; 6];
+    let rest = ["'x", "down", "down", "'y"];
+    let steps: Vec<&str> = ["cmd-down"].into_iter().chain(up).chain(rest).collect();
+    keys(&steps, window, cx);
     let mut expected = lines.clone();
-    expected[39].push('x');
+    expected[38].push('x');
     expected[40].push('y');
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);

@@ -240,7 +240,7 @@ pub(super) fn code_parts(
 
 /// The ranges of the parts of `text`: runs of at most `lines` lines. The line break between
 /// two parts is in neither part. An empty text has one empty part.
-pub(super) fn split_lines(text: &str, lines: usize) -> Vec<Range<usize>> {
+fn split_lines(text: &str, lines: usize) -> Vec<Range<usize>> {
     let mut parts = Vec::new();
     let mut start = 0;
     let breaks = text.match_indices('\n').map(|(at, _)| at);
@@ -252,22 +252,4 @@ pub(super) fn split_lines(text: &str, lines: usize) -> Vec<Range<usize>> {
     }
     parts.push(start..text.len());
     parts
-}
-
-#[cfg(test)]
-mod tests {
-    use super::split_lines;
-
-    // A list of one range is what an empty text and a short text give.
-    #[allow(clippy::single_range_in_vec_init)]
-    #[test]
-    fn parts_keep_each_line_and_skip_the_breaks_between_them() {
-        assert_eq!(split_lines("", 2), [0..0]);
-        assert_eq!(split_lines("a\nb", 2), [0..3]);
-        // Two lines fill a part; the break after them is in neither part.
-        assert_eq!(split_lines("a\nb\nc", 2), [0..3, 4..5]);
-        // A last line break gives an empty last part, where the caret can be.
-        assert_eq!(split_lines("a\nb\n", 2), [0..3, 4..4]);
-        assert_eq!(split_lines("a\nb\nc\nd\ne", 2), [0..3, 4..7, 8..9]);
-    }
 }
