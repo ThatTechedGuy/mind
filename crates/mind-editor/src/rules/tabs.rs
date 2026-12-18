@@ -1,5 +1,5 @@
 //! What: This file is responsible for the ops of a tabs block. It makes a tabs block, adds a tab,
-//! picks a tab, renames a tab, and removes a tab.
+//! picks a tab, renames a tab, and removes a tab. It also turns a tabs block into another kind.
 //! Why: the Mac app and the iPhone app must change a tabs block in the same way. Each change
 //! is made of ops of today, thus undo, the save, and the other views of the note need no change.
 //! How: a tabs block keeps the index of its active tab in its kind. Its children one level
@@ -7,7 +7,8 @@
 //! blocks. A new tab gets the name "Tab" and its number, and one empty paragraph. A pick is one
 //! `SetKinds` op, a new name is text ops on the tab, and a removal is a `RemoveBlocks` op of the
 //! tab with its blocks. When a tab before the active tab goes, the active index goes down by
-//! one, thus the same tab stays active.
+//! one, thus the same tab stays active. Turn into gives the tabs block the new kind and makes
+//! its tabs paragraphs in one `SetKinds` op, thus no tab stays outside a tabs block.
 
 use std::ops::Range;
 
@@ -62,6 +63,30 @@ pub fn make(document: &Document, index: usize, typed: Range<usize>) -> (Vec<Op>,
         blocks,
     });
     (ops, Caret::new(tab + 1, 0))
+}
+
+/// The op that gives block `index` the kind `kind`, as Turn into does. A tabs block that gets
+/// another kind makes each of its tabs a paragraph in the same op. Thus no tab stays outside a
+/// tabs block, and the names and the blocks of all the tabs show.
+pub fn turn(document: &Document, index: usize, kind: BlockKind) -> Op {
+    let all = document.blocks();
+    let block = &all[index];
+    let tabs = match block.kind().active_tab().is_some() && kind.active_tab().is_none() {
+        true => document.tabs(index),
+        false => Vec::new(),
+    };
+    let end = tabs.last().map_or(index + 1, |last| last + 1);
+    let from: Vec<_> = all[index..end].iter().map(Block::kind).collect();
+    let mut to = from.clone();
+    to[0] = kind;
+    for tab in tabs {
+        to[tab - index] = BlockKind::Paragraph;
+    }
+    Op::SetKinds {
+        block: block.id(),
+        from,
+        to,
+    }
 }
 
 /// The number of the tab of tabs block `index` that shows: the active index of its kind, or
@@ -156,7 +181,9 @@ pub fn remove(document: &Document, index: usize, number: usize) -> Vec<Op> {
 #[cfg(test)]
 mod tests {
     use super::{active, add, make, pick, remove, rename};
-    use crate::{Block, BlockId, BlockKind, Caret, Document, fold, outline};
+    use crate::{
+        Block, BlockId, BlockKind, BlockSelection, Caret, Document, fold, outline, shortcut,
+    };
 
     /// The text, the kind, and the depth of each block.
     fn blocks(page: &Document) -> Vec<(String, BlockKind, u8)> {
@@ -308,5 +335,56 @@ mod tests {
         assert_eq!(backspace(2), Some(Vec::new()));
         // A drag of "b" to that depth also does nothing.
         assert_eq!(outline::move_to(&page, 3..4, 4, 1), None);
+    }
+
+    /// A tabs block with two tabs, the first active, and a paragraph after it.
+    fn two_tabs() -> Document {
+        let text = BlockKind::Paragraph;
+        Document::new(
+            [
+                ("", BlockKind::Tabs { active: 0 }, 0),
+                ("Tab 1", BlockKind::Tab, 1),
+                ("one", text, 2),
+                ("Tab 2", BlockKind::Tab, 1),
+                ("two", text, 2),
+                ("after", text, 0),
+            ]
+            .map(|(text, kind, depth)| {
+                Block::new(BlockId::new(), text.to_owned()).with_kind(kind, depth)
+            })
+            .to_vec(),
+        )
+    }
+
+    #[test]
+    fn a_block_selection_that_goes_out_of_a_tab_takes_its_tabs_block() {
+        let page = two_tabs();
+        // In the tab, the selection holds only its blocks.
+        assert_eq!(BlockSelection::block(2).range(&page), 2..3);
+        // ⇧↓ from "one" goes past the hidden second tab to "after". The selection then holds
+        // the tabs block, which shows the hidden tab, and not the hidden tab alone.
+        let down = BlockSelection::block(2).extend(true, &page);
+        assert_eq!((down.head, down.range(&page)), (5, 0..6));
+    }
+
+    #[test]
+    fn turn_into_on_a_tabs_block_makes_its_tabs_paragraphs() {
+        let mut page = two_tabs();
+        let (ops, _) = shortcut::turn_into(&page, 0, 0..0, BlockKind::Heading1);
+        for op in &ops {
+            page.apply(op);
+        }
+        // No tab stays outside a tabs block, and all the blocks show.
+        let text = |text: &str, depth| (text.to_owned(), BlockKind::Paragraph, depth);
+        let want = [
+            (String::new(), BlockKind::Heading1, 0),
+            text("Tab 1", 1),
+            text("one", 2),
+            text("Tab 2", 1),
+            text("two", 2),
+            text("after", 0),
+        ];
+        assert_eq!(blocks(&page), want);
+        assert_eq!(fold::shown(&page), [0, 1, 2, 3, 4, 5]);
     }
 }
