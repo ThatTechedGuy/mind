@@ -5,7 +5,9 @@
 //! behind an API that safe code cannot use in a wrong way (decision 5 of Slice 4). This crate
 //! knows GPUI and WebKit, and nothing of the notes.
 //! How: `Page` is what the web view shows and the rules that it obeys. `WebView::new` makes the
-//! view, `load` gives it a new page, and `element` is the element that shows it in a row. On
+//! view, `load` gives it a new page, and `element` is the element that shows it in a row. The
+//! web view gives each address that it refuses to the `OnLink` of its caller, which decides if
+//! the browser opens it. On
 //! macOS, `webkit` holds the work. On the other systems, `WebView::new` fails, thus the Linux
 //! tests build no WebKit and use a fake.
 
@@ -30,6 +32,10 @@ pub struct Page {
     pub may_go: fn(&str) -> bool,
 }
 
+/// Gets each address that a web view refused: a move of the page to another address, such as a
+/// click on a link, and each new window. GPUI calls it after the refusal, with the app.
+pub type OnLink = std::rc::Rc<dyn Fn(String, &mut gpui_kit::App)>;
+
 /// A web view on a system with no WebKit. No value of it exists: `new` always fails.
 #[cfg(not(target_os = "macos"))]
 pub struct WebView(std::convert::Infallible);
@@ -39,6 +45,7 @@ impl WebView {
     /// Fails, because this system has no WebKit.
     pub fn new(
         _page: Page,
+        _on_link: OnLink,
         _window: &mut gpui_kit::Window,
         _cx: &mut gpui_kit::App,
     ) -> gpui_kit::Result<Self> {

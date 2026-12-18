@@ -1,16 +1,20 @@
 //! What: This file is responsible for the HTML artifacts of the editor. It switches an artifact
-//! between its code and its page, keeps a web view for each page on the screen, and sets the
-//! height of a page with a drag of its bottom edge.
-//! Why: the mode and the height are in the kind of the block, thus each change is one `SetKinds`
-//! op of today: the database keeps it, each view of the note shows it, and ⌘Z takes it back. A web
+//! between its code and its page, and turns its internet on and off. It keeps a web view for each
+//! page on the screen, opens the links of a page by the policy, and sets the height of a page with
+//! a drag of its bottom edge.
+//! Why: the mode, the internet switch, and the height are in the kind of the block, thus each
+//! change is one `SetKinds` op of today: the database keeps it, each view of the note shows it, and ⌘Z takes it back. A web
 //! view costs memory and CPU, thus only a page on the screen has one.
 //! How: `artifact_props` gives the row of an artifact its mode, its height, and its web view. For
 //! a page, it asks `Pages` for the web view of the block. `Pages` makes the web view the first
-//! time, through the `MakeWebView` of the app, and gives it a new page only when the HTML changed.
+//! time, through the `MakeWebView` of the app, and gives it a new page only when the HTML or the
+//! internet switch changed.
 //! Each item that the list lays out marks its block. After the list, `Pages::sweep` drops each
 //! web view whose row the list did not lay out, thus a row that leaves the screen drops its web
 //! view. The row holds only a weak handle, thus `Pages` is the one owner. The page of each web
-//! view has the policy of `mind_editor::artifact`: no internet. During a drag of the edge, the
+//! view has the policy of `mind_editor::artifact` for its switch. The web view gives each address
+//! that it refused to `open_page_link`, which reads the switch of the block at that time, and opens
+//! the address in the browser only when `artifact::opens` allows it. During a drag of the edge, the
 //! view keeps the height in `ArtifactResize`, and the mouse up gives one `SetKinds`.
 
 use std::{
@@ -24,7 +28,7 @@ use mind_editor::{Artifact, artifact};
 use super::*;
 use crate::{
     components::{OnPick, artifact_bar::artifact_bar, artifact_frame::artifact_frame},
-    services::web_views::{MakeWebView, Page, WebView},
+    services::web_views::{MakeWebView, OnLink, Page, WebView},
     theme::{Palette, REM_SIZE, SPACE_XS, dp},
 };
 
@@ -47,12 +51,14 @@ pub(super) struct ArtifactResize {
     height: f32,
 }
 
-/// The web view of the page of one artifact, and the HTML that it shows.
+/// The web view of the page of one artifact, and the page that it shows.
 struct Shown {
     /// The web view, or `None` when it was not made.
     view: Option<Rc<dyn WebView>>,
     /// The HTML that the web view shows.
     html: String,
+    /// True when the page that the web view shows has the internet.
+    internet: bool,
 }
 
 /// The web views of the pages on the screen.
@@ -112,6 +118,8 @@ impl Artifacts {
 pub(super) struct ArtifactProps {
     /// True when the row shows the page. False when it shows the code.
     page: bool,
+    /// True when the page has the internet.
+    pub(super) internet: bool,
     /// The height of the page, in pixels at 100% zoom.
     height: f32,
     /// The web view of the page. The editor owns it.
@@ -126,33 +134,43 @@ impl PartialEq for ArtifactProps {
             (None, None) => true,
             _ => false,
         };
-        self.page == other.page && self.height == other.height && same_view
+        self.page == other.page
+            && self.internet == other.internet
+            && self.height == other.height
+            && same_view
     }
 }
 
-/// The page of `html`, with the policy of no internet.
-fn page(html: &str) -> Page {
+/// The page of `html`, with the policy of the internet switch `internet`.
+fn page(html: &str, internet: bool) -> Page {
     Page {
         url: artifact::PAGE_URL,
         html: html.to_owned(),
-        csp: artifact::NO_INTERNET,
+        csp: artifact::policy(internet),
         may_go: artifact::may_go,
     }
 }
 
-/// The switch between the code and the page of artifact `block`, with id `id`, in the editor
-/// `editor`. The row shows the page when `page` is true.
+/// The bar of artifact `block`, with id `id`, in the editor `editor`: the switch between the code
+/// and the page, and the internet switch. The row shows the page when `page` is true, and the page
+/// has the internet when `internet` is true.
 pub(super) fn mode_bar(
     editor: &WeakEntity<EditorView>,
     (block, id): (usize, BlockId),
-    page: bool,
+    (page, internet): (bool, bool),
     palette: &Palette,
 ) -> impl IntoElement {
-    let editor = editor.clone();
+    let pick_editor = editor.clone();
     let on_pick: OnPick<bool> = Rc::new(move |page, window, cx| {
-        let _ = editor.update(cx, |editor, cx| editor.pick_mode(id, page, window, cx));
+        let _ = pick_editor.update(cx, |editor, cx| editor.pick_mode(id, page, window, cx));
     });
-    artifact_bar(block, page, on_pick, palette)
+    let editor = editor.clone();
+    let on_internet: OnPick<bool> = Rc::new(move |internet, window, cx| {
+        let _ = editor.update(cx, |editor, cx| {
+            editor.set_internet(id, internet, window, cx)
+        });
+    });
+    artifact_bar(block, (page, internet), on_pick, on_internet, palette)
 }
 
 /// The body of the row of artifact `block`, with id `id`, while it shows its page: the switch,
@@ -164,7 +182,7 @@ pub(super) fn page_body(
     props: &ArtifactProps,
     palette: &Palette,
 ) -> AnyElement {
-    let bar = mode_bar(editor, (block, id), true, palette);
+    let bar = mode_bar(editor, (block, id), (true, props.internet), palette);
     let editor = editor.clone();
     let on_resize: OnPick<Pixels> = Rc::new(move |height, window, cx| {
         let _ = editor.update(cx, |editor, cx| {
@@ -196,7 +214,7 @@ impl EditorView {
         &self,
         (id, kind, html): (BlockId, BlockKind, &str),
         window: &mut Window,
-        cx: &mut App,
+        cx: &mut Context<Self>,
     ) -> Option<ArtifactProps> {
         let values = kind.artifact()?;
         let height = self
@@ -206,36 +224,42 @@ impl EditorView {
             .map_or(f32::from(values.height), |resize| resize.height);
         let view = values
             .page
-            .then(|| self.web_view(id, html, window, cx))
+            .then(|| self.web_view((id, html, values.internet), window, cx))
             .flatten();
         Some(ArtifactProps {
             page: values.page,
+            internet: values.internet,
             height,
             view: view.as_ref().map(Rc::downgrade),
         })
     }
 
-    /// The web view of the page of artifact `id`, which shows `html`. It makes the web view the
-    /// first time, and gives it the new HTML when the HTML changed.
+    /// The web view of the page of artifact `id`, which shows `html` with the internet switch
+    /// `internet`. It makes the web view the first time, and loads the page again when the HTML
+    /// or the switch changed.
     fn web_view(
         &self,
-        id: BlockId,
-        html: &str,
+        (id, html, internet): (BlockId, &str, bool),
         window: &mut Window,
-        cx: &mut App,
+        cx: &mut Context<Self>,
     ) -> Option<Rc<dyn WebView>> {
         let pages = &self.artifacts.pages;
         pages.laid_out.borrow_mut().insert(id);
         if let Some(shown) = pages.shown.borrow_mut().get_mut(&id) {
-            if shown.html != html {
+            if shown.html != html || shown.internet != internet {
                 if let Some(view) = &shown.view {
-                    view.load(page(html));
+                    view.load(page(html, internet));
                 }
                 shown.html = html.to_owned();
+                shown.internet = internet;
             }
             return shown.view.clone();
         }
-        let view = match (self.artifacts.make)(page(html), window, cx) {
+        let editor = cx.weak_entity();
+        let on_link: OnLink = Rc::new(move |url, cx| {
+            let _ = editor.update(cx, |editor, cx| editor.open_page_link(id, &url, cx));
+        });
+        let view = match (self.artifacts.make)(page(html, internet), on_link, window, cx) {
             Ok(view) => Some(view),
             // The row keeps its empty frame, and the code is still there. A new web view is
             // tried only when the row comes on the screen again.
@@ -247,6 +271,7 @@ impl EditorView {
         let shown = Shown {
             view: view.clone(),
             html: html.to_owned(),
+            internet,
         };
         pages.shown.borrow_mut().insert(id, shown);
         view
@@ -279,6 +304,43 @@ impl EditorView {
                 window.focus(&self.focus, cx);
                 self.move_to(Caret::new(index, end), false, false, cx);
             }
+        }
+    }
+
+    /// Turns the internet of artifact `block` on when `internet` is true, or else off. The row
+    /// keeps its mode and its selection. The editor gets the focus back from the switch, thus
+    /// ⌘Z takes the change back at once.
+    fn set_internet(
+        &mut self,
+        block: BlockId,
+        internet: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(&self.focus, cx);
+        let document = self.note.read(cx).document();
+        let Some(index) = document.index_of(block) else {
+            return;
+        };
+        let kind = document.blocks()[index].kind();
+        let Some(values) = kind.artifact().filter(|values| values.internet != internet) else {
+            return;
+        };
+        let new = BlockKind::Artifact(Artifact { internet, ..values });
+        self.set_kind(index, new, cx);
+    }
+
+    /// Opens `url`, an address that the page of artifact `block` refused, in the browser when
+    /// the policy allows it now: only while the switch of the block is on, and only a link that
+    /// the link rule opens.
+    fn open_page_link(&mut self, block: BlockId, url: &str, cx: &mut Context<Self>) {
+        let document = self.note.read(cx).document();
+        let internet = document
+            .index_of(block)
+            .and_then(|index| document.blocks()[index].kind().artifact())
+            .is_some_and(|values| values.internet);
+        if artifact::opens(url, internet) {
+            cx.open_url(url);
         }
     }
 

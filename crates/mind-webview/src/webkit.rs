@@ -10,13 +10,15 @@
 //! the host for the life of the web view, thus safe code cannot give GPUI a dead view. The web
 //! view gets its page from a handler of the address of the page, which gives the HTML from
 //! memory with the `Content-Security-Policy` header. It refuses each address that the page may
-//! not go to and each new window. Its data store is in memory only, and the page has no message
+//! not go to and each new window, and gives the address to `OnLink` in a GPUI task. The task
+//! runs after the WebKit callback, thus the app is not in use when `OnLink` gets it. Its data store is in memory only, and the page has no message
 //! path to the app, because the web view has no IPC handler.
 
 use std::{
     borrow::Cow,
     ffi::c_void,
     ptr::NonNull,
+    rc::Rc,
     sync::{Arc, Mutex, PoisonError},
 };
 
@@ -32,7 +34,7 @@ use wry::{
     },
 };
 
-use crate::Page;
+use crate::{OnLink, Page};
 
 /// A WebKit web view in a GPUI window. Dropping it removes it from the window.
 pub struct WebView {
@@ -60,9 +62,9 @@ impl HasWindowHandle for Host<'_> {
 }
 
 impl WebView {
-    /// Makes a web view in `window` that shows `page`. It fails when it is not on the main
-    /// thread, or when WebKit fails.
-    pub fn new(page: Page, window: &mut Window, cx: &mut App) -> Result<Self> {
+    /// Makes a web view in `window` that shows `page`, and gives each address that it refuses
+    /// to `on_link`. It fails when it is not on the main thread, or when WebKit fails.
+    pub fn new(page: Page, on_link: OnLink, window: &mut Window, cx: &mut App) -> Result<Self> {
         let main = MainThreadMarker::new().context("a web view needs the main thread")?;
         let host = NSView::new(main);
         let view = NonNull::from(&*host).cast::<c_void>();
@@ -72,13 +74,24 @@ impl WebView {
         let (url, scheme) = (page.url, page.url.split("://").next().unwrap_or_default());
         let shown = Arc::new(Mutex::new(page));
         let (served, rules) = (shown.clone(), shown.clone());
+        let refused = refused(on_link, cx);
+        let refused_window = refused.clone();
         let webview = WebViewBuilder::new()
             .with_url(url)
             .with_custom_protocol(scheme.to_owned(), move |_, request| {
                 respond(&served, &request.uri().to_string())
             })
-            .with_navigation_handler(move |to| (lock(&rules).may_go)(&to))
-            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_navigation_handler(move |to| {
+                let may_go = (lock(&rules).may_go)(&to);
+                if !may_go {
+                    refused(to);
+                }
+                may_go
+            })
+            .with_new_window_req_handler(move |to, _| {
+                refused_window(to);
+                NewWindowResponse::Deny
+            })
             .with_incognito(true)
             .with_devtools(false)
             .with_focused(false)
@@ -112,6 +125,18 @@ impl WebView {
     pub fn element(&self) -> AnyElement {
         self.native.clone().into_any_element()
     }
+}
+
+/// A function that gives a refused address to `on_link` in a GPUI task. WebKit calls the
+/// handlers of the web view on the main thread, maybe while GPUI uses the app, thus the task
+/// waits until the app is free.
+fn refused(on_link: OnLink, cx: &App) -> Rc<dyn Fn(String)> {
+    let app = cx.to_async();
+    Rc::new(move |url| {
+        let on_link = on_link.clone();
+        app.spawn(async move |cx| cx.update(|cx| on_link(url, cx)))
+            .detach();
+    })
 }
 
 /// The page in `page`. A panic in another thread does not change a `Page`, thus a poisoned lock

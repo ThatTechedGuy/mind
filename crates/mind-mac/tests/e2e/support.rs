@@ -3,7 +3,8 @@
 //! How: a temporary folder for the files, a function that opens the main window, and small
 //! steps that the tests share: click, read a label, and wait for the database. The headless
 //! tests cannot run WebKit, thus `FakeWebViews` takes its place: it keeps each page that the
-//! app gives a web view, and the place where the row painted the web view.
+//! app gives a web view, and the place where the row painted the web view. Its `click_link`
+//! refuses an address as WebKit does, and gives it to the app.
 
 use std::{
     cell::{Cell, RefCell},
@@ -18,7 +19,7 @@ use std::{
 
 use futures_executor::block_on;
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, AppContext as _, Bounds, ElementId, Entity, IntoElement as _,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, ElementId, Entity, IntoElement as _,
     Pixels, Styled as _, TestAppContext, Window, canvas, test::TestWindowExt as _,
 };
 use mind_core::{Page, PageId, PagesService};
@@ -69,6 +70,19 @@ pub struct FakeWebView {
     pub pages: RefCell<Vec<web_views::Page>>,
     /// The place where the row painted the web view in the last frame that painted it.
     pub bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Gets each address that the web view refused.
+    on_link: web_views::OnLink,
+}
+
+impl FakeWebView {
+    /// Clicks a link to `url` in the page, as WebKit does: the web view refuses an address that
+    /// the last page may not go to, and gives it to the app.
+    pub fn click_link(&self, url: &str, cx: &mut App) {
+        let may_go = self.pages.borrow().last().expect("a page").may_go;
+        if !may_go(url) {
+            (self.on_link)(url.to_owned(), cx);
+        }
+    }
 }
 
 impl WebView for FakeWebView {
@@ -100,10 +114,11 @@ impl FakeWebViews {
     /// The maker of the web views that the app gets.
     pub fn maker(self: &Rc<Self>) -> MakeWebView {
         let made = self.clone();
-        Rc::new(move |page, _, _| {
+        Rc::new(move |page, on_link, _, _| {
             let view = Rc::new(FakeWebView {
                 pages: RefCell::new(vec![page]),
                 bounds: Rc::default(),
+                on_link,
             });
             made.0.borrow_mut().push(Rc::downgrade(&view));
             Ok(view)
