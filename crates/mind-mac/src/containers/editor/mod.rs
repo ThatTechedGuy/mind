@@ -65,20 +65,20 @@
 //! A code block holds lines of code in one block. Enter adds a line break in it, and its text
 //! has the colours of its language.
 //!
-//! `artifact` switches an HTML artifact between its code and its page, and keeps the web views
-//! of the pages on the screen. `full_view` shows an artifact in all of the window. `block_drag` moves a block by its handle, `block_select` selects whole blocks, `block_view`
-//! draws one block, `callout` is the colour menu of a callout, `caret_moves` moves the caret,
-//! `code_block` colours code, `editing` does the edits, `format` does the style keys, such as
-//! ⌘B, `format_bar` shows the format toolbar over the selected text, `handle_menu` is the menu
-//! of the block handle, `image` adds pictures and sets their width, `link` is the link field
-//! and opens a clicked link, `items` draws each
-//! item of the list, `keys` sends the keys to their methods, `kinds` holds the look of each
-//! kind of block, `nesting` does Tab and ⇧Tab, `rows` holds the blocks that show,
-//! `slash` is the slash menu, `tabs` picks, adds, renames, and deletes the tabs of a tabs block,
-//! `list_heights` keeps the heights of the items, `text_layout` asks the layout of a block where a caret is,
-//! `text_runs` gives the text of a block its styles, such as bold, `toggles` opens and closes a
-//! toggle, and `input` is the text input of macOS. Typed text gets the style of the character
-//! before it, but not its link.
+//! `artifact` switches an HTML artifact between its code and its page, and keeps the web views of
+//! the pages on the screen. `full_view` shows an artifact in all of the window. `block_drag` moves
+//! a block by its handle, `block_select` selects whole blocks, `block_view` draws one block,
+//! `callout` is the colour menu of a callout, `caret_moves` moves the caret, `code_block` colours
+//! code, `editing` does the edits, `format` does the style keys, such as ⌘B, `format_bar` shows the
+//! format toolbar over the selected text, `handle_menu` is the menu of the block handle, `image`
+//! adds pictures and sets their width, `link` is the link field and opens a clicked link, `items`
+//! draws each item of the list, `keys` sends the keys to their methods, `kinds` holds the look of
+//! each kind of block, `nesting` does Tab and ⇧Tab, `render` draws the view, `rows` holds the
+//! blocks that show, `slash` is the slash menu, `tabs` picks, adds, renames, and deletes the tabs
+//! of a tabs block, `list_heights` keeps the heights of the items, `text_layout` asks the layout of
+//! a block where a caret is, `text_runs` gives the text of a block its styles, such as bold,
+//! `toggles` opens and closes a toggle, and `input` is the text input of macOS. Typed text gets the
+//! style of the character before it, but not its link.
 
 mod artifact;
 mod block_drag;
@@ -100,6 +100,7 @@ mod kinds;
 mod link;
 mod list_heights;
 mod nesting;
+mod render;
 mod rows;
 mod slash;
 mod tabs;
@@ -400,100 +401,3 @@ impl EditorView {
 
 // Lets the tabs view listen for `TitleEdited`.
 impl EventEmitter<TitleEdited> for EditorView {}
-
-impl Render for EditorView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The menu opens at the "/" in the layout of the last frame.
-        let slash_menu = self.slash_menu(window, cx);
-        let format_toolbar = self.format_toolbar(window, cx);
-        let link_field = self.link_field(window, cx);
-        let full_view = self.full_view(window, cx);
-        self.drag_scroll(window, cx);
-        let drop_line = self.drop_line(window, cx);
-        // The list asks for the blocks on the screen again in this frame.
-        self.layouts.borrow_mut().clear();
-        self.selected_blocks = self.selected_range(cx);
-        let view = cx.entity();
-        let focus = self.focus.clone();
-        let theme = Theme::global(cx);
-        let palette = theme.palette();
-        let background = (self.background)(theme);
-        let fonts = theme.fonts();
-        // The theme can have changed since the last render.
-        self.title
-            .update(cx, |input, _| input.set_editor_style(palette.input_style()));
-        div()
-            .id("editor")
-            .key_context({
-                // While blocks are selected, the keys that move them also work.
-                let mut context = KeyContext::default();
-                context.add(INPUT_CONTEXT);
-                if self.block_selection.is_some() {
-                    context.add(BLOCK_SELECTION_CONTEXT);
-                }
-                if self.artifacts.full.is_some() {
-                    context.add(FULL_VIEW_CONTEXT);
-                }
-                context
-            })
-            .track_focus(&self.focus)
-            .map(|this| Self::listen_keys(this, cx))
-            .map(|this| Self::listen_format_keys(this, cx))
-            .map(|this| Self::follow_block_drag(this, cx))
-            .map(|this| Self::follow_picture_resize(this, cx))
-            .map(|this| Self::follow_artifact_resize(this, cx))
-            .map(|this| Self::listen_full_view(this, cx))
-            .map(|this| Self::follow_text_drag(this, cx))
-            .on_mouse_move(cx.listener(|this, event, _, cx| this.follow_margin_drag(event, cx)))
-            .relative()
-            .size_full()
-            // The text style of the blocks. The items inherit it.
-            .font_family(fonts.body)
-            .text_size(TEXT_BODY)
-            .line_height(LINE_BODY)
-            .font_weight(WEIGHT_REGULAR)
-            .text_color(palette.content_primary)
-            .child(
-                // `processor` lets the list call `item` on this view when it lays out.
-                list(
-                    self.list.clone(),
-                    cx.processor(|this, index: usize, window, cx| this.item(index, window, cx)),
-                )
-                .size_full(),
-            )
-            // A canvas lays out after the list, which is before it in the tree, thus here the
-            // list has its width of this frame.
-            .child({
-                let list = self.list.clone();
-                let estimates_for = self.estimates_for.clone();
-                let reveal = self.reveal.clone();
-                let pages = self.artifacts.pages.clone();
-                canvas(
-                    move |_, window, _| {
-                        Self::keep_estimates(&list, &estimates_for, window);
-                        Self::reveal_measured(&list, &reveal, window);
-                        // A page whose row left the screen drops its web view.
-                        pages.sweep();
-                    },
-                    // The text input of macOS sends the typed text to this view while it has
-                    // the focus.
-                    move |bounds, (), window, cx| {
-                        window.handle_input(&focus, ElementInputHandler::new(bounds, view), cx);
-                    },
-                )
-                .absolute()
-                .size_0()
-            })
-            .child(scroll_fades(&self.list, background))
-            // As the scrollbars of macOS, it shows while the page scrolls.
-            .child(Scrollbar::vertical(&self.list))
-            .children(full_view)
-            .children(drop_line)
-            .children(slash_menu)
-            .children(format_toolbar)
-            .children(link_field)
-            .children(self.block_menu_view(cx))
-            .children(self.callout_colours_view(cx))
-            .test_support()
-    }
-}
