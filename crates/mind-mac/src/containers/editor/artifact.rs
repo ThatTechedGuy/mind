@@ -168,6 +168,7 @@ fn page(html: &str, internet: bool) -> Page {
         html: html.to_owned(),
         csp: artifact::policy(internet),
         may_go: artifact::may_go,
+        webrtc: artifact::webrtc(internet),
     }
 }
 

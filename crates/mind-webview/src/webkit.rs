@@ -3,16 +3,18 @@
 //! Why: GPUI Fast shows a native view of macOS between the GPUI content and the menus, and `wry`
 //! makes a `WKWebView`. Both calls that join them are `unsafe`, because the compiler cannot see
 //! that the view is alive and that it is in no other view.
-//! How: `WebView::new` makes an empty `NSView`, the host, and gives it to GPUI as a
-//! `NativeView`. GPUI puts the host in the window at once, and from then on sets its frame,
-//! hides it when its element did not paint, and puts the menus over it. Then `wry` puts the
-//! `WKWebView` into the host, and the web view follows the size of the host. The struct keeps
-//! the host for the life of the web view, thus safe code cannot give GPUI a dead view. The web
-//! view gets its page from a handler of the address of the page, which gives the HTML from
-//! memory with the `Content-Security-Policy` header. It refuses each address that the page may
-//! not go to and each new window, and gives the address to `OnLink` in a GPUI task. The task
-//! runs after the WebKit callback, thus the app is not in use when `OnLink` gets it. Its data store is in memory only, and the page has no message
-//! path to the app, because the web view has no IPC handler.
+//! How: `WebView::new` makes an empty `NSView`, the host, and gives it to GPUI as a `NativeView`.
+//! GPUI puts the host in the window at once, and from then on sets its frame, hides it when its
+//! element did not paint, and puts the menus over it. Then `wry` puts the `WKWebView` into the
+//! host, and the web view follows the size of the host. The struct keeps the host for the life of
+//! the web view, thus safe code cannot give GPUI a dead view. The web view gets its page from a
+//! handler of the address of the page, which gives the HTML from memory with the
+//! `Content-Security-Policy` header. It refuses each address that the page may not go to and each
+//! new window, and gives the address to `OnLink` in a GPUI task. The task runs after the WebKit
+//! callback, thus the app is not in use when `OnLink` gets it. Before each load, the web view turns
+//! WebRTC on or off for the page, through the private switch of WebKit, because the policy header
+//! cannot stop WebRTC. Without that switch, no web view opens. The data store is in memory only,
+//! and the page has no message path to the app, because the web view has no IPC handler.
 
 use std::{
     borrow::Cow,
@@ -24,10 +26,15 @@ use std::{
 
 use anyhow::Context as _;
 use gpui_kit::{AnyElement, App, IntoElement as _, NativeView, Result, Window};
-use objc2::{MainThreadMarker, rc::Retained};
+use objc2::{
+    MainThreadMarker, msg_send,
+    rc::Retained,
+    runtime::{Bool, NSObjectProtocol as _},
+    sel,
+};
 use objc2_app_kit::{NSAutoresizingMaskOptions, NSView};
 use wry::{
-    NewWindowResponse, WebViewBuilder, WebViewExtMacOS as _,
+    NewWindowResponse, WebViewBuilder, WebViewExtMacOS as _, WryWebView,
     http::{Response, StatusCode, header::CONTENT_TYPE},
     raw_window_handle::{
         AppKitWindowHandle, HandleError, HasWindowHandle, RawWindowHandle, WindowHandle,
@@ -76,8 +83,8 @@ impl WebView {
         let (served, rules) = (shown.clone(), shown.clone());
         let refused = refused(on_link, cx);
         let refused_window = refused.clone();
+        // The builder loads no address: WebRTC first gets the state of the page.
         let webview = WebViewBuilder::new()
-            .with_url(url)
             .with_custom_protocol(scheme.to_owned(), move |_, request| {
                 respond(&served, &request.uri().to_string())
             })
@@ -98,12 +105,17 @@ impl WebView {
             .build_as_child(&Host(&host))
             .context("WebKit did not make the web view")?;
         // The web view fills the host, also when GPUI gives the host a new size.
-        let page_view = webview.webview();
+        let page_view = &webview.webview();
         page_view.setFrame(host.bounds());
         page_view.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable
                 | NSAutoresizingMaskOptions::ViewHeightSizable,
         );
+        let webrtc = lock(&shown).webrtc;
+        set_webrtc(page_view, webrtc)?;
+        webview
+            .load_url(url)
+            .context("WebKit did not load the page")?;
         Ok(Self {
             webview,
             shown,
@@ -114,7 +126,12 @@ impl WebView {
 
     /// Shows `page` in place of the page that the web view shows.
     pub fn load(&self, page: Page) {
-        let url = page.url;
+        let (url, webrtc) = (page.url, page.webrtc);
+        // `new` checked that WebKit has the switch of WebRTC, thus this does not fail.
+        if let Err(error) = set_webrtc(&self.webview.webview(), webrtc) {
+            eprintln!("mind: the web view did not load the page: {error:#}");
+            return;
+        }
         *lock(&self.shown) = page;
         if let Err(error) = self.webview.load_url(url) {
             eprintln!("mind: the web view did not load the page: {error}");
@@ -125,6 +142,23 @@ impl WebView {
     pub fn element(&self) -> AnyElement {
         self.native.clone().into_any_element()
     }
+}
+
+/// Turns WebRTC on in `view` when `on` is true, or else off, for the pages that it loads next.
+/// It fails when WebKit has no switch for WebRTC, thus a page never gets WebRTC by mistake.
+fn set_webrtc(view: &WryWebView, on: bool) -> Result<()> {
+    // SAFETY: `view` is a live web view on the main thread, and both getters return a retained
+    // object that the call does not keep.
+    let preferences = unsafe { view.configuration().preferences() };
+    // The switch is private in WebKit: no public API turns WebRTC off.
+    let setter = sel!(_setPeerConnectionEnabled:);
+    anyhow::ensure!(
+        preferences.respondsToSelector(setter),
+        "WebKit has no switch for WebRTC"
+    );
+    // SAFETY: the preferences answer the selector, which takes one `BOOL` and returns nothing.
+    let () = unsafe { msg_send![&*preferences, _setPeerConnectionEnabled: Bool::new(on)] };
+    Ok(())
 }
 
 /// A function that gives a refused address to `on_link` in a GPUI task. WebKit calls the
