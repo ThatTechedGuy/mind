@@ -6,13 +6,14 @@
 //! its bytes. A toggle and each toggle heading have one byte: 1 when it is open, 0 when it is
 //! closed. A callout has one byte: the code of its colour. A tabs block has one byte: the index
 //! of its active tab. A picture has 10 bytes: its width (2), and the width (4) and the height (4)
-//! of its file, little-endian. The id of its file is in the `asset` column, which `asset`
-//! gives, thus the database can find the files that the blocks use. The other kinds, also a
-//! tab, have no bytes, because their codes hold their values. Each `match` has no `_` arm, thus
-//! a new kind must say its bytes. `decode` refuses bytes or a file that do not fit the kind,
-//! because they are damage.
+//! of its file, little-endian. An artifact has 3 bytes: 1 when it shows its page and 0 when it
+//! shows its code, then the height of its page (2), little-endian. The id of the file of a
+//! picture is in the `asset` column, which `asset` gives, thus the database can find the files
+//! that the blocks use. The other kinds, also a tab, have no bytes, because their codes hold
+//! their values. Each `match` has no `_` arm, thus a new kind must say its bytes. `decode`
+//! refuses bytes or a file that do not fit the kind, because they are damage.
 
-use mind_editor::{AssetId, BlockKind, Colour, Picture};
+use mind_editor::{Artifact, AssetId, BlockKind, Colour, Picture};
 use uuid::Uuid;
 
 /// The bytes of the values of `kind` that its code does not hold. Empty for most kinds.
@@ -31,6 +32,10 @@ pub(super) fn encode(kind: BlockKind) -> Vec<u8> {
             bytes.extend_from_slice(&picture.size.0.to_le_bytes());
             bytes.extend_from_slice(&picture.size.1.to_le_bytes());
             bytes
+        }
+        BlockKind::Artifact(artifact) => {
+            let [h0, h1] = artifact.height.to_le_bytes();
+            vec![u8::from(artifact.page), h0, h1]
         }
         BlockKind::Paragraph
         | BlockKind::Heading1
@@ -92,6 +97,13 @@ pub(super) fn decode(code: u8, bytes: &[u8], asset: Option<Uuid>) -> Option<Bloc
                 ),
             }))
         }
+        (BlockKind::Artifact(_), bytes) => match bytes {
+            [page @ (0 | 1), h0, h1] => Some(BlockKind::Artifact(Artifact {
+                page: *page == 1,
+                height: u16::from_le_bytes([*h0, *h1]),
+            })),
+            _ => None,
+        },
         (
             BlockKind::Paragraph
             | BlockKind::Heading1
@@ -116,9 +128,9 @@ mod tests {
 
     use super::*;
 
-    /// Random kinds with random values, also a tab, a tabs block, and a picture, go to a code,
-    /// bytes, and a file, and back with no change. Bytes or a file that do not fit the kind are
-    /// damage.
+    /// Random kinds with random values, also a tab, a tabs block, a picture, and an artifact, go
+    /// to a code, bytes, and a file, and back with no change. Bytes or a file that do not fit the
+    /// kind are damage.
     #[test]
     fn random_kinds_go_to_bytes_and_back() {
         let mut seed = 11u64;
@@ -148,6 +160,10 @@ mod tests {
                     asset: [None, Some(AssetId::new())][below(2)],
                     width: below(65_536) as u16,
                     size: (below(1 << 20) as u32, below(1 << 20) as u32),
+                }),
+                BlockKind::Artifact(_) => BlockKind::Artifact(Artifact {
+                    page: below(2) == 0,
+                    height: below(65_536) as u16,
                 }),
                 // A toggle or a toggle heading gets a random open state.
                 kind => kind.with_open(below(2) == 0),
@@ -188,5 +204,9 @@ mod tests {
             decode(BlockKind::Image(Picture::EMPTY).code(), &[], None),
             None
         );
+        // An artifact with no bytes, or with a mode that is not 0 or 1, is damage.
+        let artifact = BlockKind::Artifact(Artifact::NEW).code();
+        assert_eq!(decode(artifact, &[], None), None);
+        assert_eq!(decode(artifact, &[2, 0, 1], None), None);
     }
 }

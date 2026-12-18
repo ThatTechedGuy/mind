@@ -174,11 +174,11 @@ impl EditorView {
     }
 
     /// The link of the character under `position` in block `block`, in the layout of the last
-    /// frame. A code block shows no links.
+    /// frame. Code, such as a code block or the HTML of an artifact, shows no links.
     fn link_at(&self, block: usize, position: Point<Pixels>, cx: &App) -> Option<Arc<str>> {
         let layout = self.layouts.borrow().get(&block)?.clone();
         let data = &self.note.read(cx).document().blocks()[block];
-        if matches!(data.kind(), BlockKind::Code { .. }) {
+        if data.kind().is_code() {
             return None;
         }
         // `Ok` only when the point is on a character, not after the end of a line.

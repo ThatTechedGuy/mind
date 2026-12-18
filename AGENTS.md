@@ -17,6 +17,10 @@ the same Rust core. These rules apply to people and to agents. The product is in
   of the larger calls). A small feature, such as `people`, keeps its files in one folder.
 - `mind-ffi`: the BoltFFI bindings of the core for the iPhone app, in one file. Write
   `Result<T, MindError>` in full, because BoltFFI does not accept a `Result` alias.
+- `mind-webview`: a WebKit web view in a GPUI window, behind a safe API. It knows GPUI and
+  WebKit, and nothing of the notes. It is the only crate that can use `unsafe`, and each
+  `unsafe` block has a `// SAFETY:` comment that tells why the call is correct. `wry` is its
+  dependency only on macOS, thus the tests on Linux do not build WebKit.
 - `mind-mac`: only drawing and input. It has `theme` (tokens), `components` (stateless parts),
   `containers` (views with state), `services` (work that is not drawing), and `app` (start,
   commands, and menus).
@@ -30,6 +34,7 @@ If yes, put it in the core, and expose it in `mind-ffi` when the iPhone app need
 Dependencies go in one direction only. A lower layer never uses a higher layer.
 
 - Crates: `mind-mac` and `mind-ffi` use `mind-core`, and `mind-core` uses `mind-editor`.
+  Only `mind-mac` uses `mind-webview`, and `mind-webview` uses no other crate of Mind.
   `mind-core` and `mind-editor` never use GPUI, BoltFFI, or an app crate.
 - In `mind-mac`: `app` uses `containers`, `containers` use `components` and `services`, and
   all of them use `theme`. A component never uses a container or a service.

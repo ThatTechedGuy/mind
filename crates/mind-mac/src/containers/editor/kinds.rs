@@ -4,7 +4,7 @@
 //! Why: the item of the list draws all the kinds. One `match` with no `_` arm keeps the look
 //! of each kind in one place, thus a new kind is one new arm, and the compiler finds it.
 //! How: `KindStyle` holds the tokens of a kind from the theme. A toggle heading has the look of
-//! its heading. `divider` draws the line of a
+//! its heading, and an HTML artifact the look of a code block. `divider` draws the line of a
 //! divider block, which has no text.
 
 use gpui_kit::{AnyElement, Div, FontWeight, Rems, div, prelude::*};
@@ -100,7 +100,8 @@ impl KindStyle {
                 top: SPACE_XS,
                 bottom: SPACE_XS,
             },
-            BlockKind::Code { .. } => Self {
+            // An artifact has the look of code, also around the frame of its page.
+            BlockKind::Code { .. } | BlockKind::Artifact(_) => Self {
                 size: TEXT_CODE,
                 line: LINE_CODE,
                 weight: WEIGHT_REGULAR,

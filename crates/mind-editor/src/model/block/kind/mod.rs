@@ -13,12 +13,16 @@
 //! also one `SetKinds` op. Its children are its tabs, and the blocks of a tab are the children of
 //! the tab. `active_tab` and `with_active_tab` give that index. A picture block keeps the id of
 //! its file, its width, and its shape in its kind (`picture`), thus a new width is one
-//! `SetKinds` op.
+//! `SetKinds` op. An HTML artifact keeps its mode, code or page, and the height of its page in
+//! its kind (`artifact`), thus a switch of the mode is one `SetKinds` op. Its text is the HTML.
+//! `is_code` tells which kinds keep their text as code, with its line breaks.
 
+mod artifact;
 mod codes;
 mod names;
 mod picture;
 
+pub use artifact::Artifact;
 pub use picture::Picture;
 
 use crate::{Colour, code::Language};
@@ -99,13 +103,17 @@ pub enum BlockKind {
     /// A picture from a file. It has no text, thus the caret goes past it, and a click selects
     /// the block.
     Image(Picture),
+    /// An HTML page. Its text is the HTML, with line breaks. It shows the HTML as code, or the
+    /// live page in a web view. While it shows the page, the caret goes past it.
+    Artifact(Artifact),
 }
 
 impl BlockKind {
     /// All the kinds, in the order of the menus. A new to-do is not checked, and a new toggle
     /// is open, thus the user can type its first child. A new callout is gray, and a new picture
-    /// block has no file. A tab is not in the list, because only a tabs block makes a tab.
-    pub const ALL: [Self; 19] = [
+    /// block has no file. A new artifact shows its code. A tab is not in the list, because only a
+    /// tabs block makes a tab.
+    pub const ALL: [Self; 20] = [
         Self::Paragraph,
         Self::Heading1,
         Self::Heading2,
@@ -127,11 +135,13 @@ impl BlockKind {
         },
         Self::Tabs { active: 0 },
         Self::Image(Picture::EMPTY),
+        Self::Artifact(Artifact::NEW),
     ];
 
     /// The kind that Turn into gives a block of kind `old`: `self`, but a to-do keeps its
     /// check, a code block keeps its language, a callout keeps its colour, a picture keeps its
-    /// file, and a toggle or a toggle heading keeps its open state. A closed toggle that becomes a kind that cannot hide
+    /// file, an artifact keeps its mode and its height, and a toggle or a toggle heading keeps its
+    /// open state. A closed toggle that becomes a kind that cannot hide
     /// its children shows them.
     pub fn turn(self, old: Self) -> Self {
         let same = matches!(
@@ -140,6 +150,7 @@ impl BlockKind {
                 | (Self::Code { .. }, Self::Code { .. })
                 | (Self::Callout { .. }, Self::Callout { .. })
                 | (Self::Image(_), Self::Image(_))
+                | (Self::Artifact(_), Self::Artifact(_))
         );
         match (same, old.open()) {
             (true, _) => old,
@@ -148,10 +159,12 @@ impl BlockKind {
         }
     }
 
-    /// True when a block of this kind holds text and can hold the caret.
+    /// True when a block of this kind holds text and can hold the caret. An artifact that shows
+    /// its page cannot hold the caret, because its HTML is not on the screen.
     pub fn has_text(self) -> bool {
         match self {
             Self::Divider | Self::Tabs { .. } | Self::Image(_) => false,
+            Self::Artifact(artifact) => !artifact.page,
             Self::Paragraph
             | Self::Heading1
             | Self::Heading2
@@ -202,7 +215,8 @@ impl BlockKind {
             | Self::Callout { .. }
             | Self::Tabs { .. }
             | Self::Tab
-            | Self::Image(_) => None,
+            | Self::Image(_)
+            | Self::Artifact(_) => None,
         }
     }
 
@@ -229,7 +243,8 @@ impl BlockKind {
             | Self::Callout { .. }
             | Self::Tabs { .. }
             | Self::Tab
-            | Self::Image(_) => self,
+            | Self::Image(_)
+            | Self::Artifact(_) => self,
         }
     }
 
@@ -255,7 +270,8 @@ impl BlockKind {
             | Self::ToggleHeading4 { .. }
             | Self::Tabs { .. }
             | Self::Tab
-            | Self::Image(_) => None,
+            | Self::Image(_)
+            | Self::Artifact(_) => None,
         }
     }
 
@@ -289,7 +305,8 @@ impl BlockKind {
             | Self::ToggleHeading4 { .. }
             | Self::Callout { .. }
             | Self::Tab
-            | Self::Image(_) => None,
+            | Self::Image(_)
+            | Self::Artifact(_) => None,
         }
     }
 
@@ -324,7 +341,8 @@ impl BlockKind {
             | Self::Callout { .. }
             | Self::Tabs { .. }
             | Self::Tab
-            | Self::Image(_) => false,
+            | Self::Image(_)
+            | Self::Artifact(_) => false,
         }
     }
 
@@ -350,7 +368,8 @@ impl BlockKind {
             | Self::Callout { .. }
             | Self::Tabs { .. }
             | Self::Tab
-            | Self::Image(_) => Self::Paragraph,
+            | Self::Image(_)
+            | Self::Artifact(_) => Self::Paragraph,
         }
     }
 
@@ -376,7 +395,63 @@ impl BlockKind {
             | Self::ToggleHeading4 { .. }
             | Self::Callout { .. }
             | Self::Tabs { .. }
-            | Self::Tab => None,
+            | Self::Tab
+            | Self::Artifact(_) => None,
+        }
+    }
+
+    /// The values of an HTML artifact. `None` for the other kinds.
+    pub fn artifact(self) -> Option<Artifact> {
+        match self {
+            Self::Artifact(artifact) => Some(artifact),
+            Self::Paragraph
+            | Self::Heading1
+            | Self::Heading2
+            | Self::Heading3
+            | Self::Heading4
+            | Self::BulletItem
+            | Self::NumberedItem
+            | Self::Todo { .. }
+            | Self::Quote
+            | Self::Divider
+            | Self::Code { .. }
+            | Self::Toggle { .. }
+            | Self::ToggleHeading1 { .. }
+            | Self::ToggleHeading2 { .. }
+            | Self::ToggleHeading3 { .. }
+            | Self::ToggleHeading4 { .. }
+            | Self::Callout { .. }
+            | Self::Tabs { .. }
+            | Self::Tab
+            | Self::Image(_) => None,
+        }
+    }
+
+    /// True when the text of a block of this kind is code: a code block and an artifact. Code
+    /// keeps its line breaks, thus Enter and a paste add lines to the block. Code has no styles
+    /// and no links.
+    pub fn is_code(self) -> bool {
+        match self {
+            Self::Code { .. } | Self::Artifact(_) => true,
+            Self::Paragraph
+            | Self::Heading1
+            | Self::Heading2
+            | Self::Heading3
+            | Self::Heading4
+            | Self::BulletItem
+            | Self::NumberedItem
+            | Self::Todo { .. }
+            | Self::Quote
+            | Self::Divider
+            | Self::Toggle { .. }
+            | Self::ToggleHeading1 { .. }
+            | Self::ToggleHeading2 { .. }
+            | Self::ToggleHeading3 { .. }
+            | Self::ToggleHeading4 { .. }
+            | Self::Callout { .. }
+            | Self::Tabs { .. }
+            | Self::Tab
+            | Self::Image(_) => false,
         }
     }
 }

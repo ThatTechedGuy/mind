@@ -12,7 +12,7 @@ use std::borrow::Cow;
 use crate::{BlockId, BlockKind, Caret, Document, Op, fold, outline};
 
 /// The ops of Enter at `caret`, and the caret after them. The caller removes the selected text
-/// first. `None` in a code block: there Enter types a line break.
+/// first. `None` in code, such as a code block or an artifact: there Enter types a line break.
 ///
 /// After a list item, the new block is the next item at the same depth. Enter in an empty
 /// nested item moves it one level back, and Enter in an empty item at the left edge makes it a
@@ -22,7 +22,7 @@ use crate::{BlockId, BlockKind, Caret, Document, Op, fold, outline};
 pub fn enter(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)> {
     let block = &document.blocks()[caret.block];
     let kind = block.kind();
-    if matches!(kind, BlockKind::Code { .. }) {
+    if kind.is_code() {
         return None;
     }
     if kind.is_list_item() && block.text().is_empty() {
@@ -108,18 +108,18 @@ pub fn backspace_at_start(document: &Document, caret: Caret) -> Option<(Vec<Op>,
 /// The text that `typed` puts into a block of kind `kind`. Only code keeps line breaks, as
 /// "\n". In the other blocks, Enter makes a new block, thus a pasted line break goes.
 pub fn typed_text(kind: BlockKind, typed: &str) -> Cow<'_, str> {
-    match kind {
-        BlockKind::Code { .. } => match typed.contains("\r\n") {
+    match kind.is_code() {
+        true => match typed.contains("\r\n") {
             true => Cow::Owned(typed.replace("\r\n", "\n")),
             false => Cow::Borrowed(typed),
         },
-        _ if typed.contains(['\n', '\r']) => Cow::Owned(
+        false if typed.contains(['\n', '\r']) => Cow::Owned(
             typed
                 .chars()
                 .filter(|c| !matches!(c, '\n' | '\r'))
                 .collect(),
         ),
-        _ => Cow::Borrowed(typed),
+        false => Cow::Borrowed(typed),
     }
 }
 

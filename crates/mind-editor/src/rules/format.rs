@@ -11,7 +11,7 @@
 
 use std::{ops::Range, sync::Arc};
 
-use crate::{Block, BlockKind, Caret, Colour, Document, InlineStyle, Mark, Marks, Op, Selection};
+use crate::{Block, Caret, Colour, Document, InlineStyle, Mark, Marks, Op, Selection};
 
 /// A pick in the colour menu: the text colour or the highlight that the selected text gets.
 /// `Colour::Default` removes it.
@@ -33,9 +33,9 @@ impl Paint {
     }
 }
 
-/// True when block `block` can show styles: it has text, and it is not a code block.
+/// True when block `block` can show styles: it has text, and its text is not code.
 fn can_style(block: &Block) -> bool {
-    block.kind().has_text() && !matches!(block.kind(), BlockKind::Code { .. })
+    block.kind().has_text() && !block.kind().is_code()
 }
 
 /// The index and the selected byte range of each block in `selection` that can show styles
@@ -197,7 +197,7 @@ pub fn toggle_typed(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BlockId, Span, Spans};
+    use crate::{BlockId, BlockKind, Span, Spans};
 
     /// Text typed in code is plain, also in a style that the block kept from before it became
     /// code. In other blocks, it gets the style before it, but not its link.

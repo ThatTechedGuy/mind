@@ -12,6 +12,7 @@ gpui-kit.workspace = true
 image = { version = "0.25.10", default-features = false }
 mind-core.workspace = true
 mind-editor.workspace = true
+mind-webview.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }

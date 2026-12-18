@@ -8,6 +8,7 @@
 //! selects blocks. A file that drops on the item of a block adds a picture.
 
 use gpui_kit::{Div, ExternalPaths};
+use mind_editor::code::Language;
 
 use super::{
     block_view::{BLOCK_GROUP, BlockProps, BlockView, Over, Shared},
@@ -34,12 +35,17 @@ impl EditorView {
     }
 
     /// All that the row of block `block` shows in this frame.
-    fn block_props(&self, block: usize, window: &Window, cx: &mut App) -> BlockProps {
-        let (id, kind) = {
+    fn block_props(&self, block: usize, window: &mut Window, cx: &mut App) -> BlockProps {
+        let (id, kind, text) = {
             let data = &self.note.read(cx).document().blocks()[block];
-            (data.id(), data.kind())
+            (
+                data.id(),
+                data.kind(),
+                SharedString::from(data.text().to_owned()),
+            )
         };
         let picture = self.picture_props(id, kind, cx);
+        let artifact = self.artifact_props((id, kind, &text), window, cx);
         let document = self.note.read(cx).document();
         let data = &document.blocks()[block];
         let kind = data.kind();
@@ -59,12 +65,16 @@ impl EditorView {
             .map(|caret| (caret.offset, self.upstream));
         let code = match kind {
             BlockKind::Code { language } => Some(Shared(self.code_colours(data, language))),
+            // The code of an artifact has the colours of HTML.
+            BlockKind::Artifact(values) if !values.page => {
+                Some(Shared(self.code_colours(data, Some(Language::Html))))
+            }
             _ => None,
         };
         BlockProps {
             block,
             id: data.id(),
-            text: SharedString::from(data.text().to_owned()),
+            text,
             spans: data.spans().clone(),
             kind,
             depth: data.depth(),
@@ -88,6 +98,7 @@ impl EditorView {
             code,
             tabs: self.tabs_props(block, cx),
             picture,
+            artifact,
             rem_size: window.rem_size(),
         }
     }
@@ -98,7 +109,7 @@ impl EditorView {
         &self,
         block: usize,
         column: Div,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let props = self.block_props(block, window, cx);
@@ -131,7 +142,13 @@ impl EditorView {
     }
 
     /// Makes item `index` of the list. The list calls it only for the items on the screen.
-    pub(super) fn item(&self, index: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn item(
+        &self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.artifacts.pages.note_item();
         // The item fills the width of the list, and its content is in the centre, as wide as
         // the text column. `min_w_0` lets a long word wrap and not make the column wider.
         let column = div().flex_1().min_w_0().max_w(PAGE_TEXT_WIDTH);
