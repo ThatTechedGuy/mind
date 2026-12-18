@@ -9,7 +9,8 @@
 //! looks like: its tokens cut it into more pieces. Code with no clear language keeps the red of
 //! code. The text takes the size, the font, and the colour
 //! of its block from the element around it, thus a span changes only what it styles. A block
-//! with no styles keeps the path of plain text.
+//! with no styles keeps the path of plain text. `over_highlight` gives the look of the marked
+//! text or the selected text, which code also gets.
 
 use std::ops::Range;
 
@@ -27,6 +28,44 @@ use crate::theme::{
     CODE_FONT, CODE_TEXT, LINK_TEXT, WEIGHT_BOLD, code_fill, highlight_fill, text_colour,
     token_colour,
 };
+
+/// The text over the styles of a block: the marked text of macOS, or the selected text.
+#[derive(Clone, PartialEq)]
+pub(super) enum Over {
+    /// The byte range that the input method of macOS still composes. It gets an underline.
+    Marked(Range<usize>),
+    /// The selected byte range. It gets the colour of the selection.
+    Selected(Range<usize>),
+}
+
+/// The highlight of `over`: an underline of `border` for the marked text, or `selection`,
+/// the colour of the selection, for the selected text. An empty selection has none.
+pub(super) fn over_highlight(
+    over: &Option<Over>,
+    selection: Rgba,
+    border: Pixels,
+) -> Option<(Range<usize>, HighlightStyle)> {
+    match over.clone()? {
+        Over::Marked(range) => {
+            let underline = UnderlineStyle {
+                thickness: border,
+                ..UnderlineStyle::default()
+            };
+            let style = HighlightStyle {
+                underline: Some(underline),
+                ..HighlightStyle::default()
+            };
+            Some((range, style))
+        }
+        Over::Selected(range) => (!range.is_empty()).then(|| {
+            let style = HighlightStyle {
+                background_color: Some(selection.into()),
+                ..HighlightStyle::default()
+            };
+            (range, style)
+        }),
+    }
+}
 
 /// The coloured pieces of the inline code of a block, from the language that each piece of code
 /// looks like, and the pieces of code with no language. Both are in the order of the text.

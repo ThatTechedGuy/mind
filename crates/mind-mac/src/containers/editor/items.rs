@@ -7,11 +7,14 @@
 //! when they changed. A mouse down in the space around the text column starts a drag that
 //! selects blocks. A file that drops on the item of a block adds a picture.
 
+use std::cmp::Ordering;
+
 use gpui_kit::{Div, ExternalPaths};
 use mind_editor::code::Language;
 
 use super::{
-    block_view::{BLOCK_GROUP, BlockProps, BlockView, Over, Shared},
+    block_view::{BLOCK_GROUP, BlockProps, BlockView, Shared},
+    text_runs::Over,
     *,
 };
 
@@ -88,6 +91,18 @@ impl EditorView {
             | BlockKind::Image(_) => None,
         };
         let code = language.map(|language| Shared(self.code_colours(data, language)));
+        // The height of a code block above the top of the list, in whole window heights. It
+        // changes only once for each window height of a scroll, thus the row draws again
+        // only then.
+        let item = self.shown.borrow().item(block);
+        let above = match (code.is_some(), item.cmp(&self.top.item_ix)) {
+            (false, _) | (true, Ordering::Greater) => Pixels::ZERO,
+            (true, Ordering::Equal) => {
+                let window = window.viewport_size().height;
+                window * (self.top.offset_in_item / window).floor()
+            }
+            (true, Ordering::Less) => Pixels::MAX,
+        };
         BlockProps {
             block,
             id: data.id(),
@@ -113,6 +128,7 @@ impl EditorView {
             hand: self.links.hand(block),
             styles: self.block_styles(data).map(Shared),
             code,
+            above,
             tabs: self.tabs_props(block, cx),
             picture,
             artifact,

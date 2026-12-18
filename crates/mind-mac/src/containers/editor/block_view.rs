@@ -9,12 +9,11 @@
 //! frame with no work.
 //! How: `BlockView` holds `BlockProps`, all that its row shows, and reads nothing other than
 //! the theme. The editor makes the props of each item on the screen in each frame, and gives
-//! them to the view only when they are different. GPUI draws again a view that changed while
-//! it draws. Thus a key notifies the
-//! view of the block of the caret, and the other rows stay as they are. A listener of the row
-//! calls the editor through a weak handle, as in the other children of the editor.
-//! A code block draws its text in parts of lines (`code_parts`), thus a key in a long code
-//! block draws one part again.
+//! them to the view only when they are different. GPUI draws again a view that changed while it
+//! draws. Thus a key notifies the view of the block of the caret, and the other rows stay as
+//! they are. A listener of the row calls the editor through a weak handle, as in the other
+//! children of the editor. A code block draws its text in parts of lines (`code_parts`), thus a
+//! key in a long code block draws one part again.
 
 use gpui_kit::{Div, EntityId, Stateful, WeakEntity};
 use mind_editor::code::Language;
@@ -29,7 +28,7 @@ use super::{
     kinds::{KindStyle, divider},
     tabs::{TabsProps, tab_strip},
     text_layout::{BlockLayout, PlaceCell},
-    text_runs::{InlineCode, styled_text},
+    text_runs::{InlineCode, Over, over_highlight, styled_text},
     *,
 };
 use crate::{
@@ -56,15 +55,6 @@ impl<T> PartialEq for Shared<T> {
     fn eq(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
     }
-}
-
-/// The text over the styles of a block: the marked text of macOS, or the selected text.
-#[derive(Clone, PartialEq)]
-pub(super) enum Over {
-    /// The byte range that the input method of macOS still composes. It gets an underline.
-    Marked(Range<usize>),
-    /// The selected byte range. It gets the colour of the selection.
-    Selected(Range<usize>),
 }
 
 /// All that the row of a block shows. The editor makes it for each block on the screen in each
@@ -102,6 +92,9 @@ pub(super) struct BlockProps {
     pub styles: Option<Shared<BlockStyles>>,
     /// The colours of a code block.
     pub code: Option<Shared<CodeColours>>,
+    /// The height of a code block that is above the top of the list, in whole window heights:
+    /// 0 for a block below the top, and `Pixels::MAX` for a block above it.
+    pub above: Pixels,
     /// The names and the active tab of a tabs block.
     pub tabs: Option<TabsProps>,
     /// The picture of a picture block.
@@ -195,35 +188,6 @@ impl BlockView {
         Rc::new(move |window, cx| {
             let _ = editor.update(cx, |editor, cx| f(editor, window, cx));
         })
-    }
-
-    /// The highlight of `over`: an underline of `border` for the marked text, or `selection`,
-    /// the colour of the selection, for the selected text. An empty selection has none.
-    fn highlight(
-        over: &Option<Over>,
-        selection: Rgba,
-        border: Pixels,
-    ) -> Option<(Range<usize>, HighlightStyle)> {
-        match over.clone()? {
-            Over::Marked(range) => {
-                let underline = UnderlineStyle {
-                    thickness: border,
-                    ..UnderlineStyle::default()
-                };
-                let style = HighlightStyle {
-                    underline: Some(underline),
-                    ..HighlightStyle::default()
-                };
-                Some((range, style))
-            }
-            Over::Selected(range) => (!range.is_empty()).then(|| {
-                let style = HighlightStyle {
-                    background_color: Some(selection.into()),
-                    ..HighlightStyle::default()
-                };
-                (range, style)
-            }),
-        }
     }
 
     /// Gives `body`, the text of a code block, the fill and the padding of a code block, and
@@ -389,7 +353,7 @@ impl Render for BlockView {
         let style = KindStyle::of(kind);
         let checked = kind == BlockKind::Todo { checked: true };
         let border = BORDER.to_pixels(window.rem_size());
-        let over = Self::highlight(&props.over, palette.text_selection, border);
+        let over = over_highlight(&props.over, palette.text_selection, border);
         let dark = theme.is_dark();
         // A code block has the colours of its language, with the selection over them, in
         // parts of lines.
@@ -403,7 +367,7 @@ impl Render for BlockView {
                     &colours.tokens,
                     over,
                     dark,
-                    size,
+                    (size, style.line.to_pixels(window.rem_size()), props.above),
                     cx,
                 );
                 (column.into_any_element(), layout, Some(colours.shown))

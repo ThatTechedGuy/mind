@@ -121,9 +121,9 @@ use std::{
 
 use gpui_kit::{
     AnyElement, App, Bounds, ClipboardEntry, ClipboardItem, Context, ElementInputHandler, Entity,
-    EventEmitter, FocusHandle, HighlightStyle, KeyContext, ListAlignment, ListState, MouseButton,
+    EventEmitter, FocusHandle, KeyContext, ListAlignment, ListOffset, ListState, MouseButton,
     MouseDownEvent, MouseMoveEvent, Pixels, Point, Rems, Rgba, SharedString, Subscription,
-    TestSupportExt as _, UnderlineStyle, Window,
+    TestSupportExt as _, Window,
     base::{
         actions::{SelectDown, SelectLeft, SelectRight, SelectUp},
         input::{
@@ -263,6 +263,9 @@ pub struct EditorView {
     /// The scroll position and the measured heights of the items. The list and the scrollbar
     /// share it.
     list: ListState,
+    /// The top of the list in this frame: its first item, and the place of the top in it. A
+    /// code block draws its parts from the window height that the top is in.
+    top: ListOffset,
     /// The item to scroll onto the screen after the list lays out the next frame, with the
     /// heights of the blocks that an edit made.
     reveal: Rc<Cell<Option<usize>>>,
@@ -360,6 +363,7 @@ impl EditorView {
             rows: RefCell::default(),
             shown: RefCell::new(shown),
             list,
+            top: ListOffset::default(),
             estimates_for: Rc::default(),
             reveal: Rc::default(),
             background,
