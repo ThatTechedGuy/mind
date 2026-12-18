@@ -15,6 +15,7 @@ pub mod colour_menu;
 pub mod controls;
 pub mod format_toolbar;
 pub mod icon_picker;
+pub mod image_frame;
 pub mod library_table;
 pub mod library_toolbar;
 pub mod link_field;

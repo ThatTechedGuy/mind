@@ -5,9 +5,9 @@
 //! block holds the `BlockView` of the block, which draws the row. The item makes the props of
 //! the view from the document and the state of the editor, and gives them to the view only
 //! when they changed. A mouse down in the space around the text column starts a drag that
-//! selects blocks.
+//! selects blocks. A file that drops on the item of a block adds a picture.
 
-use gpui_kit::Div;
+use gpui_kit::{Div, ExternalPaths};
 
 use super::{
     block_view::{BLOCK_GROUP, BlockProps, BlockView, Over, Shared},
@@ -34,7 +34,12 @@ impl EditorView {
     }
 
     /// All that the row of block `block` shows in this frame.
-    fn block_props(&self, block: usize, window: &Window, cx: &App) -> BlockProps {
+    fn block_props(&self, block: usize, window: &Window, cx: &mut App) -> BlockProps {
+        let (id, kind) = {
+            let data = &self.note.read(cx).document().blocks()[block];
+            (data.id(), data.kind())
+        };
+        let picture = self.picture_props(id, kind, cx);
         let document = self.note.read(cx).document();
         let data = &document.blocks()[block];
         let kind = data.kind();
@@ -82,6 +87,7 @@ impl EditorView {
             styles: self.block_styles(data).map(Shared),
             code,
             tabs: self.tabs_props(block, cx),
+            picture,
             rem_size: window.rem_size(),
         }
     }
@@ -176,6 +182,10 @@ impl EditorView {
                         }
                     }),
                 )
+                // A file from Finder that drops on a block adds a picture after it.
+                .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
+                    this.drop_files(block, paths, cx);
+                }))
             })
             .child(content)
             .test_support()

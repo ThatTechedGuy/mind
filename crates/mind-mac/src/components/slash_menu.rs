@@ -100,6 +100,7 @@ fn sign(kind: BlockKind, palette: &Palette) -> impl IntoElement {
         BlockKind::Code { .. } => "</>",
         BlockKind::Callout { .. } => "💡",
         BlockKind::Tabs { .. } | BlockKind::Tab => "⧉",
+        BlockKind::Image(_) => "🖼",
     };
     div()
         .flex_none()

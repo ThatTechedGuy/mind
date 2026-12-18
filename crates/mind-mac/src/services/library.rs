@@ -10,6 +10,9 @@
 //! thread, thus no window waits for the disk. When a write fails, an alert tells the user, and
 //! the list loads again from the database.
 //!
+//! At the start, the library removes the files that no block uses, such as the picture of a
+//! removed block. It also keeps the pictures, which all the views share.
+//!
 //! The library also keeps the open notes. Each note has one `Note` while a view shows it, thus
 //! all the views of a note edit the same text. When the app quits, each note saves its changes.
 
@@ -20,12 +23,15 @@ use std::{
 
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, WeakEntity};
 use mind_core::{
-    Database, Page, PageBatch, PageCursor, PageId, PageQuery, PageStats, PagesService,
-    PeopleService,
+    AssetsService, Database, Page, PageBatch, PageCursor, PageId, PageQuery, PageStats,
+    PagesService, PeopleService,
 };
 use mind_editor::Document;
 
-use crate::services::{alert, note::Note};
+use crate::services::{alert, note::Note, pictures::Pictures};
+
+/// The message of the alert when the files that no block uses stay in the database.
+const PICTURES_NOT_REMOVED: &str = "Mind could not remove the pictures that no note uses";
 
 /// A change that the views must show.
 #[derive(Debug, Clone)]
@@ -54,11 +60,23 @@ pub struct Library {
     trashed: Vec<Page>,
     /// The notes that a view shows. A note goes away when its last view closes.
     open_notes: HashMap<PageId, WeakEntity<Note>>,
+    /// The pictures of the notes, which all the views share.
+    pictures: Entity<Pictures>,
 }
 
 impl Library {
     /// Makes the library and starts to load the notes from `db`.
     pub fn new(db: &Database, cx: &mut Context<Self>) -> Self {
+        let assets = AssetsService::new(db);
+        // The database does its jobs in order, thus this removal runs before each edit, and no
+        // undo history can need a file that it removes.
+        let removed = assets.remove_unused();
+        cx.spawn(async move |_, cx| {
+            if let Err(error) = removed.await {
+                cx.update(|cx| alert::show(PICTURES_NOT_REMOVED, &error, cx));
+            }
+        })
+        .detach();
         let library = Self {
             pages_service: PagesService::new(db),
             people_service: PeopleService::new(db),
@@ -66,6 +84,7 @@ impl Library {
             favourites: Vec::new(),
             trashed: Vec::new(),
             open_notes: HashMap::new(),
+            pictures: cx.new(|_| Pictures::new(assets)),
         };
         library.reload(cx);
         // The app waits for the saves before it stops.
@@ -189,6 +208,11 @@ impl Library {
     /// `id`, for its menu.
     pub fn stats(&self, id: PageId) -> impl Future<Output = mind_core::Result<PageStats>> + use<> {
         self.pages_service.stats(id)
+    }
+
+    /// The pictures of the notes, for the views of the notes.
+    pub fn pictures(&self) -> &Entity<Pictures> {
+        &self.pictures
     }
 
     /// The people service, for the profile.

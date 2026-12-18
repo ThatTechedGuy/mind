@@ -69,7 +69,8 @@
 //! draws one block, `callout` is the colour menu of a callout, `caret_moves` moves the caret,
 //! `code_block` colours code, `editing` does the edits, `format` does the style keys, such as
 //! ⌘B, `format_bar` shows the format toolbar over the selected text, `handle_menu` is the menu
-//! of the block handle, `link` is the link field and opens a clicked link, `items` draws each
+//! of the block handle, `image` adds pictures and sets their width, `link` is the link field
+//! and opens a clicked link, `items` draws each
 //! item of the list, `keys` sends the keys to their methods, `kinds` holds the look of each
 //! kind of block, `nesting` does Tab and ⇧Tab, `rows` holds the blocks that show,
 //! `slash` is the slash menu, `tabs` picks, adds, renames, and deletes the tabs of a tabs block,
@@ -88,6 +89,7 @@ mod editing;
 mod format;
 mod format_bar;
 mod handle_menu;
+mod image;
 mod input;
 mod items;
 mod keys;
@@ -110,10 +112,10 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyElement, App, Bounds, ClipboardItem, Context, ElementInputHandler, Entity, EventEmitter,
-    FocusHandle, HighlightStyle, KeyContext, ListAlignment, ListState, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Pixels, Point, Rems, Rgba, SharedString, Subscription, TestSupportExt as _,
-    TextLayout, UnderlineStyle, Window,
+    AnyElement, App, Bounds, ClipboardEntry, ClipboardItem, Context, ElementInputHandler, Entity,
+    EventEmitter, FocusHandle, HighlightStyle, KeyContext, ListAlignment, ListState, MouseButton,
+    MouseDownEvent, MouseMoveEvent, Pixels, Point, Rems, Rgba, SharedString, Subscription,
+    TestSupportExt as _, TextLayout, UnderlineStyle, Window,
     base::{
         actions::{SelectDown, SelectLeft, SelectRight, SelectUp},
         input::{
@@ -140,7 +142,10 @@ use text_layout::{caret_at, caret_top, edge_line_caret};
 use crate::{
     app::commands::{BLOCK_SELECTION_CONTEXT, MoveBlocksDown, MoveBlocksUp},
     components::{UNTITLED, scroll_fades::scroll_fades},
-    services::note::{Edited, Note},
+    services::{
+        note::{Edited, Note},
+        pictures::Pictures,
+    },
     theme::{
         BLOCK_GAP, BLOCK_PADDING_X, BLOCK_PADDING_Y, BORDER, CARET_WIDTH, LINE_BODY, LINE_TITLE,
         PAGE_MIN_SIDE_PADDING, PAGE_TEXT_WIDTH, PAGE_TITLE_TOP, SPACE_2XL, SPACE_M, TEXT_BODY,
@@ -203,6 +208,10 @@ pub struct EditorView {
     callout_colours: Option<callout::CalloutColours>,
     /// The rename of a tab, while the input of its name is open.
     tab_rename: Option<tabs::TabRename>,
+    /// The pictures of the notes, which all the views share.
+    pictures: Entity<Pictures>,
+    /// The drag of the edge of a picture, while it goes on.
+    picture_resize: Option<image::PictureResize>,
     /// The drag of a block handle, while it goes on.
     block_drag: Option<block_drag::BlockDrag>,
     /// The selected whole blocks. While it is set, the view has no caret.
@@ -253,14 +262,17 @@ pub struct EditorView {
     _title_edits: Subscription,
     /// The listener for changes of the text.
     _note_edits: Subscription,
+    /// The listener for the pictures that finished their load.
+    _picture_loads: Subscription,
 }
 
 impl EditorView {
-    /// Makes the view of a note with this title and the text in `note`, on the background
-    /// that `background` gives.
+    /// Makes the view of a note with this title, the text in `note`, and the pictures in
+    /// `pictures`, on the background that `background` gives.
     pub fn new(
         title: &str,
         note: Entity<Note>,
+        pictures: Entity<Pictures>,
         background: fn(&Theme) -> Rgba,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -296,6 +308,8 @@ impl EditorView {
                 cx.notify();
             }
         });
+        // A picture that loaded draws its row again.
+        let picture_loads = cx.observe(&pictures, |_, _, cx| cx.notify());
         // One item for the title, and one for each block that shows.
         let shown = rows::Rows::new(note.read(cx).document());
         let list = ListState::new(shown.len() + 1, ListAlignment::Top, OVERDRAW)
@@ -313,6 +327,8 @@ impl EditorView {
             block_menu: None,
             callout_colours: None,
             tab_rename: None,
+            pictures,
+            picture_resize: None,
             block_drag: None,
             block_selection: None,
             selected_blocks: None,
@@ -331,6 +347,7 @@ impl EditorView {
             background,
             _title_edits: title_edits,
             _note_edits: note_edits,
+            _picture_loads: picture_loads,
         }
     }
 
@@ -410,6 +427,7 @@ impl Render for EditorView {
             .map(|this| Self::listen_keys(this, cx))
             .map(|this| Self::listen_format_keys(this, cx))
             .map(|this| Self::follow_block_drag(this, cx))
+            .map(|this| Self::follow_picture_resize(this, cx))
             .map(|this| Self::follow_text_drag(this, cx))
             .on_mouse_move(cx.listener(|this, event, _, cx| this.follow_margin_drag(event, cx)))
             .relative()
