@@ -89,8 +89,9 @@ impl Caret {
     /// puts it: after inserted text, at removed text or a join, at the start of the new
     /// block of a split, at the start of the first block of a change of kinds or styles, of an indent,
     /// of new blocks, or of moved blocks, and at the start of the block before removed blocks. When that block
-    /// is a divider, the caret goes to the start of the nearest block with text, after it or
-    /// else before it. `document` is the document after the op.
+    /// is hidden, the caret goes to the start of the closed toggle that hides it. When that
+    /// block is a divider, the caret goes to the start of the nearest block with text, after
+    /// it or else before it. `document` is the document after the op.
     pub fn end_of(op: &Op, block: usize, document: &Document) -> Self {
         let caret = match op {
             Op::InsertText { at, text, .. } => Self::new(block, at + text.len()),
@@ -102,6 +103,11 @@ impl Caret {
             | Op::InsertBlocks { .. }
             | Op::MoveBlocks { .. } => Self::new(block, 0),
             Op::RemoveBlocks { .. } => Self::new(block.saturating_sub(1), 0),
+        };
+        let shown = document.shown_block(caret.block);
+        let caret = match shown == caret.block {
+            true => caret,
+            false => Self::new(shown, 0),
         };
         if document.blocks()[caret.block].kind().has_text() {
             return caret;

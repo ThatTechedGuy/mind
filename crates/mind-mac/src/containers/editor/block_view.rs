@@ -224,12 +224,17 @@ impl BlockView {
         let props = &self.props;
         let (block, kind, depth) = (props.block, props.kind, props.depth);
         let style = KindStyle::of(kind);
-        // Only a to-do and a toggle get the callback, thus the other blocks make no closure.
+        // Only a to-do, a toggle, and a toggle heading get the callback, thus the other blocks
+        // make no closure.
         let on_marker = match kind {
             BlockKind::Todo { .. } => {
                 Some(self.on_click(move |editor, _, cx| editor.toggle_check(block, cx)))
             }
-            BlockKind::Toggle { .. } => {
+            BlockKind::Toggle { .. }
+            | BlockKind::ToggleHeading1 { .. }
+            | BlockKind::ToggleHeading2 { .. }
+            | BlockKind::ToggleHeading3 { .. }
+            | BlockKind::ToggleHeading4 { .. } => {
                 Some(self.on_click(move |editor, _, cx| editor.toggle_open(block, cx)))
             }
             BlockKind::Paragraph

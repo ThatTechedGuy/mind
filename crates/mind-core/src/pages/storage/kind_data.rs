@@ -3,7 +3,8 @@
 //! Why: the `kind` column holds one code for each kind. The kinds of Slice 4 have values that do
 //! not fit in a code, such as the width of a picture. The kinds of today must cost no bytes.
 //! How: `encode` gives the bytes of a kind, and `decode` gives the kind back from its code and
-//! its bytes. A toggle has one byte: 1 when it is open, 0 when it is closed. The other kinds
+//! its bytes. A toggle and each toggle heading have one byte: 1 when it is open, 0 when it is
+//! closed. The other kinds
 //! have no bytes, because their codes hold their values. Each `match` has no `_` arm, thus a
 //! new kind must say its bytes. `decode` refuses bytes that do not fit the kind, because they
 //! are damage.
@@ -13,7 +14,11 @@ use mind_editor::BlockKind;
 /// The bytes of the values of `kind` that its code does not hold. Empty for most kinds.
 pub(super) fn encode(kind: BlockKind) -> Vec<u8> {
     match kind {
-        BlockKind::Toggle { open } => vec![u8::from(open)],
+        BlockKind::Toggle { open }
+        | BlockKind::ToggleHeading1 { open }
+        | BlockKind::ToggleHeading2 { open }
+        | BlockKind::ToggleHeading3 { open }
+        | BlockKind::ToggleHeading4 { open } => vec![u8::from(open)],
         BlockKind::Paragraph
         | BlockKind::Heading1
         | BlockKind::Heading2
@@ -33,10 +38,17 @@ pub(super) fn encode(kind: BlockKind) -> Vec<u8> {
 pub(super) fn decode(code: u8, bytes: &[u8]) -> Option<BlockKind> {
     let kind = BlockKind::from_code(code)?;
     match (kind, bytes) {
-        (BlockKind::Toggle { .. }, [open @ (0 | 1)]) => {
-            Some(BlockKind::Toggle { open: *open == 1 })
-        }
-        (BlockKind::Toggle { .. }, _) => None,
+        (
+            BlockKind::Toggle { .. }
+            | BlockKind::ToggleHeading1 { .. }
+            | BlockKind::ToggleHeading2 { .. }
+            | BlockKind::ToggleHeading3 { .. }
+            | BlockKind::ToggleHeading4 { .. },
+            bytes,
+        ) => match bytes {
+            [open @ (0 | 1)] => Some(kind.with_open(*open == 1)),
+            _ => None,
+        },
         (
             BlockKind::Paragraph
             | BlockKind::Heading1
@@ -76,13 +88,11 @@ mod tests {
                 BlockKind::Todo { .. } => BlockKind::Todo {
                     checked: below(2) == 0,
                 },
-                BlockKind::Toggle { .. } => BlockKind::Toggle {
-                    open: below(2) == 0,
-                },
                 BlockKind::Code { .. } => BlockKind::Code {
                     language: [None, Some(Language::ALL[below(Language::ALL.len())])][below(2)],
                 },
-                kind => kind,
+                // A toggle or a toggle heading gets a random open state.
+                kind => kind.with_open(below(2) == 0),
             };
             let bytes = encode(kind);
             assert_eq!(decode(kind.code(), &bytes), Some(kind));
@@ -90,9 +100,14 @@ mod tests {
             damaged.push(below(256) as u8);
             assert_eq!(decode(kind.code(), &damaged), None, "{kind:?}");
         }
-        // A toggle with no byte, or with a byte that is not 0 or 1, is damage.
-        let toggle = BlockKind::Toggle { open: true }.code();
-        assert_eq!(decode(toggle, &[]), None);
-        assert_eq!(decode(toggle, &[2]), None);
+        // A toggle or a toggle heading with no byte, or with a byte that is not 0 or 1, is
+        // damage.
+        for kind in BlockKind::ALL
+            .into_iter()
+            .filter(|kind| kind.open().is_some())
+        {
+            assert_eq!(decode(kind.code(), &[]), None, "{kind:?}");
+            assert_eq!(decode(kind.code(), &[2]), None, "{kind:?}");
+        }
     }
 }

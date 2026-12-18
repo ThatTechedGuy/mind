@@ -39,6 +39,7 @@ mod style_keys;
 mod styles;
 mod support;
 mod tabs;
+mod toggle_headings;
 mod toggles;
 mod typing;
 mod undo;

@@ -10,6 +10,8 @@
 //! language is an undo step with no new op. The kinds from Slice 4 have codes from 64, because
 //! the codes from 12 to 63 are for the languages of code. The code of such a kind names only the
 //! kind, and the database keeps its values, such as the open state of a toggle, in other bytes.
+//! A toggle and the four toggle headings can hide their children. `open` and `with_open` give
+//! their open state, thus the other rules need not name each of the five kinds.
 
 use crate::code::Language;
 
@@ -51,6 +53,26 @@ pub enum BlockKind {
         /// True when its children show.
         open: bool,
     },
+    /// A heading 1 with a chevron. While it is closed, its children do not show.
+    ToggleHeading1 {
+        /// True when its children show.
+        open: bool,
+    },
+    /// A heading 2 with a chevron. While it is closed, its children do not show.
+    ToggleHeading2 {
+        /// True when its children show.
+        open: bool,
+    },
+    /// A heading 3 with a chevron. While it is closed, its children do not show.
+    ToggleHeading3 {
+        /// True when its children show.
+        open: bool,
+    },
+    /// A heading 4 with a chevron. While it is closed, its children do not show.
+    ToggleHeading4 {
+        /// True when its children show.
+        open: bool,
+    },
 }
 
 /// The database code of a code block with no language. A code block with a language has the
@@ -60,13 +82,19 @@ const CODE_AUTO: u8 = 11;
 /// The database code of a toggle. The codes from `CODE_AUTO + 1` to 63 are for the languages.
 const TOGGLE: u8 = 64;
 
+/// The database codes of the toggle headings 1 to 4.
+const TOGGLE_HEADING_1: u8 = 65;
+const TOGGLE_HEADING_2: u8 = 66;
+const TOGGLE_HEADING_3: u8 = 67;
+const TOGGLE_HEADING_4: u8 = 68;
+
 /// The database code of a code block in the first language. The languages end before `TOGGLE`.
 const CODE_LANGUAGE: u8 = CODE_AUTO + 1;
 
 impl BlockKind {
     /// All the kinds, in the order of the menus. A new to-do is not checked, and a new toggle
     /// is open, thus the user can type its first child.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 16] = [
         Self::Paragraph,
         Self::Heading1,
         Self::Heading2,
@@ -76,6 +104,10 @@ impl BlockKind {
         Self::NumberedItem,
         Self::Todo { checked: false },
         Self::Toggle { open: true },
+        Self::ToggleHeading1 { open: true },
+        Self::ToggleHeading2 { open: true },
+        Self::ToggleHeading3 { open: true },
+        Self::ToggleHeading4 { open: true },
         Self::Quote,
         Self::Divider,
         Self::Code { language: None },
@@ -96,6 +128,10 @@ impl BlockKind {
             Self::Divider => "Divider",
             Self::Code { .. } => "Code",
             Self::Toggle { .. } => "Toggle list",
+            Self::ToggleHeading1 { .. } => "Toggle heading 1",
+            Self::ToggleHeading2 { .. } => "Toggle heading 2",
+            Self::ToggleHeading3 { .. } => "Toggle heading 3",
+            Self::ToggleHeading4 { .. } => "Toggle heading 4",
         }
     }
 
@@ -114,7 +150,11 @@ impl BlockKind {
             | Self::Quote
             | Self::Divider
             | Self::Code { .. }
-            | Self::Toggle { .. } => "",
+            | Self::Toggle { .. }
+            | Self::ToggleHeading1 { .. }
+            | Self::ToggleHeading2 { .. }
+            | Self::ToggleHeading3 { .. }
+            | Self::ToggleHeading4 { .. } => "",
         }
     }
 
@@ -127,17 +167,17 @@ impl BlockKind {
     }
 
     /// The kind that Turn into gives a block of kind `old`: `self`, but a to-do keeps its
-    /// check, a code block keeps its language, and a toggle keeps its open state.
+    /// check, a code block keeps its language, and a toggle or a toggle heading keeps its open
+    /// state. A closed toggle that becomes a kind that cannot hide its children shows them.
     pub fn turn(self, old: Self) -> Self {
         let same = matches!(
             (old, self),
-            (Self::Todo { .. }, Self::Todo { .. })
-                | (Self::Code { .. }, Self::Code { .. })
-                | (Self::Toggle { .. }, Self::Toggle { .. })
+            (Self::Todo { .. }, Self::Todo { .. }) | (Self::Code { .. }, Self::Code { .. })
         );
-        match same {
-            true => old,
-            false => self,
+        match (same, old.open()) {
+            (true, _) => old,
+            (false, Some(open)) => self.with_open(open),
+            (false, None) => self,
         }
     }
 
@@ -155,14 +195,28 @@ impl BlockKind {
             | Self::Todo { .. }
             | Self::Quote
             | Self::Code { .. }
-            | Self::Toggle { .. } => true,
+            | Self::Toggle { .. }
+            | Self::ToggleHeading1 { .. }
+            | Self::ToggleHeading2 { .. }
+            | Self::ToggleHeading3 { .. }
+            | Self::ToggleHeading4 { .. } => true,
         }
     }
 
-    /// True when a block of this kind hides its children: a closed toggle.
+    /// True when a block of this kind hides its children: a closed toggle or toggle heading.
     pub fn hides_children(self) -> bool {
+        self.open() == Some(false)
+    }
+
+    /// The open state of a toggle or a toggle heading. `None` for a kind that cannot hide its
+    /// children.
+    pub fn open(self) -> Option<bool> {
         match self {
-            Self::Toggle { open } => !open,
+            Self::Toggle { open }
+            | Self::ToggleHeading1 { open }
+            | Self::ToggleHeading2 { open }
+            | Self::ToggleHeading3 { open }
+            | Self::ToggleHeading4 { open } => Some(open),
             Self::Paragraph
             | Self::Heading1
             | Self::Heading2
@@ -173,7 +227,30 @@ impl BlockKind {
             | Self::Todo { .. }
             | Self::Quote
             | Self::Divider
-            | Self::Code { .. } => false,
+            | Self::Code { .. } => None,
+        }
+    }
+
+    /// This kind with the open state `open`. A kind that cannot hide its children stays the
+    /// same.
+    pub fn with_open(self, open: bool) -> Self {
+        match self {
+            Self::Toggle { .. } => Self::Toggle { open },
+            Self::ToggleHeading1 { .. } => Self::ToggleHeading1 { open },
+            Self::ToggleHeading2 { .. } => Self::ToggleHeading2 { open },
+            Self::ToggleHeading3 { .. } => Self::ToggleHeading3 { open },
+            Self::ToggleHeading4 { .. } => Self::ToggleHeading4 { open },
+            Self::Paragraph
+            | Self::Heading1
+            | Self::Heading2
+            | Self::Heading3
+            | Self::Heading4
+            | Self::BulletItem
+            | Self::NumberedItem
+            | Self::Todo { .. }
+            | Self::Quote
+            | Self::Divider
+            | Self::Code { .. } => self,
         }
     }
 
@@ -189,13 +266,17 @@ impl BlockKind {
             | Self::Heading4
             | Self::Quote
             | Self::Divider
-            | Self::Code { .. } => false,
+            | Self::Code { .. }
+            | Self::ToggleHeading1 { .. }
+            | Self::ToggleHeading2 { .. }
+            | Self::ToggleHeading3 { .. }
+            | Self::ToggleHeading4 { .. } => false,
         }
     }
 
     /// The kind of the block that Enter makes after a block of this kind, as in Notion: the
-    /// same kind of item after a list item, with no check, and a paragraph after the others.
-    /// A toggle keeps its open state.
+    /// same kind of item after a list item, with no check, and a paragraph after the others,
+    /// also after a toggle heading. A toggle keeps its open state.
     pub fn after_enter(self) -> Self {
         match self {
             Self::Todo { .. } => Self::Todo { checked: false },
@@ -207,13 +288,17 @@ impl BlockKind {
             | Self::Heading4
             | Self::Quote
             | Self::Divider
-            | Self::Code { .. } => Self::Paragraph,
+            | Self::Code { .. }
+            | Self::ToggleHeading1 { .. }
+            | Self::ToggleHeading2 { .. }
+            | Self::ToggleHeading3 { .. }
+            | Self::ToggleHeading4 { .. } => Self::Paragraph,
         }
     }
 
     /// The number that the database keeps for this kind. A checked to-do has its own code,
-    /// and so has a code block in each language. A toggle has one code: the database keeps
-    /// its open state in other bytes.
+    /// and so has a code block in each language. A toggle and each toggle heading have one
+    /// code: the database keeps the open state in other bytes.
     pub fn code(self) -> u8 {
         match self {
             Self::Paragraph => 0,
@@ -232,11 +317,16 @@ impl BlockKind {
                 language: Some(language),
             } => CODE_AUTO + 1 + language.code(),
             Self::Toggle { .. } => TOGGLE,
+            Self::ToggleHeading1 { .. } => TOGGLE_HEADING_1,
+            Self::ToggleHeading2 { .. } => TOGGLE_HEADING_2,
+            Self::ToggleHeading3 { .. } => TOGGLE_HEADING_3,
+            Self::ToggleHeading4 { .. } => TOGGLE_HEADING_4,
         }
     }
 
     /// The kind with this code, or `None` for a code that this version does not know. A kind
-    /// whose values are not in its code gets its default values: an open toggle.
+    /// whose values are not in its code gets its default values: an open toggle or toggle
+    /// heading.
     pub fn from_code(code: u8) -> Option<Self> {
         Some(match code {
             0 => Self::Paragraph,
@@ -252,6 +342,10 @@ impl BlockKind {
             10 => Self::Divider,
             CODE_AUTO => Self::Code { language: None },
             TOGGLE => Self::Toggle { open: true },
+            TOGGLE_HEADING_1 => Self::ToggleHeading1 { open: true },
+            TOGGLE_HEADING_2 => Self::ToggleHeading2 { open: true },
+            TOGGLE_HEADING_3 => Self::ToggleHeading3 { open: true },
+            TOGGLE_HEADING_4 => Self::ToggleHeading4 { open: true },
             CODE_LANGUAGE..TOGGLE => Self::Code {
                 language: Some(Language::from_code(code - CODE_LANGUAGE)?),
             },

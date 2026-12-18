@@ -33,7 +33,7 @@ const BULLETS: [&str; 3] = ["•", "◦", "▪"];
 
 /// The marker of block `block`, which has `kind` at `depth`, and lines of height `line`.
 /// `number` is the number of a numbered item, and `on_click` is called when the user clicks the
-/// checkbox of a to-do or the chevron of a toggle. `None` for a kind with no marker. The marker
+/// checkbox of a to-do or the chevron of a toggle or a toggle heading. `None` for a kind with no marker. The marker
 /// has the id `("block-marker", block)`, and its label is the bullet, the number, "quote", or
 /// "toggle". The chevron tells the tests whether the toggle is open.
 pub fn block_marker(
@@ -59,7 +59,13 @@ pub fn block_marker(
                 .child(box_);
             return Some(marker.into_any_element());
         }
-        BlockKind::Toggle { open } => return Some(chevron(block, open, line, palette, on_click)),
+        BlockKind::Toggle { open }
+        | BlockKind::ToggleHeading1 { open }
+        | BlockKind::ToggleHeading2 { open }
+        | BlockKind::ToggleHeading3 { open }
+        | BlockKind::ToggleHeading4 { open } => {
+            return Some(chevron(block, open, line, palette, on_click));
+        }
         BlockKind::Quote => {
             return Some(
                 div()

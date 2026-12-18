@@ -1,5 +1,5 @@
-//! What: This file is responsible for the blocks that show. A closed toggle hides its children.
-//! The file also has the place of a new block that Enter makes in a toggle.
+//! What: This file is responsible for the blocks that show. A closed toggle or toggle heading
+//! hides its children. The file also has the place of a new block that Enter makes in a toggle.
 //! Why: the page stays one flat list, and the kind of a block holds its open state. Thus the
 //! Mac app and the iPhone app must find the same blocks that show, and Enter must put a new
 //! block at the same place, outside the hidden blocks.
@@ -7,7 +7,8 @@
 //! children, and skips the deeper blocks after it. `enter` gives the ops of Enter in a toggle.
 //! In an open toggle, the new block is its first child. In a closed toggle, the new block is
 //! the next toggle after the hidden blocks: a split, and then a move of the new block. These
-//! are ops of today, thus undo and the save need no change.
+//! are ops of today, thus undo and the save need no change. A toggle heading obeys the same
+//! rules, but after a closed toggle heading the new block is a paragraph, as after a heading.
 
 use crate::{BlockId, BlockKind, Caret, Document, Op, outline};
 
@@ -26,25 +27,24 @@ pub fn shown(document: &Document) -> Vec<usize> {
     shown
 }
 
-/// The ops of Enter at `caret` in a toggle with text after the start, and the caret after them.
-/// `None` for the other blocks, and at the start of a toggle: there Enter follows the rules of
-/// a list item.
+/// The ops of Enter at `caret` in a toggle or a toggle heading with text after the start, and
+/// the caret after them. `None` for the other blocks, and at the start of a text that is not
+/// empty: there Enter puts an empty block above, as for a list item or a heading.
 ///
 /// In an open toggle, the text after the caret goes into a new paragraph, the first child of
-/// the toggle. In a closed toggle, it goes into a new closed toggle after the hidden children,
-/// which stay with the first toggle.
+/// the toggle. In a closed toggle, it goes into a new block after the hidden children, which
+/// stay with the first toggle. The new block is a closed toggle after a toggle, and a
+/// paragraph after a toggle heading.
 pub fn enter(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)> {
     let block = &document.blocks()[caret.block];
-    let BlockKind::Toggle { open } = block.kind() else {
-        return None;
-    };
-    if caret.offset == 0 {
+    let open = block.kind().open()?;
+    if caret.offset == 0 && !block.text().is_empty() {
         return None;
     }
     let new = BlockId::new();
     let (kind, depth) = match open {
         true => (BlockKind::Paragraph, block.depth() + 1),
-        false => (block.kind(), block.depth()),
+        false => (block.kind().after_enter(), block.depth()),
     };
     let mut ops = vec![Op::SplitBlock {
         block: block.id(),
@@ -73,7 +73,7 @@ pub fn enter(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)> {
 #[cfg(test)]
 mod tests {
     use super::{enter, shown};
-    use crate::{Block, BlockId, BlockKind, Caret, Document};
+    use crate::{Block, BlockId, BlockKind, BlockSelection, Caret, Document, outline};
 
     /// A document of blocks with these texts, kinds, and depths.
     fn document(blocks: &[(&str, BlockKind, u8)]) -> Document {
@@ -132,6 +132,75 @@ mod tests {
         ];
         assert_eq!(blocks, want);
         assert_eq!(caret, Caret::new(2, 0));
+    }
+
+    #[test]
+    fn whole_block_commands_keep_hidden_blocks_with_their_toggle() {
+        const HEADING: BlockKind = BlockKind::ToggleHeading2 { open: false };
+        let page = document(&[
+            ("p", TEXT, 0),
+            ("a", TEXT, 1),
+            ("T", HEADING, 0),
+            ("c", TEXT, 1),
+            ("d", TEXT, 2),
+            ("e", TEXT, 0),
+        ]);
+        let texts = |page: &Document| -> Vec<(String, u8)> {
+            page.blocks()
+                .iter()
+                .map(|block| (block.text().to_owned(), block.depth()))
+                .collect()
+        };
+        let want = |blocks: &[(&str, u8)]| -> Vec<(String, u8)> {
+            blocks
+                .iter()
+                .map(|(text, depth)| ((*text).to_owned(), *depth))
+                .collect()
+        };
+        assert_eq!(shown(&page), [0, 1, 2, 5]);
+
+        // ⇧⌘↓ moves "a" past the heading and its hidden blocks, at the depth of the heading,
+        // thus "a" does not go into them.
+        let mut moved = page.clone();
+        moved.apply(&outline::move_step(&page, 1..2, true).unwrap());
+        let after_move = [("p", 0), ("T", 0), ("c", 1), ("d", 2), ("a", 0), ("e", 0)];
+        assert_eq!(texts(&moved), want(&after_move));
+
+        // ⇧↑ from "e" selects the heading, and ⇧↓ goes back past its hidden blocks.
+        let up = BlockSelection::block(5).extend(false, &page);
+        assert_eq!((up.head, up.range(&page)), (2, 2..6));
+        let down = up.extend(true, &page);
+        assert_eq!((down.head, down.range(&page)), (5, 5..6));
+
+        // After Delete on "e", the caret goes to the heading, not into a hidden block.
+        let mut removed = page.clone();
+        let ops = outline::remove(&page, 5..6);
+        for op in &ops {
+            removed.apply(op);
+        }
+        let caret = Caret::end_of(ops.last().unwrap(), 5, &removed);
+        assert_eq!(caret, Caret::new(2, 0));
+
+        // Enter at the end of the closed heading makes a paragraph after its hidden blocks.
+        let mut entered = page.clone();
+        let (ops, caret) = enter(&page, Caret::new(2, 1)).unwrap();
+        for op in &ops {
+            entered.apply(op);
+        }
+        assert_eq!(entered.blocks()[5].kind(), TEXT);
+        let after_enter = [
+            ("p", 0),
+            ("a", 1),
+            ("T", 0),
+            ("c", 1),
+            ("d", 2),
+            ("", 0),
+            ("e", 0),
+        ];
+        assert_eq!(
+            (texts(&entered), caret),
+            (want(&after_enter), Caret::new(5, 0))
+        );
     }
 
     #[test]
