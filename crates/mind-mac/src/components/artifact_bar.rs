@@ -6,6 +6,7 @@
 //! (decision 6 of Slice 4), thus the user must see the state of the internet and change it with
 //! one click. A page or a long code is easier to use when it fills the window.
 //! How: one function. It gets the mode that shows, the state of the internet, and the callbacks.
+//! Its text is in the small UI text, also over the code, which has a mono font.
 //! The mode buttons are on the left. Each has the look of the language button of a code block:
 //! small text in `content-secondary`, and the pointer states of a control. The button of the mode
 //! that shows is in `content-primary` on the hover fill. The internet switch is on the right, in
@@ -31,14 +32,14 @@ use crate::{
         OnClick, OnPick,
         controls::{ControlStates as _, ShowOnHover as _, icon_button},
     },
-    theme::{CONTROL_HEIGHT, Palette, RADIUS_SMALL, SPACE, SPACE_2XS, TEXT_SMALL},
+    theme::{CONTROL_HEIGHT, LINE_SMALL, Palette, RADIUS_SMALL, SPACE, SPACE_2XS, TEXT_SMALL},
 };
 
 /// The label of the internet switch.
 const INTERNET: &str = "Load from the internet";
 
-/// The bar of artifact `block`, which shows its page when `page` is true, has the internet when
-/// `internet` is true, and fills the window when `full` is true. A click on a mode button gives
+/// The bar of artifact `block`, in the UI font `font`, which shows its page when `page` is true,
+/// has the internet when `internet` is true, and fills the window when `full` is true. A click on a mode button gives
 /// `on_pick` true for the page and false for the code. A click on the switch gives `on_internet`
 /// the new state. A click on the button of the full view calls `on_full`. The button shows while
 /// the pointer is on `group`, or always when `full` is true.
@@ -48,7 +49,7 @@ pub fn artifact_bar(
     on_pick: OnPick<bool>,
     on_internet: OnPick<bool>,
     (on_full, group): (OnClick, SharedString),
-    palette: &Palette,
+    (palette, font): (&Palette, &'static str),
 ) -> impl IntoElement {
     let button = |name: &'static str, id: &'static str, mode: bool| {
         let on_pick = on_pick.clone();
@@ -98,7 +99,11 @@ pub fn artifact_bar(
         .flex()
         .items_center()
         .gap(SPACE)
+        // The bar is in the code of an artifact or over its page. It has the small text of the
+        // UI in both, thus it does not get the font of the code.
+        .font_family(font)
         .text_size(TEXT_SMALL)
+        .line_height(LINE_SMALL)
         // A click on the bar does not also put the caret in the code or select the block.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(

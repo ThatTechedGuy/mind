@@ -31,7 +31,7 @@ use super::{block_view::BLOCK_GROUP, *};
 use crate::{
     components::{OnClick, OnPick, artifact_bar::artifact_bar, artifact_frame::artifact_frame},
     services::web_views::{MakeWebView, OnLink, Page, WebView},
-    theme::{Palette, REM_SIZE, SPACE_XS, dp},
+    theme::{REM_SIZE, SPACE_XS, dp},
 };
 
 /// The value that a drag of the bottom edge of a page carries: the view and the block. Two views
@@ -175,7 +175,7 @@ pub(super) fn mode_bar(
     (block, id): (usize, BlockId),
     page: bool,
     props: &ArtifactProps,
-    palette: &Palette,
+    theme: &Theme,
 ) -> impl IntoElement {
     let pick_editor = editor.clone();
     let on_pick: OnPick<bool> = Rc::new(move |page, window, cx| {
@@ -199,7 +199,7 @@ pub(super) fn mode_bar(
         on_pick,
         on_internet,
         full_button,
-        palette,
+        (theme.palette(), theme.fonts().ui),
     )
 }
 
@@ -211,9 +211,10 @@ pub(super) fn page_body(
     view: EntityId,
     (block, id): (usize, BlockId),
     props: &ArtifactProps,
-    palette: &Palette,
+    theme: &Theme,
 ) -> AnyElement {
-    let bar = mode_bar(editor, (block, id), true, props, palette);
+    let palette = theme.palette();
+    let bar = mode_bar(editor, (block, id), true, props, theme);
     let editor = editor.clone();
     let on_resize: OnPick<Pixels> = Rc::new(move |height, window, cx| {
         let _ = editor.update(cx, |editor, cx| {

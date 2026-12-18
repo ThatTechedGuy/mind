@@ -12,12 +12,12 @@ use crate::{
     theme::{CONTROL_HEIGHT, Palette, RADIUS_SMALL, SPACE, SPACE_XS, TEXT_SMALL},
 };
 
-/// The button of the language of code block `block`, with the name `name`.
+/// The button of the language of code block `block`, with the name `name` in the UI font `font`.
 pub fn code_language(
     block: usize,
     name: &'static str,
     on_click: OnClick,
-    palette: &Palette,
+    (palette, font): (&Palette, &'static str),
 ) -> impl IntoElement {
     div()
         .id(("code-language", block as u64))
@@ -29,6 +29,8 @@ pub fn code_language(
         .flex()
         .items_center()
         .rounded(RADIUS_SMALL)
+        // The button is in the code, but it is a control: it does not get the mono font.
+        .font_family(font)
         .text_size(TEXT_SMALL)
         .text_color(palette.content_secondary)
         .control_states(palette)

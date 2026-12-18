@@ -227,14 +227,15 @@ impl BlockView {
                 .top(SPACE_XS)
                 .left(SPACE_XS)
                 .right(SPACE_XS)
-                .child(mode_bar(&self.editor, (block, id), false, values, palette))
+                .child(mode_bar(&self.editor, (block, id), false, values, theme))
                 .into_any_element(),
             None => {
                 let on_click = self.on_click(move |editor, window, cx| {
                     editor.open_language_menu(block, window, cx);
                 });
                 let name = shown.unwrap_or(Language::PlainText).name();
-                code_language(block, name, on_click, palette).into_any_element()
+                let font = theme.fonts().ui;
+                code_language(block, name, on_click, (palette, font)).into_any_element()
             }
         };
         body.relative()
@@ -354,7 +355,7 @@ impl Render for BlockView {
                     picture_body(&self.editor, self.editor_id, at, picture, palette)
                 }
                 (None, None, Some(page)) => {
-                    page_body(&self.editor, self.editor_id, at, page, palette)
+                    page_body(&self.editor, self.editor_id, at, page, theme)
                 }
                 (None, None, None) => divider(palette),
             };
