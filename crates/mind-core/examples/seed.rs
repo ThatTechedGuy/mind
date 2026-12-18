@@ -1,18 +1,31 @@
 //! What: This file is responsible for filling a database with test notes. It makes one note with
-//! 10,000 blocks of each kind. Each block has styles.
+//! 10,000 blocks of each kind. Each block has styles. The note also has the blocks of Slice 4: a
+//! closed toggle with 5,000 blocks, callouts, a tabs block, 20 pictures, 5 artifacts, and one
+//! artifact of 1,000 lines.
 //! Why: the sidebar, the page view, and the speed check need notes before the app can make them.
 //! How: `cargo run -p mind-core --example seed -- <database path>`. It adds each note in one
-//! transaction through the notes API, and the long note in two. It stops if the database already
-//! has notes, thus it does not add a second copy.
+//! transaction through the notes API, and the long note in two. The files of the pictures go in
+//! first. It stops if the database already has notes, thus it does not add a second copy.
 
 use std::{env, error::Error, path::Path, process, sync::Arc, time::Instant};
 
 use futures_executor::block_on;
-use mind_core::{Database, PagesService};
-use mind_editor::{Block, BlockId, BlockKind, Colour, InlineStyle, Mark, Marks, Span, Spans};
+use mind_core::{AssetsService, Database, PagesService};
+use mind_editor::{
+    Artifact, Block, BlockId, BlockKind, Colour, InlineStyle, Mark, Marks, Picture, Span, Spans,
+};
 
 /// The number of blocks in the long note.
 const LONG_NOTE_BLOCKS: usize = 10_000;
+
+/// The number of blocks in the closed toggle of the long note.
+const TOGGLE_BLOCKS: usize = 5_000;
+
+/// The number of pictures in the long note.
+const PICTURES: usize = 20;
+
+/// The number of lines of the long artifact.
+const LONG_ARTIFACT_LINES: usize = 1_000;
 
 /// The number of short numbered notes. With them, the sidebar list is taller than a window.
 const NUMBERED_NOTES: usize = 30;
@@ -36,7 +49,8 @@ fn main() {
 
 fn seed(path: &Path) -> Result<(), Box<dyn Error>> {
     let started = Instant::now();
-    let pages = PagesService::new(&Database::open(path)?);
+    let db = Database::open(path)?;
+    let pages = PagesService::new(&db);
     let found = block_on(pages.list())?.len();
     if found > 0 {
         return Err(format!("{} already has {found} notes", path.display()).into());
@@ -96,7 +110,18 @@ fn seed(path: &Path) -> Result<(), Box<dyn Error>> {
     }
     // The text goes in first, thus the rows get short order keys. Then one save gives each
     // block its kind, depth, and styles, and keeps the keys.
-    let blocks: Vec<Block> = (1..=LONG_NOTE_BLOCKS).map(long_note_block).collect();
+    let assets = AssetsService::new(&db);
+    let pictures = (0..PICTURES)
+        .map(|number| {
+            let (w, h) = (
+                320 + 40 * (number as u32 % 5),
+                180 + 30 * (number as u32 % 3),
+            );
+            let asset = block_on(assets.add(png(w, h, number)))?;
+            Ok(Picture::new(asset.id, asset.size))
+        })
+        .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+    let blocks = long_note(&pictures);
     let texts = blocks.iter().map(|block| block.text().to_owned()).collect();
     let id = block_on(pages.add("10,000 blocks", texts))?;
     let (_, document) = block_on(pages.open(id))?;
@@ -121,6 +146,198 @@ fn seed(path: &Path) -> Result<(), Box<dyn Error>> {
         started.elapsed()
     );
     Ok(())
+}
+
+/// The blocks of the long note: the 10,000 blocks of `long_note_block`, with the blocks of
+/// Slice 4 among them. After block 20 comes one block of each new kind, the closed toggle, and
+/// the long artifact, thus they are near the top. After each 500 blocks comes a callout and a
+/// picture, and after each 2,000 blocks an artifact, which shows its page or its code.
+fn long_note(pictures: &[Picture]) -> Vec<Block> {
+    let block = |kind, depth, text: &str| {
+        Block::new(BlockId::new(), text.to_owned()).with_kind(kind, depth)
+    };
+    let mut blocks = Vec::with_capacity(LONG_NOTE_BLOCKS + TOGGLE_BLOCKS + 100);
+    for number in 1..=LONG_NOTE_BLOCKS {
+        blocks.push(long_note_block(number));
+        let group = number / 500;
+        if number == 20 {
+            let callout = BlockKind::Callout {
+                colour: Colour::Gray,
+            };
+            blocks.extend([
+                block(callout, 0, "A callout near the top of the long note."),
+                block(BlockKind::Tabs { active: 0 }, 0, ""),
+                block(BlockKind::Tab, 1, "First tab"),
+                block(BlockKind::Paragraph, 2, "The text of the first tab."),
+                block(BlockKind::Paragraph, 2, "More text of the first tab."),
+                block(BlockKind::Tab, 1, "Second tab"),
+                block(BlockKind::Paragraph, 2, "The text of the second tab."),
+                block(BlockKind::Image(pictures[0]), 0, ""),
+                block(artifact(true), 0, &small_html(0)),
+                block(
+                    BlockKind::Toggle { open: false },
+                    0,
+                    "A closed toggle with 5,000 blocks",
+                ),
+            ]);
+            // The blocks of the toggle are the blocks of the note one level deeper.
+            blocks.extend((1..=TOGGLE_BLOCKS).map(|child| {
+                let child = long_note_block(LONG_NOTE_BLOCKS + child);
+                let (kind, depth) = (child.kind(), child.depth());
+                child.with_kind(kind, depth + 1)
+            }));
+            blocks.push(block(artifact(false), 0, &long_html()));
+        } else if number % 500 == 0 {
+            let colour = Colour::ALL[1 + group % (Colour::ALL.len() - 1)];
+            let text = format!("Callout {group} of the long note.");
+            blocks.push(block(BlockKind::Callout { colour }, 0, &text));
+            if let Some(&picture) = pictures.get(group) {
+                blocks.push(block(BlockKind::Image(picture), 0, ""));
+            }
+            if group % 4 == 0 && group < 20 {
+                blocks.push(block(artifact(group % 8 == 0), 0, &small_html(group)));
+            }
+        }
+    }
+    blocks
+}
+
+/// The kind of a new artifact that shows its page when `page` is true, else its code.
+fn artifact(page: bool) -> BlockKind {
+    BlockKind::Artifact(Artifact {
+        page,
+        ..Artifact::NEW
+    })
+}
+
+/// A short HTML page with a style, a button, and a script, which differs for each `number`.
+fn small_html(number: usize) -> String {
+    format!(
+        r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Artifact {number}</title>
+<style>
+  body {{ font: 15px/1.5 -apple-system, sans-serif; margin: 24px; color: #222; }}
+  button {{ padding: 6px 12px; border-radius: 6px; border: 1px solid #ccc; }}
+  .count {{ font-weight: 600; color: hsl({hue}, 60%, 40%); }}
+</style>
+</head>
+<body>
+<h1>Artifact {number}</h1>
+<p>A click on the button adds one to the count: <span class="count">0</span>.</p>
+<button type="button">Add one</button>
+<script>
+  const count = document.querySelector('.count');
+  document.querySelector('button').addEventListener('click', () => {{
+    count.textContent = String(Number(count.textContent) + 1);
+  }});
+</script>
+</body>
+</html>"#,
+        hue = number * 37 % 360,
+    )
+}
+
+/// An HTML page of `LONG_ARTIFACT_LINES` lines: a style, many rows of text, and a script.
+fn long_html() -> String {
+    let head = [
+        "<!doctype html>",
+        "<html lang=\"en\">",
+        "<head>",
+        "<meta charset=\"utf-8\">",
+        "<title>The long artifact</title>",
+        "<style>",
+        "  body { font: 15px/1.5 -apple-system, sans-serif; margin: 24px; color: #222; }",
+        "  .row { display: flex; gap: 12px; padding: 4px 0; border-bottom: 1px solid #eee; }",
+        "  .name { width: 120px; font-weight: 600; }",
+        "</style>",
+        "</head>",
+        "<body>",
+        "<h1>The long artifact</h1>",
+    ];
+    let tail = [
+        "<script>",
+        "  document.querySelectorAll('.row').forEach((row, index) => {",
+        "    if (index % 2 === 1) row.style.background = '#fafafa';",
+        "  });",
+        "</script>",
+        "</body>",
+        "</html>",
+    ];
+    let rows = LONG_ARTIFACT_LINES - head.len() - tail.len();
+    let mut lines: Vec<String> = head.iter().map(|&line| line.to_owned()).collect();
+    lines.extend((1..=rows).map(|row| {
+        let text = paragraph(row);
+        let words: Vec<&str> = text.split(' ').skip(1).take(10).collect();
+        format!(
+            "<div class=\"row\" data-row=\"{row}\"><span class=\"name\">Row {row}</span><span>{}</span></div>",
+            words.join(" ")
+        )
+    }));
+    lines.extend(tail.iter().map(|&line| line.to_owned()));
+    lines.join("\n")
+}
+
+/// The CRC-32 of `bytes`, which each chunk of a PNG ends with.
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xedb8_8320 & (crc & 1).wrapping_neg());
+        }
+    }
+    !crc
+}
+
+/// A PNG of `w` by `h` pixels in one colour, which differs for each `number`. Its data is in
+/// stored deflate blocks, thus the example needs no encoder.
+fn png(w: u32, h: u32, number: usize) -> Vec<u8> {
+    let pixel = [
+        (40 + number * 50 % 200) as u8,
+        (60 + number * 90 % 180) as u8,
+        160,
+        255,
+    ];
+    let row = 1 + w as usize * 4;
+    let raw: Vec<u8> = (0..h as usize * row)
+        .map(|at| match at % row {
+            0 => 0,
+            x => pixel[(x - 1) % 4],
+        })
+        .collect();
+    let mut zlib = vec![0x78, 0x01];
+    let blocks: Vec<_> = raw.chunks(65_535).collect();
+    for (index, block) in blocks.iter().enumerate() {
+        let len = block.len() as u16;
+        zlib.push(u8::from(index + 1 == blocks.len()));
+        zlib.extend_from_slice(&len.to_le_bytes());
+        zlib.extend_from_slice(&(!len).to_le_bytes());
+        zlib.extend_from_slice(block);
+    }
+    let (a, b) = raw.iter().fold((1u32, 0u32), |(a, b), &byte| {
+        let a = (a + u32::from(byte)) % 65_521;
+        (a, (b + a) % 65_521)
+    });
+    zlib.extend_from_slice(&((b << 16) | a).to_be_bytes());
+    let mut file = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut chunk = |name: &[u8], data: &[u8]| {
+        file.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let start = file.len();
+        file.extend_from_slice(name);
+        file.extend_from_slice(data);
+        let crc = crc32(&file[start..]);
+        file.extend_from_slice(&crc.to_be_bytes());
+    };
+    let mut header = w.to_be_bytes().to_vec();
+    header.extend_from_slice(&h.to_be_bytes());
+    header.extend_from_slice(&[8, 6, 0, 0, 0]);
+    chunk(b"IHDR", &header);
+    chunk(b"IDAT", &zlib);
+    chunk(b"IEND", &[]);
+    file
 }
 
 /// Block `number` of the long note. Each group of 20 blocks has each kind and depths from 0 to
