@@ -11,9 +11,11 @@
 //! the codes from 12 to 63 are for the languages of code. The code of such a kind names only the
 //! kind, and the database keeps its values, such as the open state of a toggle, in other bytes.
 //! A toggle and the four toggle headings can hide their children. `open` and `with_open` give
-//! their open state, thus the other rules need not name each of the five kinds.
+//! their open state, thus the other rules need not name each of the five kinds. A callout keeps
+//! the colour of its fill in its kind, thus a new colour is also one `SetKinds` op. `colour` and
+//! `with_colour` give that colour.
 
-use crate::code::Language;
+use crate::{Colour, code::Language};
 
 /// The kind of a block. It sets how the block looks and how it acts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -73,6 +75,12 @@ pub enum BlockKind {
         /// True when its children show.
         open: bool,
     },
+    /// Text in a box with an icon and a fill. Its children show below the box, with the indent
+    /// of a child (decision 3 of Slice 4).
+    Callout {
+        /// The colour of the fill. A new callout is gray.
+        colour: Colour,
+    },
 }
 
 /// The database code of a code block with no language. A code block with a language has the
@@ -88,13 +96,16 @@ const TOGGLE_HEADING_2: u8 = 66;
 const TOGGLE_HEADING_3: u8 = 67;
 const TOGGLE_HEADING_4: u8 = 68;
 
+/// The database code of a callout.
+const CALLOUT: u8 = 69;
+
 /// The database code of a code block in the first language. The languages end before `TOGGLE`.
 const CODE_LANGUAGE: u8 = CODE_AUTO + 1;
 
 impl BlockKind {
     /// All the kinds, in the order of the menus. A new to-do is not checked, and a new toggle
-    /// is open, thus the user can type its first child.
-    pub const ALL: [Self; 16] = [
+    /// is open, thus the user can type its first child. A new callout is gray.
+    pub const ALL: [Self; 17] = [
         Self::Paragraph,
         Self::Heading1,
         Self::Heading2,
@@ -111,6 +122,9 @@ impl BlockKind {
         Self::Quote,
         Self::Divider,
         Self::Code { language: None },
+        Self::Callout {
+            colour: Colour::Gray,
+        },
     ];
 
     /// The name of the kind in the menus, as in Notion.
@@ -132,6 +146,7 @@ impl BlockKind {
             Self::ToggleHeading2 { .. } => "Toggle heading 2",
             Self::ToggleHeading3 { .. } => "Toggle heading 3",
             Self::ToggleHeading4 { .. } => "Toggle heading 4",
+            Self::Callout { .. } => "Callout",
         }
     }
 
@@ -154,7 +169,8 @@ impl BlockKind {
             | Self::ToggleHeading1 { .. }
             | Self::ToggleHeading2 { .. }
             | Self::ToggleHeading3 { .. }
-            | Self::ToggleHeading4 { .. } => "",
+            | Self::ToggleHeading4 { .. }
+            | Self::Callout { .. } => "",
         }
     }
 
@@ -167,12 +183,15 @@ impl BlockKind {
     }
 
     /// The kind that Turn into gives a block of kind `old`: `self`, but a to-do keeps its
-    /// check, a code block keeps its language, and a toggle or a toggle heading keeps its open
-    /// state. A closed toggle that becomes a kind that cannot hide its children shows them.
+    /// check, a code block keeps its language, a callout keeps its colour, and a toggle or a
+    /// toggle heading keeps its open state. A closed toggle that becomes a kind that cannot hide
+    /// its children shows them.
     pub fn turn(self, old: Self) -> Self {
         let same = matches!(
             (old, self),
-            (Self::Todo { .. }, Self::Todo { .. }) | (Self::Code { .. }, Self::Code { .. })
+            (Self::Todo { .. }, Self::Todo { .. })
+                | (Self::Code { .. }, Self::Code { .. })
+                | (Self::Callout { .. }, Self::Callout { .. })
         );
         match (same, old.open()) {
             (true, _) => old,
@@ -199,7 +218,8 @@ impl BlockKind {
             | Self::ToggleHeading1 { .. }
             | Self::ToggleHeading2 { .. }
             | Self::ToggleHeading3 { .. }
-            | Self::ToggleHeading4 { .. } => true,
+            | Self::ToggleHeading4 { .. }
+            | Self::Callout { .. } => true,
         }
     }
 
@@ -227,7 +247,8 @@ impl BlockKind {
             | Self::Todo { .. }
             | Self::Quote
             | Self::Divider
-            | Self::Code { .. } => None,
+            | Self::Code { .. }
+            | Self::Callout { .. } => None,
         }
     }
 
@@ -250,7 +271,39 @@ impl BlockKind {
             | Self::Todo { .. }
             | Self::Quote
             | Self::Divider
-            | Self::Code { .. } => self,
+            | Self::Code { .. }
+            | Self::Callout { .. } => self,
+        }
+    }
+
+    /// The colour of the fill of a callout. `None` for a kind with no fill.
+    pub fn colour(self) -> Option<Colour> {
+        match self {
+            Self::Callout { colour } => Some(colour),
+            Self::Paragraph
+            | Self::Heading1
+            | Self::Heading2
+            | Self::Heading3
+            | Self::Heading4
+            | Self::BulletItem
+            | Self::NumberedItem
+            | Self::Todo { .. }
+            | Self::Quote
+            | Self::Divider
+            | Self::Code { .. }
+            | Self::Toggle { .. }
+            | Self::ToggleHeading1 { .. }
+            | Self::ToggleHeading2 { .. }
+            | Self::ToggleHeading3 { .. }
+            | Self::ToggleHeading4 { .. } => None,
+        }
+    }
+
+    /// This kind with the fill `colour`. A kind with no fill stays the same.
+    pub fn with_colour(self, colour: Colour) -> Self {
+        match self.colour() {
+            Some(_) => Self::Callout { colour },
+            None => self,
         }
     }
 
@@ -270,13 +323,14 @@ impl BlockKind {
             | Self::ToggleHeading1 { .. }
             | Self::ToggleHeading2 { .. }
             | Self::ToggleHeading3 { .. }
-            | Self::ToggleHeading4 { .. } => false,
+            | Self::ToggleHeading4 { .. }
+            | Self::Callout { .. } => false,
         }
     }
 
     /// The kind of the block that Enter makes after a block of this kind, as in Notion: the
     /// same kind of item after a list item, with no check, and a paragraph after the others,
-    /// also after a toggle heading. A toggle keeps its open state.
+    /// also after a toggle heading and a callout. A toggle keeps its open state.
     pub fn after_enter(self) -> Self {
         match self {
             Self::Todo { .. } => Self::Todo { checked: false },
@@ -292,13 +346,14 @@ impl BlockKind {
             | Self::ToggleHeading1 { .. }
             | Self::ToggleHeading2 { .. }
             | Self::ToggleHeading3 { .. }
-            | Self::ToggleHeading4 { .. } => Self::Paragraph,
+            | Self::ToggleHeading4 { .. }
+            | Self::Callout { .. } => Self::Paragraph,
         }
     }
 
     /// The number that the database keeps for this kind. A checked to-do has its own code,
-    /// and so has a code block in each language. A toggle and each toggle heading have one
-    /// code: the database keeps the open state in other bytes.
+    /// and so has a code block in each language. A toggle, each toggle heading, and a callout
+    /// have one code: the database keeps the open state and the colour in other bytes.
     pub fn code(self) -> u8 {
         match self {
             Self::Paragraph => 0,
@@ -321,12 +376,13 @@ impl BlockKind {
             Self::ToggleHeading2 { .. } => TOGGLE_HEADING_2,
             Self::ToggleHeading3 { .. } => TOGGLE_HEADING_3,
             Self::ToggleHeading4 { .. } => TOGGLE_HEADING_4,
+            Self::Callout { .. } => CALLOUT,
         }
     }
 
     /// The kind with this code, or `None` for a code that this version does not know. A kind
     /// whose values are not in its code gets its default values: an open toggle or toggle
-    /// heading.
+    /// heading, and a gray callout.
     pub fn from_code(code: u8) -> Option<Self> {
         Some(match code {
             0 => Self::Paragraph,
@@ -346,6 +402,9 @@ impl BlockKind {
             TOGGLE_HEADING_2 => Self::ToggleHeading2 { open: true },
             TOGGLE_HEADING_3 => Self::ToggleHeading3 { open: true },
             TOGGLE_HEADING_4 => Self::ToggleHeading4 { open: true },
+            CALLOUT => Self::Callout {
+                colour: Colour::Gray,
+            },
             CODE_LANGUAGE..TOGGLE => Self::Code {
                 language: Some(Language::from_code(code - CODE_LANGUAGE)?),
             },

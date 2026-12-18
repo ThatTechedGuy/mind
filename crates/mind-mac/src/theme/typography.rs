@@ -32,6 +32,9 @@ pub const LINE_BODY: Rems = dp(24.);
 /// the text, the bullets are too small, and the circle of the second level looks like a dot.
 pub const TEXT_BULLET: Rems = dp(24.);
 
+/// The 💡 of a callout. It fits in the 24 px icon box of the design standard.
+pub const TEXT_CALLOUT_ICON: Rems = dp(20.);
+
 /// The text of a code block.
 pub const TEXT_CODE: Rems = dp(14.);
 

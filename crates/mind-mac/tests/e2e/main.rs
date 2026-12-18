@@ -10,6 +10,7 @@ mod block_handle;
 mod block_kinds;
 mod block_select;
 mod block_shortcuts;
+mod callouts;
 mod caret;
 mod clipboard;
 mod code_blocks;

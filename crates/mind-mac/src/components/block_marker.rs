@@ -1,6 +1,6 @@
 //! What: This file is responsible for the marker at the left of a block. It draws the bullet of a
 //! list item, the number of a numbered item, the checkbox of a to-do, the chevron of a toggle,
-//! and the line of a quote.
+//! the icon of a callout, and the line of a quote.
 //! Why: the editor and, later, the menus that show a block draw the same markers. A marker
 //! only draws what it gets, thus it stays out of the editor.
 //! How: one function. It gets the kind, the depth, the number, and the line height of the
@@ -23,7 +23,7 @@ use crate::{
     components::{OnClick, controls::checkbox},
     theme::{
         BLOCK_MARKER_WIDTH, CHEVRON_SIZE, CHEVRON_TURN, ICON_SIZE, Palette, QUOTE_LINE_WIDTH,
-        QUOTE_PADDING, RADIUS_HANDLE, TEXT_BULLET,
+        QUOTE_PADDING, RADIUS_HANDLE, TEXT_BULLET, TEXT_CALLOUT_ICON,
     },
 };
 
@@ -34,8 +34,8 @@ const BULLETS: [&str; 3] = ["•", "◦", "▪"];
 /// The marker of block `block`, which has `kind` at `depth`, and lines of height `line`.
 /// `number` is the number of a numbered item, and `on_click` is called when the user clicks the
 /// checkbox of a to-do or the chevron of a toggle or a toggle heading. `None` for a kind with no marker. The marker
-/// has the id `("block-marker", block)`, and its label is the bullet, the number, "quote", or
-/// "toggle". The chevron tells the tests whether the toggle is open.
+/// has the id `("block-marker", block)`, and its label is the bullet, the number, the icon,
+/// "quote", or "toggle". The chevron tells the tests whether the toggle is open.
 pub fn block_marker(
     block: usize,
     kind: BlockKind,
@@ -47,9 +47,13 @@ pub fn block_marker(
 ) -> Option<AnyElement> {
     let id = ("block-marker", block as u64);
     let bullet = kind == BlockKind::BulletItem;
+    let icon = kind.colour().is_some();
     let glyph = match kind {
         BlockKind::BulletItem => BULLETS[depth as usize % BULLETS.len()].to_owned(),
         BlockKind::NumberedItem => format!("{number}."),
+        // shortcut: each callout has the 💡 (decision 3 of Slice 4). A step that lets the user
+        // pick the icon keeps it in the text of the block or in its kind data.
+        BlockKind::Callout { .. } => "💡".to_owned(),
         BlockKind::Todo { checked } => {
             let group = format!("todo-{block}").into();
             let box_ = checkbox(id, Some(checked), true, group, palette, on_click);
@@ -92,6 +96,7 @@ pub fn block_marker(
         marker_box(line)
             .id(id)
             .when(bullet, |this| this.text_size(TEXT_BULLET))
+            .when(icon, |this| this.text_size(TEXT_CALLOUT_ICON))
             .child(glyph.clone())
             .test_support()
             .aria_label(glyph)
