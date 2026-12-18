@@ -122,7 +122,6 @@ impl EditorView {
     /// change.
     fn aim_drag(&mut self, window: &Window, cx: &mut Context<Self>) {
         let document = self.note.read(cx).document();
-        let len = document.blocks().len();
         let Some(drag) = &self.block_drag else {
             return;
         };
@@ -132,7 +131,9 @@ impl EditorView {
             return;
         };
         let range = self.blocks_of(index, cx);
-        let at = self.gap_at(drag.pointer.y, len, window).unwrap_or(drag.at);
+        let at = self
+            .gap_at(drag.pointer.y, document.blocks().len(), window)
+            .unwrap_or(drag.at);
         let indent = BLOCK_INDENT.to_pixels(window.rem_size());
         let levels = ((drag.pointer.x - drag.start_x) / indent).round() as i16;
         let first = i16::from(document.blocks()[range.start].depth());
@@ -152,23 +153,26 @@ impl EditorView {
         }
     }
 
-    /// The gap of the drop for a pointer at `y`: before the first block on the screen whose
-    /// middle is below `y`, or after the last block on the screen. `None` when the list has
-    /// no block on the screen.
+    /// The gap of the drop for a pointer at `y`: before the first row on the screen whose
+    /// middle is below `y`, or after the last row on the screen. A gap is the index of the
+    /// block after it, or `len`, the number of blocks, at the end of the page. `None` when the
+    /// list has no row on the screen.
     fn gap_at(&self, y: Pixels, len: usize, window: &Window) -> Option<usize> {
+        let shown = self.shown.borrow();
         let first = self.list.logical_scroll_top().item_ix.max(1);
         let bottom = self.list.viewport_bounds().bottom();
         let mut gap = None;
-        for item in first..=len {
+        for item in first..=shown.len() {
             let Some(bounds) = self.list.bounds_for_item(item) else {
                 break;
             };
-            let below = space_below(item - 1, len).to_pixels(window.rem_size());
+            let below = space_below(item, shown.len()).to_pixels(window.rem_size());
             let middle = bounds.top() + (bounds.size.height - below) / 2.;
             if y < middle {
-                return Some(item - 1);
+                return shown.block(item);
             }
-            gap = Some(item);
+            // After a row, the gap is before the next row, past the hidden blocks.
+            gap = Some(shown.block(item + 1).unwrap_or(len));
             if bounds.bottom() > bottom {
                 break;
             }
@@ -249,14 +253,18 @@ impl EditorView {
     pub(super) fn drop_line(&self, window: &Window, cx: &App) -> Option<AnyElement> {
         let drag = self.block_drag.as_ref()?;
         let len = self.note.read(cx).document().blocks().len();
+        let shown = self.shown.borrow();
+        let rows = shown.len();
         let rem = window.rem_size();
         let y = match drag.at < len {
-            true => self.list.bounds_for_item(drag.at + 1)?.top(),
+            true => self.list.bounds_for_item(shown.item(drag.at))?.top(),
             false => {
-                self.list.bounds_for_item(len)?.bottom() - space_below(len - 1, len).to_pixels(rem)
+                self.list.bounds_for_item(rows)?.bottom() - space_below(rows, rows).to_pixels(rem)
             }
         };
-        let item = self.list.bounds_for_item(drag.at.min(len - 1) + 1)?;
+        let item = self
+            .list
+            .bounds_for_item(shown.item(drag.at.min(len - 1)))?;
         let side = PAGE_MIN_SIDE_PADDING.to_pixels(rem);
         let inner = item.size.width - side * 2.;
         let column = inner.min(PAGE_TEXT_WIDTH.to_pixels(rem));

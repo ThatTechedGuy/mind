@@ -116,6 +116,7 @@ The base unit is 1 px. The steps are 0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 
 | Block handle | Drag handle 18 × 24 px, add button 24 × 24 px, 14 px icons, 4 px radius. They sit left of the block, in the side padding. |
 | Slash menu | 320 px wide, 400 px maximum height, then scroll. Items 28 px high with a 20 px icon. Section labels: UI small, `content-secondary`. |
 | Format toolbar | 32 px high, 28 px buttons, 2 px padding. It sits 8 px above the selection. |
+| Toggle | Chevron 12 px in `content-secondary`, in the centre of the 24 px marker box. 16 px hover fill with a 4 px radius. It points right while the toggle is closed, and turns down in 200 ms, with no overshoot, when it opens. The text has the look of body text. |
 | Callout | 16 px padding (12 px on the icon side), 24 px icon, 8 px gap, 6 px radius. Default fill: gray, translucent. |
 | Code block | 16 px padding, 36 px top padding for the language button. 14 px `font-mono`, line height 1.5, 6 px radius. Fill: gray, translucent. |
 | Table block | Cells 8 × 8 px padding, 120 px minimum width, 1 px divider lines. Header row fill: gray, translucent. |

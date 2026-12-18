@@ -3,7 +3,9 @@
 //! Why: the views draw a page and the database saves it as one list of blocks.
 //! How: a `Vec` of blocks. A view draws only the blocks on the screen, thus a long document
 //! costs only its memory. Each change is an `Op`, which `apply` does. The list is flat: the
-//! depth of a block gives its indent, thus the views draw the list directly.
+//! depth of a block gives its indent, thus the views draw the list directly. A closed toggle
+//! hides the deeper blocks after it, thus the searches for the next block of the caret skip
+//! them.
 
 use crate::{Block, BlockId, BlockKind, Op};
 
@@ -29,21 +31,50 @@ impl Document {
         self.blocks.iter().position(|block| block.id() == id)
     }
 
-    /// The index of the nearest block before block `index` that can hold the caret. A divider
-    /// cannot, thus the caret goes past it.
+    /// The index of the nearest block before block `index` that can hold the caret and shows.
+    /// A divider cannot hold the caret, and the children of a closed toggle do not show, thus
+    /// the caret goes past them. `index` can be the number of blocks, for the last such block.
     pub fn text_block_before(&self, index: usize) -> Option<usize> {
-        self.blocks[..index]
-            .iter()
-            .rposition(|block| block.kind().has_text())
+        // The block that the walk found, and the depth that its nearest parent has under. A
+        // parent that hides its children takes the place of the block.
+        let mut found = None;
+        let mut parents_under = u8::MAX;
+        for (at, block) in self.blocks[..index].iter().enumerate().rev() {
+            let kind = block.kind();
+            if found.is_none() {
+                if kind.has_text() {
+                    (found, parents_under) = (Some(at), block.depth());
+                }
+            } else if block.depth() < parents_under {
+                parents_under = block.depth();
+                if kind.hides_children() {
+                    found = kind.has_text().then_some(at);
+                }
+            }
+            // A block at the left edge has no parent, thus it shows.
+            if found.is_some() && parents_under == 0 {
+                break;
+            }
+        }
+        found
     }
 
-    /// The index of the nearest block after block `index` that can hold the caret.
+    /// The index of the nearest block after block `index` that can hold the caret and shows.
+    /// Block `index` must show.
     pub fn text_block_after(&self, index: usize) -> Option<usize> {
-        let after = index + 1;
-        self.blocks[after..]
-            .iter()
-            .position(|block| block.kind().has_text())
-            .map(|found| after + found)
+        // The depth of the last block that hides its children: the deeper blocks after it are
+        // its hidden children.
+        let mut hidden_under: Option<u8> = None;
+        for (at, block) in self.blocks.iter().enumerate().skip(index) {
+            if hidden_under.is_some_and(|depth| block.depth() > depth) {
+                continue;
+            }
+            if at > index && block.kind().has_text() {
+                return Some(at);
+            }
+            hidden_under = block.kind().hides_children().then_some(block.depth());
+        }
+        None
     }
 
     /// The number that each block shows, by the index of the block: from 1 for a numbered

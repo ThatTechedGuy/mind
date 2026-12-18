@@ -1,0 +1,98 @@
+//! What: This file is responsible for the bytes of the values of a kind, such as the open state
+//! of a toggle. They are in the `data` column of a block.
+//! Why: the `kind` column holds one code for each kind. The kinds of Slice 4 have values that do
+//! not fit in a code, such as the width of a picture. The kinds of today must cost no bytes.
+//! How: `encode` gives the bytes of a kind, and `decode` gives the kind back from its code and
+//! its bytes. A toggle has one byte: 1 when it is open, 0 when it is closed. The other kinds
+//! have no bytes, because their codes hold their values. Each `match` has no `_` arm, thus a
+//! new kind must say its bytes. `decode` refuses bytes that do not fit the kind, because they
+//! are damage.
+
+use mind_editor::BlockKind;
+
+/// The bytes of the values of `kind` that its code does not hold. Empty for most kinds.
+pub(super) fn encode(kind: BlockKind) -> Vec<u8> {
+    match kind {
+        BlockKind::Toggle { open } => vec![u8::from(open)],
+        BlockKind::Paragraph
+        | BlockKind::Heading1
+        | BlockKind::Heading2
+        | BlockKind::Heading3
+        | BlockKind::Heading4
+        | BlockKind::BulletItem
+        | BlockKind::NumberedItem
+        | BlockKind::Todo { .. }
+        | BlockKind::Quote
+        | BlockKind::Divider
+        | BlockKind::Code { .. } => Vec::new(),
+    }
+}
+
+/// The kind with the database code `code` and the values in `bytes`. `None` for a code that
+/// this version does not know, or bytes that do not fit the kind.
+pub(super) fn decode(code: u8, bytes: &[u8]) -> Option<BlockKind> {
+    let kind = BlockKind::from_code(code)?;
+    match (kind, bytes) {
+        (BlockKind::Toggle { .. }, [open @ (0 | 1)]) => {
+            Some(BlockKind::Toggle { open: *open == 1 })
+        }
+        (BlockKind::Toggle { .. }, _) => None,
+        (
+            BlockKind::Paragraph
+            | BlockKind::Heading1
+            | BlockKind::Heading2
+            | BlockKind::Heading3
+            | BlockKind::Heading4
+            | BlockKind::BulletItem
+            | BlockKind::NumberedItem
+            | BlockKind::Todo { .. }
+            | BlockKind::Quote
+            | BlockKind::Divider
+            | BlockKind::Code { .. },
+            bytes,
+        ) => bytes.is_empty().then_some(kind),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mind_editor::code::Language;
+
+    use super::*;
+
+    /// Random kinds with random values go to a code and bytes, and back with no change. Bytes
+    /// that do not fit the kind are damage.
+    #[test]
+    fn random_kinds_go_to_bytes_and_back() {
+        let mut seed = 11u64;
+        let mut below = |n: usize| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as usize % n
+        };
+        for _ in 0..500 {
+            let kind = match BlockKind::ALL[below(BlockKind::ALL.len())] {
+                BlockKind::Todo { .. } => BlockKind::Todo {
+                    checked: below(2) == 0,
+                },
+                BlockKind::Toggle { .. } => BlockKind::Toggle {
+                    open: below(2) == 0,
+                },
+                BlockKind::Code { .. } => BlockKind::Code {
+                    language: [None, Some(Language::ALL[below(Language::ALL.len())])][below(2)],
+                },
+                kind => kind,
+            };
+            let bytes = encode(kind);
+            assert_eq!(decode(kind.code(), &bytes), Some(kind));
+            let mut damaged = bytes.clone();
+            damaged.push(below(256) as u8);
+            assert_eq!(decode(kind.code(), &damaged), None, "{kind:?}");
+        }
+        // A toggle with no byte, or with a byte that is not 0 or 1, is damage.
+        let toggle = BlockKind::Toggle { open: true }.code();
+        assert_eq!(decode(toggle, &[]), None);
+        assert_eq!(decode(toggle, &[2]), None);
+    }
+}

@@ -233,11 +233,11 @@ impl PagesService {
                 .execute((copy.0, &title, &icon, now()))?;
             // One statement copies all the blocks inside SQLite, thus a page of 10,000 blocks
             // does not go through Rust one block at a time. The copy keeps the order keys, the
-            // styles, the kinds, and the depths.
+            // styles, the kinds with their values, and the depths.
             transaction
                 .prepare_cached(
-                    "INSERT INTO block (id, page_id, order_key, text, kind, depth, styles)
-                     SELECT uuid_v7(), ?2, order_key, text, kind, depth, styles FROM block
+                    "INSERT INTO block (id, page_id, order_key, text, kind, depth, styles, data)
+                     SELECT uuid_v7(), ?2, order_key, text, kind, depth, styles, data FROM block
                      WHERE page_id = ?1 ORDER BY order_key",
                 )?
                 .execute((id.0, copy.0))?;

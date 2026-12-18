@@ -14,10 +14,10 @@ use super::{
     *,
 };
 
-/// The space below the item of block `block` in a page of `len` blocks, inside the item: the
-/// gap to the next block, or the space after the last block.
-pub(super) fn space_below(block: usize, len: usize) -> Rems {
-    match block + 1 == len {
+/// The space below item `item` in a list of `rows` rows after the title, inside the item: the
+/// gap to the next row, or the space after the last row.
+pub(super) fn space_below(item: usize, rows: usize) -> Rems {
+    match item == rows {
         true => SPACE_2XL * 2.,
         false => BLOCK_GAP,
     }
@@ -128,7 +128,8 @@ impl EditorView {
         // The item fills the width of the list, and its content is in the centre, as wide as
         // the text column. `min_w_0` lets a long word wrap and not make the column wider.
         let column = div().flex_1().min_w_0().max_w(PAGE_TEXT_WIDTH);
-        let content = match index.checked_sub(1) {
+        let block = self.shown.borrow().block(index);
+        let content = match block {
             None => column
                 .id("page-title")
                 .pb(TITLE_GAP)
@@ -147,7 +148,7 @@ impl EditorView {
         // The space above the title and the space after the last block are parts of the
         // items, not padding of the list. The list puts its padding inside the window edge, and
         // does not always draw a block that scrolls into it: the top block flickered.
-        let last = self.note.read(cx).document().blocks().len();
+        let rows = self.shown.borrow().len();
         // The item has the side padding of the page, thus the pointer stays on the item, and
         // the block handle stays, while it moves to the handle.
         div()
@@ -159,16 +160,16 @@ impl EditorView {
             .justify_center()
             .when(index == 0, |this| this.pt(PAGE_TITLE_TOP))
             // The space after the last block keeps it from the bottom of the window.
-            .when(index > 0, |this| this.pb(space_below(index - 1, last)))
+            .when(index > 0, |this| this.pb(space_below(index, rows)))
             // As in Notion, a mouse down in the space around the text of a block starts a drag
             // that selects blocks. As in TextEdit, a click in the space after the last block
             // also puts the caret at the end of the note.
-            .when(index > 0, |this| {
+            .when_some(block, |this, block| {
                 this.on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                        this.start_margin_drag(index - 1, window, cx);
-                        if index == last {
+                        this.start_margin_drag(block, window, cx);
+                        if index == rows {
                             let end = Caret::document_end(this.note.read(cx).document());
                             this.move_to(end, false, false, cx);
                         }

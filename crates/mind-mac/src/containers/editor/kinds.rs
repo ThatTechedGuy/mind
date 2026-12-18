@@ -75,6 +75,7 @@ impl KindStyle {
             | BlockKind::BulletItem
             | BlockKind::NumberedItem
             | BlockKind::Todo { .. }
+            | BlockKind::Toggle { .. }
             | BlockKind::Quote
             | BlockKind::Divider => Self {
                 size: TEXT_BODY,

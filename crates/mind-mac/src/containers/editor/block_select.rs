@@ -35,7 +35,8 @@ impl EditorView {
         self.selection = None;
         self.marked = None;
         self.slash = None;
-        self.reveal.set(Some(selection.head + 1));
+        self.reveal
+            .set(Some(self.shown.borrow().item(selection.head)));
         self.block_selection = Some(selection);
         cx.notify();
     }
@@ -150,8 +151,7 @@ impl EditorView {
         let Some((anchor, y)) = self.margin_drag else {
             return;
         };
-        let len = self.note.read(cx).document().blocks().len();
-        let head = self.block_at(y, len).unwrap_or(anchor);
+        let head = self.block_at(y).unwrap_or(anchor);
         let selection = BlockSelection { anchor, head };
         if self.block_selection != Some(selection) {
             self.select_blocks(selection, cx);
@@ -165,15 +165,16 @@ impl EditorView {
 
     /// The block on the screen at `y`: the first block whose item goes below `y`, or the
     /// last block on the screen. `None` when no block is on the screen.
-    fn block_at(&self, y: Pixels, len: usize) -> Option<usize> {
+    fn block_at(&self, y: Pixels) -> Option<usize> {
+        let shown = self.shown.borrow();
         let first = self.list.logical_scroll_top().item_ix.max(1);
         let bottom = self.list.viewport_bounds().bottom();
         let mut found = None;
-        for item in first..=len {
+        for item in first..=shown.len() {
             let Some(bounds) = self.list.bounds_for_item(item) else {
                 break;
             };
-            found = Some(item - 1);
+            found = shown.block(item);
             if y < bounds.bottom() || bounds.bottom() > bottom {
                 break;
             }

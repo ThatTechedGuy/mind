@@ -71,7 +71,8 @@ impl EditorView {
         self.typed_style = None;
         self.upstream = upstream;
         self.goal_x = None;
-        self.reveal.set(Some(selection.head.block + 1));
+        self.reveal
+            .set(Some(self.shown.borrow().item(selection.head.block)));
         cx.notify();
     }
 

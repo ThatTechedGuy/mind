@@ -129,6 +129,12 @@ const STEPS: &[&str] = &[
     "
     ALTER TABLE block ADD COLUMN styles BLOB NOT NULL DEFAULT x'';
     ",
+    // Version 8: the values of the kind of each block that its code does not hold, such as the
+    // open state of a toggle, as the bytes of `pages::kind_data`. An empty blob is no values,
+    // thus the blocks of older versions keep their kinds, and cost no bytes.
+    "
+    ALTER TABLE block ADD COLUMN data BLOB NOT NULL DEFAULT x'';
+    ",
 ];
 
 /// The schema version that this build writes.
@@ -228,11 +234,16 @@ mod tests {
             .unwrap();
         assert_eq!(mine, 2);
 
-        // An old block opens as a plain paragraph with no indent.
+        // An old block opens as a plain paragraph with no indent, and no values of a kind.
         let (_, document) = block_on(pages.open(PageId::from(tent))).unwrap();
         let block = &document.blocks()[0];
         assert_eq!((block.kind(), block.depth()), (BlockKind::Paragraph, 0));
         assert!(block.spans().is_empty());
+        let data: Vec<u8> = Connection::open(&path)
+            .unwrap()
+            .query_row("SELECT data FROM block", [], |row| row.get(0))
+            .unwrap();
+        assert!(data.is_empty());
 
         drop((pages, db));
         let _ = fs::remove_dir_all(folder);

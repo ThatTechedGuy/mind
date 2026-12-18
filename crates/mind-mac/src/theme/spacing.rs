@@ -169,6 +169,9 @@ pub const BLOCK_INDENT: Rems = dp(24.);
 /// the checkbox.
 pub const BLOCK_MARKER_WIDTH: Rems = dp(24.);
 
+/// The size of the chevron of a toggle, in the centre of its marker box.
+pub const CHEVRON_SIZE: Rems = dp(12.);
+
 /// The size of the add button of the block handle.
 pub const BLOCK_ADD_SIZE: Rems = dp(24.);
 
