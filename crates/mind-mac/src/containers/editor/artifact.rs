@@ -15,7 +15,8 @@
 //! view has the policy of `mind_editor::artifact` for its switch. The web view gives each address
 //! that it refused to `open_page_link`, which reads the switch of the block at that time, and opens
 //! the address in the browser only when `artifact::opens` allows it. During a drag of the edge, the
-//! view keeps the height in `ArtifactResize`, and the mouse up gives one `SetKinds`.
+//! view keeps the height in `ArtifactResize`, and the mouse up gives one `SetKinds`. `full` is the
+//! artifact that fills the window, which `full_view` draws.
 
 use std::{
     collections::HashSet,
@@ -25,9 +26,9 @@ use std::{
 use gpui_kit::{Div, EntityId, MouseUpEvent, Stateful, WeakEntity};
 use mind_editor::{Artifact, artifact};
 
-use super::*;
+use super::{block_view::BLOCK_GROUP, *};
 use crate::{
-    components::{OnPick, artifact_bar::artifact_bar, artifact_frame::artifact_frame},
+    components::{OnClick, OnPick, artifact_bar::artifact_bar, artifact_frame::artifact_frame},
     services::web_views::{MakeWebView, OnLink, Page, WebView},
     theme::{Palette, REM_SIZE, SPACE_XS, dp},
 };
@@ -100,15 +101,23 @@ pub(super) struct Artifacts {
     pub(super) pages: Rc<Pages>,
     /// The drag of the bottom edge of a page, while it goes on.
     resize: Option<ArtifactResize>,
+    /// The listener that closes the full view when the focus leaves the editor.
+    _full_view_focus: Subscription,
+    /// The artifact that fills the window, or `None`. It is a state of the view, not of the
+    /// block, thus it has no undo and no save.
+    pub(super) full: Option<BlockId>,
 }
 
 impl Artifacts {
-    /// The artifacts of an editor that makes its web views with `make`.
-    pub(super) fn new(make: MakeWebView) -> Self {
+    /// The artifacts of an editor that makes its web views with `make`. `full_view_focus`
+    /// closes the full view when the focus leaves the editor.
+    pub(super) fn new(make: MakeWebView, full_view_focus: Subscription) -> Self {
         Self {
             make,
             pages: Rc::default(),
             resize: None,
+            _full_view_focus: full_view_focus,
+            full: None,
         }
     }
 }
@@ -122,6 +131,8 @@ pub(super) struct ArtifactProps {
     pub(super) internet: bool,
     /// The height of the page, in pixels at 100% zoom.
     height: f32,
+    /// True when the artifact fills the window.
+    pub(super) full: bool,
     /// The web view of the page. The editor owns it.
     view: Option<Weak<dyn WebView>>,
 }
@@ -137,6 +148,7 @@ impl PartialEq for ArtifactProps {
         self.page == other.page
             && self.internet == other.internet
             && self.height == other.height
+            && self.full == other.full
             && same_view
     }
 }
@@ -152,29 +164,44 @@ fn page(html: &str, internet: bool) -> Page {
 }
 
 /// The bar of artifact `block`, with id `id`, in the editor `editor`: the switch between the code
-/// and the page, and the internet switch. The row shows the page when `page` is true, and the page
-/// has the internet when `internet` is true.
+/// and the page, the internet switch, and the button of the full view. The row shows the page
+/// when `page` is true.
 pub(super) fn mode_bar(
     editor: &WeakEntity<EditorView>,
     (block, id): (usize, BlockId),
-    (page, internet): (bool, bool),
+    page: bool,
+    props: &ArtifactProps,
     palette: &Palette,
 ) -> impl IntoElement {
     let pick_editor = editor.clone();
     let on_pick: OnPick<bool> = Rc::new(move |page, window, cx| {
         let _ = pick_editor.update(cx, |editor, cx| editor.pick_mode(id, page, window, cx));
     });
-    let editor = editor.clone();
+    let internet_editor = editor.clone();
     let on_internet: OnPick<bool> = Rc::new(move |internet, window, cx| {
-        let _ = editor.update(cx, |editor, cx| {
+        let _ = internet_editor.update(cx, |editor, cx| {
             editor.set_internet(id, internet, window, cx)
         });
     });
-    artifact_bar(block, (page, internet), on_pick, on_internet, palette)
+    let editor = editor.clone();
+    let on_full: OnClick = Rc::new(move |window, cx| {
+        let _ = editor.update(cx, |editor, cx| editor.toggle_full_view(id, window, cx));
+    });
+    let (internet, full) = (props.internet, props.full);
+    let full_button = (on_full, BLOCK_GROUP.into());
+    artifact_bar(
+        block,
+        (page, internet, full),
+        on_pick,
+        on_internet,
+        full_button,
+        palette,
+    )
 }
 
 /// The body of the row of artifact `block`, with id `id`, while it shows its page: the switch,
-/// and the frame of the page. The callbacks call `editor`, and a drag carries `view`.
+/// and the frame of the page. The callbacks call `editor`, and a drag carries `view`. In the full
+/// view, the frame fills the height, and has no edge.
 pub(super) fn page_body(
     editor: &WeakEntity<EditorView>,
     view: EntityId,
@@ -182,7 +209,7 @@ pub(super) fn page_body(
     props: &ArtifactProps,
     palette: &Palette,
 ) -> AnyElement {
-    let bar = mode_bar(editor, (block, id), (true, props.internet), palette);
+    let bar = mode_bar(editor, (block, id), true, props, palette);
     let editor = editor.clone();
     let on_resize: OnPick<Pixels> = Rc::new(move |height, window, cx| {
         let _ = editor.update(cx, |editor, cx| {
@@ -195,10 +222,12 @@ pub(super) fn page_body(
         .and_then(Weak::upgrade)
         .map(|view| view.element());
     let drag = ResizeArtifact { view, block: id };
-    let frame = artifact_frame(block, dp(props.height), page, drag, on_resize, palette);
+    let height = (!props.full).then(|| dp(props.height));
+    let frame = artifact_frame(block, height, page, drag, on_resize, palette);
     div()
         .flex_1()
         .min_w_0()
+        .when(props.full, |this| this.h_full())
         .flex()
         .flex_col()
         .gap(SPACE_XS)
@@ -226,10 +255,15 @@ impl EditorView {
             .page
             .then(|| self.web_view((id, html, values.internet), window, cx))
             .flatten();
+        // A native view draws over the full view, thus the other pages do not paint while it
+        // shows. Each keeps its web view, and does not load again after it.
+        let full = self.artifacts.full == Some(id);
+        let view = view.filter(|_| full || self.artifacts.full.is_none());
         Some(ArtifactProps {
             page: values.page,
             internet: values.internet,
             height,
+            full,
             view: view.as_ref().map(Rc::downgrade),
         })
     }

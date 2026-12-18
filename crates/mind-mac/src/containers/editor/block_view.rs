@@ -21,6 +21,7 @@ use super::{
     artifact::{ArtifactProps, mode_bar, page_body},
     block_drag::DraggedBlock,
     code_block::{BlockStyles, CodeColours},
+    full_view::full_row,
     image::{PictureProps, picture_body},
     kinds::{KindStyle, divider},
     tabs::{TabsProps, tab_strip},
@@ -226,12 +227,7 @@ impl BlockView {
                 .top(SPACE_XS)
                 .left(SPACE_XS)
                 .right(SPACE_XS)
-                .child(mode_bar(
-                    &self.editor,
-                    (block, id),
-                    (false, values.internet),
-                    palette,
-                ))
+                .child(mode_bar(&self.editor, (block, id), false, values, palette))
                 .into_any_element(),
             None => {
                 let on_click = self.on_click(move |editor, window, cx| {
@@ -295,10 +291,14 @@ impl BlockView {
         )
     }
 
-    /// The row up to the marker: the space of the depth and the block handle.
+    /// The row up to the marker: the space of the depth and the block handle. An artifact in
+    /// the full view gets the row of the full view.
     fn row(&self, palette: &Palette) -> Stateful<Div> {
         let props = &self.props;
         let (block, depth) = (props.block, props.depth);
+        if props.artifact.as_ref().is_some_and(|values| values.full) {
+            return full_row(block);
+        }
         let style = KindStyle::of(props.kind);
         let on_add = self.on_click(move |editor, window, cx| editor.add_below(block, window, cx));
         let on_open = (!props.menu_open).then(|| {

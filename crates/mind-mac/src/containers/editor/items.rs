@@ -104,7 +104,8 @@ impl EditorView {
     }
 
     /// Makes the item of block `block` in `column`: the view of the block, which gets its
-    /// props of this frame. The view draws again only when its props changed.
+    /// props of this frame. The view draws again only when its props changed. The block that
+    /// fills the window draws there, thus its item is empty.
     fn block_item(
         &self,
         block: usize,
@@ -112,6 +113,21 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self.is_full(block, cx) {
+            return column.into_any_element();
+        }
+        column
+            .child(self.row_view(block, window, cx))
+            .into_any_element()
+    }
+
+    /// The view of block `block`, with its props of this frame.
+    pub(super) fn row_view(
+        &self,
+        block: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<BlockView> {
         let props = self.block_props(block, window, cx);
         let id = props.id;
         let existing = self.rows.borrow().get(&id).cloned();
@@ -138,7 +154,7 @@ impl EditorView {
         if let Some(layout) = row.read(cx).layout() {
             self.layouts.borrow_mut().insert(block, layout.clone());
         }
-        column.child(row).into_any_element()
+        row
     }
 
     /// Makes item `index` of the list. The list calls it only for the items on the screen.

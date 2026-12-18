@@ -5,7 +5,8 @@
 //! give it its exact place in each frame.
 //! How: `artifact_frame` gets the height and the element of the web view. The frame is as wide as
 //! the text column, with the `border-primary` border and the 6 px radius. The web view element
-//! fills it. The resize edge is on the bottom side. It carries a drag value of a type that the
+//! fills it. With no height, the frame fills the rest of its parent, as in the full view, and has
+//! no resize edge. Else the resize edge is on the bottom side. It carries a drag value of a type that the
 //! container chooses, and each move of the drag gives the container the new height through
 //! `on_resize`. The frame has the id `("artifact", block)` and the label "artifact page", and its
 //! edge has the id `("artifact-edge", block)`, for the tests.
@@ -25,10 +26,11 @@ use crate::{
 
 /// The frame of the page of artifact `block`: `height` high, with `page`, the element of its web
 /// view, or nothing while it has none. A drag of its bottom edge carries `drag`, and gives
-/// `on_resize` the new height of the frame.
+/// `on_resize` the new height of the frame. With no `height`, the frame fills the rest of the
+/// height of its parent, and has no edge.
 pub fn artifact_frame<T: Copy + PartialEq + 'static>(
     block: usize,
-    height: Rems,
+    height: Option<Rems>,
     page: Option<AnyElement>,
     drag: T,
     on_resize: OnPick<Pixels>,
@@ -38,7 +40,10 @@ pub fn artifact_frame<T: Copy + PartialEq + 'static>(
         .id(("artifact", block as u64))
         .relative()
         .w_full()
-        .h(height)
+        .map(|this| match height {
+            Some(height) => this.h(height),
+            None => this.flex_1().min_h_0(),
+        })
         .rounded(RADIUS_SMALL)
         .overflow_hidden()
         .border(BORDER)
@@ -53,12 +58,14 @@ pub fn artifact_frame<T: Copy + PartialEq + 'static>(
                 on_resize(height, window, cx);
             }
         })
-        .child(resize_edge(
-            ("artifact-edge", block as u64),
-            Axis::Vertical,
-            HandleEdge::Trailing,
-            drag,
-        ))
+        .when(height.is_some(), |this| {
+            this.child(resize_edge(
+                ("artifact-edge", block as u64),
+                Axis::Vertical,
+                HandleEdge::Trailing,
+                drag,
+            ))
+        })
         .test_support()
         .aria_label("artifact page")
         .into_any_element()

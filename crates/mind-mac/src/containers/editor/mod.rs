@@ -66,7 +66,7 @@
 //! has the colours of its language.
 //!
 //! `artifact` switches an HTML artifact between its code and its page, and keeps the web views
-//! of the pages on the screen. `block_drag` moves a block by its handle, `block_select` selects whole blocks, `block_view`
+//! of the pages on the screen. `full_view` shows an artifact in all of the window. `block_drag` moves a block by its handle, `block_select` selects whole blocks, `block_view`
 //! draws one block, `callout` is the colour menu of a callout, `caret_moves` moves the caret,
 //! `code_block` colours code, `editing` does the edits, `format` does the style keys, such as
 //! ⌘B, `format_bar` shows the format toolbar over the selected text, `handle_menu` is the menu
@@ -90,6 +90,7 @@ mod code_block;
 mod editing;
 mod format;
 mod format_bar;
+mod full_view;
 mod handle_menu;
 mod image;
 mod input;
@@ -142,7 +143,7 @@ use mind_editor::{
 use text_layout::{caret_at, caret_top, edge_line_caret};
 
 use crate::{
-    app::commands::{BLOCK_SELECTION_CONTEXT, MoveBlocksDown, MoveBlocksUp},
+    app::commands::{BLOCK_SELECTION_CONTEXT, FULL_VIEW_CONTEXT, MoveBlocksDown, MoveBlocksUp},
     components::{UNTITLED, scroll_fades::scroll_fades},
     services::{
         note::{Edited, Note},
@@ -319,6 +320,8 @@ impl EditorView {
         let shown = rows::Rows::new(note.read(cx).document());
         let list = ListState::new(shown.len() + 1, ListAlignment::Top, OVERDRAW)
             .with_uniform_item_height(block_height_estimate(window.rem_size()));
+        let focus = cx.focus_handle();
+        let full_view_focus = Self::close_full_view_on_focus_out(&focus, window, cx);
         Self {
             title,
             note,
@@ -334,13 +337,13 @@ impl EditorView {
             tab_rename: None,
             pictures,
             picture_resize: None,
-            artifacts: artifact::Artifacts::new(web_views),
+            artifacts: artifact::Artifacts::new(web_views, full_view_focus),
             block_drag: None,
             block_selection: None,
             selected_blocks: None,
             margin_drag: None,
             goal_x: None,
-            focus: cx.focus_handle(),
+            focus,
             layouts: Rc::default(),
             numbers: RefCell::default(),
             code: RefCell::default(),
@@ -404,6 +407,7 @@ impl Render for EditorView {
         let slash_menu = self.slash_menu(window, cx);
         let format_toolbar = self.format_toolbar(window, cx);
         let link_field = self.link_field(window, cx);
+        let full_view = self.full_view(window, cx);
         self.drag_scroll(window, cx);
         let drop_line = self.drop_line(window, cx);
         // The list asks for the blocks on the screen again in this frame.
@@ -427,6 +431,9 @@ impl Render for EditorView {
                 if self.block_selection.is_some() {
                     context.add(BLOCK_SELECTION_CONTEXT);
                 }
+                if self.artifacts.full.is_some() {
+                    context.add(FULL_VIEW_CONTEXT);
+                }
                 context
             })
             .track_focus(&self.focus)
@@ -435,6 +442,7 @@ impl Render for EditorView {
             .map(|this| Self::follow_block_drag(this, cx))
             .map(|this| Self::follow_picture_resize(this, cx))
             .map(|this| Self::follow_artifact_resize(this, cx))
+            .map(|this| Self::listen_full_view(this, cx))
             .map(|this| Self::follow_text_drag(this, cx))
             .on_mouse_move(cx.listener(|this, event, _, cx| this.follow_margin_drag(event, cx)))
             .relative()
@@ -479,6 +487,7 @@ impl Render for EditorView {
             .child(scroll_fades(&self.list, background))
             // As the scrollbars of macOS, it shows while the page scrolls.
             .child(Scrollbar::vertical(&self.list))
+            .children(full_view)
             .children(drop_line)
             .children(slash_menu)
             .children(format_toolbar)
