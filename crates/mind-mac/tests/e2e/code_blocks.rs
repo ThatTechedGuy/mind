@@ -1,11 +1,13 @@
 //! What: This file is responsible for testing code blocks. The test checks the language that the
-//! text looks like, line breaks in the code, and the language that the user picks.
+//! text looks like, line breaks in the code, and the language that the user picks. A second test
+//! checks that the caret moves over the edge between two parts of a long code block.
 //! Why: code must show the colours of its language with no work from the user. When the guess
 //! is wrong, the pick must stay after ⌘Z and ⇧⌘Z, and after the app closes.
 //! How: it saves a note with Rust code into a temporary database, opens it as the user does,
 //! and reads the button of the language. It types "``` " and JSON with Enter in an empty
 //! paragraph. Then it picks Shell in the menu of the button, undoes and redoes the pick, and
-//! reads the database.
+//! reads the database. The second test opens a code block of 45 lines, which draws in two parts,
+//! and moves the caret up and down over the edge with the arrow keys.
 
 use std::{thread, time::Duration};
 
@@ -110,4 +112,49 @@ fn code_gets_its_language_and_keeps_a_picked_one(cx: &mut TestAppContext) {
         thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(saved, expected);
+}
+
+/// A code block of 45 lines, "l1" to "l45". A part has at most 40 lines, thus it draws in
+/// two parts.
+#[gpui_kit::test]
+fn the_caret_moves_over_the_edge_of_two_parts_of_code(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    let lines: Vec<String> = (1..=45).map(|line| format!("l{line}")).collect();
+    let id = block_on(service.add("Code", vec![lines.join("\n")])).unwrap();
+    let (_, document) = block_on(service.open(id)).unwrap();
+    let blocks = vec![
+        document.blocks()[0]
+            .clone()
+            .with_kind(BlockKind::Code { language: None }, 0),
+    ];
+    let ids = blocks.iter().map(|block| block.id()).collect();
+    block_on(service.save_changes(id, &Document::new(blocks), ids)).unwrap();
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 0u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("block", 0u32)).is_some()
+    });
+
+    // The caret goes to the end of line 45, in the second part. Five lines up is the last line
+    // of the first part, and one line down is the first line of the second part.
+    click(("block", 0u32), window, cx);
+    keys(
+        &["cmd-down", "up", "up", "up", "up", "up", "'x", "down", "'y"],
+        window,
+        cx,
+    );
+    let mut expected = lines.clone();
+    expected[39].push('x');
+    expected[40].push('y');
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(label(window, ("block", 0u32)), Some(expected.join("\n")));
+    })
+    .unwrap();
 }
