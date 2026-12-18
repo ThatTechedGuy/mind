@@ -13,18 +13,22 @@
 //! it draws. Thus a key notifies the
 //! view of the block of the caret, and the other rows stay as they are. A listener of the row
 //! calls the editor through a weak handle, as in the other children of the editor.
+//! A code block draws its text in parts of lines (`code_parts`), thus a key in a long code
+//! block draws one part again.
 
-use gpui_kit::{Div, EntityId, Stateful, StyledText, WeakEntity, combine_highlights};
+use gpui_kit::{Div, EntityId, Stateful, WeakEntity};
 use mind_editor::code::Language;
 
 use super::{
     artifact::{ArtifactProps, mode_bar, page_body},
     block_drag::DraggedBlock,
     code_block::{BlockStyles, CodeColours},
+    code_parts::{CodePart, code_parts},
     full_view::full_row,
     image::{PictureProps, picture_body},
     kinds::{KindStyle, divider},
     tabs::{TabsProps, tab_strip},
+    text_layout::BlockLayout,
     text_runs::{InlineCode, styled_text},
     *,
 };
@@ -120,11 +124,13 @@ pub(super) struct BlockView {
     /// registers.
     focus: FocusHandle,
     /// The text layout of the last render, or `None` for a divider.
-    layout: Option<TextLayout>,
+    layout: Option<BlockLayout>,
     /// The text layouts of the blocks on the screen, by index, which the editor shares. A
     /// render puts the new layout in it, and the editor puts the layout of a row that GPUI
     /// draws from the last frame.
-    layouts: Rc<RefCell<HashMap<usize, TextLayout>>>,
+    layouts: Rc<RefCell<HashMap<usize, BlockLayout>>>,
+    /// The views of the parts of the text of a code block, in the order of the text.
+    parts: Vec<Entity<CodePart>>,
 }
 
 impl BlockView {
@@ -135,7 +141,7 @@ impl BlockView {
         editor: WeakEntity<EditorView>,
         editor_id: EntityId,
         focus: FocusHandle,
-        layouts: Rc<RefCell<HashMap<usize, TextLayout>>>,
+        layouts: Rc<RefCell<HashMap<usize, BlockLayout>>>,
     ) -> Self {
         Self {
             props,
@@ -144,6 +150,7 @@ impl BlockView {
             focus,
             layout: None,
             layouts,
+            parts: Vec::new(),
         }
     }
 
@@ -160,7 +167,7 @@ impl BlockView {
     }
 
     /// The text layout of the last render, or `None` for a divider.
-    pub fn layout(&self) -> Option<&TextLayout> {
+    pub fn layout(&self) -> Option<&BlockLayout> {
         self.layout.as_ref()
     }
 
@@ -345,6 +352,7 @@ impl Render for BlockView {
         let (block, kind) = (props.block, props.kind);
         if !kind.has_text() {
             self.layout = None;
+            self.parts.clear();
             // A divider, a tabs block, a picture, and the page of an artifact take no caret, thus
             // a click selects the block, and a drag from it selects more blocks. A tabs block
             // shows the names of its tabs.
@@ -379,22 +387,37 @@ impl Render for BlockView {
         let border = BORDER.to_pixels(window.rem_size());
         let over = Self::highlight(&props.over, palette.text_selection, border);
         let dark = theme.is_dark();
-        // A code block has the colours of its language, with the selection over them.
-        let (styled, code) = match &props.code {
-            Some(Shared(colours)) => {
-                let highlights = combine_highlights(colours.highlights(dark), over);
-                let styled = StyledText::new(props.text.clone()).with_highlights(highlights);
-                (styled, Some(colours.shown))
+        // A code block has the colours of its language, with the selection over them, in
+        // parts of lines.
+        let (styled, layout, code) = match props.code.as_ref().map(|code| code.0.clone()) {
+            Some(colours) => {
+                let text = self.props.text.clone();
+                let size = window.viewport_size();
+                let (column, layout) = code_parts(
+                    &mut self.parts,
+                    &text,
+                    &colours.tokens,
+                    over,
+                    dark,
+                    size,
+                    cx,
+                );
+                (column.into_any_element(), layout, Some(colours.shown))
             }
             None => {
+                self.parts.clear();
                 let none = InlineCode::default();
                 let code = props.styles.as_ref().map_or(&none, |styles| &styles.0.code);
                 let text = props.text.clone();
                 let styled = styled_text(text, &props.spans, code, over, dark, border);
-                (styled, None)
+                let layout = BlockLayout::one(styled.layout().clone());
+                (styled.into_any_element(), layout, None)
             }
         };
-        let layout = styled.layout().clone();
+        // The parts above needed `cx`, thus the theme comes again.
+        let theme = Theme::global(cx);
+        let palette = theme.palette();
+        let props = &self.props;
         let caret = props.caret;
         let color = palette.content_primary;
         // `min_w_0` lets a long word wrap and not make the row wider.

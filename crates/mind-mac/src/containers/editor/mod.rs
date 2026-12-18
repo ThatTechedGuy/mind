@@ -69,7 +69,8 @@
 //! the pages on the screen. `full_view` shows an artifact in all of the window. `block_drag` moves
 //! a block by its handle, `block_select` selects whole blocks, `block_view` draws one block,
 //! `callout` is the colour menu of a callout, `caret_moves` moves the caret, `code_block` colours
-//! code, `editing` does the edits, `format` does the style keys, such as ⌘B, `format_bar` shows the
+//! code, `code_parts` draws the text of a code block in parts of lines, `editing` does the
+//! edits, `format` does the style keys, such as ⌘B, `format_bar` shows the
 //! format toolbar over the selected text, `handle_menu` is the menu of the block handle, `image`
 //! adds pictures and sets their width, `link` is the link field and opens a clicked link, `items`
 //! draws each item of the list, `keys` sends the keys to their methods, `kinds` holds the look of
@@ -87,6 +88,7 @@ mod block_view;
 mod callout;
 mod caret_moves;
 mod code_block;
+mod code_parts;
 mod editing;
 mod format;
 mod format_bar;
@@ -119,7 +121,7 @@ use gpui_kit::{
     AnyElement, App, Bounds, ClipboardEntry, ClipboardItem, Context, ElementInputHandler, Entity,
     EventEmitter, FocusHandle, HighlightStyle, KeyContext, ListAlignment, ListState, MouseButton,
     MouseDownEvent, MouseMoveEvent, Pixels, Point, Rems, Rgba, SharedString, Subscription,
-    TestSupportExt as _, TextLayout, UnderlineStyle, Window,
+    TestSupportExt as _, UnderlineStyle, Window,
     base::{
         actions::{SelectDown, SelectLeft, SelectRight, SelectUp},
         input::{
@@ -236,7 +238,7 @@ pub struct EditorView {
     focus: FocusHandle,
     /// The text layout of each block in the last frame, by the index of the block. It gives
     /// the caret for a click, and the place of the caret.
-    layouts: Rc<RefCell<HashMap<usize, TextLayout>>>,
+    layouts: Rc<RefCell<HashMap<usize, text_layout::BlockLayout>>>,
     /// The number of each numbered item, by the index of the block, from
     /// `Document::list_numbers`. `None` until the next frame that draws a numbered item, after
     /// an edit that can change them.

@@ -24,7 +24,7 @@ use super::{
     text_runs::{InlineCode, describe, inline_code},
     *,
 };
-use crate::theme::{MENU_WIDTH, token_colour};
+use crate::theme::MENU_WIDTH;
 
 /// The colours of one code block, and the text and the picked language that they come from.
 pub(super) struct CodeColours {
@@ -35,21 +35,7 @@ pub(super) struct CodeColours {
     /// The language of the colours: the picked one, or else the one that the text looks like.
     pub(super) shown: Option<Language>,
     /// The coloured pieces of the text.
-    tokens: Vec<Token>,
-}
-
-impl CodeColours {
-    /// The colours of the text on a dark page when `dark` is true.
-    pub(super) fn highlights(&self, dark: bool) -> Vec<(Range<usize>, HighlightStyle)> {
-        let colour = |token: &Token| HighlightStyle {
-            color: Some(token_colour(token.kind, dark).into()),
-            ..HighlightStyle::default()
-        };
-        let tokens = self.tokens.iter();
-        tokens
-            .map(|token| (token.range.clone(), colour(token)))
-            .collect()
-    }
+    pub(super) tokens: Vec<Token>,
 }
 
 /// What a frame needs from the styles of one block: the colours of its inline code and its
