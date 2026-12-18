@@ -28,7 +28,7 @@ use super::{
     image::{PictureProps, picture_body},
     kinds::{KindStyle, divider},
     tabs::{TabsProps, tab_strip},
-    text_layout::BlockLayout,
+    text_layout::{BlockLayout, PlaceCell},
     text_runs::{InlineCode, styled_text},
     *,
 };
@@ -129,19 +129,22 @@ pub(super) struct BlockView {
     /// render puts the new layout in it, and the editor puts the layout of a row that GPUI
     /// draws from the last frame.
     layouts: Rc<RefCell<HashMap<usize, BlockLayout>>>,
+    /// The place of the caret, which the editor shares. The row of the caret puts it there
+    /// when it lays out.
+    caret_place: PlaceCell,
     /// The views of the parts of the text of a code block, in the order of the text.
     parts: Vec<Entity<CodePart>>,
 }
 
 impl BlockView {
     /// Makes the view of a block with `props`, in the editor `editor` with the keyboard focus
-    /// `focus` and the text layouts `layouts`.
+    /// `focus`, the text layouts `layouts`, and the place of the caret `caret_place`.
     pub fn new(
         props: BlockProps,
         editor: WeakEntity<EditorView>,
         editor_id: EntityId,
         focus: FocusHandle,
-        layouts: Rc<RefCell<HashMap<usize, BlockLayout>>>,
+        (layouts, caret_place): (Rc<RefCell<HashMap<usize, BlockLayout>>>, PlaceCell),
     ) -> Self {
         Self {
             props,
@@ -150,6 +153,7 @@ impl BlockView {
             focus,
             layout: None,
             layouts,
+            caret_place,
             parts: Vec::new(),
         }
     }
@@ -434,14 +438,20 @@ impl Render for BlockView {
             .when_some(caret, |this, (offset, upstream)| {
                 let layout = layout.clone();
                 let (editor, focus) = (self.editor.clone(), self.focus.clone());
+                let caret_place = self.caret_place.clone();
                 this.child(
                     canvas(
-                        |_, _, _| {},
-                        move |bounds, (), window, cx| {
+                        // The text before the canvas has its layout of this frame here, thus
+                        // the editor can scroll the caret onto the screen after the list.
+                        move |_, window, _| {
                             let top = caret_top(&layout, offset, upstream);
                             let width = CARET_WIDTH.to_pixels(window.rem_size());
-                            let size = size(width, layout.line_height());
-                            window.paint_quad(fill(Bounds::new(top, size), color));
+                            let place = Bounds::new(top, size(width, layout.line_height()));
+                            caret_place.set(Some(place));
+                            place
+                        },
+                        move |bounds, place, window, cx| {
+                            window.paint_quad(fill(place, color));
                             // GPUI does not paint the list into a scroll layer while the list
                             // holds the text input of the focus. In a layer, GPUI draws each
                             // row on the screen again at each key. The editor registers the
