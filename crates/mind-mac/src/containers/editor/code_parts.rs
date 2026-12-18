@@ -87,6 +87,8 @@ pub(super) struct CodePart {
     /// The height of the box of a cached part, which `code_parts` sets, or `None` for a part
     /// that GPUI measures.
     boxed: Rc<Cell<Option<Pixels>>>,
+    /// True when the part drew its text at least one time.
+    drawn: bool,
 }
 
 impl CodePart {
@@ -97,6 +99,7 @@ impl CodePart {
             cell: LayoutCell::default(),
             place: PlaceCell::default(),
             boxed: Rc::default(),
+            drawn: false,
         }
     }
 
@@ -109,6 +112,11 @@ impl CodePart {
     /// part again in the same frame with no notify.
     fn set_props(&mut self, props: CodePartProps) {
         self.props = props;
+    }
+
+    /// True when the part drew its text at least one time.
+    fn drawn(&self) -> bool {
+        self.drawn
     }
 
     /// The cell of the text layout of the part.
@@ -141,6 +149,7 @@ impl Render for CodePart {
         let highlights = combine_highlights(colours, props.over.clone());
         let styled = StyledText::new(props.text.clone()).with_highlights(highlights);
         *self.cell.borrow_mut() = styled.layout().clone();
+        self.drawn = true;
         let boxed = self.boxed.clone();
         // A cached part has the height of the last frame. After a new width, its text can need
         // another height: then the next frame draws all again, with the new height.
@@ -170,11 +179,37 @@ fn keep_place(place: PlaceCell, wrong: impl Fn(Bounds<Pixels>) -> bool + 'static
     .inset_0()
 }
 
+/// How a part shows in this frame.
+enum Show {
+    /// Its text, which GPUI measures.
+    Text,
+    /// Its text from the last frame, in a box of this height.
+    Cached(Pixels),
+    /// An empty box of this height. The frame that draws all again comes when the place of the
+    /// box makes the test true.
+    Empty(Pixels, fn(Bounds<Pixels>, Bounds<Pixels>) -> bool),
+}
+
+/// True when `place` is in `near`, the window with one window height above and below it.
+fn in_near(place: Bounds<Pixels>, near: Bounds<Pixels>) -> bool {
+    place.intersects(&near)
+}
+
+/// True when `place` is in `near`, the window with one window height above and below it, or
+/// above it.
+fn in_or_above_near(place: Bounds<Pixels>, near: Bounds<Pixels>) -> bool {
+    place.top() < near.bottom()
+}
+
 /// The text `text` of a code block in parts of `PART_LINES` lines, with the colours `tokens`
-/// and `over` over them, and the layout of all the parts, in a window of `window` size.
-/// `parts` keeps the views of the parts from one render of the block to the next. A part gets
-/// new props only when they changed, and then GPUI measures it. A part that keeps its props
-/// draws cached at its height of the last frame, or as an empty box when it was far from the
+/// and `over` over them, and the layout of all the parts, in a window of `window` size, with
+/// lines `line` high. `above` is the height of the block above the top of the list, in whole
+/// window heights. `parts` keeps the views of the parts from one render of the block to the
+/// next. A part gets new props only when they changed, and then GPUI measures it. A part that
+/// keeps its props draws cached at its height of the last frame, or as an empty box when it was
+/// far from the window. A part that never drew its text draws it above the top of the list and
+/// in the two window heights below it, and near the window. Else it is an empty box as high as
+/// its lines, thus a long code block that comes on the screen lays out only the parts near the
 /// window.
 pub(super) fn code_parts(
     parts: &mut Vec<Entity<CodePart>>,
@@ -182,10 +217,9 @@ pub(super) fn code_parts(
     tokens: &[Token],
     over: Option<(Range<usize>, HighlightStyle)>,
     dark: bool,
-    window: Size<Pixels>,
+    (window, line, above): (Size<Pixels>, Pixels, Pixels),
     cx: &mut App,
 ) -> (Div, BlockLayout) {
-    let screen = Bounds::new(point(Pixels::ZERO, Pixels::ZERO), window);
     // The parts in one window height above and below the window draw their text.
     let near = Bounds::new(
         point(Pixels::ZERO, -window.height),
@@ -195,45 +229,79 @@ pub(super) fn code_parts(
     parts.truncate(ranges.len());
     let mut cells = Vec::with_capacity(ranges.len());
     let mut column = div().w_full();
+    // The top of the next part in the block.
+    let mut block_top = Pixels::ZERO;
     for (index, range) in ranges.into_iter().enumerate() {
-        let start = range.start;
+        let (start, lines) = (range.start, text[range.clone()].matches('\n').count() + 1);
         let props = CodePartProps::new(text, range, tokens, over.as_ref(), dark);
-        // The place of a part that keeps its props, from the last frame.
-        let kept = match parts.get(index) {
-            // A read first: an update that changes nothing still draws the part again.
-            Some(part) if part.read(cx).props() == &props => part.read(cx).place().get(),
+        // True when the part keeps its props, and when it drew its text before. Its place in
+        // the last frame.
+        let (same, drawn, last) = match parts.get(index) {
             Some(part) => {
-                part.update(cx, |part, _| part.set_props(props));
-                None
+                let part = part.read(cx);
+                (part.props() == &props, part.drawn(), part.place().get())
             }
-            None => {
-                parts.push(cx.new(|_| CodePart::new(props)));
-                None
-            }
+            None => (false, false, None),
         };
+        match (same, parts.get(index)) {
+            (true, _) => {}
+            // A read first: an update that changes nothing still draws the part again.
+            (false, Some(part)) => part.update(cx, |part, _| part.set_props(props)),
+            (false, None) => parts.push(cx.new(|_| CodePart::new(props))),
+        }
         let part = parts[index].clone();
         let (cell, place) = {
             let part = part.read(cx);
             (part.cell().clone(), part.place().clone())
         };
-        let far = kept.filter(|kept| !kept.intersects(&near));
-        let text = far.is_none();
+        let show = match (drawn, last.filter(|_| same)) {
+            (true, Some(kept)) if !in_near(kept, near) => Show::Empty(kept.size.height, in_near),
+            (true, Some(kept)) => Show::Cached(kept.size.height),
+            (true, None) => Show::Text,
+            // A part that never drew its text. Its height changes when it draws it, because
+            // long lines wrap, and a change above the top of the list would move the rows on
+            // the screen. Thus each such part above the top draws now. The list measures a row
+            // before the row comes on the screen, but it gives the row its place only then, thus
+            // the parts in the two window heights below the top also draw. A part with a place
+            // draws when it comes near the window.
+            // shortcut: a long code block that first comes on above the top of the list, such
+            // as when the user scrolls up into it, lays out the parts above the top in one
+            // frame; draw them over many frames if users see the pause.
+            (false, _) => {
+                let shown = block_top < above + window.height * 2.
+                    || last.is_some_and(|last| last.top() < near.bottom());
+                match shown {
+                    true => Show::Text,
+                    false => Show::Empty(line * lines as f32, in_or_above_near),
+                }
+            }
+        };
+        let height = match show {
+            Show::Cached(height) | Show::Empty(height, _) => height,
+            Show::Text => last.map_or(line * lines as f32, |last| last.size.height),
+        };
+        block_top += height;
+        let text = matches!(show, Show::Text | Show::Cached(_));
         cells.push(LayoutPart::new(start, cell, place.clone(), text));
-        part.read(cx).set_boxed(kept.map(|kept| kept.size.height));
-        column = match (kept, far) {
+        let boxed = match show {
+            Show::Cached(height) => Some(height),
+            Show::Text | Show::Empty(..) => None,
+        };
+        part.read(cx).set_boxed(boxed);
+        column = match show {
             // shortcut: a jump of more than one window height shows an empty box for one
             // frame, and then the frame that draws all again; draw the box with text if users
             // see it.
-            (_, Some(far)) => {
-                let measure = keep_place(place, move |now| now.intersects(&screen));
-                let empty = div().relative().w_full().h(far.size.height);
+            Show::Empty(height, draws) => {
+                let measure = keep_place(place, move |now| draws(now, near));
+                let empty = div().relative().w_full().h(height);
                 column.child(empty.child(measure))
             }
-            (Some(kept), None) => {
-                let style = StyleRefinement::default().w_full().h(kept.size.height);
+            Show::Cached(height) => {
+                let style = StyleRefinement::default().w_full().h(height);
                 column.child(part.cached(style))
             }
-            (None, None) => column.child(part),
+            Show::Text => column.child(part),
         };
     }
     (column, BlockLayout::parts(cells))

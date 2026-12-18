@@ -22,6 +22,8 @@ impl Render for EditorView {
         self.layouts.borrow_mut().clear();
         self.caret_place.set(None);
         self.selected_blocks = self.selected_range(cx);
+        // The list holds its state while it asks for the items, thus the view reads it here.
+        self.top = self.list.logical_scroll_top();
         let view = cx.entity();
         let focus = self.focus.clone();
         let theme = Theme::global(cx);
