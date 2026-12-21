@@ -96,6 +96,23 @@ fn a_table_takes_text_in_its_cells_and_keeps_its_shape(cx: &mut TestAppContext) 
         "{reused} rows drawn from the last frame, of {shown}"
     );
     assert_eq!(cells(window, cx), texts(["Pear", "", "", "", "", ""]));
+    // Enter moves the caret to the cell below, and draws again only the rows of the two cells.
+    cx.update_window(window, |_, window, cx| {
+        window.reset_layout_stats();
+        window.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let reused = cx
+        .update_window(window, |_, window, _| {
+            window.layout_stats().views_reused as usize
+        })
+        .unwrap();
+    assert!(
+        reused >= shown - 2,
+        "{reused} rows drawn from the last frame, of {shown}"
+    );
+    keys(&["up"], window, cx);
     let row_of_a_cell = cx
         .update_window(window, |_, window, _| window.try_find(("block", 2u32)))
         .unwrap();

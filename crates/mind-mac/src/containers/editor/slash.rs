@@ -143,15 +143,8 @@ impl EditorView {
                 };
                 self.apply(vec![op], cx);
                 self.move_to(Caret::new(caret.block, typed.start), false, false, cx);
-                let part = TablePart::Cell(caret.block);
-                match (action, self.slash_place(caret.block, typed.start)) {
-                    // The fill menu opens where the slash menu was.
-                    (TableAction::Fill, Some(place)) => {
-                        self.fill_cells(vec![caret.block], place, cx)
-                    }
-                    (TableAction::FitToPageWidth, _) => self.fit_table(part, cx),
-                    _ => self.table_action(part, action, cx),
-                }
+                let place = self.slash_place(caret.block, typed.start);
+                self.run_table_action(TablePart::Cell(caret.block), action, place, cx);
                 return;
             }
         };

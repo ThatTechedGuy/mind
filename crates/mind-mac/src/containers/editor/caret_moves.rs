@@ -62,9 +62,11 @@ impl EditorView {
     }
 
     /// Selects `selection`, and scrolls the block of its head onto the screen after the next
-    /// layout. `upstream` is the side of a soft wrap.
+    /// layout, and a cell of its head into the room of its table. `upstream` is the side of a
+    /// soft wrap.
     pub(super) fn select(&mut self, selection: Selection, upstream: bool, cx: &mut Context<Self>) {
         self.selection = Some(selection);
+        self.reveal_cell(selection.head.block, cx);
         // A caret ends the block selection.
         self.block_selection = None;
         self.marked = None;

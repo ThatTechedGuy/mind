@@ -19,7 +19,10 @@ use std::ops::Range;
 use gpui_kit::{Div, DragMoveEvent, EntityId, MouseUpEvent, Stateful};
 use mind_editor::outline;
 
-use super::{items::space_below, *};
+use super::{
+    items::{space_below, text_column},
+    *,
+};
 use crate::components::drop_line::drop_line;
 use crate::theme::{BLOCK_DROP_LINE, BLOCK_INDENT, DRAG_SCROLL_EDGE, DRAG_SCROLL_STEP};
 
@@ -268,10 +271,8 @@ impl EditorView {
         let item = self
             .list
             .bounds_for_item(shown.item(drag.at.min(len - 1)))?;
-        let side = PAGE_MIN_SIDE_PADDING.to_pixels(rem);
-        let inner = item.size.width - side * 2.;
-        let column = inner.min(PAGE_TEXT_WIDTH.to_pixels(rem));
-        let left = item.left() + side + (inner - column) / 2.;
+        let (inset, column) = text_column(item.size.width, rem);
+        let left = item.left() + inset;
         let padding = BLOCK_PADDING_X.to_pixels(rem);
         let start = left + padding + BLOCK_INDENT.to_pixels(rem) * f32::from(drag.depth);
         let end = left + column - padding;

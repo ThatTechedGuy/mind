@@ -80,13 +80,26 @@ impl EditorView {
         let Some(index) = self.note.read(cx).document().index_of(id) else {
             return;
         };
-        let part = part.at(index);
+        self.run_table_action(part.at(index), action, menu.map(|menu| menu.place()), cx);
+    }
+
+    /// Does `action` on `part`, as a pick in the table menu or in the slash menu does. Fill colour
+    /// and Clear contents change the selected range of cells when it holds the cell of the part.
+    /// Fill colour opens the fill menu at `place`, the place of the menu of the pick, and does
+    /// nothing when it is `None`.
+    pub(super) fn run_table_action(
+        &mut self,
+        part: TablePart,
+        action: TableAction,
+        place: Option<(Point<Pixels>, Anchor)>,
+        cx: &mut Context<Self>,
+    ) {
         let document = self.note.read(cx).document();
         let cells = table::cells_of(document, part, self.selection);
         match action {
             TableAction::Fill => {
-                if let Some(menu) = menu {
-                    self.fill_cells(cells, menu.place(), cx);
+                if let Some(place) = place {
+                    self.fill_cells(cells, place, cx);
                 }
             }
             TableAction::FitToPageWidth => self.fit_table(part, cx),
@@ -95,7 +108,19 @@ impl EditorView {
                 self.apply(table::clear(document, cells), cx);
                 cx.notify();
             }
-            _ => self.table_action(part, action, cx),
+            TableAction::InsertAbove
+            | TableAction::InsertBelow
+            | TableAction::InsertLeft
+            | TableAction::InsertRight
+            | TableAction::DuplicateRow
+            | TableAction::DuplicateColumn
+            | TableAction::ClearContents
+            | TableAction::DeleteRow
+            | TableAction::DeleteColumn
+            | TableAction::HeaderRow
+            | TableAction::HeaderColumn
+            | TableAction::SortAscending
+            | TableAction::SortDescending => self.table_action(part, action, cx),
         }
     }
 
