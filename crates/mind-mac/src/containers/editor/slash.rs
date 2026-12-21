@@ -1,24 +1,28 @@
 //! What: This file is responsible for the slash menu of the editor. A typed "/" opens it below the
 //! "/". The text typed after the "/" makes the menu show fewer kinds. A pick gives the block its
-//! kind and removes the typed text.
+//! kind and removes the typed text. In a cell of a table, the menu shows the actions of the
+//! table menu, and a pick removes the typed text and does the action.
 //! Why: as in Notion, the user turns a block into each kind with the keyboard, and does not
 //! have to know the typed shortcuts.
 //! How: `SlashMenu` keeps the block and the place of the "/", and the active item. The items
 //! come again from the text at each use, thus an edit, an undo, or a move of the caret out of
 //! the typed text closes the menu, and the menu closes when no kind matches. While the menu is
-//! open, the view catches ↑, ↓, Enter, and Esc before the text gets them. `slash_menu` uses
+//! open, the view catches ↑, ↓, Enter, and Esc before the text gets them. A kind would break a
+//! table, thus a cell gets the actions of `TableAction::of` for a cell, and the typed text after
+//! the "/" also finds them by name. `slash_menu` uses
 //! `PopupSide` with the place of the "/" in the layout of the last frame, thus the menu opens
 //! below the "/" when it fits, else above it. `mind_editor::shortcut::turn_into` makes the ops
 //! of a pick, which are their own undo group, as a typed shortcut is.
 
 use gpui_kit::ScrollHandle;
+use mind_editor::table::{TableAction, TablePart};
 
 use super::{format_bar::over_text, *};
 use crate::{
     components::{
         OnPick,
         popup_side::{Align, PopupSide},
-        slash_menu::SlashMenu,
+        slash_menu::{SlashItem, SlashMenu},
     },
     theme::{SLASH_MENU_HEIGHT, SPACE_XS},
 };
@@ -38,14 +42,13 @@ pub(super) struct Slash {
 impl EditorView {
     /// Tells the menu that the user typed text at byte `start` of block `block`. When the text
     /// is a "/" (`slash`), it opens the menu there. When the menu is open, its first item
-    /// becomes active again, because the typed text changed. A "/" in a cell of a table stays
-    /// text, because the kinds of the menu would break the table.
+    /// becomes active again, because the typed text changed.
     pub(super) fn typed_in_slash(&mut self, slash: bool, block: usize, start: usize, cx: &App) {
         let data = &self.note.read(cx).document().blocks()[block];
         if let Some(slash) = &mut self.slash {
             slash.active = 0;
             slash.scroll.scroll_to_item(0);
-        } else if slash && data.kind() != BlockKind::TableCell {
+        } else if slash {
             self.slash = Some(Slash {
                 block: data.id(),
                 start,
@@ -55,10 +58,10 @@ impl EditorView {
         }
     }
 
-    /// The kinds that match the text after the "/", and the byte range of the "/" and that
-    /// text. `None` when the menu is closed, when the caret is not after the "/" in its block,
-    /// or when no kind matches.
-    fn slash_items(&self, cx: &App) -> Option<(Vec<BlockKind>, Range<usize>)> {
+    /// The items that match the text after the "/", and the byte range of the "/" and that
+    /// text: the kinds, or in a cell, the table actions. `None` when the menu is closed, when
+    /// the caret is not after the "/" in its block, or when no item matches.
+    fn slash_items(&self, cx: &App) -> Option<(Vec<SlashItem>, Range<usize>)> {
         let slash = self.slash.as_ref()?;
         let caret = self.caret()?;
         let block = &self.note.read(cx).document().blocks()[caret.block];
@@ -67,10 +70,18 @@ impl EditorView {
         }
         let typed = slash.start..caret.offset;
         let query = block.text().get(typed.clone())?.strip_prefix('/')?;
-        let items: Vec<_> = BlockKind::ALL
-            .into_iter()
-            .filter(|kind| kind.matches(query))
-            .collect();
+        let items: Vec<_> = match block.kind() == BlockKind::TableCell {
+            true => TableAction::of(TablePart::Cell(caret.block))
+                .iter()
+                .filter(|action| action.matches(query))
+                .map(|&action| SlashItem::Table(action))
+                .collect(),
+            false => BlockKind::ALL
+                .into_iter()
+                .filter(|kind| kind.matches(query))
+                .map(SlashItem::Kind)
+                .collect(),
+        };
         (!items.is_empty()).then_some((items, typed))
     }
 
@@ -110,15 +121,33 @@ impl EditorView {
         open
     }
 
-    /// Gives the block of the menu the kind `kind`, and removes the "/" and the text after it.
-    fn slash_pick(&mut self, kind: BlockKind, cx: &mut Context<Self>) {
+    /// Gives the block of the menu the kind of `item`, or does its table action on the cell,
+    /// and removes the "/" and the text after it.
+    fn slash_pick(&mut self, item: SlashItem, cx: &mut Context<Self>) {
         let (Some((_, typed)), Some(caret)) = (self.slash_items(cx), self.caret()) else {
             return;
         };
         self.slash = None;
-        let document = self.note.read(cx).document();
-        let (ops, caret) = shortcut::turn_into(document, caret.block, typed, kind);
         self.note.update(cx, |note, cx| note.end_action(cx));
+        let document = self.note.read(cx).document();
+        let kind = match item {
+            SlashItem::Kind(kind) => kind,
+            SlashItem::Table(action) => {
+                // The typed text goes first, thus a copy of the row does not copy it.
+                let block = &document.blocks()[caret.block];
+                let op = Op::DeleteText {
+                    block: block.id(),
+                    at: typed.start,
+                    text: block.text()[typed.clone()].to_owned(),
+                    spans: block.spans().slice(typed.clone()),
+                };
+                self.apply(vec![op], cx);
+                self.move_to(Caret::new(caret.block, typed.start), false, false, cx);
+                self.table_action(TablePart::Cell(caret.block), action, cx);
+                return;
+            }
+        };
+        let (ops, caret) = shortcut::turn_into(document, caret.block, typed, kind);
         self.apply(ops, cx);
         self.move_to(caret, false, false, cx);
     }
@@ -153,8 +182,8 @@ impl EditorView {
         );
         let theme = Theme::global(cx);
         let view = cx.weak_entity();
-        let on_pick: OnPick<BlockKind> = Rc::new(move |kind, _, cx| {
-            let _ = view.update(cx, |view, cx| view.slash_pick(kind, cx));
+        let on_pick: OnPick<SlashItem> = Rc::new(move |item, _, cx| {
+            let _ = view.update(cx, |view, cx| view.slash_pick(item, cx));
         });
         let menu = SlashMenu {
             active: slash.active.min(items.len() - 1),

@@ -1,0 +1,244 @@
+//! What: This file is responsible for the table menu. It tells which actions the menu shows for a
+//! row, a column, or a cell, gives the name of each action, and makes the ops of an action.
+//! Why: the row and column handles, a right-click, and "/" in a cell open one menu (step 5.3 of
+//! Slice 5). The Mac app and the iPhone app must show the same actions and make the same ops.
+//! How: `TablePart` is what the menu opened on, and `TableAction` is one entry. `edit` gives
+//! the ops of an action and the caret after them. To add an entry, add a variant to
+//! `TableAction`, put it in the lists of `TableAction::of`, and give it a name and an arm in
+//! `edit`: each `match` has no `_` arm, thus the compiler finds each place. Rows and columns
+//! are in `rows` and `columns`, and the menu itself clears cells and sets the headers.
+
+use crate::{BlockKind, Caret, Document, Op, outline};
+
+use super::{
+    columns::{delete_column, insert_column},
+    grid::{column_cells, row_of},
+    rows::{delete_row, duplicate_row, insert_row},
+    table_of,
+};
+
+/// The part of a table that the menu opened on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TablePart {
+    /// A row, by the index of its row block, as its handle gives it.
+    Row(usize),
+    /// A column, by the index of one of its cells, as its handle gives it.
+    Column(usize),
+    /// A cell, by its index, as a right-click or "/" in the cell gives it.
+    Cell(usize),
+}
+
+impl TablePart {
+    /// The index of the block of the part.
+    pub fn block(self) -> usize {
+        match self {
+            Self::Row(block) | Self::Column(block) | Self::Cell(block) => block,
+        }
+    }
+
+    /// The same part, with the block at `index`, such as after an edit moved it.
+    pub fn at(self, index: usize) -> Self {
+        match self {
+            Self::Row(_) => Self::Row(index),
+            Self::Column(_) => Self::Column(index),
+            Self::Cell(_) => Self::Cell(index),
+        }
+    }
+
+    /// The cell of the part. A row gives its first cell.
+    fn cell(self) -> usize {
+        match self {
+            Self::Row(row) => row + 1,
+            Self::Column(cell) | Self::Cell(cell) => cell,
+        }
+    }
+}
+
+/// One entry of the table menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TableAction {
+    /// Add an empty row above.
+    InsertAbove,
+    /// Add an empty row below.
+    InsertBelow,
+    /// Add an empty column at the left.
+    InsertLeft,
+    /// Add an empty column at the right.
+    InsertRight,
+    /// Put a copy of the row below it.
+    DuplicateRow,
+    /// Put a copy of the column at its right.
+    DuplicateColumn,
+    /// Remove the text of the cells of the part.
+    ClearContents,
+    /// Remove the row. The last row removes the table.
+    DeleteRow,
+    /// Remove the column. The last column removes the table.
+    DeleteColumn,
+    /// Make the first row a header, or a normal row again.
+    HeaderRow,
+    /// Make the first column a header, or a normal column again.
+    HeaderColumn,
+}
+
+impl TableAction {
+    /// The entries of the menu of `part`, in their order.
+    pub fn of(part: TablePart) -> &'static [Self] {
+        use TableAction::*;
+        match part {
+            TablePart::Row(_) => &[
+                InsertAbove,
+                InsertBelow,
+                DuplicateRow,
+                ClearContents,
+                DeleteRow,
+                HeaderRow,
+                HeaderColumn,
+            ],
+            TablePart::Column(_) => &[
+                InsertLeft,
+                InsertRight,
+                DuplicateColumn,
+                ClearContents,
+                DeleteColumn,
+                HeaderRow,
+                HeaderColumn,
+            ],
+            TablePart::Cell(_) => &[
+                InsertAbove,
+                InsertBelow,
+                InsertLeft,
+                InsertRight,
+                DuplicateRow,
+                DuplicateColumn,
+                ClearContents,
+                DeleteRow,
+                DeleteColumn,
+                HeaderRow,
+                HeaderColumn,
+            ],
+        }
+    }
+
+    /// The name of the entry in the menu.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::InsertAbove => "Insert above",
+            Self::InsertBelow => "Insert below",
+            Self::InsertLeft => "Insert left",
+            Self::InsertRight => "Insert right",
+            Self::DuplicateRow => "Duplicate row",
+            Self::DuplicateColumn => "Duplicate column",
+            Self::ClearContents => "Clear contents",
+            Self::DeleteRow => "Delete row",
+            Self::DeleteColumn => "Delete column",
+            Self::HeaderRow => "Header row",
+            Self::HeaderColumn => "Header column",
+        }
+    }
+
+    /// True when the name has `query` in it, with no regard to capitals. The menu of "/" in a
+    /// cell shows only these entries while the user types after "/".
+    pub fn matches(self, query: &str) -> bool {
+        self.name().to_lowercase().contains(&query.to_lowercase())
+    }
+
+    /// True when the entry is on in the table of block `block`: a header row or a header
+    /// column. The menu shows a check on it.
+    pub fn is_on(self, document: &Document, block: usize) -> bool {
+        let values = table_of(document, block).and_then(|t| document.blocks()[t].kind().table());
+        let Some(values) = values else {
+            return false;
+        };
+        match self {
+            Self::HeaderRow => values.header_row,
+            Self::HeaderColumn => values.header_column,
+            Self::InsertAbove
+            | Self::InsertBelow
+            | Self::InsertLeft
+            | Self::InsertRight
+            | Self::DuplicateRow
+            | Self::DuplicateColumn
+            | Self::ClearContents
+            | Self::DeleteRow
+            | Self::DeleteColumn => false,
+        }
+    }
+}
+
+/// The ops of `action` on `part`, and the caret after them, or `None` when the caret stays
+/// where it is. `None` in all when the block of the part is not in a table.
+pub fn edit(
+    document: &Document,
+    part: TablePart,
+    action: TableAction,
+) -> Option<(Vec<Op>, Option<Caret>)> {
+    let cell = part.cell();
+    let table = table_of(document, cell)?;
+    let row = row_of(document, cell);
+    let column = cell - row - 1;
+    let (ops, caret) = match action {
+        TableAction::InsertAbove => insert_row(document, row, false, column),
+        TableAction::InsertBelow => insert_row(document, row, true, column),
+        TableAction::InsertLeft => insert_column(document, (table, row), column, None),
+        TableAction::InsertRight => insert_column(document, (table, row), column + 1, None),
+        TableAction::DuplicateRow => duplicate_row(document, row, column),
+        TableAction::DuplicateColumn => {
+            insert_column(document, (table, row), column + 1, Some(column))
+        }
+        TableAction::DeleteRow => delete_row(document, (table, row), column),
+        TableAction::DeleteColumn => delete_column(document, (table, row), column),
+        TableAction::ClearContents => (clear(document, part, table, column), Caret::new(cell, 0)),
+        TableAction::HeaderRow | TableAction::HeaderColumn => {
+            let kind = document.blocks()[table].kind();
+            let mut values = kind.table()?;
+            match action == TableAction::HeaderRow {
+                true => values.header_row = !values.header_row,
+                false => values.header_column = !values.header_column,
+            }
+            let op = Op::SetKinds {
+                block: document.blocks()[table].id(),
+                from: vec![kind],
+                to: vec![BlockKind::Table(values)],
+            };
+            return Some((vec![op], None));
+        }
+    };
+    Some((ops, Some(caret)))
+}
+
+/// The ops that remove the text of the cells of `part`, in table `table`: a row, a column at
+/// `column`, or one cell. An empty cell gets no op.
+fn clear(document: &Document, part: TablePart, table: usize, column: usize) -> Vec<Op> {
+    let cells = match part {
+        TablePart::Row(row) => (row + 1..document.children_end(row)).collect(),
+        TablePart::Column(_) => column_cells(document, table, column),
+        TablePart::Cell(cell) => vec![cell],
+    };
+    let blocks = document.blocks();
+    cells
+        .into_iter()
+        .map(|cell| &blocks[cell])
+        .filter(|cell| !cell.text().is_empty())
+        .map(|cell| Op::DeleteText {
+            block: cell.id(),
+            at: 0,
+            text: cell.text().to_owned(),
+            spans: cell.spans().slice(0..cell.text().len()),
+        })
+        .collect()
+}
+
+/// The ops that remove table `table` with all its rows, and the caret after them: at the start
+/// of the nearest block with text before the table, else after it. A page with only the table
+/// gets an empty paragraph.
+pub(super) fn delete_table(document: &Document, table: usize) -> (Vec<Op>, Caret) {
+    let end = document.children_end(table);
+    let caret = match document.text_block_before(table) {
+        Some(before) => before,
+        None => document
+            .text_block_after(end - 1)
+            .map_or(0, |after| after - (end - table)),
+    };
+    (outline::remove(document, table..end), Caret::new(caret, 0))
+}

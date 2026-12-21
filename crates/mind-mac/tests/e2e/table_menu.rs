@@ -1,0 +1,214 @@
+//! What: This file is responsible for testing the rows and the columns of a table (step 5.3). The
+//! test opens the table menu with the row handle, the column handle, a right-click on a cell, and
+//! "/" in a cell, and it adds a row and a column with the `+` bars. It checks the cells after
+//! each action, that ⌘Z takes an action back, and that a restart keeps the result.
+//! Why: the user changes the rows and the columns of a table with the mouse, with no new
+//! shortcut (decision 9 of Slice 5). Each way must open the same menu and give the same ops.
+//! How: it makes the table with the slash menu on an empty page, types a letter in each cell,
+//! and moves the pointer over a cell, thus the controls of the table show. It reads the grid
+//! from the labels of the rows and the cells. Then it closes the window, reads the database,
+//! and opens the app again.
+
+use std::{thread, time::Duration};
+
+use futures_executor::block_on;
+use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
+use mind_core::{Database, PagesService};
+use mind_editor::BlockKind;
+
+use crate::support::{TempFolder, click, keys, label, open_app, wait_until};
+
+/// The text of each cell on the page, row by row. A row block starts a row.
+fn grid(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<Vec<String>> {
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let mut rows: Vec<Vec<String>> = Vec::new();
+        for block in 1u32..60 {
+            if let Some(text) = label(window, ("cell", block)) {
+                rows.last_mut().expect("a cell is in a row").push(text);
+            } else if window.try_find(("block", block)).is_some() {
+                rows.push(Vec::new());
+            }
+        }
+        rows
+    })
+    .unwrap()
+}
+
+/// The grid that `grid` returns, from string slices.
+fn want<const N: usize>(rows: &[[&str; N]]) -> Vec<Vec<String>> {
+    rows.iter()
+        .map(|row| row.iter().map(|text| text.to_string()).collect())
+        .collect()
+}
+
+/// Moves the pointer over cell `cell`, thus its table shows its controls.
+fn hover_cell(cell: u32, window: AnyWindowHandle, cx: &mut TestAppContext) {
+    cx.update_window(window, |_, window, cx| window.hover(("cell", cell), cx))
+        .unwrap();
+}
+
+/// Clicks or right-clicks `id`, which opens the table menu, and clicks the entry at `entry`.
+fn menu(
+    id: (&'static str, u32),
+    right: bool,
+    entry: usize,
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+) {
+    cx.update_window(window, |_, window, cx| match right {
+        true => window.right_click(id, cx),
+        false => window.click(id, cx),
+    })
+    .unwrap();
+    wait_until(window, cx, |window| window.try_find("popup-menu").is_some());
+    cx.update_window(window, |_, window, cx| {
+        window.within("popup-menu").click(entry, cx)
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_table_menu_changes_rows_and_columns(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    let id = block_on(service.add("Menu", vec![String::new()])).unwrap();
+    // The database answers from its own thread.
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths.clone(), cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 0u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("block", 0u32)).is_some()
+    });
+    click(("block", 0u32), window, cx);
+    keys(&["'/table", "enter"], window, cx);
+    let letters = [
+        "'a", "tab", "'b", "tab", "'c", "tab", "'d", "tab", "'e", "tab", "'f",
+    ];
+    keys(&letters, window, cx);
+    assert_eq!(
+        grid(window, cx),
+        want(&[["a", "b"], ["c", "d"], ["e", "f"]])
+    );
+
+    // The controls show only on the table under the pointer: the handle of the row of "c", and
+    // the handle of its column on the first row.
+    let shown = |id: (&'static str, u32), cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, _| window.try_find(id).is_some())
+            .unwrap()
+    };
+    assert!(!shown(("row-handle", 4), cx));
+    hover_cell(5, window, cx);
+    assert!(shown(("row-handle", 4), cx) && shown(("column-handle", 2), cx));
+    assert!(!shown(("row-handle", 1), cx));
+
+    // The row handle: Insert below adds an empty row, and the caret goes into it.
+    menu(("row-handle", 4), false, 1, window, cx);
+    keys(&["'g"], window, cx);
+    let rows = [["a", "b"], ["c", "d"], ["g", ""], ["e", "f"]];
+    assert_eq!(grid(window, cx), want(&rows));
+
+    // The column handle: Duplicate column copies "b" and its column to the right.
+    hover_cell(3, window, cx);
+    menu(("column-handle", 3), false, 2, window, cx);
+    keys(&["'h"], window, cx);
+    let rows = [
+        ["a", "b", "hb"],
+        ["c", "d", "d"],
+        ["g", "", ""],
+        ["e", "f", "f"],
+    ];
+    assert_eq!(grid(window, cx), want(&rows));
+
+    // A right-click on a cell: Delete row removes the row of "g". Header row makes the first
+    // row a header. Delete column removes the first column.
+    menu(("cell", 11), true, 7, window, cx);
+    let rows = [["a", "b", "hb"], ["c", "d", "d"], ["e", "f", "f"]];
+    assert_eq!(grid(window, cx), want(&rows));
+    menu(("cell", 7), true, 9, window, cx);
+    menu(("cell", 6), true, 8, window, cx);
+    assert_eq!(
+        grid(window, cx),
+        want(&[["b", "hb"], ["d", "d"], ["f", "f"]])
+    );
+
+    // "/" in a cell shows the table actions, and the typed text finds them. A pick removes the
+    // typed text and does the action: Duplicate row copies the row of "d" below it.
+    click(("cell", 5u32), window, cx);
+    keys(&["'/"], window, cx);
+    let first = cx
+        .update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            label(window, ("slash-item", 0u32))
+        })
+        .unwrap();
+    assert_eq!(first.as_deref(), Some("Insert above"));
+    keys(&["'dup"], window, cx);
+    let items = cx
+        .update_window(window, |_, window, _| {
+            (0u32..3)
+                .filter_map(|item| label(window, ("slash-item", item)))
+                .collect::<Vec<_>>()
+        })
+        .unwrap();
+    assert_eq!(items, ["Duplicate row", "Duplicate column"]);
+    keys(&["enter"], window, cx);
+    let rows = [["b", "hb"], ["d", "d"], ["d", "d"], ["f", "f"]];
+    assert_eq!(grid(window, cx), want(&rows));
+
+    // The `+` bars add a row at the end and a column at the right. ⌘Z takes back each one.
+    hover_cell(2, window, cx);
+    click(("table-add-row", 10u32), window, cx);
+    hover_cell(2, window, cx);
+    click(("table-add-column", 1u32), window, cx);
+    let rows = [
+        ["b", "hb", ""],
+        ["d", "d", ""],
+        ["d", "d", ""],
+        ["f", "f", ""],
+        ["", "", ""],
+    ];
+    assert_eq!(grid(window, cx), want(&rows));
+    keys(&["cmd-z", "cmd-z"], window, cx);
+    let rows = [["b", "hb"], ["d", "d"], ["d", "d"], ["f", "f"]];
+    assert_eq!(grid(window, cx), want(&rows));
+
+    // The database keeps the grid and the header row.
+    cx.update_window(window, |_, window, _| window.remove_window())
+        .unwrap();
+    let want_texts = ["b", "hb", "d", "d", "d", "d", "f", "f"];
+    let mut saved = (Vec::new(), false);
+    for _ in 0..1000 {
+        cx.run_until_parked();
+        let (_, document) = block_on(service.open(id)).unwrap();
+        let blocks = document.blocks();
+        let cells = blocks
+            .iter()
+            .filter(|block| block.kind() == BlockKind::TableCell);
+        let header = blocks[0]
+            .kind()
+            .table()
+            .is_some_and(|table| table.header_row);
+        saved = (cells.map(|cell| cell.text().to_owned()).collect(), header);
+        if saved == (want_texts.map(str::to_owned).to_vec(), true) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(saved, (want_texts.map(str::to_owned).to_vec(), true));
+
+    // After a restart, the table shows the same grid.
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 0u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("cell", 2u32)).is_some()
+    });
+    assert_eq!(grid(window, cx), want(&rows));
+}

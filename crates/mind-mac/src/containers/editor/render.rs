@@ -57,6 +57,12 @@ impl Render for EditorView {
             .map(|this| Self::listen_full_view(this, cx))
             .map(|this| Self::follow_text_drag(this, cx))
             .on_mouse_move(cx.listener(|this, event, _, cx| this.follow_margin_drag(event, cx)))
+            // A pointer that leaves the editor hides the controls of its table.
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if !hovered {
+                    this.hover_table(None, None, cx);
+                }
+            }))
             .relative()
             .size_full()
             // The text style of the blocks. The items inherit it.

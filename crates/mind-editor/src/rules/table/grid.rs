@@ -1,5 +1,6 @@
-//! What: This file is responsible for the grid of a table. It finds the row of a cell and the cell
-//! in the same column of the row above or below. It also makes the op of a new row.
+//! What: This file is responsible for the grid of a table. It finds the row of a cell, the rows of
+//! a table, the cells of a column, and the cell in the same column of the row above or below. It
+//! also makes the op of a new row.
 //! Why: the keys of a cell move as in a spreadsheet (decision 2 of Slice 5): Enter and the arrows
 //! go up and down a column, and Tab and Enter add a row after the last row. The Mac app and the
 //! iPhone app must find the same cells.
@@ -19,6 +20,20 @@ pub fn row_of(document: &Document, cell: usize) -> usize {
         .iter()
         .rposition(|block| block.kind() == BlockKind::TableRow)
         .unwrap_or(0)
+}
+
+/// The indexes of the rows of table `table`, from the top.
+pub(super) fn rows_of(document: &Document, table: usize) -> impl Iterator<Item = usize> + '_ {
+    let blocks = document.blocks();
+    (table + 1..document.children_end(table)).filter(|&at| blocks[at].kind() == BlockKind::TableRow)
+}
+
+/// The indexes of the cells at column `column` of table `table`, one for each row, from the
+/// top. Each row of a table has the same number of cells.
+pub(super) fn column_cells(document: &Document, table: usize, column: usize) -> Vec<usize> {
+    rows_of(document, table)
+        .map(|row| row + 1 + column)
+        .collect()
 }
 
 /// The cell in the same column of the row below cell `cell`, or of the row above when `down`

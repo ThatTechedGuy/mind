@@ -5,7 +5,8 @@
 //! block holds the `BlockView` of the block, which draws the row. The item makes the props of
 //! the view from the document and the state of the editor, and gives them to the view only
 //! when they changed. A mouse down in the space around the text column starts a drag that
-//! selects blocks. A file that drops on the item of a block adds a picture.
+//! selects blocks. A file that drops on the item of a block adds a picture. A move of the pointer
+//! on an item tells the editor which table is under the pointer.
 
 use std::cmp::Ordering;
 
@@ -254,6 +255,10 @@ impl EditorView {
             .flex()
             .justify_center()
             .when(index == 0, |this| this.pt(PAGE_TITLE_TOP))
+            // The table under the pointer shows its handles and its `+` bars.
+            .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                this.hover_table(block, None, cx);
+            }))
             // The space after the last block keeps it from the bottom of the window.
             .when(index > 0, |this| this.pb(below))
             // As in Notion, a mouse down in the space around the text of a block starts a drag

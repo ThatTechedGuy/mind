@@ -1,21 +1,28 @@
 //! What: This file is responsible for the rules of a table. It gives the table of a row or of a
-//! cell, and it holds the rules that make a table and the rules of the keys in a cell.
+//! cell, and it holds the rules that make a table, the rules of the keys in a cell, and the rules
+//! of the table menu.
 //! Why: a table is blocks in the flat page (decision 1 of Slice 5): a table block, its rows one
 //! level deeper, and the cells of each row one more level deeper. The Mac app and the iPhone app
 //! must read and change this shape in the same way, thus the views ask these rules and draw.
 //! How: `make` makes a new table. `grid` finds the rows and the columns, and adds a row. `keys`
-//! holds Tab, Enter, ↑, ↓, and ⌘A in a cell. `table_of` walks back to the table block, because
+//! holds Tab, Enter, ↑, ↓, and ⌘A in a cell. `menu` holds the table menu, and `rows` and
+//! `columns` its actions on rows and columns. Each row of a table has the same number of cells.
+//! `table_of` walks back to the table block, because
 //! tables are not in other tables. The other rules keep a table whole with the kind: a part of a table keeps
 //! its kind in Turn into, and the rules of the keys, the depth, and the selections refuse an
 //! edit that would move a row or a cell, join two cells, or put another block into a table.
 
+mod columns;
 mod grid;
 mod keys;
 mod make;
+mod menu;
+mod rows;
 
 pub use grid::row_of;
 pub use keys::{CellSelectAll, enter, line_target, select_all, tab};
 pub use make::make;
+pub use menu::{TableAction, TablePart, edit};
 
 use crate::Document;
 
@@ -33,10 +40,10 @@ pub fn table_of(document: &Document, index: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{make, tab, table_of};
+    use super::{TableAction, TablePart, edit, make, tab, table_of};
     use crate::{
-        AssetId, Block, BlockId, BlockKind, BlockSelection, Caret, Document, Picture, Selection,
-        Table, block_keys, outline, pictures,
+        AssetId, Block, BlockId, BlockKind, BlockSelection, Caret, Document, Op, Picture,
+        Selection, Spans, Table, block_keys, outline, pictures,
     };
 
     /// A paragraph "a", a new table after it, and a paragraph "b".
@@ -106,5 +113,79 @@ mod tests {
         // A picture for a cell goes after the table.
         let picture = Picture::new(AssetId::new(), (1, 1));
         assert_eq!(pictures::place(&page, 3, picture).1, 11);
+    }
+
+    /// The texts of the blocks of `page`.
+    fn texts(page: &Document) -> Vec<&str> {
+        page.blocks().iter().map(|block| block.text()).collect()
+    }
+
+    #[test]
+    fn the_table_menu_changes_columns_in_one_op_with_an_exact_undo() {
+        // The cells "a" to "f", and a first column 160 px wide.
+        let mut page = page();
+        for (cell, text) in [(3, "a"), (4, "b"), (6, "c"), (7, "d"), (9, "e"), (10, "f")] {
+            let block = page.blocks()[cell].id();
+            let (text, spans) = (text.to_owned(), Spans::default());
+            page.apply(&Op::InsertText {
+                block,
+                at: 0,
+                text,
+                spans,
+            });
+        }
+        let mut wide = Table::NEW;
+        wide.widths[0] = 40;
+        let from = vec![page.blocks()[1].kind()];
+        let (block, to) = (page.blocks()[1].id(), vec![BlockKind::Table(wide)]);
+        page.apply(&Op::SetKinds { block, from, to });
+        let original = page.clone();
+
+        // Insert left on "c": one new cell in each row, and the widths move right.
+        let (ops, caret) = edit(&page, TablePart::Cell(6), TableAction::InsertLeft).unwrap();
+        for op in &ops {
+            page.apply(op);
+        }
+        assert_eq!(caret, Some(Caret::new(7, 0)));
+        let grid = [
+            "", "", "", "a", "b", "", "", "c", "d", "", "", "e", "f", "b",
+        ];
+        assert_eq!(texts(&page)[1..], grid);
+        assert_eq!(
+            page.blocks()[1].kind().table().unwrap().widths[..2],
+            [30, 40]
+        );
+        // A caret of another view in "e" stays in "e".
+        let e = Caret::new(9, 1).after(&ops[0], 1, &page);
+        assert_eq!(e, Caret::new(12, 1));
+        for op in ops.iter().rev() {
+            page.apply(&op.inverse());
+        }
+        assert_eq!(page, original);
+
+        // Delete column on "b": the caret goes to the cell before. A caret of another view in
+        // "d", which went, goes to "c".
+        let (ops, caret) = edit(&page, TablePart::Column(4), TableAction::DeleteColumn).unwrap();
+        for op in &ops {
+            page.apply(op);
+        }
+        assert_eq!(caret, Some(Caret::new(3, 0)));
+        assert_eq!(texts(&page), ["a", "", "", "a", "", "c", "", "e", "b"]);
+        assert_eq!(Caret::new(7, 1).after(&ops[0], 1, &page), Caret::new(5, 0));
+        // The last column, and then the last row, remove the table.
+        let (ops, caret) = edit(&page, TablePart::Cell(5), TableAction::DeleteColumn).unwrap();
+        let mut one_column = page.clone();
+        for op in &ops {
+            page.apply(op);
+        }
+        assert_eq!(
+            (texts(&page), caret),
+            (vec!["a", "b"], Some(Caret::new(0, 0)))
+        );
+        for row in [2, 2] {
+            let (ops, _) = edit(&one_column, TablePart::Row(row), TableAction::DeleteRow).unwrap();
+            ops.iter().for_each(|op| _ = one_column.apply(op));
+        }
+        assert_eq!(texts(&one_column), ["a", "", "", "e", "b"]);
     }
 }

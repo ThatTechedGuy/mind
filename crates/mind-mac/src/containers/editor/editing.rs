@@ -279,6 +279,12 @@ impl EditorView {
                 let old = document.index_before_move(*from, block, *count);
                 old.min(block)..old.max(block) + count
             }
+            // Each row of the table gets a new height, because its cells changed.
+            Op::InsertColumn { .. } => block..document.children_end(block),
+            Op::RemoveColumn { cells, .. } => {
+                self.forget_blocks(cells.iter().map(|cell| cell.id()));
+                block..document.children_end(block)
+            }
             Op::InsertText { .. } | Op::DeleteText { .. } => unreachable!("typing returned above"),
         };
         self.list.remeasure_items(shown.items(changed));
@@ -362,7 +368,9 @@ fn whole_blocks(op: &Op, block: usize) -> Option<Range<usize>> {
         | Op::SplitBlock { .. }
         | Op::JoinBlocks { .. }
         | Op::SetStyles { .. }
-        | Op::RemoveBlocks { .. } => return None,
+        | Op::RemoveBlocks { .. }
+        | Op::InsertColumn { .. }
+        | Op::RemoveColumn { .. } => return None,
     };
     Some(block..block + count)
 }

@@ -28,6 +28,10 @@ gpui_kit::assets::icon_assets!(
         LibraryBig,
         FaceSlightlySmiling,
         GripVertical,
+        // The table menu and the column handle.
+        GripHorizontal,
+        Eraser,
+        PanelTop,
         // The buttons of the format toolbar.
         Bold,
         Italic,
@@ -158,7 +162,7 @@ mod tests {
     use gpui_kit::assets::IconName;
     use mind_editor::Mark;
 
-    /// Each icon of the icon picker and of the format toolbar loads. An icon that is not in
+    /// Each icon of the icon picker, the format toolbar, and the table menu loads. An icon that is not in
     /// `icon_assets!` or in the default set draws as an empty box, and no other check finds it.
     #[test]
     fn each_icon_of_the_picker_and_the_toolbar_loads() {
@@ -166,7 +170,16 @@ mod tests {
             .iter()
             .flat_map(|&(_, icons)| icons.iter().copied());
         let toolbar = Mark::ALL.into_iter().map(|mark| look(mark).0);
-        let buttons = [IconName::Link, IconName::Palette];
+        let buttons = [
+            IconName::Link,
+            IconName::Palette,
+            IconName::GripHorizontal,
+            IconName::Eraser,
+            IconName::PanelTop,
+            IconName::PanelLeft,
+            IconName::ArrowLeft,
+            IconName::ArrowRight,
+        ];
         for icon in picker.chain(toolbar).chain(buttons) {
             let path = icon.path();
             assert!(
