@@ -285,6 +285,8 @@ impl EditorView {
                 self.forget_blocks(cells.iter().map(|cell| cell.id()));
                 block..document.children_end(block)
             }
+            // The rows of the table change places, thus each of them can get a new height.
+            Op::ReorderChildren { .. } => block..document.children_end(block),
             Op::InsertText { .. } | Op::DeleteText { .. } => unreachable!("typing returned above"),
         };
         self.list.remeasure_items(shown.items(changed));
@@ -370,7 +372,8 @@ fn whole_blocks(op: &Op, block: usize) -> Option<Range<usize>> {
         | Op::SetStyles { .. }
         | Op::RemoveBlocks { .. }
         | Op::InsertColumn { .. }
-        | Op::RemoveColumn { .. } => return None,
+        | Op::RemoveColumn { .. }
+        | Op::ReorderChildren { .. } => return None,
     };
     Some(block..block + count)
 }

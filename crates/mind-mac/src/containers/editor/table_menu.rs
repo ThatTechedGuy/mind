@@ -117,5 +117,7 @@ fn look(action: TableAction) -> (IconName, bool) {
         TableAction::DeleteRow | TableAction::DeleteColumn => (IconName::Trash, true),
         TableAction::HeaderRow => (IconName::PanelTop, false),
         TableAction::HeaderColumn => (IconName::PanelLeft, false),
+        TableAction::SortAscending => (IconName::ArrowDownAZ, false),
+        TableAction::SortDescending => (IconName::ArrowDownZA, false),
     }
 }

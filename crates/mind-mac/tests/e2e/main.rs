@@ -46,6 +46,7 @@ mod support;
 mod tab_blocks;
 mod table_menu;
 mod table_moves;
+mod table_sort;
 mod tables;
 mod tabs;
 mod toggle_headings;

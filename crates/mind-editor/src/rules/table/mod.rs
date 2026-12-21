@@ -5,12 +5,12 @@
 //! level deeper, and the cells of each row one more level deeper. The Mac app and the iPhone app
 //! must read and change this shape in the same way, thus the views ask these rules and draw.
 //! How: `make` makes a new table. `grid` finds the rows and the columns, and adds a row. `keys`
-//! holds Tab, Enter, ↑, ↓, and ⌘A in a cell. `menu` holds the table menu, and `rows` and
-//! `columns` its actions on rows and columns. Each row of a table has the same number of cells.
-//! `table_of` walks back to the table block, because
-//! tables are not in other tables. The other rules keep a table whole with the kind: a part of a table keeps
-//! its kind in Turn into, and the rules of the keys, the depth, and the selections refuse an
-//! edit that would move a row or a cell, join two cells, or put another block into a table.
+//! holds Tab, Enter, ↑, ↓, and ⌘A in a cell. `menu` holds the table menu, `rows` and `columns`
+//! its actions on rows and columns, and `sort` its sort of the rows. Each row of a table has the
+//! same number of cells. `table_of` walks back to the table block, because tables are not in
+//! other tables. The other rules keep a table whole with the kind: a part of a table keeps its
+//! kind in Turn into, and the rules of the keys, the depth, and the selections refuse an edit
+//! that would move a row or a cell, join two cells, or put another block into a table.
 
 mod columns;
 mod grid;
@@ -18,6 +18,7 @@ mod keys;
 mod make;
 mod menu;
 mod rows;
+mod sort;
 
 pub use grid::row_of;
 pub use keys::{CellSelectAll, enter, line_target, select_all, tab};

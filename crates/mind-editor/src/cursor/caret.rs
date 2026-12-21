@@ -89,7 +89,8 @@ impl Caret {
     /// puts it: after inserted text, at removed text or a join, at the start of the new
     /// block of a split, at the start of the first block of a change of kinds or styles, of an indent,
     /// of new blocks, or of moved blocks, at the start of the block before removed blocks, and at
-    /// the start of the new cell of the first row for a new column. When that block
+    /// the start of the new cell of the first row for a new column, and at the start of the first
+    /// cell of the first row for a new order of the rows. When that block
     /// is hidden, the caret goes to the start of the closed toggle that hides it, but a cell of a
     /// row that shows keeps it. When that
     /// block is a divider, the caret goes to the start of the nearest block with text, after
@@ -108,6 +109,8 @@ impl Caret {
             Op::RemoveBlocks { .. } => Self::new(block.saturating_sub(1), 0),
             // The new cell of the first row: after the table block, the row, and `at` cells.
             Op::InsertColumn { at, .. } => Self::new(block + 2 + at, 0),
+            // The first cell of the first row: after the table block and the row.
+            Op::ReorderChildren { .. } => Self::new(block + 2, 0),
         };
         let shown = document.shown_block(caret.block);
         // A row of a table that shows draws its cells, thus a cell keeps the caret.
@@ -173,6 +176,10 @@ impl Caret {
                     Ok(at_block) => Self::new(at_block, offset),
                     Err(cell) => Self::new(cell, 0),
                 }
+            }
+            // A caret in a row that moved goes with it.
+            Op::ReorderChildren { order, .. } => {
+                Self::new(document.index_after_reorder(block, order, at_block), offset)
             }
             _ => self,
         }

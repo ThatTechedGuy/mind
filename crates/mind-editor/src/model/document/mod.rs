@@ -4,11 +4,13 @@
 //! How: a `Vec` of blocks. A view draws only the blocks on the screen, thus a long document
 //! costs only its memory. The list is flat: the depth of a block gives its indent, thus the
 //! views draw the list directly. `shown` finds the blocks that show, `apply` does each
-//! change, which is an `Op`, and `columns` changes a column of a table. This file has the
+//! change, which is an `Op`, `columns` changes a column of a table, and `reorder` puts the
+//! children of a block in a new order. This file has the
 //! blocks, their children, and the numbers of the numbered items.
 
 mod apply;
 mod columns;
+mod reorder;
 mod shown;
 
 use crate::{Block, BlockId, BlockKind};
