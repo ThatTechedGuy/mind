@@ -20,6 +20,15 @@ use super::{
 };
 use crate::theme::SPACE_NONE;
 
+/// The text column in an item `width` wide, as `item` lays it out at the size of a rem `rem`:
+/// the distance from the left edge of the item to the column, and the width of the column.
+pub(super) fn text_column(width: Pixels, rem: Pixels) -> (Pixels, Pixels) {
+    let side = PAGE_MIN_SIDE_PADDING.to_pixels(rem);
+    let inner = width - side * 2.;
+    let column = inner.min(PAGE_TEXT_WIDTH.to_pixels(rem));
+    (side + (inner - column) / 2., column)
+}
+
 /// The space below item `item` in a list of `rows` rows after the title, inside the item: the
 /// gap to the next row, or the space after the last row.
 pub(super) fn space_below(item: usize, rows: usize) -> Rems {

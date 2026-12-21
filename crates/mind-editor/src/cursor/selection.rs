@@ -151,22 +151,28 @@ impl Selection {
             });
         }
         // The blocks after the selection now follow the first block, and they can be more than
-        // one level deeper than it. Each one goes up as far as the rules need. The first block
-        // that already obeys them ends the loop, because the blocks after it obeyed them before.
-        // shortcut: this clamps each block, thus two siblings can become parent and child; keep
-        // the structure with one shift for the run when users complain.
+        // one level deeper than it. A run of siblings with their children goes up as far as the
+        // rules need, all by the same amount, thus siblings stay siblings and a table keeps its
+        // rows. The run ends at a block less deep than its first block. The first run that
+        // already obeys the rules ends the loop, because the blocks after it obeyed them before.
         let mut before = blocks[start.block].depth();
-        for block in &blocks[end.block + 1..] {
-            let depth = block.depth().min(before.saturating_add(1));
-            if depth == block.depth() {
+        let mut at = end.block + 1;
+        while let Some(block) = blocks.get(at) {
+            let up = block.depth().saturating_sub(before.saturating_add(1));
+            if up == 0 {
                 break;
             }
+            let run_end = blocks[at + 1..]
+                .iter()
+                .position(|after| after.depth() < block.depth())
+                .map_or(blocks.len(), |run| at + 1 + run);
             ops.push(Op::Indent {
                 block: block.id(),
-                count: 1,
-                by: -i8::try_from(block.depth() - depth).expect("a depth fits in an i8"),
+                count: run_end - at,
+                by: -i8::try_from(up).expect("a depth fits in an i8"),
             });
-            before = depth;
+            before = blocks[run_end - 1].depth() - up;
+            at = run_end;
         }
         Some(ops)
     }
@@ -199,10 +205,13 @@ impl Selection {
         let first = &document.blocks()[caret.block];
         let (mut block, depth) = (first.id(), first.depth());
         // Code and a cell keep the text in their block.
-        let one_block = match first.kind() {
-            kind if kind.is_code() => Some(text.replace("\r\n", "\n")),
-            BlockKind::TableCell { .. } => Some(text.lines().collect::<Vec<_>>().join(" ")),
-            _ => None,
+        let kind = first.kind();
+        let one_block = if kind.is_code() {
+            Some(text.replace("\r\n", "\n"))
+        } else if kind.is_cell() {
+            Some(text.lines().collect::<Vec<_>>().join(" "))
+        } else {
+            None
         };
         if let Some(text) = one_block {
             if !text.is_empty() {

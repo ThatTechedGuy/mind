@@ -68,6 +68,14 @@ pub fn indent(document: &Document, blocks: Range<usize>, by: i8) -> Option<Op> {
             .iter()
             .all(|block| block.depth().checked_add_signed(by).is_some());
     let legal = legal && !under_hiding_parent(document, blocks.start, depth, 0..0);
+    // The blocks can end with a table, whose last block is a cell two levels under it. Then the
+    // block after them must not become a row of the table.
+    let table = in_table(document, blocks.end - 1).then(|| all[blocks.end - 1].depth() - 2);
+    let legal = legal
+        && table.is_none_or(|table| {
+            all.get(blocks.end)
+                .is_none_or(|next| i16::from(next.depth()) <= i16::from(table) + i16::from(by))
+        });
     legal.then(|| Op::Indent {
         block: all[blocks.start].id(),
         count: blocks.len(),
@@ -137,8 +145,11 @@ pub fn drop_depths(
     let least = all[blocks].iter().map(Block::depth).min().unwrap_or(first);
     let deepest = before.map_or(0, |before| {
         let row = &all[document.shown_block(before)];
-        row.depth()
-            .saturating_add(u8::from(!row.kind().hides_children()))
+        match row.kind() {
+            // The gap is after a table: the blocks go next to the table, not into it.
+            BlockKind::TableRow => row.depth() - 1,
+            kind => row.depth().saturating_add(u8::from(!kind.hides_children())),
+        }
     });
     let after = all.get(after).map_or(0, Block::depth);
     let lowest = after.checked_add(first - least)?;

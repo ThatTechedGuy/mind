@@ -193,3 +193,69 @@ fn widths_change_with_a_drag_a_fit_and_a_scroll_with_an_undo(cx: &mut TestAppCon
     assert_eq!(grid(window, cx), want(&moved));
     assert_eq!(shown(&[2, 3], window, cx), widths_now);
 }
+
+/// The left edge and the right edge of the room of the cells of a table that is block 0 of the
+/// page, after the last frame: the row of the table block, less its padding.
+fn room(window: AnyWindowHandle, cx: &mut TestAppContext) -> (Pixels, Pixels) {
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let row = window.find(("block", 0u32)).bounds();
+        (row.left() + px(2.), row.right() - px(2.))
+    })
+    .unwrap()
+}
+
+/// True when cell `cell` shows all of it in `room`, the left edge and the right edge of the room.
+fn cell_shows(
+    cell: u32,
+    (left, right): (Pixels, Pixels),
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+) -> bool {
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let cell = window.find(("cell", cell)).bounds();
+        cell.left() >= left - px(1.) && cell.right() <= right + px(1.)
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn tab_into_a_hidden_cell_scrolls_the_table(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    block_on(service.add("Wide", vec![String::new()])).unwrap();
+    // The database answers from its own thread.
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 0u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("block", 0u32)).is_some()
+    });
+    click(("block", 0u32), window, cx);
+    keys(&["'/table", "enter"], window, cx);
+    // 8 columns of 120 pixels are wider than the page. The first row is block 1, and its cells
+    // are blocks 2 to 9.
+    let room = room(window, cx);
+    for last in 3..9 {
+        // The new column gets the caret, thus the last cell of the first row shows.
+        hover_cell(last, window, cx);
+        click(("table-add-column", 1u32), window, cx);
+    }
+    // A new column gets the caret, thus the last cell shows. ⇧Tab goes back to the first cell,
+    // and Tab goes again to the last cell of the row: each cell that gets the caret shows.
+    assert!(cell_shows(9, room, window, cx) && !cell_shows(2, room, window, cx));
+    for cell in (2..=8).rev() {
+        keys(&["shift-tab"], window, cx);
+        assert!(cell_shows(cell, room, window, cx), "cell {cell} is hidden");
+    }
+    assert!(!cell_shows(9, room, window, cx));
+    for cell in 3..=9 {
+        keys(&["tab"], window, cx);
+        assert!(cell_shows(cell, room, window, cx), "cell {cell} is hidden");
+    }
+}

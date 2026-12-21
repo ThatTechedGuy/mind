@@ -8,12 +8,13 @@
 //! at the edges of the page. A turn of the wheel on a row, more to the side than up or down,
 //! changes the offset of its table, and the editor draws again. Only the rows on the screen get
 //! the new prop, thus only they draw again. A turn more up or down goes on to the list. The
-//! offset stays from 0 to the width of the cells less the room on the page.
+//! offset stays from 0 to the width of the cells less the room on the page. When the caret goes
+//! into a cell that the scroll hides, such as with Tab, the offset changes, thus the cell shows.
 
 use gpui_kit::ScrollEvent;
-use mind_editor::Table;
+use mind_editor::{Table, table};
 
-use super::*;
+use super::{items::text_column, *};
 use crate::theme::{BLOCK_INDENT, dp};
 
 /// The width of the cells of a table with `values` and `columns` columns, in pixels at 100%
@@ -27,8 +28,7 @@ impl EditorView {
     /// `rem`: the width of the text column, less the padding of the row and the indent. The
     /// `+` bar of a new column is in the margin at the right.
     pub(super) fn table_room(&self, depth: u8, rem: Pixels) -> Pixels {
-        let page = self.list_width - (PAGE_MIN_SIDE_PADDING * 2.).to_pixels(rem);
-        let column = page.min(PAGE_TEXT_WIDTH.to_pixels(rem));
+        let (_, column) = text_column(self.list_width, rem);
         let indent = BLOCK_INDENT.to_pixels(rem) * f32::from(depth);
         (column - (BLOCK_PADDING_X * 2.).to_pixels(rem) - indent).max(Pixels::ZERO)
     }
@@ -44,6 +44,34 @@ impl EditorView {
     pub(super) fn table_offset(&self, id: BlockId, depth: u8, width: f32, rem: Pixels) -> Pixels {
         let offset = self.table_scroll.get(&id).copied().unwrap_or_default();
         offset.min(self.table_overflow(depth, width, rem))
+    }
+
+    /// Scrolls the table of cell `cell` to the side, thus the cell shows all of it, or its left
+    /// part when it is wider than the room. Nothing changes when `cell` is not a cell, or when
+    /// the cell already shows. Tab, the arrows, and a click put the caret into a cell with it.
+    pub(super) fn reveal_cell(&mut self, cell: usize, cx: &App) {
+        let document = self.note.read(cx).document();
+        if !document.blocks()[cell].kind().is_cell() {
+            return;
+        }
+        let Some(table) = table::table_of(document, cell) else {
+            return;
+        };
+        let block = &document.blocks()[table];
+        let Some(values) = block.kind().table() else {
+            return;
+        };
+        let row = table::row_of(document, cell);
+        let (column, columns) = (cell - row - 1, document.children_end(row) - row - 1);
+        let (id, depth, rem) = (block.id(), block.depth(), Theme::global(cx).rem_size());
+        let left = dp(cells_width(values, column)).to_pixels(rem);
+        let right = left + dp(values.width(column)).to_pixels(rem);
+        let old = self.table_offset(id, depth, cells_width(values, columns), rem);
+        // First the right edge comes into the room, then the left edge, which wins.
+        let new = old.max(right - self.table_room(depth, rem)).min(left);
+        if new != old {
+            self.table_scroll.insert(id, new);
+        }
     }
 
     /// Scrolls the table of row `row` with the wheel `event`, when it turns more to the side

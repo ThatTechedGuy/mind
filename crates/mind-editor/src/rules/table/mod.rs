@@ -114,6 +114,8 @@ mod tests {
         assert_eq!(outline::indent(&page, 5..8, -1), None);
         assert_eq!(outline::drop_depths(&page, 11..12, 5), None);
         assert_eq!(outline::move_to(&page, 11..12, 11, 1), None);
+        // A block that a drag drops after the table goes next to it, not into it.
+        assert_eq!(outline::drop_depths(&page, 0..1, 11), Some(0..=0));
         // A text selection from one cell to the next removes nothing, and a paste in a cell
         // keeps one line.
         let over = Selection {
@@ -132,6 +134,31 @@ mod tests {
         // A picture for a cell goes after the table.
         let picture = Picture::new(AssetId::new(), (1, 1));
         assert_eq!(pictures::place(&page, 3, picture).1, 11);
+    }
+
+    #[test]
+    fn edits_next_to_a_nested_table_keep_it_whole() {
+        // "a", "b" one level under it, a table under "b", and "c" after the table, under "b".
+        let block = |text: &str, depth| {
+            Block::new(BlockId::new(), text.to_owned()).with_kind(BlockKind::Paragraph, depth)
+        };
+        let blocks = vec![block("a", 0), block("b", 1), block("", 2), block("c", 2)];
+        let mut page = Document::new(blocks);
+        let (ops, _) = make(&page, 2, 0..0);
+        ops.iter().for_each(|op| _ = page.apply(op));
+        // ⇧Tab on the table would make "c" a row of it: nothing changes.
+        assert_eq!(outline::indent(&page, 2..12, -1), None);
+        // A delete from "a" to "b" moves the table and "c" up by the same amount.
+        let over = Selection {
+            anchor: Caret::new(0, 1),
+            head: Caret::new(1, 0),
+        };
+        over.delete(&page)
+            .unwrap()
+            .iter()
+            .for_each(|op| _ = page.apply(op));
+        let depths: Vec<_> = page.blocks().iter().map(Block::depth).collect();
+        assert_eq!(depths, [0, 1, 2, 3, 3, 2, 3, 3, 2, 3, 3, 1]);
     }
 
     /// The texts of the blocks of `page`.
