@@ -38,6 +38,18 @@ fn drag(
     window: AnyWindowHandle,
     cx: &mut TestAppContext,
 ) -> Option<String> {
+    drag_and_read(handle, path, |window| label(window, shown), window, cx)
+}
+
+/// Drags `handle` as `drag` does, and returns what `read` reads in the window just before the
+/// mouse up.
+pub(crate) fn drag_and_read<T>(
+    handle: (&'static str, u32),
+    path: impl Fn(Point<Pixels>, &Window) -> Vec<Point<Pixels>>,
+    read: impl FnOnce(&Window) -> T,
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+) -> T {
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
         let from = window.find(handle).bounds().center();
@@ -67,7 +79,7 @@ fn drag(
             }
             at = target;
         }
-        let shown = label(window, shown);
+        let shown = read(window);
         let up = MouseUpEvent {
             button: MouseButton::Left,
             position: at,

@@ -34,6 +34,7 @@ gpui_kit::assets::icon_assets!(
         PanelTop,
         ArrowDownAZ,
         ArrowDownZA,
+        MoveHorizontal,
         // The buttons of the format toolbar.
         Bold,
         Italic,
@@ -182,6 +183,7 @@ mod tests {
             IconName::PanelLeft,
             IconName::ArrowDownAZ,
             IconName::ArrowDownZA,
+            IconName::MoveHorizontal,
             IconName::ArrowLeft,
             IconName::ArrowRight,
         ];

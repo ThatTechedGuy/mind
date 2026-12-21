@@ -10,7 +10,8 @@
 //! that a selection holds, `cells` copies, clears, and fills many cells, `tsv` writes and reads
 //! cells as text with tabs, and `paste` puts such text into a table. `moves` moves a row or a
 //! column with a drag of its handle, and `grow` adds rows and columns with a drag of the corner
-//! of the table. Each row of a table has the
+//! of the table. `widths` gives a column the width of a drag of its edge, and makes a table as
+//! wide as the page. Each row of a table has the
 //! same number of cells. `table_of` walks back to the table block, because tables are not in other
 //! tables. The other rules keep a table whole with the kind: a part of a table keeps its kind in
 //! Turn into, and the rules of the keys, the depth, and the selections refuse an edit that would
@@ -29,6 +30,7 @@ mod range;
 mod rows;
 mod sort;
 mod tsv;
+mod widths;
 
 pub use cells::{clear, copy, fill};
 pub use grid::{row_of, rows_of};
@@ -39,6 +41,7 @@ pub use menu::{TableAction, TablePart, edit};
 pub use moves::{drop_gap, move_column, move_row};
 pub use paste::paste;
 pub use range::{CellRange, CellStep, cells_of, extend, select};
+pub use widths::{fit, with_width};
 
 use crate::Document;
 

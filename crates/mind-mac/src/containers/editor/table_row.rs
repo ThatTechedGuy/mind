@@ -16,8 +16,11 @@
 //! range of cells has a tint, and its text shows no selection. The `+` bars keep
 //! their space when they do not show, thus the rows do not move. The handles and the corner
 //! handle carry a `DraggedTablePart`, thus a drag of one moves its row or column, or adds rows
-//! and columns (`table_drag`).
-use gpui_kit::Rgba;
+//! and columns (`table_drag`). Each cell of the table under the pointer has a drag edge at its
+//! right that sets the width of its column (`table_widths`). The cells, the `+` bars, and the
+//! corner move left by the scroll of the table, in a box that clips them at the edges of the
+//! page (`table_scroll`). The row handle is out of that box.
+use gpui_kit::{Rgba, ScrollEvent};
 use mind_editor::{
     Colour, Table,
     table::{self, TableAction, TablePart},
@@ -29,6 +32,7 @@ use super::{
     code_block::BlockStyles,
     kinds::KindStyle,
     table_drag::{DragPart, DraggedTablePart},
+    table_scroll::cells_width,
     text_layout::BlockLayout,
     text_runs::{InlineCode, Over, over_highlight, styled_text},
     *,
@@ -49,8 +53,11 @@ pub(super) struct TableOfRows {
     pub table: usize,
     /// The index after the last cell of the table.
     end: usize,
-    /// The widths and the headers of the table.
+    /// The widths and the headers of the table, with the width under the pointer during a
+    /// drag of the edge of a column.
     values: Table,
+    /// The width of the cells of a row, in pixels at 100% zoom.
+    pub width: f32,
 }
 
 /// All that one cell shows.
@@ -94,6 +101,10 @@ pub(super) struct TableRowProps {
     /// The controls of the table under the pointer, or `None` when the pointer is not on the
     /// table.
     pub controls: Option<RowControls>,
+    /// The table block, whose kind a drag of the edge of a column changes.
+    pub table: BlockId,
+    /// The horizontal scroll of the table: the cells move left by it.
+    pub scroll: Pixels,
 }
 
 /// The controls that a row of the table under the pointer shows.
@@ -145,6 +156,8 @@ impl EditorView {
         let first = row == of.table + 1;
         let id = |block: usize| document.blocks()[block].id();
         let hover = self.table_hover.filter(|hover| hover.table == id(of.table));
+        let depth = document.blocks()[of.table].depth();
+        let scroll = self.table_offset(id(of.table), depth, of.width, window.rem_size());
         Some(TableRowProps {
             cells,
             first,
@@ -155,6 +168,8 @@ impl EditorView {
                 handle: hover.row == Some(id(row)),
                 column: hover.column.filter(|_| first),
             }),
+            table: id(of.table),
+            scroll,
         })
     }
 
@@ -166,10 +181,15 @@ impl EditorView {
             return Some(last);
         }
         let table = table::table_of(document, row)?;
+        let block = &document.blocks()[table];
+        let values = self.resized(block.id(), block.kind()).table()?;
+        let first = table::rows_of(document, table).next()?;
+        let columns = document.children_end(first) - first - 1;
         let found = TableOfRows {
             table,
             end: document.children_end(table),
-            values: document.blocks()[table].kind().table()?,
+            values,
+            width: cells_width(values, columns),
         };
         self.table_of_rows.set(Some(found));
         Some(found)
@@ -191,13 +211,16 @@ impl BlockView {
         };
         let row_block = self.props.block;
         let controls = props.controls;
-        if controls.is_some_and(|controls| controls.handle) {
+        // The row handle is out of the box that clips the cells, thus it shows at the left of
+        // the row, also while the table scrolls.
+        let handle = controls.filter(|controls| controls.handle).map(|_| {
             let on_open = self.on_click(move |editor, window, cx| {
                 editor.open_table_menu(TablePart::Row(row_block), window, cx);
             });
             let drag = self.table_drag(DragPart::Row(row_block));
-            row = row.child(row_handle(row_block, on_open, drag, palette));
-        }
+            row_handle(row_block, on_open, drag, palette)
+        });
+        let edge_of = controls.map(|_| props.table);
         for (column, cell) in props.cells.iter().enumerate() {
             let none = InlineCode::default();
             let code = cell.styles.as_ref().map_or(&none, |styles| &styles.0.code);
@@ -236,6 +259,10 @@ impl BlockView {
                     this.relative()
                         .child(column_handle(block, on_open, drag, palette))
                 });
+            let cell_box = match edge_of {
+                Some(table) => self.with_column_edge(cell_box, block, (table, column)),
+                None => cell_box,
+            };
             row = row.child(
                 self.text_mouse(block, cell_box)
                     .test_support()
@@ -263,15 +290,36 @@ impl BlockView {
             .table
             .as_ref()
             .expect("a row of a table has its props");
-        match props.last {
-            true => div()
-                .flex()
-                .flex_col()
-                .child(row)
-                .child(self.add_row_bar(palette))
-                .into_any_element(),
-            false => row.into_any_element(),
-        }
+        // The cells, the `+` bars, and the corner move left by the scroll of the table. The box
+        // around them clips them at the edges of the page, but not above and below, thus the
+        // column handles show on the top line. The `+` bar of a new column is in the margin at
+        // the right of the page.
+        let cells = div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .relative()
+            .left(-props.scroll)
+            .child(row)
+            .when(props.last, |this| this.child(self.add_row_bar(palette)));
+        let clip = div()
+            .id(("table-clip", row_block as u64))
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .overflow_x_hidden()
+            .mr(-(SPACE_XS + TABLE_BAR_HEIGHT))
+            .on_scroll(self.on(move |editor, event: &ScrollEvent, window, cx| {
+                editor.scroll_table(row_block, event, window, cx);
+            }))
+            .child(cells);
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .children(handle)
+            .child(clip)
+            .into_any_element()
     }
 
     /// The `+` bar at the right of the row, which adds a column at the right of the table. Its

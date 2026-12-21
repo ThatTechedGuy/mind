@@ -206,9 +206,13 @@ pub(super) fn page_body(
         .as_ref()
         .and_then(Weak::upgrade)
         .map(|view| view.element());
-    let drag = ResizeBlock { view, block: id };
+    let drag = ResizeBlock {
+        view,
+        block: id,
+        column: 0,
+    };
     let height = (!props.full).then(|| dp(f32::from(props.height)));
-    let frame = artifact_frame(block, height, page, drag, on_resize(editor, id), palette);
+    let frame = artifact_frame(block, height, page, drag, on_resize(editor, drag), palette);
     div()
         .flex_1()
         .min_w_0()

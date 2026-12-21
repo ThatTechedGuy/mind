@@ -35,8 +35,9 @@ impl Table {
     /// The width of a new column, in steps: 120 pixels, as in Notion (decision 6 of Slice 5).
     pub const NEW_WIDTH: u8 = 30;
 
-    /// The smallest width of a column, in steps: 120 pixels, as the design standard says.
-    pub const MIN_WIDTH: u8 = 30;
+    /// The smallest width of a column, in steps: 48 pixels, as the design standard says. A drag
+    /// of the edge of a column stops there, thus a cell still shows a short word.
+    pub const MIN_WIDTH: u8 = 12;
 
     /// A new table: no header, and each column 120 pixels wide (decision 6 of Slice 5).
     pub const NEW: Self = Self {

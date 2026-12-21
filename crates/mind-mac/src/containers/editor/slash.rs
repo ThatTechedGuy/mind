@@ -149,6 +149,7 @@ impl EditorView {
                     (TableAction::Fill, Some(place)) => {
                         self.fill_cells(vec![caret.block], place, cx)
                     }
+                    (TableAction::FitToPageWidth, _) => self.fit_table(part, cx),
                     _ => self.table_action(part, action, cx),
                 }
                 return;

@@ -9,7 +9,8 @@
 //! the first column whose middle is at the right of the pointer: `table::drop_gap` gives both.
 //! The rows have the bounds of their items in the list. The columns have the widths of the
 //! table from the left line of the table, which the drag finds one time from the text of a cell
-//! that is on the screen. The corner adds one row for each height of an empty row, and one
+//! that is on the screen. The drag keeps that line with no scroll, and takes the scroll of the
+//! table away again in each frame, thus the drop follows a table that scrolls. The corner adds one row for each height of an empty row, and one
 //! column for each width of a new column, that the pointer goes past the corner of the table
 //! (`table::added`). A drag back takes away only what the same drag added. While the drag goes
 //! on, only the drop line, or the new cells of the corner, and the pale moved row draw, and
@@ -20,7 +21,7 @@
 use gpui_kit::{Div, DragMoveEvent, EntityId, MouseUpEvent, Stateful};
 use mind_editor::{Table, table};
 
-use super::{items::space_below, kinds::KindStyle, *};
+use super::{items::space_below, kinds::KindStyle, table_scroll::cells_width, *};
 use crate::{
     components::{drop_line::drop_line, table_controls::new_cells},
     theme::{BLOCK_DROP_LINE, CELL_PADDING, SPACE_XS, TABLE_BAR_HEIGHT, dp},
@@ -68,7 +69,7 @@ pub(super) struct TableDrag {
     change: Change,
     /// The row block that moves, which is pale until the drop.
     row: Option<BlockId>,
-    /// The x of the left line of the table.
+    /// The x of the left line of the table when the table does not scroll.
     left: Pixels,
     /// The pointer now.
     pointer: Point<Pixels>,
@@ -96,6 +97,8 @@ struct TableFrame {
     rows: Vec<usize>,
     /// The width of each column, in pixels, from the left.
     widths: Vec<Pixels>,
+    /// The x of the left line of the table, with the scroll of the table.
+    left: Pixels,
 }
 
 impl TableFrame {
@@ -193,7 +196,12 @@ impl EditorView {
         let before: Pixels = (0..column)
             .map(|at| dp(values.width(at)).to_pixels(rem))
             .fold(Pixels::ZERO, |sum, width| sum + width);
-        let left = text - (CELL_PADDING + line).to_pixels(rem) - before;
+        // The cells move left by the scroll of the table, and the drag keeps the left line of
+        // the table with no scroll. Thus a scroll during the drag does not move the drop.
+        let columns = document.children_end(row) - row - 1;
+        let width = cells_width(values, columns);
+        let scroll = self.table_offset(blocks[table].id(), blocks[table].depth(), width, rem);
+        let left = text - (CELL_PADDING + line).to_pixels(rem) - before + scroll;
         let (change, aim) = match part {
             DragPart::Row(_) => {
                 let from = table::rows_of(document, table).position(|at| at == row)?;
@@ -224,7 +232,13 @@ impl EditorView {
         let widths = (0..columns)
             .map(|at| dp(values.width(at)).to_pixels(rem))
             .collect();
-        Some(TableFrame { rows, widths })
+        let depth = document.blocks()[table].depth();
+        let scroll = self.table_offset(drag.table, depth, cells_width(values, columns), rem);
+        Some(TableFrame {
+            rows,
+            widths,
+            left: drag.left - scroll,
+        })
     }
 
     /// The bounds of row block `row` on the screen, with no `+` bar and no space below the last
@@ -267,7 +281,7 @@ impl EditorView {
                 (table::drop_gap(middles, f32::from(pointer.y)), 0)
             }
             Change::Column(_) => {
-                let mut x = drag.left;
+                let mut x = frame.left;
                 let middles = frame.widths.iter().map(|&width| {
                     x += width;
                     f32::from(x - width / 2.)
@@ -280,7 +294,7 @@ impl EditorView {
                     return;
                 };
                 let (row, column) = grow_steps(rem);
-                let right = drag.left + frame.width();
+                let right = frame.left + frame.width();
                 let rows = table::added(f32::from(pointer.y - last.bottom()), f32::from(row));
                 let columns = table::added(f32::from(pointer.x - right), f32::from(column));
                 (rows, columns)
@@ -357,17 +371,17 @@ impl EditorView {
                         .ok()?
                         .bottom(),
                 };
-                Bounds::new(point(drag.left, y - thick / 2.), size(width, thick))
+                Bounds::new(point(frame.left, y - thick / 2.), size(width, thick))
             }
             Change::Column(_) => {
                 let before = frame.widths[..gap].iter().fold(Pixels::ZERO, |s, &w| s + w);
-                let at = point(drag.left + before - thick / 2., top);
+                let at = point(frame.left + before - thick / 2., top);
                 Bounds::new(at, size(thick, (bottom - top).max(px(0.))))
             }
             Change::Grow => {
                 let (rows, columns) = drag.aim;
                 let (row, column) = grow_steps(window.rem_size());
-                let right = drag.left + width;
+                let right = frame.left + width;
                 let shift = |bounds: Bounds<Pixels>| Bounds {
                     origin: bounds.origin - view.origin,
                     size: bounds.size,
@@ -377,7 +391,7 @@ impl EditorView {
                     shift(Bounds::new(at, size(column * columns as f32, bottom - top)))
                 });
                 let new_rows = (rows > 0).then(|| {
-                    let at = point(drag.left, bottom);
+                    let at = point(frame.left, bottom);
                     let wide = width + column * columns as f32;
                     shift(Bounds::new(at, size(wide, row * rows as f32)))
                 });
