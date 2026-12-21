@@ -101,13 +101,8 @@ fn a_table_takes_text_in_its_cells_and_keeps_its_shape(cx: &mut TestAppContext) 
         .unwrap();
     assert!(row_of_a_cell.is_none());
 
-    // Enter, Tab, ⇧Tab, and Backspace at the start of the cell change nothing, and the caret
-    // stays in the cell.
-    keys(
-        &["enter", "tab", "shift-tab", "cmd-left", "backspace", "'x"],
-        window,
-        cx,
-    );
+    // Backspace at the start of the cell changes nothing, and the caret stays in the cell.
+    keys(&["cmd-left", "backspace", "'x"], window, cx);
     assert_eq!(cells(window, cx), texts(["xPear", "", "", "", "", ""]));
 
     // A typed shortcut and a "/" stay text in a cell, and the slash menu does not open.

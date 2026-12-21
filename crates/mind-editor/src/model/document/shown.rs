@@ -3,11 +3,14 @@
 //! Why: the searches for the next block of the caret, the rows of the views, and the rules of
 //! the keys must skip the same hidden blocks.
 //! How: methods of `Document`. `shown_children` gives the part of the children of a block that
-//! shows. The walks of the caret use it, and `shown_block` gives the row that shows a block.
+//! shows. The walks of the caret use it, and `shown_block` gives the row that shows a block. A
+//! row of a table hides its cells from the rows of the list, but it draws them, thus the walks
+//! of the caret go into them.
 
 use std::ops::Range;
 
 use super::Document;
+use crate::BlockKind;
 
 impl Document {
     /// The indexes of the tabs of block `index`: its children one level deeper than it. A tabs
@@ -81,16 +84,33 @@ impl Document {
             if self.blocks[row].kind().has_text() {
                 return Some(row);
             }
+            // A row of a table that shows also shows its cells, thus the caret goes into its
+            // last cell.
+            if self.blocks[row].kind() == BlockKind::TableRow && before > row {
+                return Some(before);
+            }
             at = row;
         }
         None
     }
 
     /// The index of the nearest block after block `index` that can hold the caret and shows.
-    /// Block `index` must show.
+    /// Block `index` must show, or be a cell of a row that shows. The cells of a table come in
+    /// the order of reading: the next cell of the row, then the first cell of the next row.
     pub fn text_block_after(&self, index: usize) -> Option<usize> {
+        let is_cell = |at: usize| {
+            self.blocks
+                .get(at)
+                .is_some_and(|block| block.kind() == BlockKind::TableCell)
+        };
+        if self.blocks[index].kind() == BlockKind::TableCell && is_cell(index + 1) {
+            return Some(index + 1);
+        }
         let mut at = self.next_shown(index)?;
         while !self.blocks[at].kind().has_text() {
+            if self.blocks[at].kind() == BlockKind::TableRow && is_cell(at + 1) {
+                return Some(at + 1);
+            }
             at = self.next_shown(at)?;
         }
         Some(at)

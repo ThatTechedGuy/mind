@@ -70,11 +70,16 @@ impl EditorView {
             .on_action(Self::in_text(cx, Self::backspace))
             .on_action(Self::in_text(cx, Self::enter))
             .on_action(Self::in_text(cx, Self::paste))
+            // In a cell of a table, Tab and ⇧Tab move to the next cell and to the cell before.
             .on_action(Self::in_text(cx, |this, _: &IndentInline, _, cx| {
-                this.indent(1, cx);
+                if !this.cell_tab(false, cx) {
+                    this.indent(1, cx);
+                }
             }))
             .on_action(Self::in_text(cx, |this, _: &OutdentInline, _, cx| {
-                this.indent(-1, cx);
+                if !this.cell_tab(true, cx) {
+                    this.indent(-1, cx);
+                }
             }))
             .on_action(Self::in_text(cx, |this, _: &Copy, _, cx| {
                 this.copy(false, cx)
@@ -153,10 +158,7 @@ impl EditorView {
                 this.move_line_edge(true, true, cx);
             }))
             .on_action(Self::in_text(cx, |this, _: &SelectAll, _, cx| {
-                if this.selection.is_some() {
-                    let all = Selection::all(this.note.read(cx).document());
-                    this.select(all, false, cx);
-                }
+                this.select_all(cx);
             }))
     }
 

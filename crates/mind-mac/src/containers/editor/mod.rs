@@ -77,8 +77,8 @@
 //! draws each item of the list, `keys` sends the keys to their methods, `kinds` holds the look of
 //! each kind of block, `nesting` does Tab and ⇧Tab, `render` draws the view, `resize` sets the
 //! size of a picture or a page with a drag of its edge, `rows` holds the blocks that show,
-//! `slash` is the slash menu, `table_row` draws the cells of a row of a table, `tabs` picks,
-//! adds, renames, and deletes the tabs of a tabs block,
+//! `slash` is the slash menu, `table_keys` moves in a table, `table_row` draws the cells of a
+//! row of a table, `tabs` picks, adds, renames, and deletes the tabs of a tabs block,
 //! `list_heights` keeps the heights of the items, `text_layout` asks the layout of
 //! a block where a caret is, `text_runs` gives the text of a block its styles, such as bold,
 //! `toggles` opens and closes a toggle, and `input` is the text input of macOS. Typed text gets the
@@ -110,6 +110,7 @@ mod render;
 mod resize;
 mod rows;
 mod slash;
+mod table_keys;
 mod table_row;
 mod tabs;
 mod text_layout;

@@ -11,7 +11,7 @@
 
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation as _};
 
-use crate::{Document, Op};
+use crate::{BlockKind, Document, Op};
 
 /// A place in a document: the index of a block and a byte offset in its text, at a character
 /// boundary.
@@ -89,7 +89,8 @@ impl Caret {
     /// puts it: after inserted text, at removed text or a join, at the start of the new
     /// block of a split, at the start of the first block of a change of kinds or styles, of an indent,
     /// of new blocks, or of moved blocks, and at the start of the block before removed blocks. When that block
-    /// is hidden, the caret goes to the start of the closed toggle that hides it. When that
+    /// is hidden, the caret goes to the start of the closed toggle that hides it, but a cell of a
+    /// row that shows keeps it. When that
     /// block is a divider, the caret goes to the start of the nearest block with text, after
     /// it or else before it. `document` is the document after the op.
     pub fn end_of(op: &Op, block: usize, document: &Document) -> Self {
@@ -105,7 +106,9 @@ impl Caret {
             Op::RemoveBlocks { .. } => Self::new(block.saturating_sub(1), 0),
         };
         let shown = document.shown_block(caret.block);
-        let caret = match shown == caret.block {
+        // A row of a table that shows draws its cells, thus a cell keeps the caret.
+        let in_row = document.blocks()[shown].kind() == BlockKind::TableRow;
+        let caret = match shown == caret.block || in_row {
             true => caret,
             false => Self::new(shown, 0),
         };

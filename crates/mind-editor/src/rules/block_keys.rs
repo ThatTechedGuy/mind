@@ -9,7 +9,7 @@
 
 use std::borrow::Cow;
 
-use crate::{BlockId, BlockKind, Caret, Document, Op, fold, outline};
+use crate::{BlockId, BlockKind, Caret, Document, Op, fold, outline, table};
 
 /// The ops of Enter at `caret`, and the caret after them. The caller removes the selected text
 /// first. `None` in code, such as a code block or an artifact: there Enter types a line break.
@@ -19,7 +19,7 @@ use crate::{BlockId, BlockKind, Caret, Document, Op, fold, outline};
 /// paragraph, thus the list ends. At the start of the text, the text keeps its kind, and the
 /// empty block above it gets the kind of a new block. A checked to-do stays checked. In a
 /// toggle after the start, `fold::enter` gives the place of the new block. In a cell of a
-/// table, a split would break the table, thus nothing changes.
+/// table, `table::enter` goes to the cell below.
 pub fn enter(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)> {
     let block = &document.blocks()[caret.block];
     let kind = block.kind();
@@ -27,7 +27,7 @@ pub fn enter(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)> {
         return None;
     }
     if kind == BlockKind::TableCell {
-        return Some((Vec::new(), caret));
+        return table::enter(document, caret);
     }
     if kind.is_list_item() && block.text().is_empty() {
         // At the left edge, or in a tab where the item cannot move back, it becomes a paragraph.
@@ -113,10 +113,11 @@ pub fn backspace_at_start(document: &Document, caret: Caret) -> Option<(Vec<Op>,
     Some((vec![op], Caret::new(caret.block - 1, first.text().len())))
 }
 
-/// The text that `typed` puts into a block of kind `kind`. Only code keeps line breaks, as
-/// "\n". In the other blocks, Enter makes a new block, thus a pasted line break goes.
+/// The text that `typed` puts into a block of kind `kind`. Only code and a cell of a table keep
+/// line breaks, as "\n": in a cell, ⇧Enter types one. In the other blocks, Enter makes a new
+/// block, thus a pasted line break goes.
 pub fn typed_text(kind: BlockKind, typed: &str) -> Cow<'_, str> {
-    match kind.is_code() {
+    match kind.is_code() || kind == BlockKind::TableCell {
         true => match typed.contains("\r\n") {
             true => Cow::Owned(typed.replace("\r\n", "\n")),
             false => Cow::Borrowed(typed),
@@ -154,9 +155,10 @@ mod tests {
     use crate::BlockKind;
 
     #[test]
-    fn only_code_keeps_line_breaks() {
+    fn only_code_and_cells_keep_line_breaks() {
         let code = BlockKind::Code { language: None };
         assert_eq!(typed_text(code, "a\r\nb\nc"), "a\nb\nc");
+        assert_eq!(typed_text(BlockKind::TableCell, "\n"), "\n");
         assert_eq!(typed_text(BlockKind::Paragraph, "a\r\nb\rc\n"), "abc");
         assert_eq!(typed_text(BlockKind::Paragraph, "plain"), "plain");
     }

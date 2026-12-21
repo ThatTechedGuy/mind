@@ -16,14 +16,14 @@ const COLUMNS: usize = 2;
 /// The number of rows of a new table.
 const ROWS: usize = 3;
 
-/// The rows and the cells of a new table at `depth`: each row, then its empty cells one level
-/// deeper.
-fn new_rows(depth: u8) -> Vec<Block> {
+/// `count` empty rows of a table with `columns` cells, at `depth`: each row, then its cells one
+/// level deeper.
+pub(super) fn rows(count: usize, columns: usize, depth: u8) -> Vec<Block> {
     let block = |kind, depth| Block::new(BlockId::new(), String::new()).with_kind(kind, depth);
-    (0..ROWS)
+    (0..count)
         .flat_map(|_| {
             std::iter::once(block(BlockKind::TableRow, depth))
-                .chain((0..COLUMNS).map(|_| block(BlockKind::TableCell, depth + 1)))
+                .chain((0..columns).map(|_| block(BlockKind::TableCell, depth + 1)))
         })
         .collect()
 }
@@ -46,7 +46,7 @@ pub fn make(document: &Document, index: usize, typed: Range<usize>) -> (Vec<Op>,
         });
     }
     let end = document.children_end(index);
-    let mut blocks = new_rows(depth + 1);
+    let mut blocks = rows(ROWS, COLUMNS, depth + 1);
     let (after, first_row) = match block.text().len() == typed.len() && end == index + 1 {
         true => {
             ops.push(Op::SetKinds {
