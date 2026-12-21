@@ -4,14 +4,15 @@
 //! rule is here and a view only sends the command.
 //! How: when all of the selected text has the mark, the command removes it. If not, the command
 //! gives the mark to all of it. A colour pick gives all of the text that colour, and "default"
-//! removes it. A link gives all of the text one address, or removes it. One `SetStyles` op
-//! changes all the blocks of the selection, thus
+//! removes it. A link gives all of the text one address, or removes it. On a range of cells of a
+//! table, each command changes all the text of each cell in it. One `SetStyles` op changes all
+//! the blocks of the selection, thus
 //! one undo takes it back. With no selection, the command changes the style of the text that the
 //! user types next. A code block shows no styles, thus a command does not change its text.
 
 use std::{ops::Range, sync::Arc};
 
-use crate::{Block, Caret, Colour, Document, InlineStyle, Mark, Marks, Op, Selection};
+use crate::{Block, Caret, Colour, Document, InlineStyle, Mark, Marks, Op, Selection, table};
 
 /// A pick in the colour menu: the text colour or the highlight that the selected text gets.
 /// `Colour::Default` removes it.
@@ -39,11 +40,17 @@ fn can_style(block: &Block) -> bool {
 }
 
 /// The index and the selected byte range of each block in `selection` that can show styles
-/// and has selected text.
-fn styled_ranges(
-    document: &Document,
-    selection: Selection,
-) -> impl Iterator<Item = (usize, Range<usize>)> + '_ {
+/// and has selected text. A range of cells of a table gives all the text of each cell in it,
+/// and no other block.
+fn styled_ranges(document: &Document, selection: Selection) -> Vec<(usize, Range<usize>)> {
+    if let Some(range) = table::CellRange::of(document, selection) {
+        let blocks = document.blocks();
+        return range
+            .cells(document)
+            .map(|cell| (cell, 0..blocks[cell].text().len()))
+            .filter(|(_, range)| !range.is_empty())
+            .collect();
+    }
     let (start, end) = selection.ordered();
     let blocks = &document.blocks()[start.block..=end.block];
     (start.block..)
@@ -55,24 +62,29 @@ fn styled_ranges(
                 .filter(|range| !range.is_empty())
                 .map(|range| (index, range))
         })
+        .collect()
 }
 
 /// True when all of the text in `selection` that can show styles has `mark`.
 pub fn has_mark(document: &Document, selection: Selection, mark: Mark) -> bool {
-    styled_ranges(document, selection).all(|(index, range)| {
-        let len = range.len();
-        let spans = document.blocks()[index].spans().slice(range);
-        // A slice has no plain span, thus its spans cover all of the range only when their
-        // lengths add up to it.
-        spans.iter().all(|span| span.style.marks.contains(mark))
-            && spans.iter().map(|span| span.range.len()).sum::<usize>() == len
-    })
+    styled_ranges(document, selection)
+        .into_iter()
+        .all(|(index, range)| {
+            let len = range.len();
+            let spans = document.blocks()[index].spans().slice(range);
+            // A slice has no plain span, thus its spans cover all of the range only when their
+            // lengths add up to it.
+            spans.iter().all(|span| span.style.marks.contains(mark))
+                && spans.iter().map(|span| span.range.len()).sum::<usize>() == len
+        })
 }
 
 /// The marks that all of the text in `selection` has, such as for the active buttons of a
 /// toolbar. `None` when the selection has no text that can show styles.
 pub fn active_marks(document: &Document, selection: Selection) -> Option<Marks> {
-    styled_ranges(document, selection).next()?;
+    if styled_ranges(document, selection).is_empty() {
+        return None;
+    }
     Some(
         Mark::ALL
             .into_iter()
@@ -113,14 +125,16 @@ pub fn paint(document: &Document, selection: Selection, paint: Paint) -> Option<
 /// The link that all of the text in `selection` that can show styles has, such as to show its
 /// address in the link field. `None` when a piece of the text has no link or another link.
 pub fn link(document: &Document, selection: Selection) -> Option<Arc<str>> {
-    let mut links = styled_ranges(document, selection).flat_map(|(index, range)| {
-        let len = range.len();
-        let spans = document.blocks()[index].spans().slice(range);
-        // As in `has_mark`, a range with a plain piece has a gap in its spans.
-        let covered = spans.iter().map(|span| span.range.len()).sum::<usize>() == len;
-        let links: Vec<_> = spans.iter().map(|span| span.style.link.clone()).collect();
-        links.into_iter().chain((!covered).then_some(None))
-    });
+    let mut links = styled_ranges(document, selection)
+        .into_iter()
+        .flat_map(|(index, range)| {
+            let len = range.len();
+            let spans = document.blocks()[index].spans().slice(range);
+            // As in `has_mark`, a range with a plain piece has a gap in its spans.
+            let covered = spans.iter().map(|span| span.range.len()).sum::<usize>() == len;
+            let links: Vec<_> = spans.iter().map(|span| span.style.link.clone()).collect();
+            links.into_iter().chain((!covered).then_some(None))
+        });
     let first = links.next()??;
     links
         .all(|link| link.as_ref() == Some(&first))
@@ -146,7 +160,7 @@ fn restyle(
     selection: Selection,
     change: impl Fn(&InlineStyle) -> InlineStyle,
 ) -> Option<Op> {
-    let changed: Vec<_> = styled_ranges(document, selection).collect();
+    let changed = styled_ranges(document, selection);
     let first = changed.first()?.0;
     let blocks = &document.blocks()[first..=changed.last()?.0];
     let from: Vec<_> = blocks.iter().map(|block| block.spans().clone()).collect();

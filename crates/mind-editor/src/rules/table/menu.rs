@@ -6,12 +6,13 @@
 //! the ops of an action and the caret after them. To add an entry, add a variant to
 //! `TableAction`, put it in the lists of `TableAction::of`, and give it a name and an arm in
 //! `edit`: each `match` has no `_` arm, thus the compiler finds each place. Rows and columns
-//! are in `rows` and `columns`, a sort is in `sort`, and the menu itself clears cells and sets
-//! the headers.
+//! are in `rows` and `columns`, a sort is in `sort`, a clear is in `cells`, and the menu itself
+//! sets the headers.
 
 use crate::{BlockKind, Caret, Document, Op, outline};
 
 use super::{
+    cells::clear,
     columns::{delete_column, insert_column},
     grid::{column_cells, row_of},
     rows::{delete_row, duplicate_row, insert_row},
@@ -48,10 +49,23 @@ impl TablePart {
     }
 
     /// The cell of the part. A row gives its first cell.
-    fn cell(self) -> usize {
+    pub(super) fn cell(self) -> usize {
         match self {
             Self::Row(row) => row + 1,
             Self::Column(cell) | Self::Cell(cell) => cell,
+        }
+    }
+
+    /// The cells of the part, in the order of the page: the cells of a row, the cells of a
+    /// column, or one cell. Empty when the block of the part is not in a table.
+    pub fn cells(self, document: &Document) -> Vec<usize> {
+        match self {
+            Self::Row(row) => (row + 1..document.children_end(row)).collect(),
+            Self::Column(cell) => match table_of(document, cell) {
+                Some(table) => column_cells(document, table, cell - row_of(document, cell) - 1),
+                None => Vec::new(),
+            },
+            Self::Cell(cell) => vec![cell],
         }
     }
 }
@@ -85,6 +99,8 @@ pub enum TableAction {
     SortAscending,
     /// Put the rows in the order of the text of the column, from Z to A.
     SortDescending,
+    /// Give the cells a fill. The view first asks the colour, and `cells::fill` makes the op.
+    Fill,
 }
 
 impl TableAction {
@@ -100,6 +116,7 @@ impl TableAction {
                 DeleteRow,
                 HeaderRow,
                 HeaderColumn,
+                Fill,
             ],
             TablePart::Column(_) => &[
                 InsertLeft,
@@ -111,6 +128,7 @@ impl TableAction {
                 HeaderColumn,
                 SortAscending,
                 SortDescending,
+                Fill,
             ],
             TablePart::Cell(_) => &[
                 InsertAbove,
@@ -126,6 +144,7 @@ impl TableAction {
                 HeaderColumn,
                 SortAscending,
                 SortDescending,
+                Fill,
             ],
         }
     }
@@ -146,6 +165,7 @@ impl TableAction {
             Self::HeaderColumn => "Header column",
             Self::SortAscending => "Sort A → Z",
             Self::SortDescending => "Sort Z → A",
+            Self::Fill => "Fill colour",
         }
     }
 
@@ -175,13 +195,15 @@ impl TableAction {
             | Self::DeleteRow
             | Self::DeleteColumn
             | Self::SortAscending
-            | Self::SortDescending => false,
+            | Self::SortDescending
+            | Self::Fill => false,
         }
     }
 }
 
 /// The ops of `action` on `part`, and the caret after them, or `None` when the caret stays
-/// where it is. `None` in all when the block of the part is not in a table.
+/// where it is. `None` in all when the block of the part is not in a table. `Fill` gives no
+/// op, because it needs a colour: the view asks it, and `cells::fill` makes the op.
 pub fn edit(
     document: &Document,
     part: TablePart,
@@ -204,7 +226,8 @@ pub fn edit(
         TableAction::DeleteColumn => delete_column(document, (table, row), column),
         TableAction::SortAscending => sort_column(document, (table, row), column, true),
         TableAction::SortDescending => sort_column(document, (table, row), column, false),
-        TableAction::ClearContents => (clear(document, part, table, column), Caret::new(cell, 0)),
+        TableAction::ClearContents => (clear(document, part.cells(document)), Caret::new(cell, 0)),
+        TableAction::Fill => return Some((Vec::new(), None)),
         TableAction::HeaderRow | TableAction::HeaderColumn => {
             let kind = document.blocks()[table].kind();
             let mut values = kind.table()?;
@@ -221,28 +244,6 @@ pub fn edit(
         }
     };
     Some((ops, Some(caret)))
-}
-
-/// The ops that remove the text of the cells of `part`, in table `table`: a row, a column at
-/// `column`, or one cell. An empty cell gets no op.
-fn clear(document: &Document, part: TablePart, table: usize, column: usize) -> Vec<Op> {
-    let cells = match part {
-        TablePart::Row(row) => (row + 1..document.children_end(row)).collect(),
-        TablePart::Column(_) => column_cells(document, table, column),
-        TablePart::Cell(cell) => vec![cell],
-    };
-    let blocks = document.blocks();
-    cells
-        .into_iter()
-        .map(|cell| &blocks[cell])
-        .filter(|cell| !cell.text().is_empty())
-        .map(|cell| Op::DeleteText {
-            block: cell.id(),
-            at: 0,
-            text: cell.text().to_owned(),
-            spans: cell.spans().slice(0..cell.text().len()),
-        })
-        .collect()
 }
 
 /// The ops that remove table `table` with all its rows, and the caret after them: at the start

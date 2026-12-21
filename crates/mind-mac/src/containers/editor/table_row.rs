@@ -11,11 +11,13 @@
 //! puts the text layout of each cell in the layouts of the editor by the index of the cell. A
 //! click and a drag in a cell go to the editor with the index of the cell (`text_mouse`), thus
 //! the caret goes into the cell with the code of today. A move of the pointer in a cell tells the
-//! editor its column, and a right-click opens the table menu of the cell. The `+` bars keep
+//! editor its column, and a right-click opens the table menu of the cell, or of the row out of
+//! the cells. A cell in the selected
+//! range of cells has a tint, and its text shows no selection. The `+` bars keep
 //! their space when they do not show, thus the rows do not move.
 use gpui_kit::Rgba;
 use mind_editor::{
-    Table,
+    Colour, Table,
     table::{self, TableAction, TablePart},
 };
 
@@ -67,6 +69,10 @@ pub(super) struct CellProps {
     pub styles: Option<Shared<BlockStyles>>,
     /// The width of the column of the cell, in pixels at 100% zoom.
     pub width: f32,
+    /// The fill of the cell.
+    pub fill: Colour,
+    /// True when the cell is in the selected range of cells.
+    pub selected: bool,
 }
 
 /// All that a row of a table shows of its cells.
@@ -110,6 +116,8 @@ impl EditorView {
             return None;
         }
         let of = self.table_of_row(row, document)?;
+        // A range of cells shows as a tint on the cells, not as selected text.
+        let range = self.selected_cells;
         let cells = (row + 1..document.children_end(row))
             .enumerate()
             .map(|(column, cell)| {
@@ -118,11 +126,16 @@ impl EditorView {
                     block: cell,
                     text: SharedString::from(data.text().to_owned()),
                     spans: data.spans().clone(),
-                    over: self.over(cell, data.text().len()),
+                    over: match range {
+                        Some(_) => None,
+                        None => self.over(cell, data.text().len()),
+                    },
                     caret: self.caret_props(cell, window),
                     hand: self.links.hand(cell),
                     styles: self.block_styles(data).map(Shared),
                     width: of.values.width(column),
+                    fill: data.kind().fill().unwrap_or_default(),
+                    selected: range.is_some_and(|range| range.contains(row, cell)),
                 }
             })
             .collect();
@@ -167,7 +180,7 @@ impl BlockView {
         let theme = Theme::global(cx);
         let (palette, dark) = (theme.palette(), theme.is_dark());
         let border = BORDER.to_pixels(window.rem_size());
-        let style = KindStyle::of(BlockKind::TableCell);
+        let style = KindStyle::of(BlockKind::CELL);
         let mut layouts = Vec::new();
         let mut row = div().flex();
         let Some(props) = self.props.table.as_ref() else {
@@ -199,7 +212,8 @@ impl BlockView {
             let block = cell.block;
             let width = dp(cell.width);
             let handle = controls.is_some_and(|controls| controls.column == Some(column));
-            let cell_box = table_cell(block, width, edges, (header, dark), palette, text)
+            let look = (header, cell.fill, dark);
+            let cell_box = table_cell(block, width, edges, look, cell.selected, palette, text)
                 .on_mouse_move(self.on(move |editor, _: &MouseMoveEvent, _, cx| {
                     editor.hover_table(Some(block), Some(column), cx);
                 }))
@@ -230,7 +244,15 @@ impl BlockView {
         }
         drop(shared);
         self.cells = layouts;
-        let row = row.child(self.add_column_bar(palette));
+        // A right-click on the row out of its cells opens the menu of the row. A cell stops
+        // its own right-click.
+        let row = row.child(self.add_column_bar(palette)).on_mouse_down(
+            MouseButton::Right,
+            self.on(move |editor, _: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                editor.open_table_menu(TablePart::Row(row_block), window, cx);
+            }),
+        );
         let props = self
             .props
             .table

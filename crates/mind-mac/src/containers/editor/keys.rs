@@ -7,6 +7,7 @@
 //! when they do nothing with them.
 
 use gpui_kit::{Div, Stateful};
+use mind_editor::table::CellStep;
 
 use super::*;
 
@@ -34,7 +35,7 @@ impl EditorView {
                 // The title input sends Esc here also. Only the text of the blocks uses it.
                 let blocks = this.focus.is_focused(window);
                 if this.close_colour_menu(cx)
-                    || this.close_callout_colours(cx)
+                    || this.close_fill_menu(cx)
                     || this.slash_escape(cx)
                     || (blocks && this.escape_blocks(cx))
                 {
@@ -68,6 +69,10 @@ impl EditorView {
                 this.move_blocks(true, cx);
             }))
             .on_action(Self::in_text(cx, Self::backspace))
+            // Delete clears a range of cells, as Backspace does.
+            .on_action(Self::in_text(cx, |this, _: &Delete, _, cx| {
+                this.clear_cells(cx);
+            }))
             .on_action(Self::in_text(cx, Self::enter))
             .on_action(Self::in_text(cx, Self::paste))
             // In a cell of a table, Tab and ⇧Tab move to the next cell and to the cell before.
@@ -123,12 +128,17 @@ impl EditorView {
             .on_action(Self::in_text(cx, |this, _: &MoveEnd, _, cx| {
                 this.move_line_edge(true, false, cx);
             }))
-            // Shift with a move moves only the head of the selection.
+            // Shift with a move moves only the head of the selection. In a table, the arrows
+            // can move it by whole cells.
             .on_action(Self::in_text(cx, |this, _: &SelectLeft, _, cx| {
-                this.step(Caret::left, true, cx);
+                if !this.extend_cells(CellStep::Left, cx) {
+                    this.step(Caret::left, true, cx);
+                }
             }))
             .on_action(Self::in_text(cx, |this, _: &SelectRight, _, cx| {
-                this.step(Caret::right, true, cx);
+                if !this.extend_cells(CellStep::Right, cx) {
+                    this.step(Caret::right, true, cx);
+                }
             }))
             .on_action(Self::in_text(
                 cx,
@@ -146,10 +156,14 @@ impl EditorView {
                 this.step(|_, document| Caret::document_end(document), true, cx);
             }))
             .on_action(Self::in_text(cx, |this, _: &SelectUp, _, cx| {
-                this.move_line(false, true, cx)
+                if !this.extend_cells(CellStep::Up, cx) {
+                    this.move_line(false, true, cx);
+                }
             }))
             .on_action(Self::in_text(cx, |this, _: &SelectDown, _, cx| {
-                this.move_line(true, true, cx)
+                if !this.extend_cells(CellStep::Down, cx) {
+                    this.move_line(true, true, cx);
+                }
             }))
             .on_action(Self::in_text(cx, |this, _: &SelectToStartOfLine, _, cx| {
                 this.move_line_edge(false, true, cx);

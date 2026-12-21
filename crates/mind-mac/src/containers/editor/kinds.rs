@@ -83,7 +83,7 @@ impl KindStyle {
             | BlockKind::Tabs { .. }
             | BlockKind::Tab
             | BlockKind::TableRow
-            | BlockKind::TableCell => Self {
+            | BlockKind::TableCell { .. } => Self {
                 size: TEXT_BODY,
                 line: LINE_BODY,
                 weight: WEIGHT_REGULAR,

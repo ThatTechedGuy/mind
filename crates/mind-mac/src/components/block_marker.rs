@@ -97,7 +97,7 @@ pub fn block_marker(
         | BlockKind::Artifact(_)
         | BlockKind::Table(_)
         | BlockKind::TableRow
-        | BlockKind::TableCell => return None,
+        | BlockKind::TableCell { .. } => return None,
     };
     Some(
         marker_box(line)

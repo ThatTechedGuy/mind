@@ -128,7 +128,7 @@ fn sign(item: SlashItem, palette: &Palette) -> impl IntoElement {
         BlockKind::Tabs { .. } | BlockKind::Tab => "⧉",
         BlockKind::Image(_) => "🖼",
         BlockKind::Artifact(_) => "◧",
-        BlockKind::Table(_) | BlockKind::TableRow | BlockKind::TableCell => "▦",
+        BlockKind::Table(_) | BlockKind::TableRow | BlockKind::TableCell { .. } => "▦",
     };
     sign_box(sign, palette)
 }
@@ -147,6 +147,7 @@ fn action_sign(action: TableAction) -> &'static str {
         TableAction::HeaderColumn => "▥",
         TableAction::SortAscending => "A↓",
         TableAction::SortDescending => "Z↓",
+        TableAction::Fill => "◐",
     }
 }
 

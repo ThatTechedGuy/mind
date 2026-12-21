@@ -44,7 +44,7 @@ impl BlockSelection {
         // Tables are not in other tables, thus the table block before a row is its table.
         if matches!(
             blocks[start].kind(),
-            BlockKind::TableRow | BlockKind::TableCell
+            BlockKind::TableRow | BlockKind::TableCell { .. }
         ) && let Some(table) = blocks[..start]
             .iter()
             .rposition(|block| block.kind().table().is_some())

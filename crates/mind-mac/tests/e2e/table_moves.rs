@@ -121,7 +121,7 @@ fn the_keys_move_in_a_table_as_in_a_spreadsheet(cx: &mut TestAppContext) {
     // The database keeps the four rows and the line below the table.
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
-    let cell = |text: &str| (text.to_owned(), BlockKind::TableCell, 2);
+    let cell = |text: &str| (text.to_owned(), BlockKind::CELL, 2);
     let row = (String::new(), BlockKind::TableRow, 1);
     let mut want = vec![(String::new(), BlockKind::Table(Table::NEW), 0)];
     for pair in [["a", "bB"], ["c", "d"], ["UL", "REe"], ["W", ""]] {

@@ -132,7 +132,7 @@ fn a_table_takes_text_in_its_cells_and_keeps_its_shape(cx: &mut TestAppContext) 
     // The database keeps the table, its rows, and its cells.
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
-    let cell = |text: &str| (text.to_owned(), BlockKind::TableCell, 2);
+    let cell = |text: &str| (text.to_owned(), BlockKind::CELL, 2);
     let row = (String::new(), BlockKind::TableRow, 1);
     let mut want = vec![(String::new(), BlockKind::Table(Table::NEW), 0)];
     want.extend([row.clone(), cell("xPear"), cell("")]);

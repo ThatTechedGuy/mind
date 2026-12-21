@@ -201,7 +201,7 @@ impl Selection {
         // Code and a cell keep the text in their block.
         let one_block = match first.kind() {
             kind if kind.is_code() => Some(text.replace("\r\n", "\n")),
-            BlockKind::TableCell => Some(text.lines().collect::<Vec<_>>().join(" ")),
+            BlockKind::TableCell { .. } => Some(text.lines().collect::<Vec<_>>().join(" ")),
             _ => None,
         };
         if let Some(text) = one_block {

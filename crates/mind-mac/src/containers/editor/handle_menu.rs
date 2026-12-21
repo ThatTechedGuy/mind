@@ -6,7 +6,7 @@
 //! How: the view keeps the open menu and the id of its block, thus the menu stays on its block
 //! when other blocks come or go. It draws the menu below or above the drag handle. Each command gives ops from `mind_editor`: `turn_into` for a
 //! new kind, and `outline::duplicate` and `outline::remove`, which take the children of the
-//! block with it. Colour opens the colour menu of the callout at the place of this menu. On a
+//! block with it. Colour opens the fill menu of the callout at the place of this menu. On a
 //! selected block, Turn into and Delete change all the selected blocks. A command is one click, thus it is one undo group. After it, the text has the focus again.
 
 use gpui_kit::{
@@ -18,7 +18,7 @@ use gpui_kit::{
 };
 use mind_editor::{Block, outline};
 
-use super::*;
+use super::{fill_menu::FillTarget, *};
 use crate::{
     components::{
         controls::menu_icon,
@@ -40,7 +40,7 @@ enum BlockCommand {
     Delete,
 }
 
-/// The open menu of a block.
+/// The open menu of a block, or of a part of a table.
 pub(super) struct BlockMenu {
     /// The block of the menu.
     pub block: BlockId,
@@ -52,6 +52,14 @@ pub(super) struct BlockMenu {
     at: Point<Pixels>,
     /// The listener that drops the menu when it closes.
     _dismiss: Subscription,
+}
+
+impl BlockMenu {
+    /// The place of the menu: its corner at the button that opened it, and which corner it is.
+    /// A submenu, such as the fill menu, opens there.
+    pub(super) fn place(&self) -> (Point<Pixels>, Anchor) {
+        (self.at, self.side.anchor)
+    }
 }
 
 impl EditorView {
@@ -204,7 +212,7 @@ impl EditorView {
         };
         window.focus(&self.focus, cx);
         if let (BlockCommand::Colour, Some(menu)) = (command, menu) {
-            self.open_callout_colours(id, menu.at, menu.side.anchor, cx);
+            self.open_fill_menu(FillTarget::Callout(id), menu.place(), cx);
             return;
         }
         // On a selected block, Turn into and Delete change all the selected blocks.

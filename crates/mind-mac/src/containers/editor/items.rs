@@ -97,7 +97,7 @@ impl EditorView {
             | BlockKind::Image(_)
             | BlockKind::Table(_)
             | BlockKind::TableRow
-            | BlockKind::TableCell => None,
+            | BlockKind::TableCell { .. } => None,
         };
         let code = language.map(|language| Shared(self.code_colours(data, language)));
         // The height of a code block above the top of the list, in whole window heights. It

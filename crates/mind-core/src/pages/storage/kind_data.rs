@@ -10,11 +10,12 @@
 //! (2), little-endian. Flag 1 is on when it shows its page, and flag 2 is on when it has the
 //! internet. An artifact of step 4.6 has flag 2 off, thus it opens with no internet. A table has
 //! 25 bytes: its flags, then the 24 widths of its columns. Flag 1 is on for a header row, and
-//! flag 2 for a header column. The id of the file of a
-//! picture is in the `asset` column, which `asset` gives, thus the database can find the files
-//! that the blocks use. The other kinds, also a tab, a table row, and a cell, have no bytes, because their codes hold
-//! their values. Each `match` has no `_` arm, thus a new kind must say its bytes. `decode`
-//! refuses bytes or a file that do not fit the kind, because they are damage.
+//! flag 2 for a header column. A cell has one byte: the code of its fill. A cell of steps 5.1 to
+//! 5.4 has no byte, and it has no fill. The id of the file of a picture is in the `asset` column,
+//! which `asset` gives, thus the database can find the files that the blocks use. The other
+//! kinds, also a tab and a table row, have no bytes, because their codes hold their values. Each
+//! `match` has no `_` arm, thus a new kind must say its bytes. `decode` refuses bytes or a file
+//! that do not fit the kind, because they are damage.
 
 use mind_editor::{Artifact, AssetId, BlockKind, Colour, Picture, Table};
 use uuid::Uuid;
@@ -45,6 +46,7 @@ pub(super) fn encode(kind: BlockKind) -> Vec<u8> {
             let flags = u8::from(table.header_row) | (u8::from(table.header_column) << 1);
             [flags].into_iter().chain(table.widths).collect()
         }
+        BlockKind::TableCell { fill } => vec![fill.code()],
         BlockKind::Paragraph
         | BlockKind::Heading1
         | BlockKind::Heading2
@@ -57,8 +59,7 @@ pub(super) fn encode(kind: BlockKind) -> Vec<u8> {
         | BlockKind::Divider
         | BlockKind::Code { .. }
         | BlockKind::Tab
-        | BlockKind::TableRow
-        | BlockKind::TableCell => Vec::new(),
+        | BlockKind::TableRow => Vec::new(),
     }
 }
 
@@ -123,6 +124,12 @@ pub(super) fn decode(code: u8, bytes: &[u8], asset: Option<Uuid>) -> Option<Bloc
             })),
             _ => None,
         },
+        // A cell of steps 5.1 to 5.4 has no byte, thus no fill.
+        (BlockKind::TableCell { .. }, bytes) => match bytes {
+            [] => Some(BlockKind::CELL),
+            [code] => Colour::from_code(*code).map(|fill| BlockKind::TableCell { fill }),
+            _ => None,
+        },
         (
             BlockKind::Paragraph
             | BlockKind::Heading1
@@ -136,8 +143,7 @@ pub(super) fn decode(code: u8, bytes: &[u8], asset: Option<Uuid>) -> Option<Bloc
             | BlockKind::Divider
             | BlockKind::Code { .. }
             | BlockKind::Tab
-            | BlockKind::TableRow
-            | BlockKind::TableCell,
+            | BlockKind::TableRow,
             bytes,
         ) => bytes.is_empty().then_some(kind),
     }
@@ -162,7 +168,7 @@ mod tests {
             (seed >> 33) as usize % n
         };
         // A tab, a table row, and a cell are not in the menus, thus not in `ALL`.
-        let parts = [BlockKind::Tab, BlockKind::TableRow, BlockKind::TableCell];
+        let parts = [BlockKind::Tab, BlockKind::TableRow, BlockKind::CELL];
         let kinds: Vec<_> = BlockKind::ALL.into_iter().chain(parts).collect();
         for _ in 0..500 {
             let kind = match kinds[below(kinds.len())] {
@@ -188,6 +194,9 @@ mod tests {
                     internet: below(2) == 0,
                     height: below(65_536) as u16,
                 }),
+                BlockKind::TableCell { .. } => BlockKind::TableCell {
+                    fill: Colour::ALL[below(Colour::ALL.len())],
+                },
                 BlockKind::Table(_) => BlockKind::Table(Table {
                     header_row: below(2) == 0,
                     header_column: below(2) == 0,

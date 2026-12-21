@@ -1,13 +1,14 @@
 //! What: This file is responsible for the colour menu. The menu of the format toolbar has the ten
-//! text colours and the ten highlights. The menu of a callout has only the fills.
+//! text colours and the ten highlights. The menu of a callout or of cells has only the fills.
 //! Why: as in Notion, the user gives the selected text a colour or a highlight with the mouse,
-//! and gives a callout a fill. The editor keeps the state, thus this part only draws.
+//! and gives a callout or cells of a table a fill. The editor keeps the state, thus this part
+//! only draws.
 //! How: one `RenderOnce` type with two rows of buttons from `Colour::ALL`: an "A" in each text
-//! colour, and a swatch in each highlight fill of the appearance of the theme. "Default" is
-//! first in each row, and it removes the colour. With `fills_only`, the menu has only the
-//! swatches, with no "Default", because each callout has a fill. The menu does not take the
-//! keyboard focus. Each button has the id `("colour-text", index)` or `("colour-highlight",
-//! index)`, with the index in `Colour::ALL`, and a label such as "red text".
+//! colour, and a swatch in each highlight fill of the appearance of the theme. "Default" is first
+//! in each row, and it removes the colour. With `fills_only`, the menu has only the swatches. With
+//! `no_fill` false, the fills have no "Default", because each callout has a fill. The menu does not
+//! take the keyboard focus. Each button has the id `("colour-text", index)` or
+//! `("colour-highlight", index)`, with the index in `Colour::ALL`, and a label such as "red text".
 
 use gpui_kit::{App, MouseButton, TestSupportExt as _, Window, div, prelude::*};
 use mind_editor::{Colour, format::Paint};
@@ -25,8 +26,11 @@ use crate::{
 pub struct ColourMenu {
     /// Gives the colour that the user clicked.
     pub on_pick: OnPick<Paint>,
-    /// True to show only the fills, with no text colours and no "Default".
+    /// True to show only the fills, with no text colours.
     pub fills_only: bool,
+    /// True to show "Default" in the fills, which removes the fill or the highlight. A callout
+    /// always has a fill, thus its menu has no "Default".
+    pub no_fill: bool,
 }
 
 impl RenderOnce for ColourMenu {
@@ -56,10 +60,10 @@ impl RenderOnce for ColourMenu {
                 .text_color(text_colour(colour).unwrap_or(palette.content_primary))
                 .child("A")
         });
-        let fills_only = self.fills_only;
+        let (fills_only, no_fill) = (self.fills_only, self.no_fill);
         let highlights = Colour::ALL.into_iter().enumerate();
         let highlights = highlights
-            .filter(move |&(_, colour)| !(fills_only && colour == Colour::Default))
+            .filter(move |&(_, colour)| no_fill || colour != Colour::Default)
             .map(|(index, colour)| {
                 let swatch = div()
                     .size(ICON_SIZE)

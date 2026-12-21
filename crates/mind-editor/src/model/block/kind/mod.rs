@@ -4,7 +4,8 @@
 //! must use the same list. A new kind is then one new variant, and the compiler shows each
 //! `match` that must change.
 //! How: one enum. `BlockKind::ALL` is the list that the menus show. A kind keeps its values,
-//! such as the open state of a toggle, the colour of a callout, the active tab of a tabs block,
+//! such as the open state of a toggle, the colour of a callout, the fill of a cell, the active
+//! tab of a tabs block,
 //! a picture, or the mode of an HTML artifact. Thus each change of a value is one `SetKinds` op.
 //! `behaviour` tells what each kind does, `values` gives and sets the values, `names` gives the
 //! names of the menus, and `codes` the numbers that the database keeps. `picture`, `artifact`,
@@ -113,13 +114,22 @@ pub enum BlockKind {
     TableRow,
     /// One cell of a row of a table. Its text is the text of the cell. The row of its table row
     /// shows it, thus the cell has no row.
-    TableCell,
+    TableCell {
+        /// The fill of the cell, from the fills of a callout (decision 10 of Slice 5).
+        /// `Colour::Default` is no fill.
+        fill: Colour,
+    },
 }
 
 // Each block holds its kind, thus a larger kind makes each page larger (decision 4 of Slice 5).
 const _: () = assert!(size_of::<BlockKind>() <= 32);
 
 impl BlockKind {
+    /// A new cell of a table, with no fill.
+    pub const CELL: Self = Self::TableCell {
+        fill: Colour::Default,
+    };
+
     /// All the kinds, in the order of the menus. A new to-do is not checked, and a new toggle
     /// is open, thus the user can type its first child. A new callout is gray, and a new picture
     /// block has no file. A new artifact shows its code. A tab, a table row, and a cell are not in

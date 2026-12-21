@@ -7,23 +7,31 @@
 //! How: `TableAction::of` gives the entries of the menu, and this file gives each its icon. The
 //! menu opens at the pointer with `open_menu`, as the menu of the block handle does, and it keeps
 //! the id of its block, thus it stays on its part when other blocks come or go.
-//! `table::edit` gives the ops of an action, which are one undo group. To add an entry, add it
-//! in `mind_editor::table`, then give it an icon in `look`.
+//! `table::edit` gives the ops of an action, which are one undo group. A row or a column handle
+//! also selects its cells. Fill colour and Clear contents change the selected range of cells
+//! when the menu opened on a cell of it: Fill colour opens the fill menu in the place of this
+//! menu. To add an entry, add it in `mind_editor::table`, then give it an icon in `look`.
 
-use gpui_kit::{assets::IconName, component::menu::PopupMenuItem};
+use gpui_kit::{Anchor, assets::IconName, component::menu::PopupMenuItem};
 use mind_editor::table::{self, TableAction, TablePart};
 
-use super::*;
+use super::{fill_menu::FillTarget, *};
 use crate::{components::controls::menu_icon, theme::MENU_WIDTH};
 
 impl EditorView {
-    /// Opens the table menu of `part` at the pointer.
+    /// Opens the table menu of `part` at the pointer. A row or a column handle also selects
+    /// all the cells of its row or column.
     pub(super) fn open_table_menu(
         &mut self,
         part: TablePart,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let TablePart::Row(_) | TablePart::Column(_) = part
+            && let Some(cells) = table::select(self.note.read(cx).document(), part)
+        {
+            self.select(cells, false, cx);
+        }
         let document = self.note.read(cx).document();
         let id = document.blocks()[part.block()].id();
         let entries: Vec<_> = TableAction::of(part)
@@ -67,11 +75,40 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.block_menu = None;
+        let menu = self.block_menu.take();
         window.focus(&self.focus, cx);
-        if let Some(index) = self.note.read(cx).document().index_of(id) {
-            self.table_action(part.at(index), action, cx);
+        let Some(index) = self.note.read(cx).document().index_of(id) else {
+            return;
+        };
+        let part = part.at(index);
+        let document = self.note.read(cx).document();
+        let cells = table::cells_of(document, part, self.selection);
+        match action {
+            TableAction::Fill => {
+                if let Some(menu) = menu {
+                    self.fill_cells(cells, menu.place(), cx);
+                }
+            }
+            // On a range of cells, Clear contents clears all of it, and the range stays.
+            TableAction::ClearContents if cells != part.cells(document) => {
+                self.apply(table::clear(document, cells), cx);
+                cx.notify();
+            }
+            _ => self.table_action(part, action, cx),
         }
+    }
+
+    /// Opens the fill menu of `cells` with its corner at `place`, the place of the menu that
+    /// opened it.
+    pub(super) fn fill_cells(
+        &mut self,
+        cells: Vec<usize>,
+        place: (Point<Pixels>, Anchor),
+        cx: &mut Context<Self>,
+    ) {
+        let blocks = self.note.read(cx).document().blocks();
+        let ids = cells.into_iter().map(|cell| blocks[cell].id()).collect();
+        self.open_fill_menu(FillTarget::Cells(ids), place, cx);
     }
 
     /// A click on a `+` bar: does `action` on `part`, and gives the focus to the text.
@@ -119,5 +156,6 @@ fn look(action: TableAction) -> (IconName, bool) {
         TableAction::HeaderColumn => (IconName::PanelLeft, false),
         TableAction::SortAscending => (IconName::ArrowDownAZ, false),
         TableAction::SortDescending => (IconName::ArrowDownZA, false),
+        TableAction::Fill => (IconName::Palette, false),
     }
 }

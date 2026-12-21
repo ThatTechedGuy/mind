@@ -50,7 +50,7 @@ pub fn cell_in_next_row(document: &Document, cell: usize, down: bool) -> Option<
         // The block before the row is the last cell of the row above, or the table block.
         false => row
             .checked_sub(1)
-            .filter(|&at| kind(at) == Some(BlockKind::TableCell))
+            .filter(|&at| kind(at).is_some_and(BlockKind::is_cell))
             .map(|before| row_of(document, before)),
     }?;
     let cells = next + 1..document.children_end(next);
