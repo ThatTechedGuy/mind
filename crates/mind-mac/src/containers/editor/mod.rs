@@ -277,6 +277,10 @@ pub struct EditorView {
     /// The blocks that show, one for each item of the list after the title. A closed toggle
     /// hides its children.
     shown: RefCell<rows::Rows>,
+    /// The items whose text changed since the last frame, or since the last op that adds or
+    /// removes rows. The list measures them again in one call: each call builds the tree of
+    /// all the items again, thus a paste into 1,000 cells must not make 1,000 calls.
+    typed_items: Cell<Option<Range<usize>>>,
     /// The table of the last row of a table that this frame drew. The next rows of the same
     /// table use it, thus they do not walk back to the table block.
     table_of_rows: Cell<Option<table_row::TableOfRows>>,
@@ -392,6 +396,7 @@ impl EditorView {
             rows: RefCell::default(),
             shown: RefCell::new(shown),
             table_of_rows: Cell::default(),
+            typed_items: Cell::default(),
             table_hover: None,
             table_drag: None,
             table_scroll: HashMap::new(),

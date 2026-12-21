@@ -23,6 +23,14 @@ impl Document {
     /// move are not after `after` or `from`.
     /// The editor makes each op from this document, thus a panic is an error in the editor.
     pub fn apply(&mut self, op: &Op) -> usize {
+        let index = self.apply_op(op);
+        // The next op of the same action is often on a block near this one.
+        self.near = index;
+        index
+    }
+
+    /// Does `op` as `apply` says.
+    fn apply_op(&mut self, op: &Op) -> usize {
         let found = |id| {
             self.index_of(id)
                 .expect("the document has the block of the op")

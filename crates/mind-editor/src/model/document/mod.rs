@@ -6,7 +6,9 @@
 //! views draw the list directly. `shown` finds the blocks that show, `apply` does each
 //! change, which is an `Op`, `columns` changes a column of a table, and `reorder` puts the
 //! children of a block in a new order. This file has the
-//! blocks, their children, and the numbers of the numbered items.
+//! blocks, their children, and the numbers of the numbered items. The search for the block of
+//! an id starts at the block of the last op, thus the ops of a paste into 1,000 cells do not
+//! each walk the page from the top.
 
 mod apply;
 mod columns;
@@ -16,15 +18,25 @@ mod shown;
 use crate::{Block, BlockId, BlockKind};
 
 /// The blocks of one page, in their order on the page.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Eq)]
 pub struct Document {
     blocks: Vec<Block>,
+    /// The index of the block of the last op. `index_of` starts its search there.
+    near: usize,
+}
+
+/// Two documents are equal when they have the same blocks. The start of the search is not a
+/// part of the page.
+impl PartialEq for Document {
+    fn eq(&self, other: &Self) -> bool {
+        self.blocks == other.blocks
+    }
 }
 
 impl Document {
     /// Makes a document from its blocks, in their order on the page.
     pub fn new(blocks: Vec<Block>) -> Self {
-        Self { blocks }
+        Self { blocks, near: 0 }
     }
 
     /// The blocks, in their order on the page.
@@ -34,7 +46,23 @@ impl Document {
 
     /// The index of the block with this id, when the document has it.
     pub fn index_of(&self, id: BlockId) -> Option<usize> {
-        self.blocks.iter().position(|block| block.id() == id)
+        // The ops of one action are often on blocks next to each other, such as the 1,000
+        // cells of a column in a paste, and its undo goes back over them. Thus the search
+        // starts at the block of the last op and goes out in both directions, one block each
+        // way in each step.
+        let near = self.near.min(self.blocks.len());
+        let (before, after) = self.blocks.split_at(near);
+        let mut down = after.iter().zip(near..);
+        let mut up = before.iter().zip(0..near).rev();
+        loop {
+            let (below, above) = (down.next(), up.next());
+            if below.is_none() && above.is_none() {
+                return None;
+            }
+            if let Some((_, index)) = below.into_iter().chain(above).find(|(b, _)| b.id() == id) {
+                return Some(index);
+            }
+        }
     }
 
     /// The index after the last child of block `index`: the first block after it that is not
@@ -88,6 +116,63 @@ impl Document {
         match at < block {
             true => at + 1,
             false => at + 1 - count,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Document;
+    use crate::{Block, BlockId, Op, Spans};
+
+    /// Unit test: after random inserts, removals, and typed text at random places, `index_of`
+    /// finds each block at its place, and finds no block that went. The search starts at the
+    /// block of the last op, thus the test also covers the first and the last block, and a
+    /// start past the end after a removal.
+    #[test]
+    fn index_of_finds_each_block_after_random_ops() {
+        let mut seed: u64 = 7;
+        let mut random = |n: usize| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as usize % n
+        };
+        let block = || Block::new(BlockId::new(), String::new());
+        let mut page = Document::new((0..40).map(|_| block()).collect());
+        let mut gone = Vec::new();
+        for _ in 0..2_000 {
+            let blocks = page.blocks();
+            let at = random(blocks.len());
+            let before = at.checked_sub(1).map(|before| blocks[before].id());
+            let op = match random(3) {
+                0 => Op::InsertBlocks {
+                    after: before,
+                    blocks: (0..1 + random(3)).map(|_| block()).collect(),
+                },
+                // The page keeps at least 10 blocks.
+                1 if blocks.len() > 10 => {
+                    let end = (at + 1 + random(3)).min(blocks.len());
+                    gone.extend(blocks[at..end].iter().map(Block::id));
+                    Op::RemoveBlocks {
+                        after: before,
+                        blocks: blocks[at..end].to_vec(),
+                    }
+                }
+                _ => Op::InsertText {
+                    block: blocks[at].id(),
+                    at: 0,
+                    text: "a".to_owned(),
+                    spans: Spans::default(),
+                },
+            };
+            page.apply(&op);
+            for (index, block) in page.blocks().iter().enumerate() {
+                assert_eq!(page.index_of(block.id()), Some(index));
+            }
+            if let Some(&id) = gone.get(random(gone.len().max(1))) {
+                assert_eq!(page.index_of(id), None);
+            }
         }
     }
 }

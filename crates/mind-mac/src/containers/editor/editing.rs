@@ -1,7 +1,8 @@
 //! What: This file is responsible for the edits of the editor. They are typed text and its
 //! shortcuts, Enter, Backspace, a click on a checkbox, cut, paste, and undo.
 //! Why: each edit is a list of `Op` values that the shared `Note` does, saves, and keeps for
-//! undo, and the view then moves its caret and measures the blocks that changed.
+//! undo, and the view then moves its caret and measures the blocks that changed. The blocks of
+//! the text ops next to each other are measured in one call, before the next frame.
 //! How: methods of `EditorView`. The text input of macOS calls `replace`. A typed space can
 //! complete a shortcut, such as "# ", and `mind_editor::shortcut` gives its ops. The rules of
 //! Enter and of Backspace at the start of a block, such as the end of a list, are in
@@ -253,12 +254,27 @@ impl EditorView {
     /// change the numbers of a list, thus the view counts them again at the next frame.
     pub(super) fn show_edit(&self, op: &Op, block: usize, cx: &App) {
         self.format_bar.forget();
-        // Typed text changes no row: only its block can get a new height.
+        // Typed text changes no row: only its block can get a new height. The item joins the
+        // items of the text ops just before it when it is next to them, as the cells of a paste
+        // and of its undo are.
         if let Op::InsertText { .. } | Op::DeleteText { .. } = op {
             let item = self.shown.borrow().item(block);
-            self.list.remeasure_items(item..item + 1);
+            let items = match self.typed_items.take() {
+                Some(items) if items.start <= item + 1 && item <= items.end => {
+                    items.start.min(item)..items.end.max(item + 1)
+                }
+                other => {
+                    if let Some(items) = other {
+                        self.list.remeasure_items(items);
+                    }
+                    item..item + 1
+                }
+            };
+            self.typed_items.set(Some(items));
             return;
         }
+        // The rows can change, thus the items of the typed text are measured first.
+        self.measure_typed();
         let document = self.note.read(cx).document();
         let mut shown = self.shown.borrow_mut();
         shown.update(document, &self.list);
@@ -304,6 +320,13 @@ impl EditorView {
         let last = shown.len();
         self.list.remeasure_items(last..last + 1);
         self.numbers.take();
+    }
+
+    /// Tells the list to measure again the items whose text changed, in one call.
+    pub(super) fn measure_typed(&self) {
+        if let Some(items) = self.typed_items.take() {
+            self.list.remeasure_items(items);
+        }
     }
 
     /// Enter: the rules are in `mind_editor::block_keys::enter`. In a code block, and with

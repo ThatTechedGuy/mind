@@ -5,9 +5,10 @@
 //! and this file keeps the rules of the block rows in one place.
 //! How: `load` reads the rows in the order of their keys. `save_blocks` writes the blocks that
 //! changed in one transaction, and gives a new block or a moved block an order key between the
-//! keys of its neighbours. The other rows keep their keys. When a key gets too long,
-//! `renumber` gives the page new keys. `save_changes` makes the list of the changed blocks from
-//! a document and the ids that an app changed.
+//! keys of its neighbours, with room for the rest of its run of changed blocks. The other rows
+//! keep their keys. When a key gets too long, `renumber` gives the page new keys.
+//! `save_changes` makes the list of the changed blocks from a document and the ids that an app
+//! changed.
 
 use std::collections::HashSet;
 
@@ -111,9 +112,18 @@ impl PagesService {
                 // such as an indent of many blocks, come one after the other, thus the loop
                 // does not read the key of the block before each one.
                 let mut last: Option<(BlockId, String)> = None;
+                // The number of blocks from each block to the end of its run: the blocks after
+                // it, each after the one before it. A moved block leaves room in the gap for
+                // the rest of its run, thus the keys of a sorted table do not get longer.
+                let mut runs = vec![1; changed.len()];
+                for index in (1..changed.len()).rev() {
+                    if changed[index].1 == Some(changed[index - 1].0.id()) {
+                        runs[index - 1] = runs[index] + 1;
+                    }
+                }
                 // The blocks come in the order of the page, thus the block before a block
                 // already has its row at its place.
-                for (block, after) in &changed {
+                for ((block, after), run) in changed.iter().zip(runs) {
                     let (uuid, text) = (block.id().uuid(), block.text());
                     let (kind, depth) = (block.kind().code(), block.depth());
                     let styles = encode(block.spans());
@@ -138,7 +148,8 @@ impl PagesService {
                         // A new block, or a block that moved, gets a key between the keys of
                         // its neighbours. The other rows keep their keys.
                         next => {
-                            let key = key_between(&before, next.map(|(key, _)| key).as_deref());
+                            let next = next.map(|(key, _)| key);
+                            let key = key_between(&before, next.as_deref(), run);
                             long_key |= key.len() > LONGEST_KEY;
                             let values = (uuid, &key, kind, depth, &styles, &data, asset);
                             if move_row.execute(values)? == 0 {

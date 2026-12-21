@@ -11,6 +11,8 @@ use super::*;
 
 impl Render for EditorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The list must measure the rows whose text changed before it lays out.
+        self.measure_typed();
         // The menu opens at the "/" in the layout of the last frame.
         let slash_menu = self.slash_menu(window, cx);
         let format_toolbar = self.format_toolbar(window, cx);

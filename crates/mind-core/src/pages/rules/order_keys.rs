@@ -3,7 +3,8 @@
 //! Why: a new paragraph must write one row, not move the rows after it, and the keys must stay
 //! short, also after many paragraphs at one place.
 //! How: keys are hexadecimal text that sorts as the blocks do. A key at the end is the next key
-//! of 8 digits, and a key in the middle is between its neighbours. When a key gets longer than
+//! of 8 digits, and a key in the middle is between its neighbours. A run of new or moved blocks
+//! gets keys spread evenly in the gap, thus their keys keep one length. When a key gets longer than
 //! `LONGEST_KEY`, the save in `storage/blocks.rs` renumbers the page. This file has no SQL.
 
 /// The order key of the block at `index` in a new page: 8 hexadecimal digits, from 1. Keys of
@@ -16,10 +17,13 @@ pub(in crate::pages) fn order_key(index: usize) -> String {
 /// The longest order key that a save keeps. A longer key renumbers the blocks of its page.
 pub(in crate::pages) const LONGEST_KEY: usize = 16;
 
-/// An order key between `before` and `after`, which sorts after `before` and before `after`.
-/// `None` is no block after. The keys are hexadecimal digits, compared as text. When the two
-/// keys have no key of their length between them, the new key is one digit longer.
-pub(in crate::pages) fn key_between(before: &str, after: Option<&str>) -> String {
+/// An order key between `before` and `after`, which sorts after `before` and before `after`,
+/// for the first of `count` blocks that go between them one after the other. `None` is no
+/// block after. The keys are hexadecimal digits, compared as text. The key leaves room for the
+/// other blocks: each next key, from the key before it and with one block less, has the same
+/// length. Thus the rows of a sorted table of 1,000 rows get keys only 3 digits longer, and the
+/// save does not renumber the page.
+pub(in crate::pages) fn key_between(before: &str, after: Option<&str>, count: usize) -> String {
     // After the last block, the next key of 8 digits, thus a page that grows at its end keeps
     // keys of 8 digits, as a new page has.
     if after.is_none() {
@@ -29,6 +33,10 @@ pub(in crate::pages) fn key_between(before: &str, after: Option<&str>) -> String
             return format!("{next:08x}");
         }
     }
+    if let Some(key) = after.and_then(|after| spread(before, after, count)) {
+        return key;
+    }
+    // Keys longer than 32 digits: the digits one by one, with no room for the other blocks.
     let digit = |key: &str, index: usize| {
         key.as_bytes()
             .get(index)
@@ -54,27 +62,67 @@ pub(in crate::pages) fn key_between(before: &str, after: Option<&str>) -> String
     unreachable!("the loop returns")
 }
 
+/// The first of `count` keys spread evenly between `before` and `after`, at the smallest length
+/// that has room for them, or `None` when that length is more than 32 digits. A key that ends
+/// counts as "0" after its end, thus the keys compare as numbers at one length.
+fn spread(before: &str, after: &str, count: usize) -> Option<String> {
+    let value = |key: &str, len: usize| u128::from_str_radix(&format!("{key:0<len$}"), 16).ok();
+    let shortest = before.len().max(after.len());
+    (shortest..=32).find_map(|len| {
+        let (low, high) = (value(before, len)?, value(after, len)?);
+        // The step leaves `count` keys after `before`, and room before `after`.
+        let step = high.checked_sub(low)? / (count as u128 + 1);
+        (step > 0).then(|| format!("{:0len$x}", low + step))
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{key_between, order_key};
+    use super::{LONGEST_KEY, key_between, order_key};
 
-    /// A new paragraph at a random place, 2,000 times, from the keys of a page of 20: each new
-    /// key sorts between its two neighbours, and stays short.
+    /// Unit test: at a random place, 2,000 times, from the keys of a page of 20, a new paragraph
+    /// or a run of up to 400 blocks one after the other, as a sort or a paste makes. Each key
+    /// sorts between its two neighbours, and a run of 400 blocks adds at most 3 digits. As in
+    /// the save, a key longer than `LONGEST_KEY` renumbers the page.
     #[test]
     fn key_between_keeps_the_order_of_the_paragraphs() {
         let mut keys: Vec<String> = (0..20).map(order_key).collect();
         let mut seed: u64 = 7;
-        for _ in 0..2000 {
+        let mut random = |n: usize| {
             seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-            let at = (seed >> 33) as usize % (keys.len() + 1);
-            let before = at.checked_sub(1).map_or("", |index| keys[index].as_str());
-            let key = key_between(before, keys.get(at).map(String::as_str));
-            assert!(key.as_str() > before, "{key} after {before}");
-            if let Some(after) = keys.get(at) {
-                assert!(&key < after, "{key} before {after}");
+            (seed >> 33) as usize % n
+        };
+        for _ in 0..2000 {
+            let at = random(keys.len() + 1);
+            let count = match random(4) {
+                0 => 1 + random(400),
+                _ => 1,
+            };
+            let after = keys.get(at).cloned();
+            let mut before = at
+                .checked_sub(1)
+                .map_or(String::new(), |index| keys[index].clone());
+            let longest = before.len().max(after.as_ref().map_or(8, String::len));
+            for left in (1..=count).rev() {
+                let key = key_between(&before, after.as_deref(), left);
+                assert!(key > before, "{key} after {before}");
+                if let Some(after) = &after {
+                    assert!(&key < after, "{key} before {after}");
+                }
+                // At most 3 more digits for 400 blocks, and 1 for one block.
+                assert!(
+                    key.len() <= longest + 3,
+                    "{key} from {before} and {after:?}"
+                );
+                before = key;
+                keys.insert(at + count - left, before.clone());
             }
-            keys.insert(at, key);
+            // The save renumbers the page when a key gets too long.
+            if keys.iter().any(|key| key.len() > LONGEST_KEY) {
+                keys = (0..keys.len()).map(order_key).collect();
+            }
         }
+        assert!(keys.windows(2).all(|pair| pair[0] < pair[1]));
         // Random places spread the keys, thus they stay near the 8 digits of the first keys.
         assert!(keys.iter().all(|key| key.len() < 24), "{keys:?}");
     }

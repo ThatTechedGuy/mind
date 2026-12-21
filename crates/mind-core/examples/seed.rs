@@ -1,7 +1,7 @@
 //! What: This file is responsible for filling a database with test notes. It makes one note with
 //! 10,000 blocks of each kind. Each block has styles. The note also has the blocks of Slice 4: a
 //! closed toggle with 5,000 blocks, callouts, a tabs block, 20 pictures, 5 artifacts, and one
-//! artifact of 1,000 lines.
+//! artifact of 1,000 lines. It also has the table of Slice 5: 1,000 rows and 3 columns.
 //! Why: the sidebar, the page view, and the speed check need notes before the app can make them.
 //! How: `cargo run -p mind-core --example seed -- <database path>`. It adds each note in one
 //! transaction through the notes API, and the long note in two. The files of the pictures go in
@@ -13,6 +13,7 @@ use futures_executor::block_on;
 use mind_core::{AssetsService, Database, PagesService};
 use mind_editor::{
     Artifact, Block, BlockId, BlockKind, Colour, InlineStyle, Mark, Marks, Picture, Span, Spans,
+    Table,
 };
 
 /// The number of blocks in the long note.
@@ -26,6 +27,9 @@ const PICTURES: usize = 20;
 
 /// The number of lines of the long artifact.
 const LONG_ARTIFACT_LINES: usize = 1_000;
+
+/// The number of rows of the long table, with its header row.
+const TABLE_ROWS: usize = 1_000;
 
 /// The number of short numbered notes. With them, the sidebar list is taller than a window.
 const NUMBERED_NOTES: usize = 30;
@@ -149,8 +153,8 @@ fn seed(path: &Path) -> Result<(), Box<dyn Error>> {
 }
 
 /// The blocks of the long note: the 10,000 blocks of `long_note_block`, with the blocks of
-/// Slice 4 among them. After block 20 comes one block of each new kind, the closed toggle, and
-/// the long artifact, thus they are near the top. After each 500 blocks comes a callout and a
+/// Slice 4 and 5 among them. After block 20 comes one block of each new kind, the closed toggle,
+/// the long artifact, and the long table, thus they are near the top. After each 500 blocks comes a callout and a
 /// picture, and after each 2,000 blocks an artifact, which shows its page or its code.
 fn long_note(pictures: &[Picture]) -> Vec<Block> {
     let block = |kind, depth, text: &str| {
@@ -187,6 +191,7 @@ fn long_note(pictures: &[Picture]) -> Vec<Block> {
                 child.with_kind(kind, depth + 1)
             }));
             blocks.push(block(artifact(false), 0, &long_html()));
+            blocks.extend(long_table());
         } else if number % 500 == 0 {
             let colour = Colour::ALL[1 + group % (Colour::ALL.len() - 1)];
             let text = format!("Callout {group} of the long note.");
@@ -197,6 +202,46 @@ fn long_note(pictures: &[Picture]) -> Vec<Block> {
             if group % 4 == 0 && group < 20 {
                 blocks.push(block(artifact(group % 8 == 0), 0, &small_html(group)));
             }
+        }
+    }
+    blocks
+}
+
+/// A table of `TABLE_ROWS` rows with a header row and 3 columns: a name, a number, and a note
+/// with a bold word. The names and the numbers are not in order, thus a sort moves most rows.
+fn long_table() -> Vec<Block> {
+    let values = Table {
+        header_row: true,
+        ..Table::NEW
+    };
+    let cell = |text: String| Block::new(BlockId::new(), text).with_kind(BlockKind::CELL, 2);
+    let mut blocks =
+        vec![Block::new(BlockId::new(), String::new()).with_kind(BlockKind::Table(values), 0)];
+    for row in 0..TABLE_ROWS {
+        blocks.push(Block::new(BlockId::new(), String::new()).with_kind(BlockKind::TableRow, 1));
+        let texts = match row {
+            0 => ["Name".to_owned(), "Count".to_owned(), "Note".to_owned()],
+            _ => {
+                let words: Vec<String> = paragraph(row)
+                    .split(' ')
+                    .skip(1)
+                    .map(str::to_owned)
+                    .collect();
+                let name = format!("{} {row}", words[0]);
+                // A multiplication by a prime number gives numbers with no order.
+                let count = (row * 7919 % 10_007).to_string();
+                [name, count, words[1..6].join(" ")]
+            }
+        };
+        for (column, text) in texts.into_iter().enumerate() {
+            let block = cell(text);
+            blocks.push(match column {
+                2 if row > 0 => {
+                    let spans = styles(block.text(), row);
+                    block.with_spans(spans)
+                }
+                _ => block,
+            });
         }
     }
     blocks
