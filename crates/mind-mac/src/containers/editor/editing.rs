@@ -25,8 +25,13 @@ impl EditorView {
         let Some(mut caret) = self.caret() else {
             return;
         };
+        // A selection that the rules do not let go, such as over two cells of a table, keeps
+        // the typed text out.
         if range.is_none() && self.marked.is_none() {
-            caret = self.delete_selection(cx).unwrap_or(caret);
+            let Some(after) = self.delete_selection(cx) else {
+                return;
+            };
+            caret = after;
         }
         let document = self.note.read(cx).document();
         let block = &document.blocks()[caret.block];
@@ -151,10 +156,10 @@ impl EditorView {
     }
 
     /// Removes the selected text, and returns the caret at its place. `None` when the view has
-    /// no caret.
+    /// no caret, or when the rules keep the text, such as over two cells of a table.
     pub(super) fn delete_selection(&mut self, cx: &mut Context<Self>) -> Option<Caret> {
         let selection = self.selection?;
-        let ops = selection.delete(self.note.read(cx).document());
+        let ops = selection.delete(self.note.read(cx).document())?;
         self.apply(ops, cx);
         let caret = selection.ordered().0;
         self.selection = Some(Selection::caret(caret));
@@ -197,7 +202,9 @@ impl EditorView {
         ) else {
             return;
         };
-        let (ops, caret) = selection.paste(&text, self.note.read(cx).document());
+        let Some((ops, caret)) = selection.paste(&text, self.note.read(cx).document()) else {
+            return;
+        };
         self.apply(ops, cx);
         self.move_to(caret, false, false, cx);
     }
@@ -299,8 +306,9 @@ impl EditorView {
             return;
         };
         if !selection.is_empty() {
-            let caret = self.delete_selection(cx).unwrap_or(selection.head);
-            self.move_to(caret, false, false, cx);
+            if let Some(caret) = self.delete_selection(cx) {
+                self.move_to(caret, false, false, cx);
+            }
             return;
         }
         let caret = selection.head;

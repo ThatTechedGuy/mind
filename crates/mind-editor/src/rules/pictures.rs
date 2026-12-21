@@ -5,13 +5,15 @@
 //! How: `place` gives the ops. An empty picture block and an empty paragraph with no children
 //! become the picture, with one `SetKinds`. After another block, the picture is a new block after
 //! the block and its children, at the same depth, with one `InsertBlocks`. Thus ⌘Z takes back the
-//! picture in one step.
+//! picture in one step. A picture for a part of a table goes after the table, thus the table stays
+//! whole.
 
-use crate::{Block, BlockId, BlockKind, Document, Op, Picture};
+use crate::{Block, BlockId, BlockKind, Document, Op, Picture, table};
 
 /// The ops that give `picture` to block `block`, or put it after the block, and the index of the
 /// picture block after them.
 pub fn place(document: &Document, block: usize, picture: Picture) -> (Vec<Op>, usize) {
+    let block = table::table_of(document, block).unwrap_or(block);
     let data = &document.blocks()[block];
     let kind = BlockKind::Image(picture);
     let empty = match data.kind().picture() {

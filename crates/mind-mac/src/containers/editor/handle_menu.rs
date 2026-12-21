@@ -64,6 +64,8 @@ impl EditorView {
     ) {
         let data = &self.note.read(cx).document().blocks()[block];
         let (id, callout) = (data.id(), data.kind().colour().is_some());
+        // A table does not turn into another kind.
+        let table = data.kind().is_table();
         let view = cx.weak_entity();
         self.open_menu(
             id,
@@ -88,13 +90,15 @@ impl EditorView {
                     }
                 };
                 menu.min_w(width)
-                    .submenu_with_icon(
-                        Some(menu_icon(IconName::Replace, palette)),
-                        "Turn into",
-                        window,
-                        cx,
-                        kinds,
-                    )
+                    .when(!table, |menu| {
+                        menu.submenu_with_icon(
+                            Some(menu_icon(IconName::Replace, palette)),
+                            "Turn into",
+                            window,
+                            cx,
+                            kinds,
+                        )
+                    })
                     .when(callout, |menu| {
                         menu.item(
                             PopupMenuItem::new("Colour")

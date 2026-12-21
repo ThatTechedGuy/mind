@@ -13,8 +13,9 @@ use mind_editor::BlockKind;
 use crate::theme::{
     BORDER, CODE_FONT, HEADING_1_BOTTOM, HEADING_1_TOP, HEADING_2_TOP, HEADING_3_TOP,
     HEADING_BOTTOM, LINE_BODY, LINE_CODE, LINE_HEADING_1, LINE_HEADING_2, LINE_HEADING_3,
-    LINE_HEADING_4, Palette, SPACE_NONE, SPACE_XS, TEXT_BODY, TEXT_CODE, TEXT_HEADING_1,
-    TEXT_HEADING_2, TEXT_HEADING_3, TEXT_HEADING_4, WEIGHT_REGULAR, WEIGHT_SEMIBOLD,
+    LINE_HEADING_4, Palette, SPACE_NONE, SPACE_XS, TABLE_BAR_HEIGHT, TEXT_BODY, TEXT_CODE,
+    TEXT_HEADING_1, TEXT_HEADING_2, TEXT_HEADING_3, TEXT_HEADING_4, WEIGHT_REGULAR,
+    WEIGHT_SEMIBOLD,
 };
 
 /// The look of the text of a kind of block.
@@ -80,9 +81,21 @@ impl KindStyle {
             | BlockKind::Quote
             | BlockKind::Divider
             | BlockKind::Tabs { .. }
-            | BlockKind::Tab => Self {
+            | BlockKind::Tab
+            | BlockKind::TableRow
+            | BlockKind::TableCell => Self {
                 size: TEXT_BODY,
                 line: LINE_BODY,
+                weight: WEIGHT_REGULAR,
+                heading: false,
+                code: false,
+                top: SPACE_NONE,
+                bottom: SPACE_NONE,
+            },
+            // The bar of a table is thin: it holds only the block handle.
+            BlockKind::Table(_) => Self {
+                size: TEXT_BODY,
+                line: TABLE_BAR_HEIGHT,
                 weight: WEIGHT_REGULAR,
                 heading: false,
                 code: false,

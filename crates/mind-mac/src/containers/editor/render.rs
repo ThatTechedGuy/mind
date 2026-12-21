@@ -21,6 +21,8 @@ impl Render for EditorView {
         // The list asks for the blocks on the screen again in this frame.
         self.layouts.borrow_mut().clear();
         self.caret_place.set(None);
+        // The document can have changed, thus the first row of a table finds its table again.
+        self.table_of_rows.set(None);
         self.selected_blocks = self.selected_range(cx);
         // The list holds its state while it asks for the items, thus the view reads it here.
         self.top = self.list.logical_scroll_top();

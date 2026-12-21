@@ -8,7 +8,8 @@
 //! The functions of `outline` take this range, thus the blocks obey the rules of the depth. The
 //! anchor and the head are always blocks that show, and the range holds the hidden children of
 //! a closed toggle in it. A range that goes out of a tab also holds its tabs block, thus a
-//! command never changes a hidden tab that the user does not see in the selection.
+//! command never changes a hidden tab that the user does not see in the selection. A range that
+//! starts in a table holds all the table, thus a command never moves or removes a part of it.
 
 use std::ops::Range;
 
@@ -35,10 +36,21 @@ impl BlockSelection {
     /// The selected blocks: from the first of the anchor and the head to the last, and the
     /// children of each block in it. A block after them that is deeper than the least deep of
     /// them is a child of one of them. A selection that goes out of a tab starts at its tabs
-    /// block, thus it never holds the hidden tabs without the row that shows them.
+    /// block, thus it never holds the hidden tabs without the row that shows them. A selection
+    /// that starts in a table starts at the table block, and holds all the table.
     pub fn range(self, document: &Document) -> Range<usize> {
         let blocks = document.blocks();
         let (mut start, last) = (self.anchor.min(self.head), self.anchor.max(self.head));
+        // Tables are not in other tables, thus the table block before a row is its table.
+        if matches!(
+            blocks[start].kind(),
+            BlockKind::TableRow | BlockKind::TableCell
+        ) && let Some(table) = blocks[..start]
+            .iter()
+            .rposition(|block| block.kind().table().is_some())
+        {
+            start = table;
+        }
         let least = blocks[start..=last]
             .iter()
             .map(Block::depth)

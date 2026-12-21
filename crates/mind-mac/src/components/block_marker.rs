@@ -94,7 +94,10 @@ pub fn block_marker(
         | BlockKind::Tabs { .. }
         | BlockKind::Tab
         | BlockKind::Image(_)
-        | BlockKind::Artifact(_) => return None,
+        | BlockKind::Artifact(_)
+        | BlockKind::Table(_)
+        | BlockKind::TableRow
+        | BlockKind::TableCell => return None,
     };
     Some(
         marker_box(line)

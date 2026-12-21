@@ -32,6 +32,9 @@ impl BlockKind {
             Self::Tab => "Tab",
             Self::Image(_) => "Image",
             Self::Artifact(_) => "HTML artifact",
+            Self::Table(_) => "Table",
+            Self::TableRow => "Table row",
+            Self::TableCell => "Table cell",
         }
     }
 
@@ -59,7 +62,10 @@ impl BlockKind {
             | Self::Callout { .. }
             | Self::Tabs { .. }
             | Self::Tab
-            | Self::Artifact(_) => "",
+            | Self::Artifact(_)
+            | Self::Table(_)
+            | Self::TableRow
+            | Self::TableCell => "",
         }
     }
 

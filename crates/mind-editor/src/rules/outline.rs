@@ -13,21 +13,23 @@
 //! above or below, as ⇧⌘↑ and ⇧⌘↓ do. A drop goes after the hidden children of a closed
 //! toggle, and not into them, thus the blocks that move stay on the screen. An indent or a move
 //! never puts a block one level under a block that hides its children, thus a line of a tab
-//! does not become a tab. The other rules do not look at the kind of a block, thus the hidden
+//! does not become a tab. A table stays whole: a row or a cell never moves alone, and no other
+//! block goes into a table. The other rules do not look at the kind of a block, thus the hidden
 //! children move with their toggle.
 
 use std::ops::{Range, RangeInclusive};
 
-use crate::{Block, BlockId, Document, Op};
+use crate::{Block, BlockId, BlockKind, Document, Op};
 
 /// Block `index` and its children.
 pub fn with_children(document: &Document, index: usize) -> Range<usize> {
     index..document.children_end(index)
 }
 
-/// True when a block at `depth` at gap `at` is a child of a block that hides its children,
-/// one level under it. Such a block never shows, and under a tabs block it is a tab. The walk
-/// skips `moved`, the blocks that a move takes away.
+/// True when a block at `depth` at gap `at` is a child of a block that hides its children, or
+/// of a part of a table, one level under it. Such a block never shows, under a tabs block it is
+/// a tab, and in a table it breaks the rows. The walk skips `moved`, the blocks that a move takes
+/// away.
 fn under_hiding_parent(document: &Document, at: usize, depth: u8, moved: Range<usize>) -> bool {
     document.blocks()[..at]
         .iter()
@@ -35,13 +37,22 @@ fn under_hiding_parent(document: &Document, at: usize, depth: u8, moved: Range<u
         .rev()
         .filter(|(index, _)| !moved.contains(index))
         .find(|(_, block)| block.depth() < depth)
-        .is_some_and(|(_, parent)| parent.kind().hides_children())
+        .is_some_and(|(_, parent)| parent.kind().hides_children() || parent.kind().is_table())
+}
+
+/// True when block `index` is a row or a cell of a table. Only the rules of a table move it.
+fn in_table(document: &Document, index: usize) -> bool {
+    matches!(
+        document.blocks().get(index).map(Block::kind),
+        Some(BlockKind::TableRow | BlockKind::TableCell)
+    )
 }
 
 /// The op that moves `blocks` `by` levels deeper, or back for a negative `by`. `None` when the
 /// rules do not let it: the first block would be more than one level deeper than the block
-/// before it, a depth would go below 0, or the first block would go under a block that hides
-/// its children, such as out of a tab into the row of the tab names.
+/// before it, a depth would go below 0, the first block would go under a block that hides its
+/// children, such as out of a tab into the row of the tab names, or into a table, or the first
+/// block is a row or a cell of a table.
 pub fn indent(document: &Document, blocks: Range<usize>, by: i8) -> Option<Op> {
     let all = document.blocks();
     let depth = all[blocks.start].depth().checked_add_signed(by)?;
@@ -51,6 +62,7 @@ pub fn indent(document: &Document, blocks: Range<usize>, by: i8) -> Option<Op> {
     };
     // Each block must also stay in the range of a depth.
     let legal = by != 0
+        && !in_table(document, blocks.start)
         && depth <= deepest
         && all[blocks.clone()]
             .iter()
@@ -107,7 +119,7 @@ pub fn remove(document: &Document, blocks: Range<usize>) -> Vec<Op> {
 /// that block as a child. When the row above the gap hides its children, such as a closed
 /// toggle, the first block is at most at the depth of that row, thus it does not go into the
 /// hidden blocks. `None` when no depth obeys the rules, such as for blocks at many depths at
-/// the top of the page.
+/// the top of the page, for a row or a cell of a table, and for a gap in a table.
 pub fn drop_depths(
     document: &Document,
     blocks: Range<usize>,
@@ -118,6 +130,9 @@ pub fn drop_depths(
         true => (blocks.start.checked_sub(1), blocks.end),
         false => (at.checked_sub(1), at),
     };
+    if in_table(document, blocks.start) || in_table(document, after) {
+        return None;
+    }
     let first = all[blocks.start].depth();
     let least = all[blocks].iter().map(Block::depth).min().unwrap_or(first);
     let deepest = before.map_or(0, |before| {

@@ -44,6 +44,7 @@ mod style_keys;
 mod styles;
 mod support;
 mod tab_blocks;
+mod tables;
 mod tabs;
 mod toggle_headings;
 mod toggles;

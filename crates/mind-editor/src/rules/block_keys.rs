@@ -18,12 +18,16 @@ use crate::{BlockId, BlockKind, Caret, Document, Op, fold, outline};
 /// nested item moves it one level back, and Enter in an empty item at the left edge makes it a
 /// paragraph, thus the list ends. At the start of the text, the text keeps its kind, and the
 /// empty block above it gets the kind of a new block. A checked to-do stays checked. In a
-/// toggle after the start, `fold::enter` gives the place of the new block.
+/// toggle after the start, `fold::enter` gives the place of the new block. In a cell of a
+/// table, a split would break the table, thus nothing changes.
 pub fn enter(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)> {
     let block = &document.blocks()[caret.block];
     let kind = block.kind();
     if kind.is_code() {
         return None;
+    }
+    if kind == BlockKind::TableCell {
+        return Some((Vec::new(), caret));
     }
     if kind.is_list_item() && block.text().is_empty() {
         // At the left edge, or in a tab where the item cannot move back, it becomes a paragraph.
@@ -60,13 +64,17 @@ pub fn enter(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)> {
 ///
 /// A block that is not a paragraph becomes a paragraph. A nested paragraph moves one level
 /// back. A divider before the block goes. Else the block joins the block before it, when that
-/// block shows.
+/// block shows. At the start of a cell of a table, nothing changes, because the cell must stay
+/// a cell.
 pub fn backspace_at_start(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)> {
     if caret.offset != 0 {
         return None;
     }
     let blocks = document.blocks();
     let block = &blocks[caret.block];
+    if block.kind() == BlockKind::TableCell {
+        return Some((Vec::new(), caret));
+    }
     if block.kind() != BlockKind::Paragraph {
         return Some((vec![paragraph(document, caret.block)], caret));
     }

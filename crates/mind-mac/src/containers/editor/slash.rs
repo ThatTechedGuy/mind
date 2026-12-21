@@ -38,14 +38,16 @@ pub(super) struct Slash {
 impl EditorView {
     /// Tells the menu that the user typed text at byte `start` of block `block`. When the text
     /// is a "/" (`slash`), it opens the menu there. When the menu is open, its first item
-    /// becomes active again, because the typed text changed.
+    /// becomes active again, because the typed text changed. A "/" in a cell of a table stays
+    /// text, because the kinds of the menu would break the table.
     pub(super) fn typed_in_slash(&mut self, slash: bool, block: usize, start: usize, cx: &App) {
+        let data = &self.note.read(cx).document().blocks()[block];
         if let Some(slash) = &mut self.slash {
             slash.active = 0;
             slash.scroll.scroll_to_item(0);
-        } else if slash {
+        } else if slash && data.kind() != BlockKind::TableCell {
             self.slash = Some(Slash {
-                block: self.note.read(cx).document().blocks()[block].id(),
+                block: data.id(),
                 start,
                 active: 0,
                 scroll: ScrollHandle::new(),

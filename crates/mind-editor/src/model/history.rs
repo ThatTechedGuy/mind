@@ -308,7 +308,7 @@ mod tests {
                 let case = random.below(12);
                 let legal_before = obeys_depth_rules(&document);
                 let ops = match case {
-                    0 => selection.delete(&document),
+                    0 => selection.delete(&document).unwrap_or_default(),
                     // A drag of the blocks to a random place and depth.
                     9 => {
                         let at = random.below(document.blocks().len() + 1);
@@ -391,11 +391,10 @@ mod tests {
                             depth: block.depth(),
                         }]
                     }
-                    1 => {
-                        selection
-                            .paste(words[random.below(words.len())], &document)
-                            .0
-                    }
+                    1 => selection
+                        .paste(words[random.below(words.len())], &document)
+                        .map(|(ops, _)| ops)
+                        .unwrap_or_default(),
                     _ => {
                         let data = &document.blocks()[head.block];
                         let block = data.id();
