@@ -101,9 +101,9 @@ impl Document {
         let is_cell = |at: usize| {
             self.blocks
                 .get(at)
-                .is_some_and(|block| block.kind() == BlockKind::TableCell)
+                .is_some_and(|block| block.kind().is_cell())
         };
-        if self.blocks[index].kind() == BlockKind::TableCell && is_cell(index + 1) {
+        if self.blocks[index].kind().is_cell() && is_cell(index + 1) {
             return Some(index + 1);
         }
         let mut at = self.next_shown(index)?;

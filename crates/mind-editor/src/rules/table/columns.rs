@@ -37,7 +37,7 @@ pub(super) fn insert_column(
         None => rows_of(document, table)
             .map(|row| {
                 let depth = blocks[row].depth() + 1;
-                Block::new(BlockId::new(), String::new()).with_kind(BlockKind::TableCell, depth)
+                Block::new(BlockId::new(), String::new()).with_kind(BlockKind::CELL, depth)
             })
             .collect(),
     };
@@ -95,7 +95,11 @@ pub(super) fn delete_column(
 /// The op that gives table `table` the widths that `change` makes from its widths, or `None`
 /// when they stay the same. A width that goes past the last kept width is lost, and a kept
 /// width with no value gets the width of a new column.
-fn widths(document: &Document, table: usize, change: impl FnOnce(&mut Vec<u8>)) -> Option<Op> {
+pub(super) fn widths(
+    document: &Document,
+    table: usize,
+    change: impl FnOnce(&mut Vec<u8>),
+) -> Option<Op> {
     let block = &document.blocks()[table];
     let old = block.kind().table()?;
     let mut widths = old.widths.to_vec();

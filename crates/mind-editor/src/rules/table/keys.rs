@@ -27,7 +27,7 @@ pub enum CellSelectAll {
 /// The table of cell `block`, or `None` when the block is not a cell.
 fn table_of_cell(document: &Document, block: usize) -> Option<usize> {
     let kind = document.blocks()[block].kind();
-    (kind == BlockKind::TableCell)
+    (kind.is_cell())
         .then(|| table_of(document, block))
         .flatten()
 }

@@ -28,7 +28,9 @@
 //!
 //! ⌘C puts the selected text on the clipboard as plain text, with a line break between two
 //! paragraphs, and ⌘X also removes it. ⌘V puts each line of the clipboard text into its own
-//! paragraph. ⌘Z and ⇧⌘Z use the undo history of the note. The keys of the GPUI Kit text
+//! paragraph. A selection from a cell of a table to another cell of it is a range of cells:
+//! `table_cells` copies, pastes, and clears it as text with tabs. ⌘Z and ⇧⌘Z use the undo
+//! history of the note. The keys of the GPUI Kit text
 //! inputs send these actions, thus the view handles them, and the title input keeps its own.
 //!
 //! `mind-editor` moves the caret by character and by word. The moves by line need the layout
@@ -68,33 +70,32 @@
 //! `artifact` switches an HTML artifact between its code and its page, and keeps the web views of
 //! the pages on the screen. `full_view` shows an artifact in all of the window. `block_drag` moves
 //! a block by its handle, `block_select` selects whole blocks, `block_view` draws one block,
-//! `callout` is the colour menu of a callout, `caret` draws the caret, `caret_moves` moves the
-//! caret, `code_block` colours
-//! code, `code_parts` draws the text of a code block in parts of lines, `editing` does the
-//! edits, `format` does the style keys, such as ⌘B, `format_bar` shows the
-//! format toolbar over the selected text, `handle_menu` is the menu of the block handle, `image`
-//! adds pictures and sets their width, `link` is the link field and opens a clicked link, `items`
-//! draws each item of the list, `keys` sends the keys to their methods, `kinds` holds the look of
-//! each kind of block, `nesting` does Tab and ⇧Tab, `render` draws the view, `resize` sets the
-//! size of a picture or a page with a drag of its edge, `rows` holds the blocks that show,
-//! `slash` is the slash menu, `table_hover` keeps the table under the pointer, `table_keys`
-//! moves in a table, `table_menu` opens the table menu and does its actions, `table_row` draws
-//! the cells of a row of a table and its controls, `tabs` picks, adds, renames, and deletes the tabs of a tabs block,
-//! `list_heights` keeps the heights of the items, `text_layout` asks the layout of
-//! a block where a caret is, `text_runs` gives the text of a block its styles, such as bold,
-//! `toggles` opens and closes a toggle, and `input` is the text input of macOS. Typed text gets the
-//! style of the character before it, but not its link.
+//! `caret` draws the caret, `caret_moves` moves the caret, `code_block` colours code, `code_parts`
+//! draws the text of a code block in parts of lines, `editing` does the edits, `fill_menu` gives a
+//! callout or cells a fill, `format` does the style keys, such as ⌘B, `format_bar` shows the format
+//! toolbar over the selected text, `handle_menu` is the menu of the block handle, `image` adds
+//! pictures and sets their width, `link` is the link field and opens a clicked link, `items` draws
+//! each item of the list, `keys` sends the keys to their methods, `kinds` holds the look of each
+//! kind of block, `nesting` does Tab and ⇧Tab, `render` draws the view, `resize` sets the size of a
+//! picture or a page with a drag of its edge, `rows` holds the blocks that show, `slash` is the
+//! slash menu, `table_cells` does the keys on a range of cells, `table_hover` keeps the table under
+//! the pointer, `table_keys` moves in a table, `table_menu` opens the table menu and does its
+//! actions, `table_row` draws the cells of a row of a table and its controls, `tabs` picks, adds,
+//! renames, and deletes the tabs of a tabs block, `list_heights` keeps the heights of the items,
+//! `text_layout` asks the layout of a block where a caret is, `text_runs` gives the text of a block
+//! its styles, such as bold, `toggles` opens and closes a toggle, and `input` is the text input of
+//! macOS. Typed text gets the style of the character before it, but not its link.
 
 mod artifact;
 mod block_drag;
 mod block_select;
 mod block_view;
-mod callout;
 mod caret;
 mod caret_moves;
 mod code_block;
 mod code_parts;
 mod editing;
+mod fill_menu;
 mod format;
 mod format_bar;
 mod full_view;
@@ -111,6 +112,7 @@ mod render;
 mod resize;
 mod rows;
 mod slash;
+mod table_cells;
 mod table_hover;
 mod table_keys;
 mod table_menu;
@@ -135,8 +137,8 @@ use gpui_kit::{
     base::{
         actions::{SelectDown, SelectLeft, SelectRight, SelectUp},
         input::{
-            Backspace, Copy, Cut, Enter, Escape, IndentInline, InputEvent, MoveDown, MoveEnd,
-            MoveHome, MoveLeft, MoveRight, MoveToEnd, MoveToNextWord, MoveToPreviousWord,
+            Backspace, Copy, Cut, Delete, Enter, Escape, IndentInline, InputEvent, MoveDown,
+            MoveEnd, MoveHome, MoveLeft, MoveRight, MoveToEnd, MoveToNextWord, MoveToPreviousWord,
             MoveToStart, MoveUp, OutdentInline, Paste, Redo, SelectAll, SelectToEnd,
             SelectToEndOfLine, SelectToNextWordEnd, SelectToPreviousWordStart, SelectToStart,
             SelectToStartOfLine, TextareaState, Undo,
@@ -150,7 +152,7 @@ use gpui_kit::{
 };
 use mind_editor::{
     BlockId, BlockKind, BlockSelection, Caret, Document, InlineStyle, Op, Selection, Spans,
-    block_keys, shortcut, utf16,
+    block_keys, shortcut, table::CellRange, utf16,
 };
 
 use text_layout::{caret_at, caret_top, edge_line_caret};
@@ -221,8 +223,8 @@ pub struct EditorView {
     links: link::Links,
     /// The menu of the block handle, while it is open.
     block_menu: Option<handle_menu::BlockMenu>,
-    /// The colour menu of a callout, while it is open.
-    callout_colours: Option<callout::CalloutColours>,
+    /// The fill menu of a callout or of cells, while it is open.
+    fill_menu: Option<fill_menu::FillMenu>,
     /// The rename of a tab, while the input of its name is open.
     tab_rename: Option<tabs::TabRename>,
     /// The pictures of the notes, which all the views share.
@@ -238,6 +240,9 @@ pub struct EditorView {
     /// The indexes of the selected blocks with their children, for the items of this frame.
     /// The render finds them one time, thus each item does not walk the selection again.
     selected_blocks: Option<Range<usize>>,
+    /// The range of cells of a table that the selection holds, for the items of this frame. The
+    /// render finds it one time, thus each row of the table does not find it again.
+    selected_cells: Option<CellRange>,
     /// The block where a drag in the page margin started, and the y of the pointer, while the
     /// button is down.
     margin_drag: Option<(usize, Pixels)>,
@@ -357,7 +362,7 @@ impl EditorView {
             format_bar: format_bar::FormatBar::default(),
             links: link::Links::default(),
             block_menu: None,
-            callout_colours: None,
+            fill_menu: None,
             tab_rename: None,
             pictures,
             block_resize: None,
@@ -365,6 +370,7 @@ impl EditorView {
             block_drag: None,
             block_selection: None,
             selected_blocks: None,
+            selected_cells: None,
             margin_drag: None,
             goal_x: None,
             focus,

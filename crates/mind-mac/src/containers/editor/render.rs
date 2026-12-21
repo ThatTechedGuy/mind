@@ -24,6 +24,9 @@ impl Render for EditorView {
         // The document can have changed, thus the first row of a table finds its table again.
         self.table_of_rows.set(None);
         self.selected_blocks = self.selected_range(cx);
+        self.selected_cells = self
+            .selection
+            .and_then(|selection| CellRange::of(self.note.read(cx).document(), selection));
         // The list holds its state while it asks for the items, thus the view reads it here.
         self.top = self.list.logical_scroll_top();
         let view = cx.entity();
@@ -112,7 +115,7 @@ impl Render for EditorView {
             .children(format_toolbar)
             .children(link_field)
             .children(self.block_menu_view(cx))
-            .children(self.callout_colours_view(cx))
+            .children(self.fill_menu_view(cx))
             .test_support()
     }
 }

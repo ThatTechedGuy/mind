@@ -40,7 +40,7 @@ impl EditorView {
             (Some(block), Some(BlockKind::TableRow)) => {
                 (self.table_of_row(block, document).map(|of| of.table), block)
             }
-            (Some(cell), Some(BlockKind::TableCell)) => {
+            (Some(cell), Some(BlockKind::TableCell { .. })) => {
                 let row = table::row_of(document, cell);
                 (self.table_of_row(row, document).map(|of| of.table), row)
             }

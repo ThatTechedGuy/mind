@@ -16,7 +16,6 @@ use std::{thread, time::Duration};
 use futures_executor::block_on;
 use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt as _};
 use mind_core::{Database, PagesService};
-use mind_editor::BlockKind;
 
 use crate::{
     support::{TempFolder, click, keys, label, open_app, wait_until},
@@ -122,9 +121,7 @@ fn a_sort_changes_the_order_of_the_rows_with_an_undo(cx: &mut TestAppContext) {
         cx.run_until_parked();
         let (_, document) = block_on(service.open(id)).unwrap();
         let blocks = document.blocks();
-        let cells = blocks
-            .iter()
-            .filter(|block| block.kind() == BlockKind::TableCell);
+        let cells = blocks.iter().filter(|block| block.kind().is_cell());
         let header = blocks[0]
             .kind()
             .table()

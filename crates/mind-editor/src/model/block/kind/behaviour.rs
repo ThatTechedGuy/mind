@@ -61,14 +61,22 @@ impl BlockKind {
             | Self::ToggleHeading4 { .. }
             | Self::Callout { .. }
             | Self::Tab
-            | Self::TableCell => true,
+            | Self::TableCell { .. } => true,
         }
     }
 
     /// True for the kinds of the parts of a table: a table, a table row, and a cell. Only the
     /// rules of a table change these blocks, thus no other command breaks a table.
     pub fn is_table(self) -> bool {
-        matches!(self, Self::Table(_) | Self::TableRow | Self::TableCell)
+        matches!(
+            self,
+            Self::Table(_) | Self::TableRow | Self::TableCell { .. }
+        )
+    }
+
+    /// True for a cell of a table, with any fill.
+    pub fn is_cell(self) -> bool {
+        matches!(self, Self::TableCell { .. })
     }
 
     /// True when a block of this kind hides its children, or a part of them: a closed toggle or
@@ -103,7 +111,7 @@ impl BlockKind {
             | Self::Artifact(_)
             | Self::Table(_)
             | Self::TableRow
-            | Self::TableCell => false,
+            | Self::TableCell { .. } => false,
         }
     }
 
@@ -133,7 +141,7 @@ impl BlockKind {
             | Self::Artifact(_)
             | Self::Table(_)
             | Self::TableRow
-            | Self::TableCell => Self::Paragraph,
+            | Self::TableCell { .. } => Self::Paragraph,
         }
     }
 
@@ -164,7 +172,7 @@ impl BlockKind {
             | Self::Image(_)
             | Self::Table(_)
             | Self::TableRow
-            | Self::TableCell => false,
+            | Self::TableCell { .. } => false,
         }
     }
 }

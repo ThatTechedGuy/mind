@@ -4,17 +4,17 @@
 //! table menu, and a pick removes the typed text and does the action.
 //! Why: as in Notion, the user turns a block into each kind with the keyboard, and does not
 //! have to know the typed shortcuts.
-//! How: `SlashMenu` keeps the block and the place of the "/", and the active item. The items
-//! come again from the text at each use, thus an edit, an undo, or a move of the caret out of
-//! the typed text closes the menu, and the menu closes when no kind matches. While the menu is
-//! open, the view catches ↑, ↓, Enter, and Esc before the text gets them. A kind would break a
-//! table, thus a cell gets the actions of `TableAction::of` for a cell, and the typed text after
-//! the "/" also finds them by name. `slash_menu` uses
-//! `PopupSide` with the place of the "/" in the layout of the last frame, thus the menu opens
-//! below the "/" when it fits, else above it. `mind_editor::shortcut::turn_into` makes the ops
-//! of a pick, which are their own undo group, as a typed shortcut is.
+//! How: `SlashMenu` keeps the block and the place of the "/", and the active item. The items come
+//! again from the text at each use, thus an edit, an undo, or a move of the caret out of the typed
+//! text closes the menu, and the menu closes when no kind matches. While the menu is open, the view
+//! catches ↑, ↓, Enter, and Esc before the text gets them. A kind would break a table, thus a cell
+//! gets the actions of `TableAction::of` for a cell, and the typed text after the "/" also finds
+//! them by name. Fill colour opens the fill menu below the "/". `slash_menu` uses `PopupSide` with
+//! the place of the "/" in the layout of the last frame, thus the menu opens below the "/" when it
+//! fits, else above it. `mind_editor::shortcut::turn_into` makes the ops of a pick, which are their
+//! own undo group, as a typed shortcut is.
 
-use gpui_kit::ScrollHandle;
+use gpui_kit::{Anchor, ScrollHandle};
 use mind_editor::table::{TableAction, TablePart};
 
 use super::{format_bar::over_text, *};
@@ -70,7 +70,7 @@ impl EditorView {
         }
         let typed = slash.start..caret.offset;
         let query = block.text().get(typed.clone())?.strip_prefix('/')?;
-        let items: Vec<_> = match block.kind() == BlockKind::TableCell {
+        let items: Vec<_> = match block.kind().is_cell() {
             true => TableAction::of(TablePart::Cell(caret.block))
                 .iter()
                 .filter(|action| action.matches(query))
@@ -143,13 +143,28 @@ impl EditorView {
                 };
                 self.apply(vec![op], cx);
                 self.move_to(Caret::new(caret.block, typed.start), false, false, cx);
-                self.table_action(TablePart::Cell(caret.block), action, cx);
+                let part = TablePart::Cell(caret.block);
+                match (action, self.slash_place(caret.block, typed.start)) {
+                    // The fill menu opens where the slash menu was.
+                    (TableAction::Fill, Some(place)) => {
+                        self.fill_cells(vec![caret.block], place, cx)
+                    }
+                    _ => self.table_action(part, action, cx),
+                }
                 return;
             }
         };
         let (ops, caret) = shortcut::turn_into(document, caret.block, typed, kind);
         self.apply(ops, cx);
         self.move_to(caret, false, false, cx);
+    }
+
+    /// The place below the "/" at `offset` of block `block`, where a menu that a pick opens goes.
+    /// `None` when the block is not on the screen.
+    fn slash_place(&self, block: usize, offset: usize) -> Option<(Point<Pixels>, Anchor)> {
+        let layout = self.layouts.borrow().get(&block)?.clone();
+        let top = caret_top(&layout, offset, false);
+        Some((point(top.x, top.y + layout.line_height()), Anchor::TopLeft))
     }
 
     /// The menu below or above the "/", or `None` when it is closed. It closes when the text

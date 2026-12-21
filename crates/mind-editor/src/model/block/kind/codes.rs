@@ -77,7 +77,7 @@ impl BlockKind {
             Self::Artifact(_) => ARTIFACT,
             Self::Table(_) => TABLE,
             Self::TableRow => TABLE_ROW,
-            Self::TableCell => TABLE_CELL,
+            Self::TableCell { .. } => TABLE_CELL,
         }
     }
 
@@ -113,7 +113,7 @@ impl BlockKind {
             ARTIFACT => Self::Artifact(Artifact::NEW),
             TABLE => Self::Table(Table::NEW),
             TABLE_ROW => Self::TableRow,
-            TABLE_CELL => Self::TableCell,
+            TABLE_CELL => Self::CELL,
             CODE_LANGUAGE..TOGGLE => Self::Code {
                 language: Some(Language::from_code(code - CODE_LANGUAGE)?),
             },

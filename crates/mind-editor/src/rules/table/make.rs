@@ -23,7 +23,7 @@ pub(super) fn rows(count: usize, columns: usize, depth: u8) -> Vec<Block> {
     (0..count)
         .flat_map(|_| {
             std::iter::once(block(BlockKind::TableRow, depth))
-                .chain((0..columns).map(|_| block(BlockKind::TableCell, depth + 1)))
+                .chain((0..columns).map(|_| block(BlockKind::CELL, depth + 1)))
         })
         .collect()
 }

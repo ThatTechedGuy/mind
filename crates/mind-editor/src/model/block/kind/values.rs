@@ -1,6 +1,6 @@
 //! What: This file is responsible for the values that a kind of block holds. They are the open
-//! state of a toggle, the colour of a callout, the active tab of a tabs block, a picture, an HTML
-//! artifact, and a table.
+//! state of a toggle, the colour of a callout, the fill of a cell, the active tab of a tabs block,
+//! a picture, an HTML artifact, and a table.
 //! Why: each value is in the kind, thus each change is one `SetKinds` op that undo and the save
 //! already know. The other rules ask for a value and need not name each kind that has it.
 //! How: a getter gives the value, or `None` for a kind with no such value. A `with_` method gives
@@ -37,7 +37,7 @@ impl BlockKind {
             | Self::Artifact(_)
             | Self::Table(_)
             | Self::TableRow
-            | Self::TableCell => None,
+            | Self::TableCell { .. } => None,
         }
     }
 
@@ -68,7 +68,7 @@ impl BlockKind {
             | Self::Artifact(_)
             | Self::Table(_)
             | Self::TableRow
-            | Self::TableCell => self,
+            | Self::TableCell { .. } => self,
         }
     }
 
@@ -98,7 +98,7 @@ impl BlockKind {
             | Self::Artifact(_)
             | Self::Table(_)
             | Self::TableRow
-            | Self::TableCell => None,
+            | Self::TableCell { .. } => None,
         }
     }
 
@@ -107,6 +107,37 @@ impl BlockKind {
         match self.colour() {
             Some(_) => Self::Callout { colour },
             None => self,
+        }
+    }
+
+    /// The fill of a cell of a table. `None` for the other kinds. A callout keeps its fill in
+    /// `colour`, because each callout has a fill, and a cell can have none.
+    pub fn fill(self) -> Option<Colour> {
+        match self {
+            Self::TableCell { fill } => Some(fill),
+            Self::Paragraph
+            | Self::Heading1
+            | Self::Heading2
+            | Self::Heading3
+            | Self::Heading4
+            | Self::BulletItem
+            | Self::NumberedItem
+            | Self::Todo { .. }
+            | Self::Quote
+            | Self::Divider
+            | Self::Code { .. }
+            | Self::Toggle { .. }
+            | Self::ToggleHeading1 { .. }
+            | Self::ToggleHeading2 { .. }
+            | Self::ToggleHeading3 { .. }
+            | Self::ToggleHeading4 { .. }
+            | Self::Callout { .. }
+            | Self::Tabs { .. }
+            | Self::Tab
+            | Self::Image(_)
+            | Self::Artifact(_)
+            | Self::Table(_)
+            | Self::TableRow => None,
         }
     }
 
@@ -136,7 +167,7 @@ impl BlockKind {
             | Self::Artifact(_)
             | Self::Table(_)
             | Self::TableRow
-            | Self::TableCell => None,
+            | Self::TableCell { .. } => None,
         }
     }
 
@@ -177,7 +208,7 @@ impl BlockKind {
             | Self::Artifact(_)
             | Self::Table(_)
             | Self::TableRow
-            | Self::TableCell => None,
+            | Self::TableCell { .. } => None,
         }
     }
 
@@ -218,7 +249,7 @@ impl BlockKind {
             | Self::Image(_)
             | Self::Table(_)
             | Self::TableRow
-            | Self::TableCell => None,
+            | Self::TableCell { .. } => None,
         }
     }
 
@@ -248,7 +279,7 @@ impl BlockKind {
             | Self::Image(_)
             | Self::Artifact(_)
             | Self::TableRow
-            | Self::TableCell => None,
+            | Self::TableCell { .. } => None,
         }
     }
 }

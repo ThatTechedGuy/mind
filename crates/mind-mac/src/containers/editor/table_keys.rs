@@ -42,7 +42,7 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) -> Option<usize> {
         let document = self.note.read(cx).document();
-        if document.blocks()[block].kind() == BlockKind::TableCell {
+        if document.blocks()[block].kind().is_cell() {
             let (ops, target) = table::line_target(document, block, down)?;
             if extend && !ops.is_empty() {
                 return None;
@@ -54,7 +54,7 @@ impl EditorView {
             true => document.text_block_after(block),
             false => document.text_block_before(block),
         }?;
-        if document.blocks()[next].kind() != BlockKind::TableCell {
+        if !document.blocks()[next].kind().is_cell() {
             return Some(next);
         }
         let row = table::row_of(document, next);

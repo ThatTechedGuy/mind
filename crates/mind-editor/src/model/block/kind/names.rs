@@ -34,7 +34,7 @@ impl BlockKind {
             Self::Artifact(_) => "HTML artifact",
             Self::Table(_) => "Table",
             Self::TableRow => "Table row",
-            Self::TableCell => "Table cell",
+            Self::TableCell { .. } => "Table cell",
         }
     }
 
@@ -65,7 +65,7 @@ impl BlockKind {
             | Self::Artifact(_)
             | Self::Table(_)
             | Self::TableRow
-            | Self::TableCell => "",
+            | Self::TableCell { .. } => "",
         }
     }
 

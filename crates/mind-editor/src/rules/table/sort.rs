@@ -178,7 +178,7 @@ mod tests {
                 for _ in 0..columns {
                     let pick = random(POOL.len());
                     let cell = Block::new(BlockId::new(), POOL[pick].0.to_owned());
-                    blocks.push(cell.with_kind(BlockKind::TableCell, 2));
+                    blocks.push(cell.with_kind(BlockKind::CELL, 2));
                     picks.last_mut().unwrap().push(pick);
                 }
             }

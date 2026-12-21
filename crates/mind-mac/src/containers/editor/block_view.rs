@@ -296,7 +296,7 @@ impl BlockView {
             | BlockKind::Artifact(_)
             | BlockKind::Table(_)
             | BlockKind::TableRow
-            | BlockKind::TableCell => None,
+            | BlockKind::TableCell { .. } => None,
         };
         let line = KindStyle::of(kind).line;
         block_marker(

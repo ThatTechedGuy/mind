@@ -26,7 +26,7 @@ pub fn enter(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)> {
     if kind.is_code() {
         return None;
     }
-    if kind == BlockKind::TableCell {
+    if kind.is_cell() {
         return table::enter(document, caret);
     }
     if kind.is_list_item() && block.text().is_empty() {
@@ -72,7 +72,7 @@ pub fn backspace_at_start(document: &Document, caret: Caret) -> Option<(Vec<Op>,
     }
     let blocks = document.blocks();
     let block = &blocks[caret.block];
-    if block.kind() == BlockKind::TableCell {
+    if block.kind().is_cell() {
         return Some((Vec::new(), caret));
     }
     if block.kind() != BlockKind::Paragraph {
@@ -117,7 +117,7 @@ pub fn backspace_at_start(document: &Document, caret: Caret) -> Option<(Vec<Op>,
 /// line breaks, as "\n": in a cell, ⇧Enter types one. In the other blocks, Enter makes a new
 /// block, thus a pasted line break goes.
 pub fn typed_text(kind: BlockKind, typed: &str) -> Cow<'_, str> {
-    match kind.is_code() || kind == BlockKind::TableCell {
+    match kind.is_code() || kind.is_cell() {
         true => match typed.contains("\r\n") {
             true => Cow::Owned(typed.replace("\r\n", "\n")),
             false => Cow::Borrowed(typed),
@@ -158,7 +158,7 @@ mod tests {
     fn only_code_and_cells_keep_line_breaks() {
         let code = BlockKind::Code { language: None };
         assert_eq!(typed_text(code, "a\r\nb\nc"), "a\nb\nc");
-        assert_eq!(typed_text(BlockKind::TableCell, "\n"), "\n");
+        assert_eq!(typed_text(BlockKind::CELL, "\n"), "\n");
         assert_eq!(typed_text(BlockKind::Paragraph, "a\r\nb\rc\n"), "abc");
         assert_eq!(typed_text(BlockKind::Paragraph, "plain"), "plain");
     }

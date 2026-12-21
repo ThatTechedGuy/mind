@@ -178,8 +178,11 @@ impl EditorView {
     }
 
     /// Puts the selected text on the clipboard as plain text. With `cut`, it also removes the
-    /// text.
+    /// text. A range of cells goes as text with tabs.
     pub(super) fn copy(&mut self, cut: bool, cx: &mut Context<Self>) {
+        if self.copy_cells(cut, cx) {
+            return;
+        }
         let Some(selection) = self.selection.filter(|selection| !selection.is_empty()) else {
             return;
         };
@@ -191,7 +194,8 @@ impl EditorView {
     }
 
     /// Replaces the selection with the text on the clipboard. Each line of the text after the
-    /// first becomes a new paragraph. A picture on the clipboard becomes a picture block.
+    /// first becomes a new paragraph. A picture on the clipboard becomes a picture block. Text
+    /// with tabs, or any text on a range of cells, goes into the cells of a table.
     pub(super) fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
         if self.paste_picture(cx) {
             return;
@@ -202,6 +206,9 @@ impl EditorView {
         ) else {
             return;
         };
+        if self.paste_cells(&text, cx) {
+            return;
+        }
         let Some((ops, caret)) = selection.paste(&text, self.note.read(cx).document()) else {
             return;
         };
@@ -302,7 +309,7 @@ impl EditorView {
             return;
         };
         let document = self.note.read(cx).document();
-        let in_cell = document.blocks()[caret.block].kind() == BlockKind::TableCell;
+        let in_cell = document.blocks()[caret.block].kind().is_cell();
         let keys = match action.shift && in_cell {
             true => None,
             false => block_keys::enter(document, caret),
@@ -313,12 +320,16 @@ impl EditorView {
         }
     }
 
-    /// Backspace: removes the selected text, or else the character before the caret. At the
+    /// Backspace: clears a range of cells, or removes the selected text, or else the character
+    /// before the caret. At the
     /// start of a block, the rules are in `mind_editor::block_keys::backspace_at_start`.
     pub(super) fn backspace(&mut self, _: &Backspace, _: &mut Window, cx: &mut Context<Self>) {
         let Some(selection) = self.selection else {
             return;
         };
+        if self.clear_cells(cx) {
+            return;
+        }
         if !selection.is_empty() {
             if let Some(caret) = self.delete_selection(cx) {
                 self.move_to(caret, false, false, cx);

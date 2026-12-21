@@ -151,6 +151,7 @@ impl EditorView {
                 let _ = view.update(cx, |view, cx| view.paint(paint, window, cx));
             }),
             fills_only: false,
+            no_fill: true,
         });
         // The menu goes on the far side of the toolbar from the text, thus it does not cover it.
         // Each part keeps its own width: a stretched toolbar shows an empty area.

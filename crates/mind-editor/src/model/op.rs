@@ -196,10 +196,11 @@ impl Op {
     }
 
     /// Gives `save` each block whose row a save must write after this op. `document` is the
-    /// document after the op, and `index` is the index that `Document::apply` returned. A
-    /// change of styles gives only the blocks with new styles, such as the two ends of a colour
-    /// pick after ⌘A. A change of a column gives only its cells, and a new order of the children
-    /// gives only the children that moved. A block can come more than once.
+    /// document after the op, and `index` is the index that `Document::apply` returned. A change of
+    /// styles or of kinds gives only the blocks with new styles or kinds, such as the two ends of a
+    /// colour pick after ⌘A, or the cells of a fill. A change of a column gives only its cells, and
+    /// a new order of the children gives only the children that moved. A block can come more than
+    /// once.
     pub fn changed_blocks(&self, document: &Document, index: usize, mut save: impl FnMut(BlockId)) {
         if let Self::InsertColumn { cells, .. } | Self::RemoveColumn { cells, .. } = self {
             return cells.iter().for_each(|cell| save(cell.id()));
@@ -222,6 +223,14 @@ impl Op {
                 }
                 return;
             }
+            Self::SetKinds { from, to, .. } => {
+                let blocks = &document.blocks()[index..index + to.len()];
+                let changed = blocks.iter().zip(from.iter().zip(to.iter()));
+                for (block, _) in changed.filter(|(_, (old, new))| old != new) {
+                    save(block.id());
+                }
+                return;
+            }
             Self::InsertBlocks { blocks, .. } | Self::RemoveBlocks { blocks, .. } => {
                 return blocks.iter().for_each(|block| save(block.id()));
             }
@@ -230,7 +239,6 @@ impl Op {
             | Self::InsertColumn { .. }
             | Self::RemoveColumn { .. }
             | Self::ReorderChildren { .. } => return,
-            Self::SetKinds { to, .. } => to.len(),
             Self::Indent { count, .. } | Self::MoveBlocks { count, .. } => *count,
         };
         for block in &document.blocks()[index..index + count] {

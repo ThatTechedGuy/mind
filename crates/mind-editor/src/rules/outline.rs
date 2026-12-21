@@ -44,7 +44,7 @@ fn under_hiding_parent(document: &Document, at: usize, depth: u8, moved: Range<u
 fn in_table(document: &Document, index: usize) -> bool {
     matches!(
         document.blocks().get(index).map(Block::kind),
-        Some(BlockKind::TableRow | BlockKind::TableCell)
+        Some(BlockKind::TableRow | BlockKind::TableCell { .. })
     )
 }
 
