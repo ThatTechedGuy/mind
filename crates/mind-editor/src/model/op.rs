@@ -12,7 +12,8 @@
 //! blocks holds the blocks and the id of the block before them, thus each is the exact undo
 //! of the other. A move names the block before the old place and the block before the new
 //! place, thus its undo is the same move back. A new column and a removed column name the
-//! table and hold one cell for each row, thus each is the exact undo of the other. A new order
+//! table and hold one cell for each row, thus each is the exact undo of the other. A moved
+//! column names its old and its new place, thus its undo is the same move back. A new order
 //! of the children of a block, such as a sort of the rows of a table, holds the place of each
 //! child, and its undo holds the opposite places.
 
@@ -163,6 +164,17 @@ pub enum Op {
         /// The cells that go, one for each row, in the order of the rows.
         cells: Vec<Block>,
     },
+    /// Moves the cell at column `from` of each row of table `table` to column `to`. The cells
+    /// between the two columns move one place to fill the gap. It is one op, thus the page
+    /// changes in one pass. Its undo is the same op from `to` back to `from`.
+    MoveColumn {
+        /// The table block.
+        table: BlockId,
+        /// The old column of the cells. Each row has more than `from` cells.
+        from: usize,
+        /// The new column of the cells. Each row has more than `to` cells.
+        to: usize,
+    },
     /// Puts the children of block `parent` in a new order, each with its blocks that are
     /// deeper: a sort of the rows of a table. It is one op, thus the page changes in one pass.
     /// Its undo is the same op with the opposite places.
@@ -190,7 +202,9 @@ impl Op {
             | Self::Indent { block, .. }
             | Self::MoveBlocks { block, .. } => *block,
             Self::InsertBlocks { blocks, .. } | Self::RemoveBlocks { blocks, .. } => blocks[0].id(),
-            Self::InsertColumn { table, .. } | Self::RemoveColumn { table, .. } => *table,
+            Self::InsertColumn { table, .. }
+            | Self::RemoveColumn { table, .. }
+            | Self::MoveColumn { table, .. } => *table,
             Self::ReorderChildren { parent, .. } => *parent,
         }
     }
@@ -198,12 +212,19 @@ impl Op {
     /// Gives `save` each block whose row a save must write after this op. `document` is the
     /// document after the op, and `index` is the index that `Document::apply` returned. A change of
     /// styles or of kinds gives only the blocks with new styles or kinds, such as the two ends of a
-    /// colour pick after ⌘A, or the cells of a fill. A change of a column gives only its cells, and
-    /// a new order of the children gives only the children that moved. A block can come more than
-    /// once.
+    /// colour pick after ⌘A, or the cells of a fill. A change of a column gives only its cells, a
+    /// moved column gives only the cells that moved to its new place, and a new order of the
+    /// children gives only the children that moved. A block can come more than once.
     pub fn changed_blocks(&self, document: &Document, index: usize, mut save: impl FnMut(BlockId)) {
         if let Self::InsertColumn { cells, .. } | Self::RemoveColumn { cells, .. } = self {
             return cells.iter().for_each(|cell| save(cell.id()));
+        }
+        // The other cells keep their order, thus a save of the moved cells after the cell before
+        // each of them gives the database the new order.
+        if let Self::MoveColumn { to, .. } = self {
+            return document
+                .cells_at_column(index, *to)
+                .for_each(|cell| save(cell.id()));
         }
         if let Self::ReorderChildren { order, .. } = self {
             return document
@@ -238,6 +259,7 @@ impl Op {
             | Self::DeleteText { .. }
             | Self::InsertColumn { .. }
             | Self::RemoveColumn { .. }
+            | Self::MoveColumn { .. }
             | Self::ReorderChildren { .. } => return,
             Self::Indent { count, .. } | Self::MoveBlocks { count, .. } => *count,
         };
@@ -328,6 +350,11 @@ impl Op {
             }
             Self::InsertColumn { table, at, cells } => Self::RemoveColumn { table, at, cells },
             Self::RemoveColumn { table, at, cells } => Self::InsertColumn { table, at, cells },
+            Self::MoveColumn { table, from, to } => Self::MoveColumn {
+                table,
+                from: to,
+                to: from,
+            },
             Self::MoveBlocks {
                 block,
                 count,

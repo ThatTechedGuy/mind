@@ -1,12 +1,16 @@
 //! What: This file is responsible for the columns of a table in a document. It puts a cell into
-//! each row, or takes a cell out of each row. It also finds where a block goes after such a
-//! change.
+//! each row, takes a cell out of each row, or moves a cell to another column in each row. It
+//! also finds where a block goes after such a change.
 //! Why: a column is one cell in each row, and the cells of a table are in the flat page. A new
-//! column must change the page in one pass, not in one op for each row (step 5.3 of Slice 5).
-//! How: the cells of the table leave the page in one drain, and come back in one splice, with
-//! the new cells or without the old cells. The place of a block in its row is 0 for the row and
-//! 1 for its first cell. A view of the note that did not make the change asks
-//! `index_after_column` for the new index of its caret.
+//! column or a moved column must change the page in one pass, not in one op for each row (steps
+//! 5.3 and 5.6 of Slice 5).
+//! How: for a new or a removed column, the cells of the table leave the page in one drain, and
+//! come back in one splice, with the new cells or without the old cells. A moved column turns
+//! the cells of each row in place, with no copy. The place of a block in its row is 0 for the
+//! row and 1 for its first cell. A view of the note that did not make the change asks
+//! `index_after_column` or `index_after_column_move` for the new index of its caret.
+
+use std::ops::Range;
 
 use super::Document;
 use crate::{Block, BlockKind};
@@ -44,6 +48,72 @@ impl Document {
         }
         debug_assert!(cells.next().is_none(), "each row has the column of the op");
         self.blocks.splice(table + 1..table + 1, new);
+    }
+
+    /// Moves the cell at column `from` of each row of table `table` to column `to`. The cells
+    /// between them move one place, and each row keeps its cells.
+    pub(super) fn move_column(&mut self, table: usize, from: usize, to: usize) {
+        for cells in self.row_cells(table).collect::<Vec<_>>() {
+            let cells = &mut self.blocks[cells];
+            match from < to {
+                true => cells[from..=to].rotate_left(1),
+                false => cells[to..=from].rotate_right(1),
+            }
+        }
+    }
+
+    /// The cell at column `column` of each row of table `table`, from the top. Each row has
+    /// more than `column` cells.
+    pub fn cells_at_column(&self, table: usize, column: usize) -> impl Iterator<Item = &Block> {
+        self.row_cells(table)
+            .map(move |cells| &self.blocks[cells.start + column])
+    }
+
+    /// The index range of the cells of each row of table `table`, from the top, in one pass
+    /// over the table.
+    fn row_cells(&self, table: usize) -> impl Iterator<Item = Range<usize>> + '_ {
+        let end = self.children_end(table);
+        let mut row = table + 1;
+        std::iter::from_fn(move || {
+            if row >= end {
+                return None;
+            }
+            let cells = row + 1;
+            let next = self.blocks[cells..end]
+                .iter()
+                .position(|block| block.kind() == BlockKind::TableRow)
+                .map_or(end, |found| cells + found);
+            row = next;
+            Some(cells..next)
+        })
+    }
+
+    /// The index of block `old` after `Op::MoveColumn` moved column `from` of table `table` to
+    /// column `to`. The rows keep their places, thus only a cell can get a new index.
+    pub fn index_after_column_move(
+        &self,
+        table: usize,
+        (from, to): (usize, usize),
+        old: usize,
+    ) -> usize {
+        if old <= table || old >= self.children_end(table) {
+            return old;
+        }
+        // The walk back to the row goes past the cells of one row only.
+        let row = self.blocks[..=old]
+            .iter()
+            .rposition(|block| block.kind() == BlockKind::TableRow)
+            .expect("a block in a table comes after a row");
+        let Some(column) = (old - row).checked_sub(1) else {
+            return old;
+        };
+        let column = match column {
+            column if column == from => to,
+            column if from < column && column <= to => column - 1,
+            column if to <= column && column < from => column + 1,
+            column => column,
+        };
+        row + 1 + column
     }
 
     /// The index of block `old` after a change of column `at` of table `table`, which put in

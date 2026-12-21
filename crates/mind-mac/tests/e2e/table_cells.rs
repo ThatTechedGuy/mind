@@ -96,8 +96,7 @@ fn cells_select_copy_fill_and_paste_with_an_undo(cx: &mut TestAppContext) {
     hover_cell(5, window, cx);
     menu(("row-handle", 4), false, ROW_FILL, window, cx);
     click(("colour-highlight", BLUE), window, cx);
-    // The format toolbar over the selected row covers the first row, thus a click in the last
-    // row ends the selection first.
+    // A click in the last row ends the selection of the row.
     click(("cell", 9u32), window, cx);
     hover_cell(3, window, cx);
     menu(("column-handle", 3), false, COLUMN_FILL, window, cx);

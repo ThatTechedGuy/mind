@@ -113,6 +113,7 @@ mod resize;
 mod rows;
 mod slash;
 mod table_cells;
+mod table_drag;
 mod table_hover;
 mod table_keys;
 mod table_menu;
@@ -278,6 +279,8 @@ pub struct EditorView {
     table_of_rows: Cell<Option<table_row::TableOfRows>>,
     /// The table under the pointer, which shows its handles and its `+` bars.
     table_hover: Option<table_hover::TableHover>,
+    /// The drag of a row, a column, or the corner of a table, while it goes on.
+    table_drag: Option<table_drag::TableDrag>,
     /// The scroll position and the measured heights of the items. The list and the scrollbar
     /// share it.
     list: ListState,
@@ -383,6 +386,7 @@ impl EditorView {
             shown: RefCell::new(shown),
             table_of_rows: Cell::default(),
             table_hover: None,
+            table_drag: None,
             list,
             top: ListOffset::default(),
             estimates_for: Rc::default(),

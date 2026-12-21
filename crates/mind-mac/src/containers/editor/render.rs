@@ -18,6 +18,7 @@ impl Render for EditorView {
         let full_view = self.full_view(window, cx);
         self.drag_scroll(window, cx);
         let drop_line = self.drop_line(window, cx);
+        let table_drop = self.table_drop_view(window, cx);
         // The list asks for the blocks on the screen again in this frame.
         self.layouts.borrow_mut().clear();
         self.caret_place.set(None);
@@ -56,6 +57,7 @@ impl Render for EditorView {
             .map(|this| Self::listen_keys(this, cx))
             .map(|this| Self::listen_format_keys(this, cx))
             .map(|this| Self::follow_block_drag(this, cx))
+            .map(|this| Self::follow_table_drag(this, cx))
             .map(|this| Self::follow_block_resize(this, cx))
             .map(|this| Self::listen_full_view(this, cx))
             .map(|this| Self::follow_text_drag(this, cx))
@@ -111,6 +113,7 @@ impl Render for EditorView {
             .child(Scrollbar::vertical(&self.list))
             .children(full_view)
             .children(drop_line)
+            .children(table_drop)
             .children(slash_menu)
             .children(format_toolbar)
             .children(link_field)

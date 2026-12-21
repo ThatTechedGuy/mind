@@ -127,7 +127,8 @@ impl EditorView {
             dragged: self
                 .block_drag
                 .as_ref()
-                .is_some_and(|drag| drag.moves(block)),
+                .is_some_and(|drag| drag.moves(block))
+                || (self.table_drag.as_ref()).is_some_and(|drag| drag.moves(data.id())),
             selected: self
                 .selected_blocks
                 .as_ref()

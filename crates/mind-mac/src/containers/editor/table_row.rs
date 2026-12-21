@@ -14,7 +14,9 @@
 //! editor its column, and a right-click opens the table menu of the cell, or of the row out of
 //! the cells. A cell in the selected
 //! range of cells has a tint, and its text shows no selection. The `+` bars keep
-//! their space when they do not show, thus the rows do not move.
+//! their space when they do not show, thus the rows do not move. The handles and the corner
+//! handle carry a `DraggedTablePart`, thus a drag of one moves its row or column, or adds rows
+//! and columns (`table_drag`).
 use gpui_kit::Rgba;
 use mind_editor::{
     Colour, Table,
@@ -26,6 +28,7 @@ use super::{
     caret::caret_canvas,
     code_block::BlockStyles,
     kinds::KindStyle,
+    table_drag::{DragPart, DraggedTablePart},
     text_layout::BlockLayout,
     text_runs::{InlineCode, Over, over_highlight, styled_text},
     *,
@@ -33,7 +36,7 @@ use super::{
 use crate::{
     components::{
         table_cell::table_cell,
-        table_controls::{add_bar, column_handle, row_handle},
+        table_controls::{add_bar, column_handle, corner_handle, row_handle},
     },
     theme::{Palette, RADIUS_SMALL, SPACE_XS, TABLE_BAR_HEIGHT, dp},
 };
@@ -192,7 +195,8 @@ impl BlockView {
             let on_open = self.on_click(move |editor, window, cx| {
                 editor.open_table_menu(TablePart::Row(row_block), window, cx);
             });
-            row = row.child(row_handle(row_block, on_open, palette));
+            let drag = self.table_drag(DragPart::Row(row_block));
+            row = row.child(row_handle(row_block, on_open, drag, palette));
         }
         for (column, cell) in props.cells.iter().enumerate() {
             let none = InlineCode::default();
@@ -228,8 +232,9 @@ impl BlockView {
                     let on_open = self.on_click(move |editor, window, cx| {
                         editor.open_table_menu(TablePart::Column(block), window, cx);
                     });
+                    let drag = self.table_drag(DragPart::Column(block));
                     this.relative()
-                        .child(column_handle(block, on_open, palette))
+                        .child(column_handle(block, on_open, drag, palette))
                 });
             row = row.child(
                 self.text_mouse(block, cell_box)
@@ -301,8 +306,17 @@ impl BlockView {
             .into_any_element()
     }
 
-    /// The `+` bar below the last row, which adds a row at the end of the table. Its space is
-    /// always there, thus the rows below do not move when the bar shows.
+    /// The value that a drag of the handle of `part` carries.
+    fn table_drag(&self, part: DragPart) -> DraggedTablePart {
+        DraggedTablePart {
+            view: self.editor_id,
+            part,
+        }
+    }
+
+    /// The `+` bar below the last row, which adds a row at the end of the table, and the corner
+    /// handle at its right, under the `+` bar of a new column. Their space is always there, thus
+    /// the rows below do not move when they show.
     fn add_row_bar(&self, palette: &Palette) -> AnyElement {
         let props = self
             .props
@@ -310,9 +324,17 @@ impl BlockView {
             .as_ref()
             .expect("a row of a table has its props");
         let width = props.cells.iter().map(|cell| cell.width).sum::<f32>();
+        let row = self.props.block;
+        let corner = props.controls.map(|_| {
+            let drag = self.table_drag(DragPart::Corner(row));
+            corner_handle(("table-corner", row as u64), drag, palette)
+                .ml(SPACE_XS)
+                .size(TABLE_BAR_HEIGHT)
+                .test_support()
+                .aria_label("Drag to add rows and columns")
+        });
         let bar = match props.controls {
             Some(_) => {
-                let row = self.props.block;
                 let on_add = self.on_click(move |editor, window, cx| {
                     let part = TablePart::Row(row);
                     editor.add_from_bar(part, TableAction::InsertBelow, window, cx);
@@ -327,12 +349,12 @@ impl BlockView {
             }
             None => div().into_any_element(),
         };
+        let bar = div().w(dp(width)).h(TABLE_BAR_HEIGHT).flex().child(bar);
         div()
             .mt(SPACE_XS)
-            .w(dp(width))
-            .h(TABLE_BAR_HEIGHT)
             .flex()
             .child(bar)
+            .children(corner)
             .into_any_element()
     }
 

@@ -23,7 +23,7 @@ pub fn row_of(document: &Document, cell: usize) -> usize {
 }
 
 /// The indexes of the rows of table `table`, from the top.
-pub(super) fn rows_of(document: &Document, table: usize) -> impl Iterator<Item = usize> + '_ {
+pub fn rows_of(document: &Document, table: usize) -> impl Iterator<Item = usize> + '_ {
     let blocks = document.blocks();
     (table + 1..document.children_end(table)).filter(|&at| blocks[at].kind() == BlockKind::TableRow)
 }
