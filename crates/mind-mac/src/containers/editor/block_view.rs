@@ -182,7 +182,7 @@ impl BlockView {
     }
 
     /// A listener that calls `f` on the editor, when the editor is still open.
-    fn on<E: 'static>(
+    pub(super) fn on<E: 'static>(
         &self,
         f: impl Fn(&mut EditorView, &E, &mut Window, &mut Context<EditorView>) + 'static,
     ) -> impl Fn(&E, &mut Window, &mut App) + 'static {
@@ -220,7 +220,7 @@ impl BlockView {
     }
 
     /// A click callback that calls `f` on the editor.
-    fn on_click(
+    pub(super) fn on_click(
         &self,
         f: impl Fn(&mut EditorView, &mut Window, &mut Context<EditorView>) + 'static,
     ) -> OnClick {

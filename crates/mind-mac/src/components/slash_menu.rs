@@ -1,16 +1,17 @@
 //! What: This file is responsible for the slash menu. The menu shows the kinds of block that the
-//! user can pick after typing "/". The active item has the hover fill.
+//! user can pick after typing "/", or in a cell of a table, the actions of the table menu. The
+//! active item has the hover fill.
 //! Why: as in Notion, the user turns a block into each kind with the keyboard, and sees the
-//! names of the kinds. The editor keeps the state of the menu, thus this part only draws.
-//! How: one `RenderOnce` type. It gets the kinds that match, the index of the active item, the
-//! height that the menu can have, and the scroll position. A click on an item gives its kind
-//! to `on_pick`. Each item has the id `("slash-item", index)`, and its label is the name of the
-//! kind.
+//! names of the kinds. A kind would break a table, thus in a cell "/" gives the table actions
+//! (step 5.3 of Slice 5). The editor keeps the state of the menu, thus this part only draws.
+//! How: one `RenderOnce` type. It gets the items that match, the index of the active item, the
+//! height that the menu can have, and the scroll position. A click on an item gives it to
+//! `on_pick`. Each item has the id `("slash-item", index)`, and its label is its name.
 
 use gpui_kit::{
     App, MouseButton, Pixels, ScrollHandle, TestSupportExt as _, Window, div, prelude::*,
 };
-use mind_editor::BlockKind;
+use mind_editor::{BlockKind, table::TableAction};
 
 use crate::{
     components::{OnPick, controls::floating_panel},
@@ -20,26 +21,46 @@ use crate::{
     },
 };
 
+/// One item of the slash menu.
+#[derive(Clone, Copy, PartialEq)]
+pub enum SlashItem {
+    /// Turn the block into this kind.
+    Kind(BlockKind),
+    /// Do this action of the table menu on the cell.
+    Table(TableAction),
+}
+
+impl SlashItem {
+    /// The name of the item.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Kind(kind) => kind.name(),
+            Self::Table(action) => action.name(),
+        }
+    }
+}
+
 /// The slash menu.
 #[derive(IntoElement)]
 pub struct SlashMenu {
-    /// The kinds that match the typed text, in the order of `BlockKind::ALL`.
-    pub items: Vec<BlockKind>,
+    /// The items that match the typed text, in the order of `BlockKind::ALL` or of the table
+    /// menu.
+    pub items: Vec<SlashItem>,
     /// The index of the active item in `items`: Enter picks it.
     pub active: usize,
     /// The most height of the menu, with its frame. A longer menu scrolls.
     pub max_height: Pixels,
     /// The scroll position of the items. The editor scrolls the active item into view.
     pub scroll: ScrollHandle,
-    /// Gives the kind that the user clicked.
-    pub on_pick: OnPick<BlockKind>,
+    /// Gives the item that the user clicked.
+    pub on_pick: OnPick<SlashItem>,
 }
 
 impl RenderOnce for SlashMenu {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::global(cx);
         let palette = theme.palette();
-        let items = self.items.into_iter().enumerate().map(|(index, kind)| {
+        let items = self.items.into_iter().enumerate().map(|(index, item)| {
             let on_pick = self.on_pick.clone();
             div()
                 .id(("slash-item", index as u64))
@@ -53,11 +74,11 @@ impl RenderOnce for SlashMenu {
                 .cursor_pointer()
                 .when(index == self.active, |this| this.bg(palette.bg_hover))
                 .hover(|this| this.bg(palette.bg_hover))
-                .on_click(move |_, window, cx| on_pick(kind, window, cx))
-                .child(sign(kind, palette))
-                .child(kind.name())
+                .on_click(move |_, window, cx| on_pick(item, window, cx))
+                .child(sign(item, palette))
+                .child(item.name())
                 .test_support()
-                .aria_label(kind.name())
+                .aria_label(item.name())
         });
         floating_panel("slash-menu", palette)
             .w(SLASH_MENU_WIDTH)
@@ -79,8 +100,13 @@ impl RenderOnce for SlashMenu {
     }
 }
 
-/// The box at the left of an item with the sign of its kind, such as "H1" or "•".
-fn sign(kind: BlockKind, palette: &Palette) -> impl IntoElement {
+/// The box at the left of an item with its sign, such as "H1" or "•" for a kind, or "↑" for
+/// Insert above.
+fn sign(item: SlashItem, palette: &Palette) -> impl IntoElement {
+    let kind = match item {
+        SlashItem::Kind(kind) => kind,
+        SlashItem::Table(action) => return sign_box(action_sign(action), palette),
+    };
     let sign = match kind {
         BlockKind::Paragraph => "T",
         BlockKind::Heading1 => "H1",
@@ -104,6 +130,26 @@ fn sign(kind: BlockKind, palette: &Palette) -> impl IntoElement {
         BlockKind::Artifact(_) => "◧",
         BlockKind::Table(_) | BlockKind::TableRow | BlockKind::TableCell => "▦",
     };
+    sign_box(sign, palette)
+}
+
+/// The sign of a table action.
+fn action_sign(action: TableAction) -> &'static str {
+    match action {
+        TableAction::InsertAbove => "↑",
+        TableAction::InsertBelow => "↓",
+        TableAction::InsertLeft => "←",
+        TableAction::InsertRight => "→",
+        TableAction::DuplicateRow | TableAction::DuplicateColumn => "⧉",
+        TableAction::ClearContents => "⌫",
+        TableAction::DeleteRow | TableAction::DeleteColumn => "✕",
+        TableAction::HeaderRow => "▤",
+        TableAction::HeaderColumn => "▥",
+    }
+}
+
+/// The box of `sign`, at the left of an item.
+fn sign_box(sign: &'static str, palette: &Palette) -> gpui_kit::Div {
     div()
         .flex_none()
         .size(SLASH_ICON)

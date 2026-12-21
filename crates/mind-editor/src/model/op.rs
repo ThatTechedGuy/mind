@@ -11,7 +11,8 @@
 //! block, thus the document finds them with one search. An op that adds or removes whole
 //! blocks holds the blocks and the id of the block before them, thus each is the exact undo
 //! of the other. A move names the block before the old place and the block before the new
-//! place, thus its undo is the same move back.
+//! place, thus its undo is the same move back. A new column and a removed column name the
+//! table and hold one cell for each row, thus each is the exact undo of the other.
 
 use std::sync::Arc;
 
@@ -140,6 +141,26 @@ pub enum Op {
         /// The levels to add to each depth. A negative number moves the blocks back.
         by: i8,
     },
+    /// Puts one cell into each row of table `table`, at column `at`: the cell comes after the
+    /// first `at` cells of its row. A new column is one op, thus the page changes in one pass.
+    InsertColumn {
+        /// The table block.
+        table: BlockId,
+        /// The column of the new cells. Each row has at least `at` cells.
+        at: usize,
+        /// The new cells, one for each row, in the order of the rows.
+        cells: Vec<Block>,
+    },
+    /// Removes the cell at column `at` from each row of table `table`. The op keeps the cells,
+    /// thus its undo puts them back with their ids and text.
+    RemoveColumn {
+        /// The table block.
+        table: BlockId,
+        /// The column of the cells that go. Each row has more than `at` cells.
+        at: usize,
+        /// The cells that go, one for each row, in the order of the rows.
+        cells: Vec<Block>,
+    },
 }
 
 impl Op {
@@ -157,14 +178,19 @@ impl Op {
             | Self::Indent { block, .. }
             | Self::MoveBlocks { block, .. } => *block,
             Self::InsertBlocks { blocks, .. } | Self::RemoveBlocks { blocks, .. } => blocks[0].id(),
+            Self::InsertColumn { table, .. } | Self::RemoveColumn { table, .. } => *table,
         }
     }
 
     /// Gives `save` each block whose row a save must write after this op. `document` is the
     /// document after the op, and `index` is the index that `Document::apply` returned. A
     /// change of styles gives only the blocks with new styles, such as the two ends of a colour
-    /// pick after ⌘A. A block can come more than once.
+    /// pick after ⌘A. A change of a column gives only its cells. A block can come more than
+    /// once.
     pub fn changed_blocks(&self, document: &Document, index: usize, mut save: impl FnMut(BlockId)) {
+        if let Self::InsertColumn { cells, .. } | Self::RemoveColumn { cells, .. } = self {
+            return cells.iter().for_each(|cell| save(cell.id()));
+        }
         save(self.block());
         // The number of whole blocks from `index` that the op changed.
         let count = match self {
@@ -181,7 +207,10 @@ impl Op {
             Self::InsertBlocks { blocks, .. } | Self::RemoveBlocks { blocks, .. } => {
                 return blocks.iter().for_each(|block| save(block.id()));
             }
-            Self::InsertText { .. } | Self::DeleteText { .. } => return,
+            Self::InsertText { .. }
+            | Self::DeleteText { .. }
+            | Self::InsertColumn { .. }
+            | Self::RemoveColumn { .. } => return,
             Self::SetKinds { to, .. } => to.len(),
             Self::Indent { count, .. } | Self::MoveBlocks { count, .. } => *count,
         };
@@ -260,6 +289,8 @@ impl Op {
             },
             Self::InsertBlocks { after, blocks } => Self::RemoveBlocks { after, blocks },
             Self::RemoveBlocks { after, blocks } => Self::InsertBlocks { after, blocks },
+            Self::InsertColumn { table, at, cells } => Self::RemoveColumn { table, at, cells },
+            Self::RemoveColumn { table, at, cells } => Self::InsertColumn { table, at, cells },
             Self::MoveBlocks {
                 block,
                 count,

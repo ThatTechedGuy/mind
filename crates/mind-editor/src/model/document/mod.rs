@@ -3,11 +3,12 @@
 //! Why: the views draw a page and the database saves it as one list of blocks.
 //! How: a `Vec` of blocks. A view draws only the blocks on the screen, thus a long document
 //! costs only its memory. The list is flat: the depth of a block gives its indent, thus the
-//! views draw the list directly. `shown` finds the blocks that show, and `apply` does each
-//! change, which is an `Op`. This file has the blocks, their children, and the numbers of the
-//! numbered items.
+//! views draw the list directly. `shown` finds the blocks that show, `apply` does each
+//! change, which is an `Op`, and `columns` changes a column of a table. This file has the
+//! blocks, their children, and the numbers of the numbered items.
 
 mod apply;
+mod columns;
 mod shown;
 
 use crate::{Block, BlockId, BlockKind};

@@ -105,14 +105,16 @@ fn a_table_takes_text_in_its_cells_and_keeps_its_shape(cx: &mut TestAppContext) 
     keys(&["cmd-left", "backspace", "'x"], window, cx);
     assert_eq!(cells(window, cx), texts(["xPear", "", "", "", "", ""]));
 
-    // A typed shortcut and a "/" stay text in a cell, and the slash menu does not open.
+    // A typed shortcut and a "/" stay text in a cell. The slash menu shows the actions of the
+    // table, not the kinds, which would break the table, and Esc closes it.
     click(("cell", 3u32), window, cx);
     keys(&["'# 3/"], window, cx);
     assert_eq!(cells(window, cx), texts(["xPear", "# 3/", "", "", "", ""]));
-    let menu = cx
-        .update_window(window, |_, window, _| window.try_find("slash-menu"))
+    let first = cx
+        .update_window(window, |_, window, _| label(window, ("slash-item", 0u32)))
         .unwrap();
-    assert!(menu.is_none());
+    assert_eq!(first.as_deref(), Some("Insert above"));
+    keys(&["escape"], window, cx);
 
     // Two lines on the clipboard go into the cell as one line.
     click(("cell", 6u32), window, cx);

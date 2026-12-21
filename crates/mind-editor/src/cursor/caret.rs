@@ -88,7 +88,8 @@ impl Caret {
     /// The caret at the end of the change of `op`, which changed block `block`, as an undo
     /// puts it: after inserted text, at removed text or a join, at the start of the new
     /// block of a split, at the start of the first block of a change of kinds or styles, of an indent,
-    /// of new blocks, or of moved blocks, and at the start of the block before removed blocks. When that block
+    /// of new blocks, or of moved blocks, at the start of the block before removed blocks, and at
+    /// the start of the new cell of the first row for a new column. When that block
     /// is hidden, the caret goes to the start of the closed toggle that hides it, but a cell of a
     /// row that shows keeps it. When that
     /// block is a divider, the caret goes to the start of the nearest block with text, after
@@ -102,8 +103,11 @@ impl Caret {
             | Op::SetStyles { .. }
             | Op::Indent { .. }
             | Op::InsertBlocks { .. }
-            | Op::MoveBlocks { .. } => Self::new(block, 0),
+            | Op::MoveBlocks { .. }
+            | Op::RemoveColumn { .. } => Self::new(block, 0),
             Op::RemoveBlocks { .. } => Self::new(block.saturating_sub(1), 0),
+            // The new cell of the first row: after the table block, the row, and `at` cells.
+            Op::InsertColumn { at, .. } => Self::new(block + 2 + at, 0),
         };
         let shown = document.shown_block(caret.block);
         // A row of a table that shows draws its cells, thus a cell keeps the caret.
@@ -160,6 +164,15 @@ impl Caret {
                     at => return Self::new(block + at - old, offset),
                 };
                 Self::new(if rest < block { rest } else { rest + count }, offset)
+            }
+            // A caret in a cell that went goes to the start of the cell that has its column now.
+            Op::InsertColumn { at, cells, .. } | Op::RemoveColumn { at, cells, .. } => {
+                let insert = matches!(op, Op::InsertColumn { .. });
+                let change = (*at, cells.len(), insert);
+                match document.index_after_column(block, change, at_block) {
+                    Ok(at_block) => Self::new(at_block, offset),
+                    Err(cell) => Self::new(cell, 0),
+                }
             }
             _ => self,
         }

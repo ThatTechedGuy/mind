@@ -77,8 +77,9 @@
 //! draws each item of the list, `keys` sends the keys to their methods, `kinds` holds the look of
 //! each kind of block, `nesting` does Tab and ⇧Tab, `render` draws the view, `resize` sets the
 //! size of a picture or a page with a drag of its edge, `rows` holds the blocks that show,
-//! `slash` is the slash menu, `table_keys` moves in a table, `table_row` draws the cells of a
-//! row of a table, `tabs` picks, adds, renames, and deletes the tabs of a tabs block,
+//! `slash` is the slash menu, `table_hover` keeps the table under the pointer, `table_keys`
+//! moves in a table, `table_menu` opens the table menu and does its actions, `table_row` draws
+//! the cells of a row of a table and its controls, `tabs` picks, adds, renames, and deletes the tabs of a tabs block,
 //! `list_heights` keeps the heights of the items, `text_layout` asks the layout of
 //! a block where a caret is, `text_runs` gives the text of a block its styles, such as bold,
 //! `toggles` opens and closes a toggle, and `input` is the text input of macOS. Typed text gets the
@@ -110,7 +111,9 @@ mod render;
 mod resize;
 mod rows;
 mod slash;
+mod table_hover;
 mod table_keys;
+mod table_menu;
 mod table_row;
 mod tabs;
 mod text_layout;
@@ -268,6 +271,8 @@ pub struct EditorView {
     /// The table of the last row of a table that this frame drew. The next rows of the same
     /// table use it, thus they do not walk back to the table block.
     table_of_rows: Cell<Option<table_row::TableOfRows>>,
+    /// The table under the pointer, which shows its handles and its `+` bars.
+    table_hover: Option<table_hover::TableHover>,
     /// The scroll position and the measured heights of the items. The list and the scrollbar
     /// share it.
     list: ListState,
@@ -371,6 +376,7 @@ impl EditorView {
             rows: RefCell::default(),
             shown: RefCell::new(shown),
             table_of_rows: Cell::default(),
+            table_hover: None,
             list,
             top: ListOffset::default(),
             estimates_for: Rc::default(),

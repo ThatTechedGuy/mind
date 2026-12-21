@@ -1,17 +1,23 @@
 //! What: This file is responsible for one row of a table in the editor. It gives the row the props
-//! of its cells, and it draws the cells with their text, the selection, and the caret.
+//! of its cells, and it draws the cells with their text, the selection, and the caret. On the
+//! table under the pointer, it also draws the row handle, the column handles, and the `+` bars.
 //! Why: a cell has no row of the list (decision 1 of Slice 5). The row of its table row draws it,
-//! thus a key in a cell changes the props of one row, and GPUI draws only that row again.
+//! thus a key in a cell changes the props of one row, and GPUI draws only that row again. The
+//! controls draw only on the table under the pointer, thus the other tables cost nothing more.
 //! How: `table_row_props` reads the cells, the children of the row, and the widths and the
 //! headers from the table block. The rows of one table ask for their table in turn in a frame,
 //! thus `TableOfRows` keeps the last table, and only the first row of a frame walks back to it.
 //! `BlockView::table_row` draws each cell in a `table_cell` box, as a block draws its text, and
 //! puts the text layout of each cell in the layouts of the editor by the index of the cell. A
 //! click and a drag in a cell go to the editor with the index of the cell (`text_mouse`), thus
-//! the caret goes into the cell with the code of today.
-
+//! the caret goes into the cell with the code of today. A move of the pointer in a cell tells the
+//! editor its column, and a right-click opens the table menu of the cell. The `+` bars keep
+//! their space when they do not show, thus the rows do not move.
 use gpui_kit::Rgba;
-use mind_editor::{Table, table};
+use mind_editor::{
+    Table,
+    table::{self, TableAction, TablePart},
+};
 
 use super::{
     block_view::{BlockView, Shared},
@@ -22,14 +28,20 @@ use super::{
     text_runs::{InlineCode, Over, over_highlight, styled_text},
     *,
 };
-use crate::{components::table_cell::table_cell, theme::dp};
+use crate::{
+    components::{
+        table_cell::table_cell,
+        table_controls::{add_bar, column_handle, row_handle},
+    },
+    theme::{Palette, RADIUS_SMALL, SPACE_XS, TABLE_BAR_HEIGHT, dp},
+};
 
 /// The table of the rows that a frame draws: the index of the table block, the end of its rows,
 /// and its values.
 #[derive(Clone, Copy)]
 pub(super) struct TableOfRows {
     /// The index of the table block.
-    table: usize,
+    pub table: usize,
     /// The index after the last cell of the table.
     end: usize,
     /// The widths and the headers of the table.
@@ -68,6 +80,21 @@ pub(super) struct TableRowProps {
     pub header_row: bool,
     /// True when the first column is a header, with a gray fill.
     pub header_column: bool,
+    /// True for the last row of the table, which has the `+` bar of a new row below it.
+    pub last: bool,
+    /// The controls of the table under the pointer, or `None` when the pointer is not on the
+    /// table.
+    pub controls: Option<RowControls>,
+}
+
+/// The controls that a row of the table under the pointer shows.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct RowControls {
+    /// True when the pointer is on the row, thus it shows its handle.
+    pub handle: bool,
+    /// The column under the pointer, when this is the first row, which shows the column
+    /// handles.
+    pub column: Option<usize>,
 }
 
 impl EditorView {
@@ -100,17 +127,24 @@ impl EditorView {
             })
             .collect();
         let first = row == of.table + 1;
+        let id = |block: usize| document.blocks()[block].id();
+        let hover = self.table_hover.filter(|hover| hover.table == id(of.table));
         Some(TableRowProps {
             cells,
             first,
             header_row: first && of.values.header_row,
             header_column: of.values.header_column,
+            last: document.children_end(row) == of.end,
+            controls: hover.map(|hover| RowControls {
+                handle: hover.row == Some(id(row)),
+                column: hover.column.filter(|_| first),
+            }),
         })
     }
 
     /// The table of row `row`: the table of the last row of this frame when it holds the row,
     /// else the table that `table::table_of` finds.
-    fn table_of_row(&self, row: usize, document: &Document) -> Option<TableOfRows> {
+    pub(super) fn table_of_row(&self, row: usize, document: &Document) -> Option<TableOfRows> {
         let last = self.table_of_rows.get();
         if let Some(last) = last.filter(|last| (last.table + 1..last.end).contains(&row)) {
             return Some(last);
@@ -127,8 +161,8 @@ impl EditorView {
 }
 
 impl BlockView {
-    /// The cells of this row of a table, side by side. Each cell puts its text layout in the
-    /// layouts of the editor.
+    /// The cells of this row of a table, side by side, and the controls of the table under the
+    /// pointer. Each cell puts its text layout in the layouts of the editor.
     pub(super) fn table_row(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::global(cx);
         let (palette, dark) = (theme.palette(), theme.is_dark());
@@ -139,6 +173,14 @@ impl BlockView {
         let Some(props) = self.props.table.as_ref() else {
             return row.into_any_element();
         };
+        let row_block = self.props.block;
+        let controls = props.controls;
+        if controls.is_some_and(|controls| controls.handle) {
+            let on_open = self.on_click(move |editor, window, cx| {
+                editor.open_table_menu(TablePart::Row(row_block), window, cx);
+            });
+            row = row.child(row_handle(row_block, on_open, palette));
+        }
         for (column, cell) in props.cells.iter().enumerate() {
             let none = InlineCode::default();
             let code = cell.styles.as_ref().map_or(&none, |styles| &styles.0.code);
@@ -156,7 +198,25 @@ impl BlockView {
             let edges = (props.first, column == 0);
             let block = cell.block;
             let width = dp(cell.width);
-            let cell_box = table_cell(block, width, edges, (header, dark), palette, text);
+            let handle = controls.is_some_and(|controls| controls.column == Some(column));
+            let cell_box = table_cell(block, width, edges, (header, dark), palette, text)
+                .on_mouse_move(self.on(move |editor, _: &MouseMoveEvent, _, cx| {
+                    editor.hover_table(Some(block), Some(column), cx);
+                }))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    self.on(move |editor, _: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        editor.open_table_menu(TablePart::Cell(block), window, cx);
+                    }),
+                )
+                .when(handle, |this| {
+                    let on_open = self.on_click(move |editor, window, cx| {
+                        editor.open_table_menu(TablePart::Column(block), window, cx);
+                    });
+                    this.relative()
+                        .child(column_handle(block, on_open, palette))
+                });
             row = row.child(
                 self.text_mouse(block, cell_box)
                     .test_support()
@@ -170,7 +230,88 @@ impl BlockView {
         }
         drop(shared);
         self.cells = layouts;
-        row.into_any_element()
+        let row = row.child(self.add_column_bar(palette));
+        let props = self
+            .props
+            .table
+            .as_ref()
+            .expect("a row of a table has its props");
+        match props.last {
+            true => div()
+                .flex()
+                .flex_col()
+                .child(row)
+                .child(self.add_row_bar(palette))
+                .into_any_element(),
+            false => row.into_any_element(),
+        }
+    }
+
+    /// The `+` bar at the right of the row, which adds a column at the right of the table. Its
+    /// space is always there, thus the row does not move when the bar shows. The first row
+    /// shows the `+`, and the bars of all the rows make one bar.
+    fn add_column_bar(&self, palette: &Palette) -> AnyElement {
+        let props = self
+            .props
+            .table
+            .as_ref()
+            .expect("a row of a table has its props");
+        let last_cell = props.cells.last().map(|cell| cell.block);
+        let (Some(_), Some(cell)) = (props.controls, last_cell) else {
+            return div()
+                .flex_none()
+                .ml(SPACE_XS)
+                .w(TABLE_BAR_HEIGHT)
+                .into_any_element();
+        };
+        let on_add = self.on_click(move |editor, window, cx| {
+            let part = TablePart::Column(cell);
+            editor.add_from_bar(part, TableAction::InsertRight, window, cx);
+        });
+        let id = ("table-add-column", self.props.block as u64);
+        add_bar(id, props.first, on_add, palette)
+            .ml(SPACE_XS)
+            .w(TABLE_BAR_HEIGHT)
+            .when(props.first, |this| this.rounded_t(RADIUS_SMALL))
+            .when(props.last, |this| this.rounded_b(RADIUS_SMALL))
+            .test_support()
+            .aria_label("Add a column")
+            .into_any_element()
+    }
+
+    /// The `+` bar below the last row, which adds a row at the end of the table. Its space is
+    /// always there, thus the rows below do not move when the bar shows.
+    fn add_row_bar(&self, palette: &Palette) -> AnyElement {
+        let props = self
+            .props
+            .table
+            .as_ref()
+            .expect("a row of a table has its props");
+        let width = props.cells.iter().map(|cell| cell.width).sum::<f32>();
+        let bar = match props.controls {
+            Some(_) => {
+                let row = self.props.block;
+                let on_add = self.on_click(move |editor, window, cx| {
+                    let part = TablePart::Row(row);
+                    editor.add_from_bar(part, TableAction::InsertBelow, window, cx);
+                });
+                let id = ("table-add-row", row as u64);
+                add_bar(id, true, on_add, palette)
+                    .size_full()
+                    .rounded(RADIUS_SMALL)
+                    .test_support()
+                    .aria_label("Add a row")
+                    .into_any_element()
+            }
+            None => div().into_any_element(),
+        };
+        div()
+            .mt(SPACE_XS)
+            .w(dp(width))
+            .h(TABLE_BAR_HEIGHT)
+            .flex()
+            .child(bar)
+            .into_any_element()
     }
 
     /// The caret at `caret` in the text of a cell with `layout`, in `color`.
