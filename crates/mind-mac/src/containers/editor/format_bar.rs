@@ -7,7 +7,8 @@
 //! the mouse button is up. Typed text replaces the selection, a click puts a caret, and a
 //! selection of whole blocks removes the selection, thus each of these hides it. It opens 8 px
 //! above the top line of the selection, or below the bottom line when the space above is too
-//! small, with `PopupSide` in the layouts of the last frame. `mind_editor::format` gives the
+//! small, with `PopupSide` in the layouts of the last frame. Over the first rows of a table, it
+//! opens above the column handles, thus they stay free. `mind_editor::format` gives the
 //! active marks one time for each change of the selection or of the text. The colour menu
 //! opens on the far side of the toolbar from the text, and the toolbar picks its side with the
 //! height of both. The menu stays open only for the selection that opened it, until the text
@@ -16,7 +17,7 @@
 use std::cell::Cell;
 
 use gpui_kit::{Anchor, Div, MouseUpEvent, Stateful, anchored, base::POPUP_PRIORITY, deferred};
-use mind_editor::{Mark, Marks, format};
+use mind_editor::{Mark, Marks, format, table};
 
 use super::*;
 use crate::{
@@ -27,7 +28,10 @@ use crate::{
         format_toolbar::FormatToolbar,
         popup_side::{Align, PopupSide},
     },
-    theme::{FORMAT_TOOLBAR_COLOURS_HEIGHT, FORMAT_TOOLBAR_HEIGHT, SPACE, SPACE_XS},
+    theme::{
+        BLOCK_HANDLE_WIDTH, CELL_PADDING, FORMAT_TOOLBAR_COLOURS_HEIGHT, FORMAT_TOOLBAR_HEIGHT,
+        SPACE, SPACE_XS,
+    },
 };
 
 /// The state of the format toolbar.
@@ -107,7 +111,8 @@ impl EditorView {
                 && self.focus.is_focused(window)
         })?;
         let active = self.active_marks(selection, cx)?;
-        let trigger = self.selection_bounds(selection)?;
+        let mut trigger = self.selection_bounds(selection)?;
+        self.clear_column_handles(selection, &mut trigger, window, cx);
         let colours_open = self.format_bar.colours.get() == Some(selection);
         let side = PopupSide::above_within(
             trigger,
@@ -166,6 +171,35 @@ impl EditorView {
             .child(toolbar)
             .children(menu);
         Some(over_text(column, trigger, side, SPACE, cx))
+    }
+
+    /// Moves the top of `trigger`, the box of `selection`, above the column handles of its
+    /// table when a toolbar above it would cover them. The handles sit on the top line of the
+    /// first row, thus a toolbar over the first rows lets a drag of a column start.
+    fn clear_column_handles(
+        &self,
+        selection: Selection,
+        trigger: &mut Bounds<Pixels>,
+        window: &Window,
+        cx: &App,
+    ) {
+        let document = self.note.read(cx).document();
+        let Some(table) = table::table_of(document, selection.ordered().0.block) else {
+            return;
+        };
+        // The first cell of the table: after the table block and the first row.
+        let Some(first) = self.layouts.borrow().get(&(table + 2)).cloned() else {
+            return;
+        };
+        let rem = window.rem_size();
+        let line = caret_top(&first, 0, false).y - (CELL_PADDING + BORDER).to_pixels(rem);
+        let half = (BLOCK_HANDLE_WIDTH / 2.).to_pixels(rem);
+        let toolbar = (SPACE + FORMAT_TOOLBAR_HEIGHT).to_pixels(rem);
+        if trigger.top() > line && trigger.top() - toolbar < line + half {
+            let lift = trigger.top() - (line - half);
+            trigger.origin.y -= lift;
+            trigger.size.height += lift;
+        }
     }
 
     /// The box from the top line of `selection` to its bottom line, with its left edge at the

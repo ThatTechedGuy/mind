@@ -15,6 +15,7 @@ pub mod callout_box;
 pub mod code_language;
 pub mod colour_menu;
 pub mod controls;
+pub mod drop_line;
 pub mod format_toolbar;
 pub mod icon_picker;
 pub mod image_frame;

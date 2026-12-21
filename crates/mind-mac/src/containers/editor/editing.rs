@@ -287,7 +287,7 @@ impl EditorView {
                 old.min(block)..old.max(block) + count
             }
             // Each row of the table gets a new height, because its cells changed.
-            Op::InsertColumn { .. } => block..document.children_end(block),
+            Op::InsertColumn { .. } | Op::MoveColumn { .. } => block..document.children_end(block),
             Op::RemoveColumn { cells, .. } => {
                 self.forget_blocks(cells.iter().map(|cell| cell.id()));
                 block..document.children_end(block)
@@ -384,6 +384,7 @@ fn whole_blocks(op: &Op, block: usize) -> Option<Range<usize>> {
         | Op::RemoveBlocks { .. }
         | Op::InsertColumn { .. }
         | Op::RemoveColumn { .. }
+        | Op::MoveColumn { .. }
         | Op::ReorderChildren { .. } => return None,
     };
     Some(block..block + count)

@@ -139,6 +139,7 @@ impl Document {
             }
             Op::InsertColumn { at, cells, .. } => self.change_column(index, *at, cells, true),
             Op::RemoveColumn { at, cells, .. } => self.change_column(index, *at, cells, false),
+            Op::MoveColumn { from, to, .. } => self.move_column(index, *from, *to),
             Op::ReorderChildren { order, .. } => self.reorder_children(index, order),
             Op::InsertBlocks { .. } | Op::MoveBlocks { .. } => {
                 unreachable!("an insert and a move returned above")

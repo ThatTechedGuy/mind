@@ -20,6 +20,7 @@ use gpui_kit::{Div, DragMoveEvent, EntityId, MouseUpEvent, Stateful};
 use mind_editor::outline;
 
 use super::{items::space_below, *};
+use crate::components::drop_line::drop_line;
 use crate::theme::{BLOCK_DROP_LINE, BLOCK_INDENT, DRAG_SCROLL_EDGE, DRAG_SCROLL_STEP};
 
 /// The value that a drag of a block handle carries: the view and the block. Two views of one
@@ -216,14 +217,15 @@ impl EditorView {
         }
     }
 
-    /// Scrolls the page a little when the pointer of a drag of a handle or of a drag in the
-    /// margin is near its top or bottom edge, and asks for the next frame, thus the page goes
-    /// on scrolling while the pointer stays.
+    /// Scrolls the page a little when the pointer of a drag of a handle, of a row or the corner
+    /// of a table, or of a drag in the margin is near its top or bottom edge, and asks for the
+    /// next frame, thus the page goes on scrolling while the pointer stays.
     pub(super) fn drag_scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let y = match (&self.block_drag, self.margin_drag) {
-            (Some(drag), _) => drag.pointer.y,
-            (None, Some((_, y))) => y,
-            (None, None) => return,
+        let table_y = self.table_drag.as_ref().and_then(|drag| drag.scroll_y());
+        let y = match (&self.block_drag, table_y, self.margin_drag) {
+            (Some(drag), _, _) => drag.pointer.y,
+            (None, Some(y), _) | (None, None, Some((_, y))) => y,
+            (None, None, None) => return,
         };
         let view = self.list.viewport_bounds();
         let edge = DRAG_SCROLL_EDGE.to_pixels(window.rem_size());
@@ -240,9 +242,10 @@ impl EditorView {
             return;
         }
         self.list.scroll_by(delta);
-        match self.block_drag.is_some() {
-            true => self.aim_drag(window, cx),
-            false => self.select_to_pointer(cx),
+        match (self.block_drag.is_some(), table_y.is_some()) {
+            (true, _) => self.aim_drag(window, cx),
+            (false, true) => self.aim_table_drag(window, cx),
+            (false, false) => self.select_to_pointer(cx),
         }
         window.request_animation_frame();
     }
@@ -275,19 +278,16 @@ impl EditorView {
         let thick = BLOCK_DROP_LINE.to_pixels(rem);
         // The editor is `relative`, and the list fills it, thus the list origin is its origin.
         let origin = self.list.viewport_bounds().origin;
-        Some(
-            div()
-                .id("drop-line")
-                .absolute()
-                .left(start - origin.x)
-                .top(y - origin.y - thick / 2.)
-                .w((end - start).max(px(0.)))
-                .h(thick)
-                .rounded(thick / 2.)
-                .bg(Theme::global(cx).palette().accent)
-                .test_support()
-                .aria_label(drag.depth.to_string())
-                .into_any_element(),
-        )
+        let bounds = Bounds::new(
+            point(start - origin.x, y - origin.y - thick / 2.),
+            size((end - start).max(px(0.)), thick),
+        );
+        let palette = Theme::global(cx).palette();
+        Some(drop_line(
+            "drop-line",
+            bounds,
+            drag.depth.to_string(),
+            palette,
+        ))
     }
 }

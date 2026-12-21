@@ -8,7 +8,9 @@
 //! holds Tab, Enter, ↑, ↓, and ⌘A in a cell. `menu` holds the table menu, `rows` and `columns` its
 //! actions on rows and columns, and `sort` its sort of the rows. `range` finds the range of cells
 //! that a selection holds, `cells` copies, clears, and fills many cells, `tsv` writes and reads
-//! cells as text with tabs, and `paste` puts such text into a table. Each row of a table has the
+//! cells as text with tabs, and `paste` puts such text into a table. `moves` moves a row or a
+//! column with a drag of its handle, and `grow` adds rows and columns with a drag of the corner
+//! of the table. Each row of a table has the
 //! same number of cells. `table_of` walks back to the table block, because tables are not in other
 //! tables. The other rules keep a table whole with the kind: a part of a table keeps its kind in
 //! Turn into, and the rules of the keys, the depth, and the selections refuse an edit that would
@@ -17,9 +19,11 @@
 mod cells;
 mod columns;
 mod grid;
+mod grow;
 mod keys;
 mod make;
 mod menu;
+mod moves;
 mod paste;
 mod range;
 mod rows;
@@ -27,10 +31,12 @@ mod sort;
 mod tsv;
 
 pub use cells::{clear, copy, fill};
-pub use grid::row_of;
+pub use grid::{row_of, rows_of};
+pub use grow::{added, grow};
 pub use keys::{CellSelectAll, enter, line_target, select_all, tab};
 pub use make::make;
 pub use menu::{TableAction, TablePart, edit};
+pub use moves::{drop_gap, move_column, move_row};
 pub use paste::paste;
 pub use range::{CellRange, CellStep, cells_of, extend, select};
 

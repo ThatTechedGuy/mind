@@ -45,6 +45,7 @@ mod styles;
 mod support;
 mod tab_blocks;
 mod table_cells;
+mod table_drag;
 mod table_menu;
 mod table_moves;
 mod table_sort;

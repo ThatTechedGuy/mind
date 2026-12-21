@@ -118,7 +118,7 @@ pub(super) struct BlockView {
     /// The editor, which the listeners of the row call.
     pub(super) editor: WeakEntity<EditorView>,
     /// The id of the editor, which a drag of the block handle carries.
-    editor_id: EntityId,
+    pub(super) editor_id: EntityId,
     /// The keyboard focus of the editor, for the text input that the row of the caret
     /// registers.
     pub(super) focus: FocusHandle,
