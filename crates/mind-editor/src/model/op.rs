@@ -12,7 +12,9 @@
 //! blocks holds the blocks and the id of the block before them, thus each is the exact undo
 //! of the other. A move names the block before the old place and the block before the new
 //! place, thus its undo is the same move back. A new column and a removed column name the
-//! table and hold one cell for each row, thus each is the exact undo of the other.
+//! table and hold one cell for each row, thus each is the exact undo of the other. A new order
+//! of the children of a block, such as a sort of the rows of a table, holds the place of each
+//! child, and its undo holds the opposite places.
 
 use std::sync::Arc;
 
@@ -161,6 +163,16 @@ pub enum Op {
         /// The cells that go, one for each row, in the order of the rows.
         cells: Vec<Block>,
     },
+    /// Puts the children of block `parent` in a new order, each with its blocks that are
+    /// deeper: a sort of the rows of a table. It is one op, thus the page changes in one pass.
+    /// Its undo is the same op with the opposite places.
+    ReorderChildren {
+        /// The block of the children, such as a table block.
+        parent: BlockId,
+        /// The old child that is at each new place: the child at place `new` was the child
+        /// `order[new]`. It has one number for each child, and each number once.
+        order: Vec<usize>,
+    },
 }
 
 impl Op {
@@ -179,17 +191,23 @@ impl Op {
             | Self::MoveBlocks { block, .. } => *block,
             Self::InsertBlocks { blocks, .. } | Self::RemoveBlocks { blocks, .. } => blocks[0].id(),
             Self::InsertColumn { table, .. } | Self::RemoveColumn { table, .. } => *table,
+            Self::ReorderChildren { parent, .. } => *parent,
         }
     }
 
     /// Gives `save` each block whose row a save must write after this op. `document` is the
     /// document after the op, and `index` is the index that `Document::apply` returned. A
     /// change of styles gives only the blocks with new styles, such as the two ends of a colour
-    /// pick after ⌘A. A change of a column gives only its cells. A block can come more than
-    /// once.
+    /// pick after ⌘A. A change of a column gives only its cells, and a new order of the children
+    /// gives only the children that moved. A block can come more than once.
     pub fn changed_blocks(&self, document: &Document, index: usize, mut save: impl FnMut(BlockId)) {
         if let Self::InsertColumn { cells, .. } | Self::RemoveColumn { cells, .. } = self {
             return cells.iter().for_each(|cell| save(cell.id()));
+        }
+        if let Self::ReorderChildren { order, .. } = self {
+            return document
+                .reordered_blocks(index, order)
+                .for_each(|block| save(block.id()));
         }
         save(self.block());
         // The number of whole blocks from `index` that the op changed.
@@ -210,7 +228,8 @@ impl Op {
             Self::InsertText { .. }
             | Self::DeleteText { .. }
             | Self::InsertColumn { .. }
-            | Self::RemoveColumn { .. } => return,
+            | Self::RemoveColumn { .. }
+            | Self::ReorderChildren { .. } => return,
             Self::SetKinds { to, .. } => to.len(),
             Self::Indent { count, .. } | Self::MoveBlocks { count, .. } => *count,
         };
@@ -289,6 +308,16 @@ impl Op {
             },
             Self::InsertBlocks { after, blocks } => Self::RemoveBlocks { after, blocks },
             Self::RemoveBlocks { after, blocks } => Self::InsertBlocks { after, blocks },
+            Self::ReorderChildren { parent, order } => {
+                let mut opposite = vec![0; order.len()];
+                for (new, &old) in order.iter().enumerate() {
+                    opposite[old] = new;
+                }
+                Self::ReorderChildren {
+                    parent,
+                    order: opposite,
+                }
+            }
             Self::InsertColumn { table, at, cells } => Self::RemoveColumn { table, at, cells },
             Self::RemoveColumn { table, at, cells } => Self::InsertColumn { table, at, cells },
             Self::MoveBlocks {

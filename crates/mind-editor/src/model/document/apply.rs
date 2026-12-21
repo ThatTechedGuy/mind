@@ -3,7 +3,8 @@
 //! Why: the editor, undo, and the other views of a note all change a document with the same
 //! ops, thus one function does each op in one way.
 //! How: one `match` over the ops, with no `_` arm. An insert and a move of whole blocks splice
-//! the list. A change of a column is in `columns`. The other ops change the blocks at the index
+//! the list. A change of a column is in `columns`, and a new order of the children is in
+//! `reorder`. The other ops change the blocks at the index
 //! of the block of the op.
 
 use super::Document;
@@ -138,6 +139,7 @@ impl Document {
             }
             Op::InsertColumn { at, cells, .. } => self.change_column(index, *at, cells, true),
             Op::RemoveColumn { at, cells, .. } => self.change_column(index, *at, cells, false),
+            Op::ReorderChildren { order, .. } => self.reorder_children(index, order),
             Op::InsertBlocks { .. } | Op::MoveBlocks { .. } => {
                 unreachable!("an insert and a move returned above")
             }

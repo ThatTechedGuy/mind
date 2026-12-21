@@ -19,7 +19,7 @@ use mind_editor::BlockKind;
 use crate::support::{TempFolder, click, keys, label, open_app, wait_until};
 
 /// The text of each cell on the page, row by row. A row block starts a row.
-fn grid(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<Vec<String>> {
+pub(crate) fn grid(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<Vec<String>> {
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
         let mut rows: Vec<Vec<String>> = Vec::new();
@@ -36,20 +36,20 @@ fn grid(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<Vec<String>> {
 }
 
 /// The grid that `grid` returns, from string slices.
-fn want<const N: usize>(rows: &[[&str; N]]) -> Vec<Vec<String>> {
+pub(crate) fn want<const N: usize>(rows: &[[&str; N]]) -> Vec<Vec<String>> {
     rows.iter()
         .map(|row| row.iter().map(|text| text.to_string()).collect())
         .collect()
 }
 
 /// Moves the pointer over cell `cell`, thus its table shows its controls.
-fn hover_cell(cell: u32, window: AnyWindowHandle, cx: &mut TestAppContext) {
+pub(crate) fn hover_cell(cell: u32, window: AnyWindowHandle, cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, cx| window.hover(("cell", cell), cx))
         .unwrap();
 }
 
 /// Clicks or right-clicks `id`, which opens the table menu, and clicks the entry at `entry`.
-fn menu(
+pub(crate) fn menu(
     id: (&'static str, u32),
     right: bool,
     entry: usize,

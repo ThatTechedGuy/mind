@@ -6,7 +6,8 @@
 //! the ops of an action and the caret after them. To add an entry, add a variant to
 //! `TableAction`, put it in the lists of `TableAction::of`, and give it a name and an arm in
 //! `edit`: each `match` has no `_` arm, thus the compiler finds each place. Rows and columns
-//! are in `rows` and `columns`, and the menu itself clears cells and sets the headers.
+//! are in `rows` and `columns`, a sort is in `sort`, and the menu itself clears cells and sets
+//! the headers.
 
 use crate::{BlockKind, Caret, Document, Op, outline};
 
@@ -14,6 +15,7 @@ use super::{
     columns::{delete_column, insert_column},
     grid::{column_cells, row_of},
     rows::{delete_row, duplicate_row, insert_row},
+    sort::sort_column,
     table_of,
 };
 
@@ -79,6 +81,10 @@ pub enum TableAction {
     HeaderRow,
     /// Make the first column a header, or a normal column again.
     HeaderColumn,
+    /// Put the rows in the order of the text of the column, from A to Z.
+    SortAscending,
+    /// Put the rows in the order of the text of the column, from Z to A.
+    SortDescending,
 }
 
 impl TableAction {
@@ -103,6 +109,8 @@ impl TableAction {
                 DeleteColumn,
                 HeaderRow,
                 HeaderColumn,
+                SortAscending,
+                SortDescending,
             ],
             TablePart::Cell(_) => &[
                 InsertAbove,
@@ -116,6 +124,8 @@ impl TableAction {
                 DeleteColumn,
                 HeaderRow,
                 HeaderColumn,
+                SortAscending,
+                SortDescending,
             ],
         }
     }
@@ -134,6 +144,8 @@ impl TableAction {
             Self::DeleteColumn => "Delete column",
             Self::HeaderRow => "Header row",
             Self::HeaderColumn => "Header column",
+            Self::SortAscending => "Sort A → Z",
+            Self::SortDescending => "Sort Z → A",
         }
     }
 
@@ -161,7 +173,9 @@ impl TableAction {
             | Self::DuplicateColumn
             | Self::ClearContents
             | Self::DeleteRow
-            | Self::DeleteColumn => false,
+            | Self::DeleteColumn
+            | Self::SortAscending
+            | Self::SortDescending => false,
         }
     }
 }
@@ -188,6 +202,8 @@ pub fn edit(
         }
         TableAction::DeleteRow => delete_row(document, (table, row), column),
         TableAction::DeleteColumn => delete_column(document, (table, row), column),
+        TableAction::SortAscending => sort_column(document, (table, row), column, true),
+        TableAction::SortDescending => sort_column(document, (table, row), column, false),
         TableAction::ClearContents => (clear(document, part, table, column), Caret::new(cell, 0)),
         TableAction::HeaderRow | TableAction::HeaderColumn => {
             let kind = document.blocks()[table].kind();

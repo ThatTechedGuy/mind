@@ -145,6 +145,8 @@ fn action_sign(action: TableAction) -> &'static str {
         TableAction::DeleteRow | TableAction::DeleteColumn => "✕",
         TableAction::HeaderRow => "▤",
         TableAction::HeaderColumn => "▥",
+        TableAction::SortAscending => "A↓",
+        TableAction::SortDescending => "Z↓",
     }
 }
 

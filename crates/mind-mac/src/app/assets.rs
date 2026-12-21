@@ -32,6 +32,8 @@ gpui_kit::assets::icon_assets!(
         GripHorizontal,
         Eraser,
         PanelTop,
+        ArrowDownAZ,
+        ArrowDownZA,
         // The buttons of the format toolbar.
         Bold,
         Italic,
@@ -162,7 +164,8 @@ mod tests {
     use gpui_kit::assets::IconName;
     use mind_editor::Mark;
 
-    /// Each icon of the icon picker, the format toolbar, and the table menu loads. An icon that is not in
+    /// Each icon of the icon picker, the format toolbar, and the table menu loads. An icon that is
+    /// not in
     /// `icon_assets!` or in the default set draws as an empty box, and no other check finds it.
     #[test]
     fn each_icon_of_the_picker_and_the_toolbar_loads() {
@@ -177,6 +180,8 @@ mod tests {
             IconName::Eraser,
             IconName::PanelTop,
             IconName::PanelLeft,
+            IconName::ArrowDownAZ,
+            IconName::ArrowDownZA,
             IconName::ArrowLeft,
             IconName::ArrowRight,
         ];
