@@ -7,18 +7,22 @@
 //! such as the open state of a toggle, the colour of a callout, the active tab of a tabs block,
 //! a picture, or the mode of an HTML artifact. Thus each change of a value is one `SetKinds` op.
 //! `behaviour` tells what each kind does, `values` gives and sets the values, `names` gives the
-//! names of the menus, and `codes` the numbers that the database keeps. `picture` and
-//! `artifact` hold the values of those two kinds.
+//! names of the menus, and `codes` the numbers that the database keeps. `picture`, `artifact`,
+//! and `table` hold the values of those three kinds. A table is a table block, its rows, and the
+//! cells of each row (decision 1 of Slice 5). A compile-time check keeps the kind at most 32
+//! bytes, because each block of a page holds one.
 
 mod artifact;
 mod behaviour;
 mod codes;
 mod names;
 mod picture;
+mod table;
 mod values;
 
 pub use artifact::Artifact;
 pub use picture::Picture;
+pub use table::Table;
 
 use crate::{Colour, code::Language};
 
@@ -101,14 +105,26 @@ pub enum BlockKind {
     /// An HTML page. Its text is the HTML, with line breaks. It shows the HTML as code, or the
     /// live page in a web view. While it shows the page, the caret goes past it.
     Artifact(Artifact),
+    /// A table. It has no text. Its children are its rows, and its row shows only the bar of the
+    /// table.
+    Table(Table),
+    /// One row of a table. Its children are its cells, and its row of the list draws them. It
+    /// has no text.
+    TableRow,
+    /// One cell of a row of a table. Its text is the text of the cell. The row of its table row
+    /// shows it, thus the cell has no row.
+    TableCell,
 }
+
+// Each block holds its kind, thus a larger kind makes each page larger (decision 4 of Slice 5).
+const _: () = assert!(size_of::<BlockKind>() <= 32);
 
 impl BlockKind {
     /// All the kinds, in the order of the menus. A new to-do is not checked, and a new toggle
     /// is open, thus the user can type its first child. A new callout is gray, and a new picture
-    /// block has no file. A new artifact shows its code. A tab is not in the list, because only a
-    /// tabs block makes a tab.
-    pub const ALL: [Self; 20] = [
+    /// block has no file. A new artifact shows its code. A tab, a table row, and a cell are not in
+    /// the list, because only a tabs block makes a tab, and only a table makes its rows and cells.
+    pub const ALL: [Self; 21] = [
         Self::Paragraph,
         Self::Heading1,
         Self::Heading2,
@@ -131,5 +147,6 @@ impl BlockKind {
         Self::Tabs { active: 0 },
         Self::Image(Picture::EMPTY),
         Self::Artifact(Artifact::NEW),
+        Self::Table(Table::NEW),
     ];
 }

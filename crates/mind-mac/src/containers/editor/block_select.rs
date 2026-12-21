@@ -16,7 +16,8 @@ use super::*;
 
 impl EditorView {
     /// Esc: selects the block of the caret, or ends the block selection. Returns false when
-    /// it did nothing, thus the side peek can use Esc.
+    /// it did nothing, thus the side peek can use Esc. In a cell of a table, the selection
+    /// starts at the row of the cell, and holds all the table.
     pub(super) fn escape_blocks(&mut self, cx: &mut Context<Self>) -> bool {
         if self.block_selection.take().is_some() {
             cx.notify();
@@ -25,7 +26,8 @@ impl EditorView {
         let Some(caret) = self.caret() else {
             return false;
         };
-        self.select_blocks(BlockSelection::block(caret.block), cx);
+        let row = self.note.read(cx).document().shown_block(caret.block);
+        self.select_blocks(BlockSelection::block(row), cx);
         true
     }
 

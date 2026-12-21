@@ -232,6 +232,12 @@ pub const HEADING_1_BOTTOM: Rems = dp(4.);
 /// The space below a heading 2, 3, or 4 block.
 pub const HEADING_BOTTOM: Rems = dp(1.);
 
+/// The height of the bar above a table in a note. It holds the block handle of the table.
+pub const TABLE_BAR_HEIGHT: Rems = dp(16.);
+
+/// The padding around the text of a cell of a table in a note.
+pub const CELL_PADDING: Rems = dp(8.);
+
 // The sizes of single components and windows.
 
 /// The width of the name field in Settings → Profile.

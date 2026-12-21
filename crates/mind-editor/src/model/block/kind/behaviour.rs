@@ -1,6 +1,6 @@
 //! What: This file is responsible for what each kind of block does. It tells whether a kind holds
-//! text, hides its children, is an item of a list, or is code, and which kind Turn into and
-//! Enter give.
+//! text, hides its children, is an item of a list, is code, or is a part of a table, and which
+//! kind Turn into and Enter give.
 //! Why: the rules of the editor, the menus, and the views ask these questions of each kind. One
 //! `match` with no `_` arm for each question shows the answer of each kind in one place.
 //! How: methods of `BlockKind` that read only the kind. The values that a kind holds, such as
@@ -13,8 +13,12 @@ impl BlockKind {
     /// check, a code block keeps its language, a callout keeps its colour, a picture keeps its
     /// file, an artifact keeps its mode and its height, and a toggle or a toggle heading keeps its
     /// open state. A closed toggle that becomes a kind that cannot hide
-    /// its children shows them.
+    /// its children shows them. A part of a table keeps its kind, thus Turn into never breaks a
+    /// table.
     pub fn turn(self, old: Self) -> Self {
+        if old.is_table() {
+            return old;
+        }
         let same = matches!(
             (old, self),
             (Self::Todo { .. }, Self::Todo { .. })
@@ -34,7 +38,11 @@ impl BlockKind {
     /// its page cannot hold the caret, because its HTML is not on the screen.
     pub fn has_text(self) -> bool {
         match self {
-            Self::Divider | Self::Tabs { .. } | Self::Image(_) => false,
+            Self::Divider
+            | Self::Tabs { .. }
+            | Self::Image(_)
+            | Self::Table(_)
+            | Self::TableRow => false,
             Self::Artifact(artifact) => !artifact.page,
             Self::Paragraph
             | Self::Heading1
@@ -52,15 +60,23 @@ impl BlockKind {
             | Self::ToggleHeading3 { .. }
             | Self::ToggleHeading4 { .. }
             | Self::Callout { .. }
-            | Self::Tab => true,
+            | Self::Tab
+            | Self::TableCell => true,
         }
+    }
+
+    /// True for the kinds of the parts of a table: a table, a table row, and a cell. Only the
+    /// rules of a table change these blocks, thus no other command breaks a table.
+    pub fn is_table(self) -> bool {
+        matches!(self, Self::Table(_) | Self::TableRow | Self::TableCell)
     }
 
     /// True when a block of this kind hides its children, or a part of them: a closed toggle or
     /// toggle heading hides all of them, and a tabs block shows only the blocks of its active
-    /// tab. `Document::shown_children` gives the part that shows.
+    /// tab. A table row hides its cells, because its own row draws them. `Document::shown_children`
+    /// gives the part that shows.
     pub fn hides_children(self) -> bool {
-        self.open() == Some(false) || self.active_tab().is_some()
+        self.open() == Some(false) || self.active_tab().is_some() || self == Self::TableRow
     }
 
     /// True for an item of a list: a bullet, a numbered item, a to-do, or a toggle. Enter in an
@@ -84,7 +100,10 @@ impl BlockKind {
             | Self::Tabs { .. }
             | Self::Tab
             | Self::Image(_)
-            | Self::Artifact(_) => false,
+            | Self::Artifact(_)
+            | Self::Table(_)
+            | Self::TableRow
+            | Self::TableCell => false,
         }
     }
 
@@ -111,7 +130,10 @@ impl BlockKind {
             | Self::Tabs { .. }
             | Self::Tab
             | Self::Image(_)
-            | Self::Artifact(_) => Self::Paragraph,
+            | Self::Artifact(_)
+            | Self::Table(_)
+            | Self::TableRow
+            | Self::TableCell => Self::Paragraph,
         }
     }
 
@@ -139,7 +161,10 @@ impl BlockKind {
             | Self::Callout { .. }
             | Self::Tabs { .. }
             | Self::Tab
-            | Self::Image(_) => false,
+            | Self::Image(_)
+            | Self::Table(_)
+            | Self::TableRow
+            | Self::TableCell => false,
         }
     }
 }

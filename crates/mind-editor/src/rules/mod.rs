@@ -6,8 +6,8 @@
 //! after them. `artifact` holds the policy of the page of an HTML artifact, `block_keys` holds
 //! Enter and Backspace, `fold` the blocks that a closed toggle
 //! hides, `outline` the depth of the blocks, `pictures` the place of
-//! a new picture, `shortcut` the typed shortcuts, `tabs` the ops of a
-//! tabs block, and `format` the style commands. This is the top layer: it uses `cursor` and `model`.
+//! a new picture, `shortcut` the typed shortcuts, `table` the rules of a table, `tabs` the ops
+//! of a tabs block, and `format` the style commands. This is the top layer: it uses `cursor` and `model`.
 
 pub mod artifact;
 pub mod block_keys;
@@ -16,4 +16,5 @@ pub mod format;
 pub mod outline;
 pub mod pictures;
 pub mod shortcut;
+pub mod table;
 pub mod tabs;

@@ -1,7 +1,8 @@
 //! What: This file is responsible for the view of one block of the editor. The view has the row
 //! with the space of its depth, the block handle, the marker, and the text with the selection, the
 //! marked text, and the caret. The marker and the text of a callout are in its box. A tabs block
-//! shows the names of its tabs, and a picture block shows its picture.
+//! shows the names of its tabs, and a picture block shows its picture. A table shows a thin bar,
+//! and each row of a table shows its cells (`table_row`).
 //! Why: a key press must draw again only the block that it changed. The editor builds again on
 //! each key, and its list asks for each item on the screen. When the item draws the block
 //! itself, each key builds, lays out, and paints all the rows on the screen. A view entity
@@ -21,11 +22,13 @@ use mind_editor::code::Language;
 use super::{
     artifact::{ArtifactProps, mode_bar, page_body},
     block_drag::DraggedBlock,
+    caret::caret_canvas,
     code_block::{BlockStyles, CodeColours},
     code_parts::{CodePart, code_parts},
     full_view::full_row,
     image::{PictureProps, picture_body},
     kinds::{KindStyle, divider},
+    table_row::TableRowProps,
     tabs::{TabsProps, tab_strip},
     text_layout::{BlockLayout, PlaceCell},
     text_runs::{InlineCode, Over, over_highlight, styled_text},
@@ -37,7 +40,8 @@ use crate::{
         code_language::code_language,
     },
     theme::{
-        BLOCK_INDENT, CODE_PADDING, CODE_PADDING_TOP, Palette, RADIUS_SMALL, SPACE_XS, code_fill,
+        BLOCK_INDENT, CODE_PADDING, CODE_PADDING_TOP, Palette, RADIUS_SMALL, SPACE_XS,
+        TABLE_BAR_HEIGHT, code_fill,
     },
 };
 
@@ -101,6 +105,8 @@ pub(super) struct BlockProps {
     pub picture: Option<PictureProps>,
     /// The mode, the height, and the web view of an HTML artifact.
     pub artifact: Option<ArtifactProps>,
+    /// The cells of a row of a table.
+    pub table: Option<TableRowProps>,
     /// The size of a rem. A new zoom draws the row again.
     pub rem_size: Pixels,
 }
@@ -108,23 +114,26 @@ pub(super) struct BlockProps {
 /// The view of one block.
 pub(super) struct BlockView {
     /// All that the row shows.
-    props: BlockProps,
+    pub(super) props: BlockProps,
     /// The editor, which the listeners of the row call.
-    editor: WeakEntity<EditorView>,
+    pub(super) editor: WeakEntity<EditorView>,
     /// The id of the editor, which a drag of the block handle carries.
     editor_id: EntityId,
     /// The keyboard focus of the editor, for the text input that the row of the caret
     /// registers.
-    focus: FocusHandle,
+    pub(super) focus: FocusHandle,
     /// The text layout of the last render, or `None` for a divider.
     layout: Option<BlockLayout>,
+    /// The text layout of each cell of a row of a table in the last render, by the index of the
+    /// cell.
+    pub(super) cells: Vec<(usize, BlockLayout)>,
     /// The text layouts of the blocks on the screen, by index, which the editor shares. A
     /// render puts the new layout in it, and the editor puts the layout of a row that GPUI
     /// draws from the last frame.
-    layouts: Rc<RefCell<HashMap<usize, BlockLayout>>>,
+    pub(super) layouts: Rc<RefCell<HashMap<usize, BlockLayout>>>,
     /// The place of the caret, which the editor shares. The row of the caret puts it there
     /// when it lays out.
-    caret_place: PlaceCell,
+    pub(super) caret_place: PlaceCell,
     /// The views of the parts of the text of a code block, in the order of the text.
     parts: Vec<Entity<CodePart>>,
 }
@@ -145,6 +154,7 @@ impl BlockView {
             editor_id,
             focus,
             layout: None,
+            cells: Vec::new(),
             layouts,
             caret_place,
             parts: Vec::new(),
@@ -163,9 +173,12 @@ impl BlockView {
         &self.props
     }
 
-    /// The text layout of the last render, or `None` for a divider.
-    pub fn layout(&self) -> Option<&BlockLayout> {
-        self.layout.as_ref()
+    /// The text layouts of the last render, with the index of each block: one for a block with
+    /// text, one for each cell of a row of a table, and none for a divider.
+    pub fn layouts(&self) -> impl Iterator<Item = (usize, &BlockLayout)> {
+        let block = self.props.block;
+        let own = self.layout.iter().map(move |layout| (block, layout));
+        own.chain(self.cells.iter().map(|(cell, layout)| (*cell, layout)))
     }
 
     /// A listener that calls `f` on the editor, when the editor is still open.
@@ -177,6 +190,33 @@ impl BlockView {
         move |event, window, cx| {
             let _ = editor.update(cx, |editor, cx| f(editor, event, window, cx));
         }
+    }
+
+    /// Gives `element`, which shows the text of block `block`, the mouse of the text: a click
+    /// puts the caret or opens a link, and a drag selects text. A block and a cell of a table
+    /// use it.
+    pub(super) fn text_mouse(&self, block: usize, element: Stateful<Div>) -> Stateful<Div> {
+        element
+            .on_mouse_down(
+                MouseButton::Left,
+                self.on(move |editor, event: &MouseDownEvent, window, cx| {
+                    // The space below the last block, or the row of a cell, must not also get
+                    // the click.
+                    cx.stop_propagation();
+                    editor.press_link(block, event, cx);
+                    editor.click(block, event, window, cx);
+                }),
+            )
+            .on_mouse_move(self.on(move |editor, event: &MouseMoveEvent, window, cx| {
+                editor.hover_link(block, event.position, cx);
+                // A drag of a block handle does not select text.
+                let selects = editor.block_drag.is_none()
+                    && editor.margin_drag.is_none()
+                    && !cx.has_active_drag();
+                if event.dragging() && selects && editor.focus.is_focused(window) {
+                    editor.drag(block, event.position, cx);
+                }
+            }))
     }
 
     /// A click callback that calls `f` on the editor.
@@ -253,7 +293,10 @@ impl BlockView {
             | BlockKind::Tabs { .. }
             | BlockKind::Tab
             | BlockKind::Image(_)
-            | BlockKind::Artifact(_) => None,
+            | BlockKind::Artifact(_)
+            | BlockKind::Table(_)
+            | BlockKind::TableRow
+            | BlockKind::TableCell => None,
         };
         let line = KindStyle::of(kind).line;
         block_marker(
@@ -268,7 +311,9 @@ impl BlockView {
     }
 
     /// The row up to the marker: the space of the depth and the block handle. An artifact in
-    /// the full view gets the row of the full view.
+    /// the full view gets the row of the full view. A row of a table has no handle and no space
+    /// above and below, thus its cells meet the cells of the next row, and it has the indent of
+    /// its table.
     fn row(&self, palette: &Palette) -> Stateful<Div> {
         let props = &self.props;
         let (block, depth) = (props.block, props.depth);
@@ -276,23 +321,21 @@ impl BlockView {
             return full_row(block);
         }
         let style = KindStyle::of(props.kind);
-        let on_add = self.on_click(move |editor, window, cx| editor.add_below(block, window, cx));
-        let on_open = (!props.menu_open).then(|| {
-            self.on_click(move |editor, window, cx| editor.open_block_menu(block, window, cx))
+        let table_row = props.kind == BlockKind::TableRow;
+        let handle = (!table_row).then(|| {
+            let on_add =
+                self.on_click(move |editor, window, cx| editor.add_below(block, window, cx));
+            let on_open = (!props.menu_open).then(|| {
+                self.on_click(move |editor, window, cx| editor.open_block_menu(block, window, cx))
+            });
+            let drag = DraggedBlock {
+                view: self.editor_id,
+                block: props.id,
+            };
+            let group = BLOCK_GROUP.into();
+            block_handle(block, style.line, group, on_add, on_open, drag, palette)
         });
-        let drag = DraggedBlock {
-            view: self.editor_id,
-            block: props.id,
-        };
-        let handle = block_handle(
-            block,
-            style.line,
-            BLOCK_GROUP.into(),
-            on_add,
-            on_open,
-            drag,
-            palette,
-        );
+        let depth = depth - u8::from(table_row);
         div()
             .id(("block", block as u64))
             .w_full()
@@ -302,12 +345,12 @@ impl BlockView {
             })
             .mt(style.top)
             .mb(style.bottom)
-            .py(BLOCK_PADDING_Y)
+            .when(!table_row, |this| this.py(BLOCK_PADDING_Y))
             .px(BLOCK_PADDING_X)
             // As in Notion, the blocks that a drag moves are pale until the drop.
             .when(props.dragged, |this| this.opacity(DRAGGED_OPACITY))
             .child(div().flex_none().w(BLOCK_INDENT * f32::from(depth)))
-            .child(handle)
+            .children(handle)
     }
 }
 
@@ -318,23 +361,33 @@ impl Render for BlockView {
         let row = self.row(palette);
         let props = &self.props;
         let (block, kind) = (props.block, props.kind);
+        // Only a row of a table has cells, and `table_row` gives their layouts again.
+        self.cells.clear();
         if !kind.has_text() {
             self.layout = None;
             self.parts.clear();
-            // A divider, a tabs block, a picture, and the page of an artifact take no caret, thus
-            // a click selects the block, and a drag from it selects more blocks. A tabs block
-            // shows the names of its tabs.
+            // A divider, a tabs block, a picture, the page of an artifact, a table, and a row of
+            // a table take no caret, thus a click selects the block, and a drag from it selects
+            // more blocks. A tabs block shows the names of its tabs, and a row of a table its
+            // cells, which take the caret.
             let at = (block, props.id);
-            let body = match (&props.tabs, &props.picture, &props.artifact) {
-                (Some(tabs), _, _) => tab_strip(&self.editor, block, tabs).into_any_element(),
-                (None, Some(picture), _) => {
-                    picture_body(&self.editor, self.editor_id, at, picture, palette)
-                }
-                (None, None, Some(page)) => {
-                    page_body(&self.editor, self.editor_id, at, page, theme)
-                }
-                (None, None, None) => divider(palette),
+            let body = match kind == BlockKind::TableRow {
+                true => self.table_row(window, cx),
+                false => match (&props.tabs, &props.picture, &props.artifact) {
+                    (Some(tabs), _, _) => tab_strip(&self.editor, block, tabs).into_any_element(),
+                    (None, Some(picture), _) => {
+                        picture_body(&self.editor, self.editor_id, at, picture, palette)
+                    }
+                    (None, None, Some(page)) => {
+                        page_body(&self.editor, self.editor_id, at, page, theme)
+                    }
+                    (None, None, None) if kind.table().is_some() => {
+                        div().flex_1().h(TABLE_BAR_HEIGHT).into_any_element()
+                    }
+                    (None, None, None) => divider(palette),
+                },
             };
+            let props = &self.props;
             return row
                 .child(body)
                 .on_mouse_down(
@@ -399,37 +452,10 @@ impl Render for BlockView {
             .when(props.hand, |this| this.cursor_pointer())
             .when_some(code, |this, shown| self.code_frame(this, shown, theme))
             // The caret paints after the text has its layout of this frame.
-            .when_some(caret, |this, (offset, upstream)| {
-                let layout = layout.clone();
-                let (editor, focus) = (self.editor.clone(), self.focus.clone());
-                let caret_place = self.caret_place.clone();
-                this.child(
-                    canvas(
-                        // The text before the canvas has its layout of this frame here, thus
-                        // the editor can scroll the caret onto the screen after the list.
-                        move |_, window, _| {
-                            let top = caret_top(&layout, offset, upstream);
-                            let width = CARET_WIDTH.to_pixels(window.rem_size());
-                            let place = Bounds::new(top, size(width, layout.line_height()));
-                            caret_place.set(Some(place));
-                            place
-                        },
-                        move |bounds, place, window, cx| {
-                            window.paint_quad(fill(place, color));
-                            // GPUI does not paint the list into a scroll layer while the list
-                            // holds the text input of the focus. In a layer, GPUI draws each
-                            // row on the screen again at each key. The editor registers the
-                            // same input after the list, and macOS uses the last one, thus this
-                            // one changes only the layer.
-                            if let Some(editor) = editor.upgrade() {
-                                let input = ElementInputHandler::new(bounds, editor);
-                                window.handle_input(&focus, input, cx);
-                            }
-                        },
-                    )
-                    .absolute()
-                    .size_0(),
-                )
+            .when_some(caret, |this, caret| {
+                let input = (self.editor.clone(), self.focus.clone());
+                let place = self.caret_place.clone();
+                this.child(caret_canvas(layout.clone(), caret, input, place, color))
             });
         let said = props
             .styles
@@ -442,26 +468,8 @@ impl Render for BlockView {
             Some(colour) => row.child(callout_box(block, colour, marker, body, dark)),
             None => row.children(marker).child(body),
         };
-        let element = row
-            .on_mouse_down(
-                MouseButton::Left,
-                self.on(move |editor, event: &MouseDownEvent, window, cx| {
-                    // The space below the last block must not also get the click.
-                    cx.stop_propagation();
-                    editor.press_link(block, event, cx);
-                    editor.click(block, event, window, cx);
-                }),
-            )
-            .on_mouse_move(self.on(move |editor, event: &MouseMoveEvent, window, cx| {
-                editor.hover_link(block, event.position, cx);
-                // A drag of a block handle does not select text.
-                let selects = editor.block_drag.is_none()
-                    && editor.margin_drag.is_none()
-                    && !cx.has_active_drag();
-                if event.dragging() && selects && editor.focus.is_focused(window) {
-                    editor.drag(block, event.position, cx);
-                }
-            }))
+        let element = self
+            .text_mouse(block, row)
             .test_support()
             .aria_label(text)
             .when_some(said, |this, said| this.aria_description(said))

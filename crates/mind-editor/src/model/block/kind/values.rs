@@ -1,12 +1,12 @@
 //! What: This file is responsible for the values that a kind of block holds. They are the open
-//! state of a toggle, the colour of a callout, the active tab of a tabs block, a picture, and an
-//! HTML artifact.
+//! state of a toggle, the colour of a callout, the active tab of a tabs block, a picture, an HTML
+//! artifact, and a table.
 //! Why: each value is in the kind, thus each change is one `SetKinds` op that undo and the save
 //! already know. The other rules ask for a value and need not name each kind that has it.
 //! How: a getter gives the value, or `None` for a kind with no such value. A `with_` method gives
 //! the kind with a new value, and a kind with no such value stays the same.
 
-use super::{Artifact, BlockKind, Picture};
+use super::{Artifact, BlockKind, Picture, Table};
 use crate::Colour;
 
 impl BlockKind {
@@ -34,7 +34,10 @@ impl BlockKind {
             | Self::Tabs { .. }
             | Self::Tab
             | Self::Image(_)
-            | Self::Artifact(_) => None,
+            | Self::Artifact(_)
+            | Self::Table(_)
+            | Self::TableRow
+            | Self::TableCell => None,
         }
     }
 
@@ -62,7 +65,10 @@ impl BlockKind {
             | Self::Tabs { .. }
             | Self::Tab
             | Self::Image(_)
-            | Self::Artifact(_) => self,
+            | Self::Artifact(_)
+            | Self::Table(_)
+            | Self::TableRow
+            | Self::TableCell => self,
         }
     }
 
@@ -89,7 +95,10 @@ impl BlockKind {
             | Self::Tabs { .. }
             | Self::Tab
             | Self::Image(_)
-            | Self::Artifact(_) => None,
+            | Self::Artifact(_)
+            | Self::Table(_)
+            | Self::TableRow
+            | Self::TableCell => None,
         }
     }
 
@@ -124,7 +133,10 @@ impl BlockKind {
             | Self::Callout { .. }
             | Self::Tab
             | Self::Image(_)
-            | Self::Artifact(_) => None,
+            | Self::Artifact(_)
+            | Self::Table(_)
+            | Self::TableRow
+            | Self::TableCell => None,
         }
     }
 
@@ -162,7 +174,10 @@ impl BlockKind {
             | Self::Callout { .. }
             | Self::Tabs { .. }
             | Self::Tab
-            | Self::Artifact(_) => None,
+            | Self::Artifact(_)
+            | Self::Table(_)
+            | Self::TableRow
+            | Self::TableCell => None,
         }
     }
 
@@ -200,7 +215,40 @@ impl BlockKind {
             | Self::Callout { .. }
             | Self::Tabs { .. }
             | Self::Tab
-            | Self::Image(_) => None,
+            | Self::Image(_)
+            | Self::Table(_)
+            | Self::TableRow
+            | Self::TableCell => None,
+        }
+    }
+
+    /// The values of a table. `None` for the other kinds, also for a table row and a cell.
+    pub fn table(self) -> Option<Table> {
+        match self {
+            Self::Table(table) => Some(table),
+            Self::Paragraph
+            | Self::Heading1
+            | Self::Heading2
+            | Self::Heading3
+            | Self::Heading4
+            | Self::BulletItem
+            | Self::NumberedItem
+            | Self::Todo { .. }
+            | Self::Quote
+            | Self::Divider
+            | Self::Code { .. }
+            | Self::Toggle { .. }
+            | Self::ToggleHeading1 { .. }
+            | Self::ToggleHeading2 { .. }
+            | Self::ToggleHeading3 { .. }
+            | Self::ToggleHeading4 { .. }
+            | Self::Callout { .. }
+            | Self::Tabs { .. }
+            | Self::Tab
+            | Self::Image(_)
+            | Self::Artifact(_)
+            | Self::TableRow
+            | Self::TableCell => None,
         }
     }
 }

@@ -17,6 +17,7 @@ use super::{
     text_runs::Over,
     *,
 };
+use crate::theme::SPACE_NONE;
 
 /// The space below item `item` in a list of `rows` rows after the title, inside the item: the
 /// gap to the next row, or the space after the last row.
@@ -29,12 +30,22 @@ pub(super) fn space_below(item: usize, rows: usize) -> Rems {
 
 impl EditorView {
     /// The marked text or the selected text in block `block`, which has `len` bytes.
-    fn over(&self, block: usize, len: usize) -> Option<Over> {
+    pub(super) fn over(&self, block: usize, len: usize) -> Option<Over> {
         let in_caret_block = self.caret().is_some_and(|caret| caret.block == block);
         if let Some(marked) = self.marked.clone().filter(|_| in_caret_block) {
             return Some(Over::Marked(marked));
         }
         self.selection?.in_block(block, len).map(Over::Selected)
+    }
+
+    /// The offset of the caret and its side of a soft wrap, when the caret is in block `block`
+    /// and shows. A selection hides the caret, as in TextEdit.
+    pub(super) fn caret_props(&self, block: usize, window: &Window) -> Option<(usize, bool)> {
+        self.selection
+            .filter(|selection| selection.is_empty() && self.focus.is_focused(window))
+            .map(|selection| selection.head)
+            .filter(|caret| caret.block == block)
+            .map(|caret| (caret.offset, self.upstream))
     }
 
     /// All that the row of block `block` shows in this frame.
@@ -59,13 +70,7 @@ impl EditorView {
                 .get_or_insert_with(|| document.list_numbers())[block],
             false => 0,
         };
-        // A selection hides the caret, as in TextEdit.
-        let caret = self
-            .selection
-            .filter(|selection| selection.is_empty() && self.focus.is_focused(window))
-            .map(|selection| selection.head)
-            .filter(|caret| caret.block == block)
-            .map(|caret| (caret.offset, self.upstream));
+        let caret = self.caret_props(block, window);
         let language = match kind {
             BlockKind::Code { language } => Some(language),
             // The code of an artifact has the colours of HTML.
@@ -88,7 +93,10 @@ impl EditorView {
             | BlockKind::Callout { .. }
             | BlockKind::Tabs { .. }
             | BlockKind::Tab
-            | BlockKind::Image(_) => None,
+            | BlockKind::Image(_)
+            | BlockKind::Table(_)
+            | BlockKind::TableRow
+            | BlockKind::TableCell => None,
         };
         let code = language.map(|language| Shared(self.code_colours(data, language)));
         // The height of a code block above the top of the list, in whole window heights. It
@@ -132,6 +140,7 @@ impl EditorView {
             tabs: self.tabs_props(block, cx),
             picture,
             artifact,
+            table: self.table_row_props(block, window, cx),
             rem_size: window.rem_size(),
         }
     }
@@ -183,11 +192,13 @@ impl EditorView {
                 row
             }
         };
-        // A row that GPUI draws from the last frame keeps the layout of that frame, which is
-        // still correct. A row that renders again puts its new layout in place of this one.
-        if let Some(layout) = row.read(cx).layout() {
-            self.layouts.borrow_mut().insert(block, layout.clone());
+        // A row that GPUI draws from the last frame keeps the layouts of that frame, which are
+        // still correct. A row that renders again puts its new layouts in place of these.
+        let mut layouts = self.layouts.borrow_mut();
+        for (block, layout) in row.read(cx).layouts() {
+            layouts.insert(block, layout.clone());
         }
+        drop(layouts);
         row
     }
 
@@ -223,6 +234,16 @@ impl EditorView {
         // items, not padding of the list. The list puts its padding inside the window edge, and
         // does not always draw a block that scrolls into it: the top block flickered.
         let rows = self.shown.borrow().len();
+        // Two rows of a table meet, thus the lines of their cells make one grid.
+        let document = self.note.read(cx).document();
+        let table_row = |item| {
+            let block = self.shown.borrow().block(item);
+            block.is_some_and(|block| document.blocks()[block].kind() == BlockKind::TableRow)
+        };
+        let below = match table_row(index) && table_row(index + 1) {
+            true => SPACE_NONE,
+            false => space_below(index, rows),
+        };
         // The item has the side padding of the page, thus the pointer stays on the item, and
         // the block handle stays, while it moves to the handle.
         div()
@@ -234,7 +255,7 @@ impl EditorView {
             .justify_center()
             .when(index == 0, |this| this.pt(PAGE_TITLE_TOP))
             // The space after the last block keeps it from the bottom of the window.
-            .when(index > 0, |this| this.pb(space_below(index, rows)))
+            .when(index > 0, |this| this.pb(below))
             // As in Notion, a mouse down in the space around the text of a block starts a drag
             // that selects blocks. As in TextEdit, a click in the space after the last block
             // also puts the caret at the end of the note.

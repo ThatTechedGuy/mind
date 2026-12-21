@@ -8,13 +8,15 @@
 //! of its active tab. A picture has 10 bytes: its width (2), and the width (4) and the height (4)
 //! of its file, little-endian. An artifact has 3 bytes: its flags, then the height of its page
 //! (2), little-endian. Flag 1 is on when it shows its page, and flag 2 is on when it has the
-//! internet. An artifact of step 4.6 has flag 2 off, thus it opens with no internet. The id of the file of a
+//! internet. An artifact of step 4.6 has flag 2 off, thus it opens with no internet. A table has
+//! 25 bytes: its flags, then the 24 widths of its columns. Flag 1 is on for a header row, and
+//! flag 2 for a header column. The id of the file of a
 //! picture is in the `asset` column, which `asset` gives, thus the database can find the files
-//! that the blocks use. The other kinds, also a tab, have no bytes, because their codes hold
+//! that the blocks use. The other kinds, also a tab, a table row, and a cell, have no bytes, because their codes hold
 //! their values. Each `match` has no `_` arm, thus a new kind must say its bytes. `decode`
 //! refuses bytes or a file that do not fit the kind, because they are damage.
 
-use mind_editor::{Artifact, AssetId, BlockKind, Colour, Picture};
+use mind_editor::{Artifact, AssetId, BlockKind, Colour, Picture, Table};
 use uuid::Uuid;
 
 /// The bytes of the values of `kind` that its code does not hold. Empty for most kinds.
@@ -39,6 +41,10 @@ pub(super) fn encode(kind: BlockKind) -> Vec<u8> {
             let flags = u8::from(artifact.page) | (u8::from(artifact.internet) << 1);
             vec![flags, h0, h1]
         }
+        BlockKind::Table(table) => {
+            let flags = u8::from(table.header_row) | (u8::from(table.header_column) << 1);
+            [flags].into_iter().chain(table.widths).collect()
+        }
         BlockKind::Paragraph
         | BlockKind::Heading1
         | BlockKind::Heading2
@@ -50,7 +56,9 @@ pub(super) fn encode(kind: BlockKind) -> Vec<u8> {
         | BlockKind::Quote
         | BlockKind::Divider
         | BlockKind::Code { .. }
-        | BlockKind::Tab => Vec::new(),
+        | BlockKind::Tab
+        | BlockKind::TableRow
+        | BlockKind::TableCell => Vec::new(),
     }
 }
 
@@ -107,6 +115,14 @@ pub(super) fn decode(code: u8, bytes: &[u8], asset: Option<Uuid>) -> Option<Bloc
             })),
             _ => None,
         },
+        (BlockKind::Table(_), bytes) => match bytes.split_first() {
+            Some((flags @ 0..=3, widths)) => Some(BlockKind::Table(Table {
+                header_row: flags & 1 != 0,
+                header_column: flags & 2 != 0,
+                widths: widths.try_into().ok()?,
+            })),
+            _ => None,
+        },
         (
             BlockKind::Paragraph
             | BlockKind::Heading1
@@ -119,7 +135,9 @@ pub(super) fn decode(code: u8, bytes: &[u8], asset: Option<Uuid>) -> Option<Bloc
             | BlockKind::Quote
             | BlockKind::Divider
             | BlockKind::Code { .. }
-            | BlockKind::Tab,
+            | BlockKind::Tab
+            | BlockKind::TableRow
+            | BlockKind::TableCell,
             bytes,
         ) => bytes.is_empty().then_some(kind),
     }
@@ -131,9 +149,9 @@ mod tests {
 
     use super::*;
 
-    /// Random kinds with random values, also a tab, a tabs block, a picture, and an artifact with
-    /// each state of its internet switch, go to a code, bytes, and a file, and back with no
-    /// change. Bytes or a file that do not fit the kind are damage.
+    /// Random kinds with random values, also a tab, a tabs block, a picture, an artifact with
+    /// each state of its internet switch, and the parts of a table, go to a code, bytes, and a
+    /// file, and back with no change. Bytes or a file that do not fit the kind are damage.
     #[test]
     fn random_kinds_go_to_bytes_and_back() {
         let mut seed = 11u64;
@@ -143,8 +161,9 @@ mod tests {
                 .wrapping_add(1_442_695_040_888_963_407);
             (seed >> 33) as usize % n
         };
-        // A tab is not in the menus, thus not in `ALL`.
-        let kinds: Vec<_> = BlockKind::ALL.into_iter().chain([BlockKind::Tab]).collect();
+        // A tab, a table row, and a cell are not in the menus, thus not in `ALL`.
+        let parts = [BlockKind::Tab, BlockKind::TableRow, BlockKind::TableCell];
+        let kinds: Vec<_> = BlockKind::ALL.into_iter().chain(parts).collect();
         for _ in 0..500 {
             let kind = match kinds[below(kinds.len())] {
                 BlockKind::Todo { .. } => BlockKind::Todo {
@@ -168,6 +187,11 @@ mod tests {
                     page: below(2) == 0,
                     internet: below(2) == 0,
                     height: below(65_536) as u16,
+                }),
+                BlockKind::Table(_) => BlockKind::Table(Table {
+                    header_row: below(2) == 0,
+                    header_column: below(2) == 0,
+                    widths: std::array::from_fn(|_| below(256) as u8),
                 }),
                 // A toggle or a toggle heading gets a random open state.
                 kind => kind.with_open(below(2) == 0),
@@ -219,5 +243,12 @@ mod tests {
             height: 400,
         });
         assert_eq!(decode(artifact, &[1, 0x90, 0x01], None), Some(old));
+        // A table with a flag that is not known, or with too few widths, is damage.
+        let table = BlockKind::Table(Table::NEW);
+        let mut bytes = encode(table);
+        assert_eq!(decode(table.code(), &bytes, None), Some(table));
+        bytes[0] = 4;
+        assert_eq!(decode(table.code(), &bytes, None), None);
+        assert_eq!(decode(table.code(), &[0; 24], None), None);
     }
 }

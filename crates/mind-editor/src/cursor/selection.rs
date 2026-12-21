@@ -5,7 +5,9 @@
 //! How: an anchor, where the selection started, and a head, which moves. The head is the
 //! caret. When the two are at the same place, the selection is empty. The removal of a
 //! selection, and a paste, are lists of `Op` values, thus the note saves them as any other
-//! edit. A paste makes a new block for each line.
+//! edit. A paste makes a new block for each line, but code and a cell of a table keep the text
+//! in their block. A selection over many blocks that touches a table removes nothing, because
+//! a join of a cell would break the table.
 
 use std::ops::Range;
 
@@ -99,10 +101,18 @@ impl Selection {
 
     /// The ops that remove the selected text from `document`, in their order. After them, the
     /// first block of the selection has the text before the selection and the text after it,
-    /// and the blocks after the selection obey the rules of the depth.
-    pub fn delete(self, document: &Document) -> Vec<Op> {
+    /// and the blocks after the selection obey the rules of the depth. `None` when the selection
+    /// goes over more than one block and one of them is a part of a table: a join would break
+    /// the table, thus the edit does nothing.
+    pub fn delete(self, document: &Document) -> Option<Vec<Op>> {
         let (start, end) = self.ordered();
         let blocks = document.blocks();
+        let joins_table = blocks[start.block..=end.block]
+            .iter()
+            .any(|block| block.kind().is_table());
+        if start.block != end.block && joins_table {
+            return None;
+        }
         let mut ops = Vec::new();
         let mut delete = |block: usize, range: Range<usize>| {
             let text = &blocks[block].text()[range.clone()];
@@ -117,7 +127,7 @@ impl Selection {
         };
         if start.block == end.block {
             delete(start.block, start.offset..end.offset);
-            return ops;
+            return Some(ops);
         }
         delete(start.block, start.offset..blocks[start.block].text().len());
         for (block, middle) in blocks
@@ -158,7 +168,7 @@ impl Selection {
             });
             before = depth;
         }
-        ops
+        Some(ops)
     }
 
     /// The selected text as plain text, as copy puts it on the clipboard: the text of each
@@ -179,16 +189,22 @@ impl Selection {
     /// The ops that replace the selected text with `text`, as paste does, and the caret after
     /// the pasted text. Each line of `text` after the first starts a new paragraph at the
     /// depth of the first block, because the clipboard has plain text only. Thus the pasted text
-    /// is also plain. In code, such as a code block, all the lines stay in the block.
-    pub fn paste(self, text: &str, document: &Document) -> (Vec<Op>, Caret) {
-        let mut ops = self.delete(document);
+    /// is also plain. In code, such as a code block, all the lines stay in the block. In a cell
+    /// of a table, the lines become one line with a space between them, thus the table stays
+    /// whole. `None` when `delete` refuses the selection.
+    pub fn paste(self, text: &str, document: &Document) -> Option<(Vec<Op>, Caret)> {
+        let mut ops = self.delete(document)?;
         // The removal keeps the first block and the text before the selection.
         let mut caret = self.ordered().0;
         let first = &document.blocks()[caret.block];
         let (mut block, depth) = (first.id(), first.depth());
-        // Code keeps its lines in its block.
-        if first.kind().is_code() {
-            let text = text.replace("\r\n", "\n");
+        // Code and a cell keep the text in their block.
+        let one_block = match first.kind() {
+            kind if kind.is_code() => Some(text.replace("\r\n", "\n")),
+            BlockKind::TableCell => Some(text.lines().collect::<Vec<_>>().join(" ")),
+            _ => None,
+        };
+        if let Some(text) = one_block {
             if !text.is_empty() {
                 ops.push(Op::InsertText {
                     block,
@@ -198,7 +214,7 @@ impl Selection {
                 });
                 caret.offset += text.len();
             }
-            return (ops, caret);
+            return Some((ops, caret));
         }
         for (index, line) in text.split('\n').enumerate() {
             if index > 0 {
@@ -225,6 +241,6 @@ impl Selection {
                 caret.offset += line.len();
             }
         }
-        (ops, caret)
+        Some((ops, caret))
     }
 }

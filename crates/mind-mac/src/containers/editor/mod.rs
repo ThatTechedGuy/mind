@@ -68,7 +68,8 @@
 //! `artifact` switches an HTML artifact between its code and its page, and keeps the web views of
 //! the pages on the screen. `full_view` shows an artifact in all of the window. `block_drag` moves
 //! a block by its handle, `block_select` selects whole blocks, `block_view` draws one block,
-//! `callout` is the colour menu of a callout, `caret_moves` moves the caret, `code_block` colours
+//! `callout` is the colour menu of a callout, `caret` draws the caret, `caret_moves` moves the
+//! caret, `code_block` colours
 //! code, `code_parts` draws the text of a code block in parts of lines, `editing` does the
 //! edits, `format` does the style keys, such as ⌘B, `format_bar` shows the
 //! format toolbar over the selected text, `handle_menu` is the menu of the block handle, `image`
@@ -76,7 +77,8 @@
 //! draws each item of the list, `keys` sends the keys to their methods, `kinds` holds the look of
 //! each kind of block, `nesting` does Tab and ⇧Tab, `render` draws the view, `resize` sets the
 //! size of a picture or a page with a drag of its edge, `rows` holds the blocks that show,
-//! `slash` is the slash menu, `tabs` picks, adds, renames, and deletes the tabs of a tabs block,
+//! `slash` is the slash menu, `table_row` draws the cells of a row of a table, `tabs` picks,
+//! adds, renames, and deletes the tabs of a tabs block,
 //! `list_heights` keeps the heights of the items, `text_layout` asks the layout of
 //! a block where a caret is, `text_runs` gives the text of a block its styles, such as bold,
 //! `toggles` opens and closes a toggle, and `input` is the text input of macOS. Typed text gets the
@@ -87,6 +89,7 @@ mod block_drag;
 mod block_select;
 mod block_view;
 mod callout;
+mod caret;
 mod caret_moves;
 mod code_block;
 mod code_parts;
@@ -107,6 +110,7 @@ mod render;
 mod resize;
 mod rows;
 mod slash;
+mod table_row;
 mod tabs;
 mod text_layout;
 mod text_runs;
@@ -260,6 +264,9 @@ pub struct EditorView {
     /// The blocks that show, one for each item of the list after the title. A closed toggle
     /// hides its children.
     shown: RefCell<rows::Rows>,
+    /// The table of the last row of a table that this frame drew. The next rows of the same
+    /// table use it, thus they do not walk back to the table block.
+    table_of_rows: Cell<Option<table_row::TableOfRows>>,
     /// The scroll position and the measured heights of the items. The list and the scrollbar
     /// share it.
     list: ListState,
@@ -362,6 +369,7 @@ impl EditorView {
             styles: RefCell::default(),
             rows: RefCell::default(),
             shown: RefCell::new(shown),
+            table_of_rows: Cell::default(),
             list,
             top: ListOffset::default(),
             estimates_for: Rc::default(),
