@@ -1,15 +1,20 @@
 //! What: This file is responsible for the rules of a table. It gives the table of a row or of a
-//! cell, and it holds the rules that make a table.
+//! cell, and it holds the rules that make a table and the rules of the keys in a cell.
 //! Why: a table is blocks in the flat page (decision 1 of Slice 5): a table block, its rows one
 //! level deeper, and the cells of each row one more level deeper. The Mac app and the iPhone app
 //! must read and change this shape in the same way, thus the views ask these rules and draw.
-//! How: `make` makes a new table. `table_of` walks back to the table block, because tables are
-//! not in other tables. The other rules keep a table whole with the kind: a part of a table keeps
+//! How: `make` makes a new table. `grid` finds the rows and the columns, and adds a row. `keys`
+//! holds Tab, Enter, ↑, ↓, and ⌘A in a cell. `table_of` walks back to the table block, because
+//! tables are not in other tables. The other rules keep a table whole with the kind: a part of a table keeps
 //! its kind in Turn into, and the rules of the keys, the depth, and the selections refuse an
 //! edit that would move a row or a cell, join two cells, or put another block into a table.
 
+mod grid;
+mod keys;
 mod make;
 
+pub use grid::row_of;
+pub use keys::{CellSelectAll, enter, line_target, select_all, tab};
 pub use make::make;
 
 use crate::Document;
@@ -28,7 +33,7 @@ pub fn table_of(document: &Document, index: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{make, table_of};
+    use super::{make, tab, table_of};
     use crate::{
         AssetId, Block, BlockId, BlockKind, BlockSelection, Caret, Document, Picture, Selection,
         Table, block_keys, outline, pictures,
@@ -62,13 +67,22 @@ mod tests {
         assert_eq!(table_of(&page, 6), Some(1));
         assert_eq!(table_of(&page, 0), None);
 
-        // Enter and Backspace in a cell change nothing.
+        // Backspace at the start of a cell changes nothing.
         let none = Some((Vec::new(), Caret::new(4, 0)));
-        assert_eq!(block_keys::enter(&page, Caret::new(4, 0)), none);
         assert_eq!(
             block_keys::backspace_at_start(&page, Caret::new(4, 0)),
             none
         );
+        // The caret walks the cells in the order of reading, and Enter goes down a column.
+        assert_eq!(page.text_block_after(4), Some(6));
+        assert_eq!(page.text_block_before(6), Some(4));
+        let below = Some((Vec::new(), Caret::new(7, 0)));
+        assert_eq!(block_keys::enter(&page, Caret::new(4, 0)), below);
+        // Tab in the last cell, and Enter in the last row, add one row after the last row.
+        let (ops, caret) = tab(&page, Caret::new(10, 0), false).unwrap();
+        assert_eq!((ops.len(), caret), (1, Caret::new(12, 0)));
+        let (ops, caret) = block_keys::enter(&page, Caret::new(10, 0)).unwrap();
+        assert_eq!((ops.len(), caret), (1, Caret::new(13, 0)));
         // A cell or a row does not move or indent, and no block goes into the table.
         assert_eq!(outline::indent(&page, 4..5, 1), None);
         assert_eq!(outline::indent(&page, 5..8, -1), None);

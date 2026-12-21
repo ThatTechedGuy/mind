@@ -148,26 +148,27 @@ impl EditorView {
             top.y - line * 0.5
         };
         let bounds = layout.bounds();
-        let document = self.note.read(cx).document();
-        let blocks = document.blocks();
-        // The next block that holds text: the caret goes past a divider.
-        let next = if down {
-            document.text_block_after(caret.block)
-        } else {
-            document.text_block_before(caret.block)
-        };
-        let (target, upstream) = if y > bounds.top() && y < bounds.bottom() {
-            let text = blocks[caret.block].text();
+        if y > bounds.top() && y < bounds.bottom() {
+            let text = self.note.read(cx).document().blocks()[caret.block].text();
             let (offset, upstream) = caret_at(layout, point(x, y), text);
-            (Caret::new(caret.block, offset), upstream)
-        } else if let Some(block) = next {
-            edge_line_caret(&layouts, block, x, down, blocks)
-        } else if down {
-            (Caret::document_end(document), false)
-        } else {
-            (Caret::document_start(document), false)
-        };
+            drop(layouts);
+            self.move_to(Caret::new(caret.block, offset), upstream, extend, cx);
+            self.goal_x = Some(x);
+            return;
+        }
         drop(layouts);
+        // The next block that holds text: the caret goes past a divider. A new paragraph
+        // below a table changes the document first.
+        let next = self.line_block(caret.block, down, extend, x, cx);
+        let document = self.note.read(cx).document();
+        let (target, upstream) = match next {
+            Some(block) => {
+                let layouts = self.layouts.borrow();
+                edge_line_caret(&layouts, block, x, down, document.blocks())
+            }
+            None if down => (Caret::document_end(document), false),
+            None => (Caret::document_start(document), false),
+        };
         self.move_to(target, upstream, extend, cx);
         self.goal_x = Some(x);
     }

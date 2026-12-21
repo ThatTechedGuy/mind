@@ -287,13 +287,19 @@ impl EditorView {
         self.numbers.take();
     }
 
-    /// Enter: the rules are in `mind_editor::block_keys::enter`. In a code block, it adds a
-    /// line break.
-    pub(super) fn enter(&mut self, _: &Enter, _: &mut Window, cx: &mut Context<Self>) {
+    /// Enter: the rules are in `mind_editor::block_keys::enter`. In a code block, and with
+    /// Shift in a cell of a table, it adds a line break.
+    pub(super) fn enter(&mut self, action: &Enter, _: &mut Window, cx: &mut Context<Self>) {
         let Some(caret) = self.delete_selection(cx) else {
             return;
         };
-        match block_keys::enter(self.note.read(cx).document(), caret) {
+        let document = self.note.read(cx).document();
+        let in_cell = document.blocks()[caret.block].kind() == BlockKind::TableCell;
+        let keys = match action.shift && in_cell {
+            true => None,
+            false => block_keys::enter(document, caret),
+        };
+        match keys {
             Some((ops, after)) => self.apply_keys(ops, caret, after, cx),
             None => self.replace(None, "\n", false, None, cx),
         }
@@ -328,7 +334,13 @@ impl EditorView {
 
     /// Does the ops of a key, from `block_keys`, and moves the caret from `caret` to `after`.
     /// A caret that stays keeps the style for the next typed text.
-    fn apply_keys(&mut self, ops: Vec<Op>, caret: Caret, after: Caret, cx: &mut Context<Self>) {
+    pub(super) fn apply_keys(
+        &mut self,
+        ops: Vec<Op>,
+        caret: Caret,
+        after: Caret,
+        cx: &mut Context<Self>,
+    ) {
         self.apply(ops, cx);
         if after == caret {
             cx.notify();
