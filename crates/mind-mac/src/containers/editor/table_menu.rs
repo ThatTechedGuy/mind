@@ -10,7 +10,7 @@
 //! `table::edit` gives the ops of an action, which are one undo group. A row or a column handle
 //! also selects its cells. Fill colour and Clear contents change the selected range of cells
 //! when the menu opened on a cell of it: Fill colour opens the fill menu in the place of this
-//! menu. To add an entry, add it in `mind_editor::table`, then give it an icon in `look`.
+//! menu. Fit to page width gives the width of the page to the rules (`fit_table`). To add an entry, add it in `mind_editor::table`, then give it an icon in `look`.
 
 use gpui_kit::{Anchor, assets::IconName, component::menu::PopupMenuItem};
 use mind_editor::table::{self, TableAction, TablePart};
@@ -89,6 +89,7 @@ impl EditorView {
                     self.fill_cells(cells, menu.place(), cx);
                 }
             }
+            TableAction::FitToPageWidth => self.fit_table(part, cx),
             // On a range of cells, Clear contents clears all of it, and the range stays.
             TableAction::ClearContents if cells != part.cells(document) => {
                 self.apply(table::clear(document, cells), cx);
@@ -157,5 +158,6 @@ fn look(action: TableAction) -> (IconName, bool) {
         TableAction::SortAscending => (IconName::ArrowDownAZ, false),
         TableAction::SortDescending => (IconName::ArrowDownZA, false),
         TableAction::Fill => (IconName::Palette, false),
+        TableAction::FitToPageWidth => (IconName::MoveHorizontal, false),
     }
 }

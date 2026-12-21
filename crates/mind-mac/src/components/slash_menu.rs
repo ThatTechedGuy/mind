@@ -148,6 +148,7 @@ fn action_sign(action: TableAction) -> &'static str {
         TableAction::SortAscending => "A↓",
         TableAction::SortDescending => "Z↓",
         TableAction::Fill => "◐",
+        TableAction::FitToPageWidth => "↔",
     }
 }
 

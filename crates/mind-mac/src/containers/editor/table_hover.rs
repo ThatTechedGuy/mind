@@ -7,7 +7,8 @@
 //! keeps the ids of the table and of the row, thus an edit that moves the blocks does not move
 //! the controls to another row. Only a change notifies the view. A move over the table block
 //! keeps the row and the column, thus the pointer can go up to the column handle. A move over
-//! another block, or out of the editor, hides the controls.
+//! another block, or out of the editor, hides the controls. During a drag of the edge of a
+//! column, the controls and the edges stay.
 
 use mind_editor::table;
 
@@ -33,6 +34,10 @@ impl EditorView {
         column: Option<usize>,
         cx: &mut Context<Self>,
     ) {
+        // The edges of the columns stay while a drag of one of them goes on.
+        if self.resizes() {
+            return;
+        }
         let document = self.note.read(cx).document();
         let blocks = document.blocks();
         let kind = block.map(|block| blocks[block].kind());

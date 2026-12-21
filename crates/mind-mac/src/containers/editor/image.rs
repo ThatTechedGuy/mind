@@ -75,14 +75,18 @@ pub(super) fn picture_body(
         });
         return add_image(block, on_add, palette);
     };
-    let drag = ResizeBlock { view, block: id };
+    let drag = ResizeBlock {
+        view,
+        block: id,
+        column: 0,
+    };
     let frame = image_frame(
         block,
         dp(props.picture.shown_width() as f32),
         ratio,
         props.image.clone(),
         drag,
-        on_resize(editor, id),
+        on_resize(editor, drag),
         palette,
     );
     div().flex_1().min_w_0().child(frame).into_any_element()

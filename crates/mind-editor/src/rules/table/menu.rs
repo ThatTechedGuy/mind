@@ -6,8 +6,8 @@
 //! the ops of an action and the caret after them. To add an entry, add a variant to
 //! `TableAction`, put it in the lists of `TableAction::of`, and give it a name and an arm in
 //! `edit`: each `match` has no `_` arm, thus the compiler finds each place. Rows and columns
-//! are in `rows` and `columns`, a sort is in `sort`, a clear is in `cells`, and the menu itself
-//! sets the headers.
+//! are in `rows` and `columns`, a sort is in `sort`, a clear is in `cells`, the widths are in
+//! `widths`, and the menu itself sets the headers.
 
 use crate::{BlockKind, Caret, Document, Op, outline};
 
@@ -101,6 +101,9 @@ pub enum TableAction {
     SortDescending,
     /// Give the cells a fill. The view first asks the colour, and `cells::fill` makes the op.
     Fill,
+    /// Make the table as wide as the page. The view gives the width of the page, and
+    /// `widths::fit` makes the op.
+    FitToPageWidth,
 }
 
 impl TableAction {
@@ -117,6 +120,7 @@ impl TableAction {
                 HeaderRow,
                 HeaderColumn,
                 Fill,
+                FitToPageWidth,
             ],
             TablePart::Column(_) => &[
                 InsertLeft,
@@ -129,6 +133,7 @@ impl TableAction {
                 SortAscending,
                 SortDescending,
                 Fill,
+                FitToPageWidth,
             ],
             TablePart::Cell(_) => &[
                 InsertAbove,
@@ -145,6 +150,7 @@ impl TableAction {
                 SortAscending,
                 SortDescending,
                 Fill,
+                FitToPageWidth,
             ],
         }
     }
@@ -166,6 +172,7 @@ impl TableAction {
             Self::SortAscending => "Sort A → Z",
             Self::SortDescending => "Sort Z → A",
             Self::Fill => "Fill colour",
+            Self::FitToPageWidth => "Fit to page width",
         }
     }
 
@@ -196,14 +203,17 @@ impl TableAction {
             | Self::DeleteColumn
             | Self::SortAscending
             | Self::SortDescending
-            | Self::Fill => false,
+            | Self::Fill
+            | Self::FitToPageWidth => false,
         }
     }
 }
 
 /// The ops of `action` on `part`, and the caret after them, or `None` when the caret stays
 /// where it is. `None` in all when the block of the part is not in a table. `Fill` gives no
-/// op, because it needs a colour: the view asks it, and `cells::fill` makes the op.
+/// op, because it needs a colour: the view asks it, and `cells::fill` makes the op. Also
+/// `FitToPageWidth` gives no op, because it needs the width of the page: the view gives it to
+/// `widths::fit`.
 pub fn edit(
     document: &Document,
     part: TablePart,
@@ -227,7 +237,7 @@ pub fn edit(
         TableAction::SortAscending => sort_column(document, (table, row), column, true),
         TableAction::SortDescending => sort_column(document, (table, row), column, false),
         TableAction::ClearContents => (clear(document, part.cells(document)), Caret::new(cell, 0)),
-        TableAction::Fill => return Some((Vec::new(), None)),
+        TableAction::Fill | TableAction::FitToPageWidth => return Some((Vec::new(), None)),
         TableAction::HeaderRow | TableAction::HeaderColumn => {
             let kind = document.blocks()[table].kind();
             let mut values = kind.table()?;

@@ -272,6 +272,10 @@ impl EditorView {
             }
             // A new kind can have a new height, such as a heading. Bold text is wider, thus it
             // can wrap on more lines.
+            // New widths of a table can wrap the text of each row on more or fewer lines.
+            Op::SetKinds { to, .. } if to.len() == 1 && to[0].table().is_some() => {
+                block..document.children_end(block)
+            }
             Op::SetKinds { to, .. } => block..block + to.len(),
             Op::SetStyles { to, .. } => block..block + to.len(),
             // A deeper block is narrower, thus its text can wrap on more lines.

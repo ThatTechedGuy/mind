@@ -49,6 +49,7 @@ mod table_drag;
 mod table_menu;
 mod table_moves;
 mod table_sort;
+mod table_widths;
 mod tables;
 mod tabs;
 mod toggle_headings;

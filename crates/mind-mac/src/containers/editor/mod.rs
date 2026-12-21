@@ -118,6 +118,8 @@ mod table_hover;
 mod table_keys;
 mod table_menu;
 mod table_row;
+mod table_scroll;
+mod table_widths;
 mod tabs;
 mod text_layout;
 mod text_runs;
@@ -230,7 +232,8 @@ pub struct EditorView {
     tab_rename: Option<tabs::TabRename>,
     /// The pictures of the notes, which all the views share.
     pictures: Entity<Pictures>,
-    /// The drag of the edge of a picture or of the page of an artifact, while it goes on.
+    /// The drag of the edge of a picture, of the page of an artifact, or of a column of a table,
+    /// while it goes on.
     block_resize: Option<resize::BlockResize>,
     /// The web views of the pages of the artifacts, and the artifact that fills the window.
     artifacts: artifact::Artifacts,
@@ -281,12 +284,16 @@ pub struct EditorView {
     table_hover: Option<table_hover::TableHover>,
     /// The drag of a row, a column, or the corner of a table, while it goes on.
     table_drag: Option<table_drag::TableDrag>,
+    /// The horizontal scroll of each table that was wider than the page, by the id of the table.
+    table_scroll: HashMap<BlockId, Pixels>,
     /// The scroll position and the measured heights of the items. The list and the scrollbar
     /// share it.
     list: ListState,
     /// The top of the list in this frame: its first item, and the place of the top in it. A
     /// code block draws its parts from the window height that the top is in.
     top: ListOffset,
+    /// The width of the list in the last frame. The room of a table on the page comes from it.
+    list_width: Pixels,
     /// The item to scroll onto the screen after the list lays out the next frame, with the
     /// heights of the blocks that an edit made.
     reveal: Rc<Cell<Option<usize>>>,
@@ -387,8 +394,10 @@ impl EditorView {
             table_of_rows: Cell::default(),
             table_hover: None,
             table_drag: None,
+            table_scroll: HashMap::new(),
             list,
             top: ListOffset::default(),
+            list_width: Pixels::ZERO,
             estimates_for: Rc::default(),
             reveal: Rc::default(),
             background,

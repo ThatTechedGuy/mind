@@ -30,6 +30,7 @@ impl Render for EditorView {
             .and_then(|selection| CellRange::of(self.note.read(cx).document(), selection));
         // The list holds its state while it asks for the items, thus the view reads it here.
         self.top = self.list.logical_scroll_top();
+        self.list_width = self.list.viewport_bounds().size.width;
         let view = cx.entity();
         let focus = self.focus.clone();
         let theme = Theme::global(cx);
