@@ -8,7 +8,7 @@
 //! Mac keep the open pages, thus they stay after a restart, and a sync never moves them.
 
 use gpui_kit::Context;
-use mind_core::{DropSpot, PageId, PagePlace, PageTree, TreeRow};
+use mind_core::{DropSpot, Page, PageId, PagePlace, PageTree, TreeRow};
 
 use super::{Library, LibraryEvent, undo::UndoStep};
 use crate::services::preferences::Preferences;
@@ -22,6 +22,12 @@ impl Library {
     /// The index of the row of the note `id`, or `None` when a page above it is closed.
     pub fn row_of(&self, id: PageId) -> Option<usize> {
         self.rows.iter().position(|row| row.id == id)
+    }
+
+    /// The path of the note `id`, from the top level to the note itself. It is empty when the note
+    /// is not in the tree.
+    pub fn path(&self, id: PageId) -> Vec<&Page> {
+        self.tree.path(id)
     }
 
     /// Opens the note `id` in the tree, or closes it. The pages inside it keep their own state,

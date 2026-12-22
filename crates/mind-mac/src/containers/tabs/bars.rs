@@ -4,6 +4,8 @@
 //! How: methods of `TabsView` that make a `TabBar` and a `PageBar` with weak handles to
 //! the view.
 
+use gpui_kit::Pixels;
+
 use super::*;
 
 impl TabsView {
@@ -55,19 +57,21 @@ impl TabsView {
         }
     }
 
-    /// The bar of the active tab. The tab of the Library shows only "Library". A tab with no
-    /// note has an empty bar.
-    pub(super) fn page_bar(&self, cx: &mut Context<Self>) -> PageBar {
+    /// The bar of the active tab, `width` wide. The tab of the Library shows only "Library". A tab
+    /// with no note has an empty bar.
+    pub(super) fn page_bar(&self, width: Pixels, cx: &mut Context<Self>) -> PageBar {
         let tab = &self.tabs[self.active];
         let content = match (&tab.library_screen, &tab.page) {
             (Some(_), _) => PageBarContent::Library,
-            (None, Some(page)) => PageBarContent::Page(page.clone(), tab.edited),
+            (None, Some(_)) => PageBarContent::Page(tab.path.clone(), tab.edited),
             (None, None) => PageBarContent::Empty,
         };
         // The menu calls back into this view. A weak handle does not keep the view alive.
         let view = cx.entity().downgrade();
         PageBar {
             content,
+            width,
+            on_open: Self::on_open_in_path(Self::open, cx),
             on_trash: Rc::new(move |_, cx| {
                 let _ = view.update(cx, |this, cx| this.trash_active(cx));
             }),

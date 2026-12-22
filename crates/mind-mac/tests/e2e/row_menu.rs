@@ -21,7 +21,7 @@ pub const DUPLICATE: usize = 3;
 pub const RENAME: usize = 4;
 pub const MOVE_TO_TRASH: usize = 5;
 pub const OPEN_IN_NEW_TAB: usize = 7;
-const OPEN_IN_NEW_WINDOW: usize = 8;
+pub const OPEN_IN_NEW_WINDOW: usize = 8;
 pub const OPEN_IN_SIDE_PEEK: usize = 9;
 
 /// Opens the menu of row `row` with its `…` button, and clicks the item at `item`.

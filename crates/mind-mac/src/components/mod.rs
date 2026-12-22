@@ -11,6 +11,7 @@ pub mod artifact_bar;
 pub mod artifact_frame;
 pub mod block_handle;
 pub mod block_marker;
+pub mod breadcrumb;
 pub mod callout_box;
 pub mod chevron;
 pub mod code_language;

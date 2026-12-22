@@ -111,6 +111,17 @@ impl PageTree {
         iter::successors(self.parent(id), |&parent| self.parent(parent))
     }
 
+    /// The path of the page `id`: the page at the top level first, and the page itself last. It is
+    /// empty when the page is not in the tree.
+    pub fn path(&self, id: PageId) -> Vec<&Page> {
+        let mut path: Vec<&Page> = iter::once(id)
+            .chain(self.ancestors(id))
+            .filter_map(|id| self.page(id))
+            .collect();
+        path.reverse();
+        path
+    }
+
     /// Whether a drop of `page` at `spot` moves it. It does not at its own place, inside its own
     /// branch, or when the page or the spot is no longer in the tree.
     pub fn can_drop(&self, page: PageId, spot: DropSpot) -> bool {

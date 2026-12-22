@@ -55,7 +55,7 @@ pub fn click_in_row(
 }
 
 /// Types `title` in the row `row`, after a double-click on it.
-fn name(row: u32, title: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
+pub fn name(row: u32, title: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, cx| {
         window.double_click(("page-row", row), cx);
         window.render_frame(cx);
