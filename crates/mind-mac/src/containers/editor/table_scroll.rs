@@ -10,6 +10,7 @@
 //! the new prop, thus only they draw again. A turn more up or down goes on to the list. The
 //! offset stays from 0 to the width of the cells less the room on the page. When the caret goes
 //! into a cell that the scroll hides, such as with Tab, the offset changes, thus the cell shows.
+//! When an op removes a table, `show_edit` removes its offset.
 
 use gpui_kit::ScrollEvent;
 use mind_editor::{Table, table};
