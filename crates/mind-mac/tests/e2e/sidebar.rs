@@ -60,8 +60,8 @@ fn shows_one_row_for_each_note(cx: &mut TestAppContext) {
 fn each_create_button_makes_an_untitled_note(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let paths = folder.paths();
-    // The 25 rows of the list do not fit in the window, thus the new row is below the bottom edge until the
-    // list scrolls to it.
+    // The rows of the list do not fit in the window, thus the new row is below the bottom edge
+    // until the list scrolls to it.
     let service = PagesService::new(&Database::open(&paths.database).unwrap());
     for number in 1..=30 {
         block_on(service.add(&format!("Note {number}"), Vec::new())).unwrap();
@@ -70,22 +70,17 @@ fn each_create_button_makes_an_untitled_note(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
 
     let (window, _) = open_app(paths, cx);
-    // The list shows the 25 newest notes, thus each new note is in its last row, and the
-    // note before it moves up one row. The test waits until each click has its own row,
-    // because after the second click, the last row already shows the first new note.
-    for (clicks, button) in ["create-page", "new-page"].into_iter().enumerate() {
+    // Each new note goes at the end of the top level.
+    for (new_row, button) in [(30u32, "create-page"), (31, "new-page")] {
         cx.update_window(window, |_, window, cx| window.click(button, cx))
             .unwrap();
 
         // The list makes only the rows on the screen, thus the new row is found only after the
         // list scrolled to it.
-        let new_rows = 24 - clicks as u32..25;
         wait_until(window, cx, |window| {
-            new_rows.clone().all(|row| {
-                window
-                    .try_find(("page-row", row))
-                    .is_some_and(|row| row.visible() && row.label() == Some("Untitled"))
-            })
+            window
+                .try_find(("page-row", new_row))
+                .is_some_and(|row| row.visible() && row.label() == Some("Untitled"))
         });
     }
 

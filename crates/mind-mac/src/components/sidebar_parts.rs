@@ -1,14 +1,16 @@
 //! What: This file is responsible for the parts of the sidebar. They are the search box, the rows
-//! that do one thing, the section headers, the row of a note, the "View all" row, and the line at
-//! the bottom of the list.
+//! that do one thing, the section headers, the row of a note, and the line at the bottom of the
+//! list.
 //! Why: these parts only draw what the sidebar gives, thus they stay out of it. The sidebar
 //! keeps the library, the selection, the rename, and the open menu and popover.
 //! How: functions and a component with props. Each click calls a callback of the sidebar. The
 //! row of a note gets its icon and its `…` button as elements, because the sidebar makes them
-//! with its state.
+//! with its state. As in Notion, the chevron of a page takes the place of its icon while the
+//! pointer is on the row, thus all the titles of one level line up.
 
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Div, Entity, Rems, SharedString, TestSupportExt as _, Window,
+    AnyElement, App, ClickEvent, Div, ElementId, Entity, Rems, Role, SharedString,
+    TestSupportExt as _, Window,
     assets::IconName,
     base::input::{Escape, InputState},
     div,
@@ -18,11 +20,12 @@ use gpui_kit::{
 use crate::{
     components::{
         OnClick,
-        controls::{ControlStates as _, icon_button, nav_row, section_header},
+        chevron::chevron,
+        controls::{ControlStates as _, ShowOnHover as _, icon_button, section_header},
     },
     theme::{
-        BORDER, ICON_BUTTON, Palette, RADIUS_SMALL, ROW_HEIGHT, SPACE, SPACE_IN_BORDER, SPACE_XS,
-        TEXT_BODY, Theme, WEIGHT_REGULAR,
+        BORDER, ICON_BUTTON, Palette, RADIUS_SMALL, ROW_HEIGHT, SPACE, SPACE_2XS, SPACE_IN_BORDER,
+        SPACE_XS, TEXT_BODY, TREE_INDENT, TREE_INDENT_LEVELS, Theme, WEIGHT_REGULAR,
     },
 };
 
@@ -93,25 +96,22 @@ pub fn private_header(
         )
 }
 
-/// The "View all" row under the notes. It opens the Library in the active tab.
-pub fn view_all_row(
-    palette: &'static Palette,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> AnyElement {
-    // As the titles of the notes above it, it is in regular weight.
-    nav_row(
-        "view-all",
-        IconName::Ellipsis,
-        "View all",
-        palette,
-        on_click,
-    )
-    .w_full()
-    .font_weight(WEIGHT_REGULAR)
-    .into_any_element()
+/// The parts of a row that only a row of the page tree has.
+pub struct TreePart {
+    /// The id of the page. The chevron keeps its turn under it.
+    pub key: ElementId,
+    /// The number of pages above the page. It gives the indent of the row.
+    pub depth: usize,
+    /// Whether the page is open, or `None` when it has no pages inside and thus no chevron.
+    pub open: Option<bool>,
+    /// Opens or closes the page. A click on the chevron calls it.
+    pub on_toggle: OnClick,
+    /// Makes a page inside the page. A click on the `+` button calls it.
+    pub on_add: OnClick,
 }
 
-/// The row of one note: its icon, its title or the input of a rename, and its `…` button.
+/// The row of one note: its icon, its title or the input of a rename, and its `…` button. A row of
+/// the page tree also has an indent, a chevron, and a `+` button.
 #[derive(IntoElement)]
 pub struct NoteRow {
     /// The element id of the row and its index in its section. The tests find the rows by them.
@@ -132,6 +132,8 @@ pub struct NoteRow {
     pub rename: Option<(Entity<InputState>, OnClick)>,
     /// The `…` button.
     pub menu_button: AnyElement,
+    /// The parts of a row of the page tree, or `None` for a favourite.
+    pub tree: Option<TreePart>,
     /// Opens the note. A click calls it.
     pub on_open: OnClick,
     /// Renames the note in the row. The second click of a double-click calls it.
@@ -144,6 +146,15 @@ impl RenderOnce for NoteRow {
         let (row_id, index) = self.id;
         let (on_open, on_rename) = (self.on_open, self.on_rename);
         let renaming = self.rename.is_some();
+        let depth = self.tree.as_ref().map_or(0, |tree| tree.depth);
+        let add_button = self
+            .tree
+            .as_ref()
+            .map(|tree| tree.add_button(index, &self.group, palette));
+        let icon = match self.tree {
+            Some(tree) => tree.icon_or_chevron(self.icon, index, &self.group, palette),
+            None => self.icon,
+        };
         div()
             .id((row_id, index as u64))
             .group(self.group)
@@ -151,6 +162,7 @@ impl RenderOnce for NoteRow {
             .w_full()
             .h(ROW_HEIGHT)
             .px(SPACE)
+            .pl(SPACE + TREE_INDENT * depth.min(TREE_INDENT_LEVELS) as f32)
             .flex()
             .items_center()
             .gap(SPACE)
@@ -180,7 +192,7 @@ impl RenderOnce for NoteRow {
             .test_support()
             // The tests read the title of a row from its label.
             .aria_label(self.title.clone())
-            .child(self.icon)
+            .child(icon)
             .child(match self.rename {
                 // The input does not use Esc, and sends it up to this element.
                 Some((input, on_escape)) => div()
@@ -191,7 +203,83 @@ impl RenderOnce for NoteRow {
                 // `truncate` cuts a long title with "…" and keeps it on one line.
                 None => div().flex_1().min_w_0().truncate().child(self.title),
             })
-            .child(self.menu_button)
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(SPACE_2XS)
+                    .child(self.menu_button)
+                    .children(add_button),
+            )
+    }
+}
+
+impl TreePart {
+    /// The start of the row: `icon`, the icon of the page. When the page has pages inside, the
+    /// chevron takes the place of the icon while the pointer is on the row `group`. A click on the
+    /// chevron does not reach the row, which would open the note.
+    fn icon_or_chevron(
+        self,
+        icon: AnyElement,
+        index: usize,
+        group: &SharedString,
+        palette: &Palette,
+    ) -> AnyElement {
+        let Some(open) = self.open else {
+            return icon;
+        };
+        let on_toggle = self.on_toggle;
+        div()
+            .relative()
+            .flex_none()
+            .child(
+                div()
+                    .group_hover(group.clone(), |style| style.opacity(0.))
+                    .child(icon),
+            )
+            .child(
+                div()
+                    .id(("page-row-chevron", index as u64))
+                    .absolute()
+                    // A little larger than the icon, thus it is easy to click.
+                    .inset(-SPACE_2XS)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .show_on_hover(group.clone())
+                    .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        on_toggle(window, cx);
+                    })
+                    .child(chevron(self.key, open, palette))
+                    .test_support()
+                    .role(Role::Button)
+                    .aria_label("Pages inside")
+                    .aria_expanded(open),
+            )
+            .into_any_element()
+    }
+
+    /// The `+` button at the end of the row. It shows while the pointer is on the row `group`.
+    fn add_button(
+        &self,
+        index: usize,
+        group: &SharedString,
+        palette: &Palette,
+    ) -> impl IntoElement + use<> {
+        let on_add = self.on_add.clone();
+        let id = ("page-row-add", index as u64);
+        icon_button(id, IconName::Plus, ICON_BUTTON, palette)
+            .show_on_hover(group.clone())
+            .on_click(move |_, window, cx| {
+                // The click must not also reach the row, which would open the note.
+                cx.stop_propagation();
+                on_add(window, cx);
+            })
+            .test_support()
+            .role(Role::Button)
+            .aria_label("Add a page inside")
     }
 }
 

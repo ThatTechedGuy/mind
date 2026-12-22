@@ -94,6 +94,13 @@ fn connect(path: &Path) -> Result<Connection> {
     // The mode stays in the file.
     // This pragma returns the new mode as a row.
     db.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0))?;
+    add_functions(&db)?;
+    migrations::migrate(&mut db)?;
+    Ok(db)
+}
+
+/// Adds the SQL functions and the orders of text that the queries and the migrations use.
+fn add_functions(db: &Connection) -> Result<()> {
     // `uuid7_ms(id)` gives the time, in milliseconds since 1970, in the first 6 bytes of a
     // UUIDv7: the time that the page was made. The migrations use it.
     db.create_scalar_function(
@@ -115,8 +122,7 @@ fn connect(path: &Path) -> Result<Connection> {
     db.create_scalar_function("uuid_v7", 0, FunctionFlags::SQLITE_UTF8, |_| {
         Ok(Uuid::now_v7())
     })?;
-    migrations::migrate(&mut db)?;
-    Ok(db)
+    Ok(())
 }
 
 /// Compares two titles as a person reads them: with no difference between capital and small

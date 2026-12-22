@@ -194,8 +194,10 @@ mod tests {
             page: Page {
                 id: PageId(Uuid::from_u128(id)),
                 title: String::new(),
-                favourite: None,
                 icon: None,
+                favourite: None,
+                parent: None,
+                tree_key: String::new(),
             },
             edited_ms: 0,
             opened_ms: None,

@@ -130,6 +130,13 @@ pub const PAGE_WIDTH: Rems = dp(900.);
 /// The height of a row in a list, such as the sidebar or the settings tabs.
 pub const ROW_HEIGHT: Rems = dp(30.);
 
+/// The indent of a row of the page tree in the sidebar for each page above it, as in Notion.
+pub const TREE_INDENT: Rems = dp(8.);
+
+/// The number of levels that have an indent. A deeper row has the indent of this level, thus its
+/// title keeps some width in the narrowest sidebar.
+pub const TREE_INDENT_LEVELS: usize = 8;
+
 /// The corner radius of rows, buttons, and other small controls.
 pub const RADIUS_SMALL: Rems = dp(6.);
 

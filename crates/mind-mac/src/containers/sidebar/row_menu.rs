@@ -2,9 +2,9 @@
 //! button of its row.
 //! Why: as in Notion, the commands for one note are next to the note in the list.
 //! How: the menu and the button are the ones that the Library also shows: see `page_menu`. The
-//! sidebar keeps the open menu, and does the commands that need the row: "Duplicate" scrolls
-//! to the copy, and "Rename" opens the rename popover under the row. A favourite note has two
-//! rows, thus the menu also keeps the section of its row.
+//! sidebar keeps the open menu, and does the commands that need the row: "Add a page inside" and
+//! "Duplicate" scroll to the new note, and "Rename" opens the rename popover under the row. A
+//! favourite note has two rows, thus the menu also keeps the section of its row.
 
 use std::rc::Rc;
 
@@ -36,6 +36,7 @@ impl Sidebar {
             Rc::new(move |command, window: &mut Window, cx: &mut App| {
                 let page = page.clone();
                 let _ = sidebar.update(cx, |this, cx| match command {
+                    PageCommand::AddInside => this.create_page(Some(id), cx),
                     PageCommand::Duplicate => this.duplicate_page(id, cx),
                     PageCommand::Rename => this.open_rename_popover(id, section, window, cx),
                     PageCommand::OpenInNewTab => cx.emit(SidebarEvent::OpenInNewTab(page)),

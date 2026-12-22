@@ -1,7 +1,8 @@
 //! What: This file is responsible for the menu of a note. The items are Add to favourites (or
-//! Remove from favourites), Duplicate, Rename, Move to trash, Open in new tab, Open in new window,
-//! and Open in side peek. At the bottom, it shows when the note was last changed and how long its
-//! text is. It also has the `…` button that opens the menu from a row.
+//! Remove from favourites), Add a page inside, Duplicate, Rename, Move to trash, Open in new
+//! tab, Open in new window, and Open in side peek. At the bottom, it shows when the note was
+//! last changed and how long its text is. It also has the `…` button that opens the menu from a
+//! row.
 //! Why: as in Notion, the commands for one note are next to the note in each list. The sidebar
 //! and the Library show the same menu, thus a note has the same commands in each place.
 //! How: `page_menu` fills a GPUI Kit menu. It does the favourite and the Trash on the library
@@ -46,6 +47,8 @@ use crate::{
 /// A command of the menu that the view of the row does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PageCommand {
+    /// Make a new note inside the note.
+    AddInside,
     /// Make a copy of the note.
     Duplicate,
     /// Open the rename popover under the row.
@@ -109,12 +112,17 @@ pub fn page_menu(
                 let library = library.clone();
                 move |_, _, cx| {
                     let _ = library.update(cx, |library, cx| {
-                        library.set_favourite(id, !favourite, cx);
+                        library.set_favourites(vec![id], !favourite, cx);
                     });
                 }
             }),
         )
         .separator()
+        .item(item(
+            "Add a page inside",
+            IconName::FilePlus,
+            PageCommand::AddInside,
+        ))
         .item(item("Duplicate", IconName::Copy, PageCommand::Duplicate))
         .item(
             // The action only shows its shortcut, ⌘⇧R. The click runs the handler.

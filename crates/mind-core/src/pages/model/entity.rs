@@ -7,6 +7,7 @@
 
 use std::{
     fmt,
+    str::FromStr,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -36,6 +37,15 @@ impl fmt::Display for PageId {
     }
 }
 
+// An app that keeps the id of a page in a text file reads it back with this.
+impl FromStr for PageId {
+    type Err = uuid::Error;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        Uuid::parse_str(text).map(Self)
+    }
+}
+
 /// The facts about a page that the menu of a note shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageStats {
@@ -61,13 +71,28 @@ impl PageStats {
     }
 }
 
-/// A page as the list of notes shows it: its id, its title, its icon, and if it is a favourite.
+/// The place of a page in the favourites.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Favourite {
+    /// The time that the page became a favourite.
+    pub(crate) since: SystemTime,
+    /// The order key of the page in the favourites.
+    pub(crate) key: String,
+}
+
+/// A page as the list of notes shows it: its id, its title, its icon, its place in the tree, and
+/// if it is a favourite.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
     pub(crate) id: PageId,
     pub(crate) title: String,
-    pub(crate) favourite: Option<SystemTime>,
     pub(crate) icon: Option<String>,
+    pub(crate) favourite: Option<Favourite>,
+    /// The page that this page is inside, as the database has it. That page can be in the Trash,
+    /// thus an app asks `PageTree::parent`. `None` is the top level.
+    pub(crate) parent: Option<PageId>,
+    /// The order key of the page among the pages of the same parent.
+    pub(crate) tree_key: String,
 }
 
 impl Page {
@@ -87,17 +112,16 @@ impl Page {
         self.title = title.into();
     }
 
-    /// The time that the page became a favourite, or `None` when it is not a favourite. The
-    /// sidebar shows the favourites in the order of this time.
+    /// The time that the page became a favourite, or `None` when it is not a favourite.
     pub fn favourite(&self) -> Option<SystemTime> {
-        self.favourite
+        self.favourite.as_ref().map(|favourite| favourite.since)
     }
 
-    /// Changes the favourite state of this value, such as when the user adds the page to the
-    /// favourites in a view. It does not write to the database: `PagesService::set_favourite`
-    /// does that.
-    pub fn set_favourite(&mut self, since: Option<SystemTime>) {
-        self.favourite = since;
+    /// The place of the page among the pages of the same parent. Two pages can have the same key,
+    /// such as a page of the top level and a page that is there because its parent is in the
+    /// Trash. Then the older page comes first.
+    pub(crate) fn place(&self) -> (&str, PageId) {
+        (&self.tree_key, self.id)
     }
 
     /// The icon of the page, such as an emoji. `None` means no icon: the apps show the page
@@ -112,21 +136,21 @@ impl Page {
         self.icon = icon;
     }
 
-    /// The ids of the favourites among `pages`, in the order that the user added them: the
-    /// order of the Favourites section. Two pages with the same time keep the order of their
-    /// ids, thus each app shows the same order.
+    /// The ids of the favourites among `pages`, in the order of their keys: the order of the
+    /// Favourites section. Two pages with the same key keep the order of their ids, thus each app
+    /// shows the same order.
     pub fn favourite_order(pages: &[Page]) -> Vec<PageId> {
         Self::favourites(pages).into_iter().map(Page::id).collect()
     }
 
-    /// The favourites of `pages`, in the order that the user added them.
+    /// The favourites of `pages`, in the order of their keys. A new favourite goes at the end.
     pub fn favourites(pages: &[Page]) -> Vec<&Page> {
-        let mut favourites: Vec<&Page> = pages
+        let mut favourites: Vec<(&str, &Page)> = pages
             .iter()
-            .filter(|page| page.favourite.is_some())
+            .filter_map(|page| Some((page.favourite.as_ref()?.key.as_str(), page)))
             .collect();
-        favourites.sort_by_key(|page| (page.favourite, page.id));
-        favourites
+        favourites.sort_by_key(|(key, page)| (*key, page.id));
+        favourites.into_iter().map(|(_, page)| page).collect()
     }
 
     /// The time that the page was made. A UUIDv7 holds the time that it was made, thus the
@@ -141,28 +165,33 @@ impl Page {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, UNIX_EPOCH};
+    use std::time::UNIX_EPOCH;
 
     use uuid::Uuid;
 
-    use super::{Page, PageId};
+    use super::{Favourite, Page, PageId};
 
-    fn page(id: u128, favourite: Option<u64>) -> Page {
+    fn page(id: u128, favourite: Option<&str>) -> Page {
         Page {
             id: PageId(Uuid::from_u128(id)),
             title: String::new(),
-            favourite: favourite.map(|seconds| UNIX_EPOCH + Duration::from_secs(seconds)),
             icon: None,
+            favourite: favourite.map(|key| Favourite {
+                since: UNIX_EPOCH,
+                key: key.to_owned(),
+            }),
+            parent: None,
+            tree_key: String::new(),
         }
     }
 
     #[test]
-    fn favourites_go_in_the_order_that_the_user_added_them() {
-        // Page 1 was made first but became a favourite last. Page 4 is not a favourite.
+    fn favourites_go_in_the_order_of_their_keys() {
+        // Page 1 was made first but is the last favourite. Page 4 is not a favourite.
         let pages = [
-            page(1, Some(30)),
-            page(2, Some(10)),
-            page(3, Some(20)),
+            page(1, Some("00000003")),
+            page(2, Some("00000001")),
+            page(3, Some("000000018")),
             page(4, None),
         ];
         let ids: Vec<u128> = Page::favourite_order(&pages)

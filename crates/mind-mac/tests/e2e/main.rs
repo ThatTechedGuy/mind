@@ -27,6 +27,7 @@ mod library_screen;
 mod links;
 mod main_window;
 mod nesting;
+mod page_tree;
 mod paragraphs;
 mod rename;
 mod rename_popover;

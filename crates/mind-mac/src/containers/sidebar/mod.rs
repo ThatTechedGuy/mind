@@ -1,77 +1,29 @@
-//! What: This file is responsible for the sidebar on the left of the window. It has the "Search",
-//! "Create page", and "Library" rows, the favourites, the list of notes, and the settings row. A
-//! click on a note opens it. A click on its `…` button opens the menu of the note. A double-click
-//! on a note renames it in its row.
+//! What: This file is responsible for the state of the sidebar on the left of the window. The
+//! state is the note of the active tab, the scroll position, and the open rename, menu, and
+//! popover of a row.
 //! Why: as in Notion, the sidebar is where the user finds and makes the pages, and opens the
 //! settings.
-//! How: a view that shows one row for each of the 25 newest notes in the library, and draws
-//! again when the library changes. A "View all" row under them opens the Library, which shows
-//! all the notes. When there are favourites, a "Favourites" section above the "Private"
-//! header shows one more row for each of them. These rows look and act as the rows of the
-//! list. The "Search" row asks the main window for the search window. "Library" and "View
-//! all" ask it to show the Library in the active tab. The "Create page" row
-//! and the `+` button ask the database for a new note, and
-//! the view adds it to the library when the database answers. The list draws only the rows on the
-//! screen, thus a list of many notes stays fast. When the rows do not fit, a scrollbar shows
-//! while the pointer is on the list. A line separates the list from the settings row. The
-//! rows fade out at the top and at the bottom of the list while more rows are past that edge.
+//! How: a view that shows the notes of the library as a tree under the "Private" header, and draws
+//! again when the library changes. The library keeps the rows of the tree and the open pages, thus
+//! all the windows show the same tree. When there are favourites, a "Favourites" section above the
+//! "Private" header shows one more row for each of them. The view tells the main window which note
+//! or screen to show with a `SidebarEvent`.
 //!
-//! "Duplicate" in the menu asks the database for a copy of the note, and adds the copy to the
-//! library when the database answers, as the "Create page" row does.
-//!
-//! A double-click on a note, or ⌘⇧R, puts a GPUI Kit text input in the row, with all the title
-//! selected. Each change of its text goes to the library at once, thus the tabs and the pages
-//! follow while the user types. Enter ends the rename, and Esc ends it and puts back the title
-//! from before the rename. The input also closes when it loses the focus, such as on a click in
-//! another place. "Rename" in the menu opens a popover under the row in place of the input:
-//! see `rename_popover`.
+//! `render` draws the sidebar and `rows` its rows. `create` makes the new notes, `rename` renames
+//! a note in its row, `row_menu` opens the menu of a row, and `rename_popover` opens the popover
+//! of "Rename" in that menu.
 
+mod create;
+mod rename;
 mod rename_popover;
+mod render;
 mod row_menu;
 mod rows;
 
-use std::{ops::Range, rc::Rc};
-
-use gpui_kit::{
-    AnyElement, App, Context, Entity, EventEmitter, ScrollStrategy, SharedString, Subscription,
-    TestSupportExt as _, UniformListScrollHandle, Window,
-    assets::IconName,
-    base::input::{InputEvent, InputState},
-    component::scroll::{Scrollbar, ScrollbarMode},
-    div,
-    prelude::*,
-    uniform_list,
-};
+use gpui_kit::{Context, Entity, EventEmitter, Subscription, UniformListScrollHandle};
 use mind_core::{Page, PageId};
 
-use crate::{
-    app::commands::OpenSettings,
-    components::{
-        LIBRARY_ICON, OnClick, UNTITLED,
-        controls::nav_row,
-        page_row::page_icon,
-        scroll_fades::scroll_fades,
-        shown_title,
-        sidebar_parts::{
-            GUTTER, NoteRow, bottom_line, favourites_header, private_header, search_box,
-            view_all_row,
-        },
-    },
-    services::library::Library,
-    theme::{
-        BORDER, ROW_HEIGHT, SPACE, SPACE_2XS, SPACE_XS, TAB_BAR_HEIGHT, TOP_BAR_HEIGHT, Theme,
-    },
-};
-
-/// The most notes that the list shows: the newest ones. "View all" under them opens the
-/// Library, which shows all the notes.
-const SHOWN_NOTES: usize = 25;
-
-/// The indexes in the library of the notes that the list shows, when the library has `count`
-/// notes. The list shows the newest notes, oldest first, thus a new note is always in it.
-fn shown(count: usize) -> Range<usize> {
-    count.saturating_sub(SHOWN_NOTES)..count
-}
+use crate::services::library::Library;
 
 /// What the sidebar asks the main window to do.
 #[derive(Debug, Clone)]
@@ -86,7 +38,7 @@ pub enum SidebarEvent {
     OpenInNewWindow(Page),
     /// Show the note in the side peek, from the menu of its row.
     OpenInSidePeek(Page),
-    /// Show the Library in the active tab, after a click on "View all".
+    /// Show the Library in the active tab, after a click on "Library".
     OpenLibrary,
 }
 
@@ -95,7 +47,7 @@ pub enum SidebarEvent {
 enum Section {
     /// The rows under the "Favourites" header.
     Favourites,
-    /// The rows under the "Private" header: all the notes.
+    /// The rows under the "Private" header: the tree of all the notes.
     Private,
 }
 
@@ -109,17 +61,6 @@ impl Section {
     }
 }
 
-/// The rename of one row: the note, its section, the input in its row, and the listener for
-/// the input.
-struct Rename {
-    id: PageId,
-    /// The title from before the rename, which Esc puts back.
-    original: String,
-    section: Section,
-    input: Entity<InputState>,
-    _events: Subscription,
-}
-
 /// The sidebar.
 pub struct Sidebar {
     /// The notes of the app. All the windows share it.
@@ -129,7 +70,7 @@ pub struct Sidebar {
     /// The scroll position of the list. The list and its scrollbar share it.
     scroll: UniformListScrollHandle,
     /// The row that the user renames now, if any.
-    rename: Option<Rename>,
+    rename: Option<rename::Rename>,
     /// The open menu of a row, if any.
     menu: Option<row_menu::RowMenu>,
     /// The open rename popover of a row, if any.
@@ -143,11 +84,12 @@ impl Sidebar {
     pub fn new(library: Entity<Library>, cx: &mut Context<Self>) -> Self {
         let observer = cx.observe(&library, |sidebar, library, cx| {
             // The row of the open menu or the rename can have gone: its note went to the
-            // Trash, or out of the favourites.
+            // Trash or out of the favourites, or a page above it closed.
             let library = library.read(cx);
             let exists = |id: PageId, section: Section| match section {
                 Section::Favourites => library.favourites().any(|page| page.id() == id),
-                Section::Private => library.pages().iter().any(|page| page.id() == id),
+                // A note inside a closed page has no row.
+                Section::Private => library.row_of(id).is_some(),
             };
             if sidebar
                 .rename
@@ -188,243 +130,7 @@ impl Sidebar {
         self.open = id;
         cx.notify();
     }
-
-    /// Renames the note of the active tab in its row, as a double-click on the row does. The list
-    /// first scrolls to the row when it is not on the screen. Returns false when the list does
-    /// not show the note, because it is older than the notes in the list.
-    pub fn rename_open_note(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(id) = self.open else {
-            return false;
-        };
-        let pages = self.library.read(cx).pages();
-        let rows = shown(pages.len());
-        let Some(row) = pages[rows].iter().position(|page| page.id() == id) else {
-            return false;
-        };
-        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
-        self.start_rename(id, Section::Private, window, cx);
-        true
-    }
-
-    /// Puts a text input with the title of the note `id` in its row in `section`, and focuses
-    /// it.
-    fn start_rename(
-        &mut self,
-        id: PageId,
-        section: Section,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let library = self.library.read(cx);
-        let Some(page) = library.pages().iter().find(|page| page.id() == id) else {
-            return;
-        };
-        let title = page.title().to_owned();
-        self.popover = None;
-        let input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(UNTITLED)
-                .default_value(title.clone())
-        });
-        let events = cx.subscribe(&input, move |sidebar, input, event, cx| match event {
-            InputEvent::Change => {
-                let title = input.read(cx).value().to_string();
-                sidebar
-                    .library
-                    .update(cx, |library, cx| library.rename(id, &title, cx));
-            }
-            // Enter, or a click in another place, ends the rename. The title is already saved.
-            InputEvent::PressEnter { .. } | InputEvent::Blur => {
-                sidebar.rename = None;
-                cx.notify();
-            }
-            _ => {}
-        });
-        input.update(cx, |input, cx| {
-            input.focus(window, cx);
-            // As in Notion, all the title is selected, thus typing replaces it.
-            input.select_all(window, cx);
-        });
-        self.rename = Some(Rename {
-            id,
-            original: title,
-            section,
-            input,
-            _events: events,
-        });
-        cx.notify();
-    }
-
-    /// Ends the rename and puts back the title from before it, in each view and in the database.
-    fn cancel_rename(&mut self, cx: &mut Context<Self>) {
-        let Some(rename) = self.rename.take() else {
-            return;
-        };
-        if rename.input.read(cx).value() != rename.original {
-            self.library.update(cx, |library, cx| {
-                library.rename(rename.id, &rename.original, cx)
-            });
-        }
-        cx.notify();
-    }
-
-    /// Makes a new note, then scrolls the list to its row.
-    fn create_page(&mut self, cx: &mut Context<Self>) {
-        let then = self.scroll_to_new_row(cx);
-        self.library
-            .update(cx, |library, cx| library.create(cx, then));
-    }
-
-    /// Makes a copy of the note `id`, then scrolls the list to its row.
-    fn duplicate_page(&mut self, id: PageId, cx: &mut Context<Self>) {
-        let then = self.scroll_to_new_row(cx);
-        self.library
-            .update(cx, |library, cx| library.duplicate(id, cx, then));
-    }
-
-    /// Returns the step after a new note is in the library: scroll the list to its row. The
-    /// list moves only when the row is not on the screen.
-    fn scroll_to_new_row(&self, cx: &mut Context<Self>) -> impl FnOnce(Page, &mut App) + 'static {
-        let sidebar = cx.entity().downgrade();
-        move |page, cx| {
-            let _ = sidebar.update(cx, |sidebar, cx| {
-                let library = sidebar.library.read(cx);
-                // A new note has the newest id, thus it is always one of the shown notes.
-                let Some(index) = library.position(page.id()) else {
-                    return;
-                };
-                let first = shown(library.pages().len()).start;
-                sidebar
-                    .scroll
-                    .scroll_to_item(index - first, ScrollStrategy::Nearest);
-                cx.notify();
-            });
-        }
-    }
 }
 
 // Lets the main window listen for `SidebarEvent`.
 impl EventEmitter<SidebarEvent> for Sidebar {}
-
-impl Render for Sidebar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = *Theme::global(cx);
-        let palette = theme.palette();
-        let font = theme.fonts().sidebar();
-        // The theme can have changed since the last render.
-        if let Some(rename) = &self.rename {
-            rename
-                .input
-                .update(cx, |input, _| input.set_editor_style(palette.input_style()));
-        }
-        let favourites: Vec<Page> = self.library.read(cx).favourites().cloned().collect();
-        // As in Notion, the section shows only when there is a favourite.
-        let favourites = (!favourites.is_empty()).then(|| self.favourites(favourites, cx));
-        div()
-            .id("sidebar")
-            // The main window gives the sidebar its width.
-            .size_full()
-            .flex()
-            .flex_col()
-            .font_family(font)
-            .bg(palette.bg_chrome)
-            // The "Create page" row is in the middle of the height of the bar of the note,
-            // under the tabs, thus its text is on one line with the title in the bar.
-            .pt(TAB_BAR_HEIGHT + (TOP_BAR_HEIGHT - ROW_HEIGHT) / 2.)
-            .px(GUTTER)
-            .pb(SPACE)
-            .child(search_box(
-                palette,
-                cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::Search)),
-            ))
-            .child(nav_row(
-                "create-page",
-                IconName::SquarePen,
-                "Create page",
-                palette,
-                cx.listener(|sidebar, _, _, cx| sidebar.create_page(cx)),
-            ))
-            .child(
-                nav_row(
-                    "open-library",
-                    LIBRARY_ICON,
-                    "Library",
-                    palette,
-                    cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::OpenLibrary)),
-                )
-                // Space between this row and the header below it.
-                .mb(SPACE),
-            )
-            .children(favourites)
-            .child(private_header(
-                palette,
-                cx.listener(|sidebar, _, _, cx| sidebar.create_page(cx)),
-            ))
-            .child(
-                // The box takes all the free height. `min_h_0` lets it be shorter than its rows.
-                // `relative` lets the scrollbar sit on top of the list. The box goes into the
-                // right padding of the sidebar, thus the scrollbar is at the edge of the
-                // sidebar and not on the rows.
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .mr(-GUTTER)
-                    .relative()
-                    .child(
-                        // `processor` lets the list call `rows` on this view when it draws.
-                        // One row more than the notes, for "View all".
-                        uniform_list(
-                            "pages",
-                            shown(self.library.read(cx).pages().len()).len() + 1,
-                            cx.processor(|this, range: Range<usize>, _, cx| this.rows(range, cx)),
-                        )
-                        .track_scroll(&self.scroll)
-                        .size_full()
-                        // Keeps the rows where they were before the box moved right.
-                        .pr(GUTTER)
-                        // Space after the last row, thus it does not touch the line.
-                        .pb(GUTTER),
-                    )
-                    // The fades go across the full sidebar, also into its padding on the left.
-                    .child(scroll_fades(&self.scroll, palette.bg_chrome).left(-GUTTER))
-                    .child(bottom_line(palette))
-                    // As in Notion, the scrollbar shows only while the pointer is on the list,
-                    // and only when the rows do not fit.
-                    .child(
-                        Scrollbar::vertical(&self.scroll)
-                            .mode(ScrollbarMode::Hover)
-                            // The track fills the gutter. The thumb gets wider on hover, but
-                            // stays in the gutter.
-                            .styles(|styles| {
-                                let (gutter, wide, border) = (
-                                    theme.to_px(GUTTER),
-                                    theme.to_px(GUTTER - BORDER * 2.),
-                                    theme.to_px(BORDER),
-                                );
-                                styles
-                                    .track(|track| track.width(gutter))
-                                    .thumb(|thumb| {
-                                        thumb
-                                            .width(theme.to_px(SPACE_XS))
-                                            .inset(theme.to_px(SPACE_2XS))
-                                    })
-                                    .thumb_hover(|thumb| thumb.width(wide).inset(border))
-                                    .thumb_active(|thumb| thumb.width(wide).inset(border))
-                            }),
-                    ),
-            )
-            .child(
-                nav_row(
-                    "open-settings",
-                    IconName::Settings,
-                    "Settings",
-                    palette,
-                    |_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx),
-                )
-                // Space between the line at the bottom of the list and this row.
-                .mt(SPACE_XS),
-            )
-            // Lets the tests find this element by its id. In the app, it does nothing.
-            .test_support()
-    }
-}

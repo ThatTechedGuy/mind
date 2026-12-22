@@ -7,23 +7,17 @@
 //! block, and the callback of a click on the checkbox of a to-do or on the chevron of a
 //! toggle. It returns the marker, or nothing for a kind with no marker. The marker is as high
 //! as the first line, thus it stays at the first line when the text wraps. The line of a quote
-//! is as high as the whole block. The chevron points right while the toggle is closed, and
-//! down while it is open. A spring turns it, and a row that comes on the screen shows it at
-//! its place with no turn.
+//! is as high as the whole block. The chevron
+//! points down while the toggle is open: see `chevron`.
 
-use std::f32::consts::FRAC_PI_2;
-
-use gpui_kit::{
-    AnimationExt as _, AnyElement, MouseButton, Rems, Role, SpringAnimation, TestSupportExt as _,
-    Transformation, assets::IconName, div, prelude::*, radians, svg,
-};
+use gpui_kit::{AnyElement, MouseButton, Rems, Role, TestSupportExt as _, div, prelude::*};
 use mind_editor::BlockKind;
 
 use crate::{
-    components::{OnClick, controls::checkbox},
+    components::{OnClick, chevron::chevron, controls::checkbox},
     theme::{
-        BLOCK_MARKER_WIDTH, CHEVRON_SIZE, CHEVRON_TURN, ICON_SIZE, Palette, QUOTE_LINE_WIDTH,
-        QUOTE_PADDING, RADIUS_HANDLE, TEXT_BULLET, TEXT_CALLOUT_ICON,
+        BLOCK_MARKER_WIDTH, Palette, QUOTE_LINE_WIDTH, QUOTE_PADDING, TEXT_BULLET,
+        TEXT_CALLOUT_ICON,
     },
 };
 
@@ -68,7 +62,7 @@ pub fn block_marker(
         | BlockKind::ToggleHeading2 { open }
         | BlockKind::ToggleHeading3 { open }
         | BlockKind::ToggleHeading4 { open } => {
-            return Some(chevron(block, open, line, palette, on_click));
+            return Some(toggle_marker(block, open, line, palette, on_click));
         }
         BlockKind::Quote => {
             return Some(
@@ -113,35 +107,17 @@ pub fn block_marker(
 
 /// The chevron of toggle `block`, which points down while the toggle is `open`. A click on it
 /// calls `on_click`, and does not also put the caret in the text.
-fn chevron(
+fn toggle_marker(
     block: usize,
     open: bool,
     line: Rems,
     palette: &Palette,
     on_click: Option<OnClick>,
 ) -> AnyElement {
-    // A quarter turn from right to down, as a value from 0 to 1.
-    let turn = SpringAnimation::new(CHEVRON_TURN).to(if open { 1. } else { 0. });
-    let icon = svg()
-        .path(IconName::ChevronRight.path())
-        .size(CHEVRON_SIZE)
-        .text_color(palette.content_secondary)
-        .with_spring(("toggle-turn", block as u64), turn, |icon, turn| {
-            icon.with_transformation(Transformation::rotate(radians(turn * FRAC_PI_2)))
-        });
     marker_box(line)
         .id(("block-marker", block as u64))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(
-            div()
-                .size(ICON_SIZE)
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(RADIUS_HANDLE)
-                .hover(|style| style.bg(palette.bg_hover))
-                .child(icon),
-        )
+        .child(chevron(("toggle-turn", block as u64), open, palette))
         .when_some(on_click, |this, on_click| {
             this.cursor_pointer().on_click(move |_, window, cx| {
                 cx.stop_propagation();

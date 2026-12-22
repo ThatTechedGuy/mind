@@ -73,9 +73,7 @@ impl LibraryScreen {
         let pages = self.selected_pages(cx);
         let favourite = !pages.iter().all(|page| page.favourite().is_some());
         self.library.update(cx, |library, cx| {
-            for page in &pages {
-                library.set_favourite(page.id(), favourite, cx);
-            }
+            library.set_favourites(pages.iter().map(Page::id).collect(), favourite, cx);
         });
     }
 

@@ -1,9 +1,9 @@
-//! What: This file is responsible for the Library screen. A tab shows it after a click on "View
-//! all" in the sidebar. The screen has the title "Library", a blue "Create page" button, the tabs
-//! Recents, Favorites, and Private, a search field with Sort and Filter, and a table of the notes
+//! What: This file is responsible for the Library screen. A tab shows it after a click on
+//! "Library" in the sidebar. The screen has the title "Library", a blue "Create page" button, the
+//! tabs Recents, Favorites, and Private, a search field with Sort and Filter, and a table of the notes
 //! of the selected tab.
-//! Why: as in Notion, the sidebar shows only some of the notes. The Library is the place to
-//! find all of them.
+//! Why: as in Notion, the sidebar shows the notes as a tree. The Library shows all of them in
+//! one table, which the user can search, sort, and filter.
 //! How: a view in the tab, in place of a note. It keeps the query and the rows, and gives them
 //! to the components that draw the title, the tabs, the toolbar, and the table. All of them are
 //! in one column with the same left and right edges. The table asks the database for its rows
@@ -164,8 +164,7 @@ pub struct LibraryScreen {
 }
 
 impl LibraryScreen {
-    /// Makes the screen of the notes in `library`. It shows all the notes first, because the
-    /// user comes from "View all".
+    /// Makes the screen of the notes in `library`. It shows all the notes first.
     pub fn new(library: Entity<Library>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search pages"));
         let search_events = cx.subscribe(&search, |this, _, event, cx| {
@@ -293,11 +292,12 @@ impl LibraryScreen {
         });
     }
 
-    /// Makes a new note. When the database has made it, the note opens in this tab.
-    fn create_page(&mut self, cx: &mut Context<Self>) {
+    /// Makes a new note inside `parent`, or at the top level for `None`. When the database has
+    /// made it, the note opens in this tab.
+    fn create_page(&mut self, parent: Option<PageId>, cx: &mut Context<Self>) {
         let screen = cx.entity().downgrade();
         self.library.update(cx, |library, cx| {
-            library.create(cx, move |page, cx| {
+            library.create(parent, cx, move |page, cx| {
                 let _ = screen.update(cx, |_, cx| cx.emit(LibraryScreenEvent::Open(page)));
             });
         });
@@ -379,7 +379,7 @@ impl Render for LibraryScreen {
                     .gap(SPACE_L)
                     .child(LibraryTitle {
                         on_create_page: Rc::new(move |_, cx| {
-                            let _ = create.update(cx, |this, cx| this.create_page(cx));
+                            let _ = create.update(cx, |this, cx| this.create_page(None, cx));
                         }),
                     })
                     // While rows are selected, their bar is in place of the tabs, as in Notion.

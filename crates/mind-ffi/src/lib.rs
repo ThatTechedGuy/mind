@@ -301,7 +301,7 @@ impl Store {
 
     /// Makes a new empty note.
     pub async fn create(&self) -> Result<Note, MindError> {
-        Ok((&self.pages.create().await?).into())
+        Ok((&self.pages.create(None).await?).into())
     }
 
     /// Makes a copy of the note `id` and its text.
@@ -321,7 +321,10 @@ impl Store {
 
     /// Adds the note `id` to the favourites, or removes it.
     pub async fn set_favourite(&self, id: Uuid, favourite: bool) -> Result<(), MindError> {
-        Ok(self.pages.set_favourite(id.into(), favourite).await?)
+        self.pages
+            .set_favourites(vec![id.into()], favourite)
+            .await?;
+        Ok(())
     }
 
     /// Moves the note `id` to the Trash.

@@ -291,7 +291,7 @@ impl MainWindow {
     fn create_page_in_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (handle, tabs) = (window.window_handle(), self.tabs.downgrade());
         self.library.update(cx, |library, cx| {
-            library.create(cx, move |page, cx| {
+            library.create(None, cx, move |page, cx| {
                 // The title input of the page needs the window.
                 let _ = handle.update(cx, |_, window, cx| {
                     let _ = tabs.update(cx, |view, cx| view.open(page, window, cx));
@@ -333,8 +333,8 @@ impl MainWindow {
     }
 
     fn rename_note(&mut self, _: &RenameNote, window: &mut Window, cx: &mut Context<Self>) {
-        // The sidebar shows only the newest notes. For an older note, or when the sidebar is
-        // hidden, the rename is in the title on the page.
+        // When a page above the note is closed in the tree, or when the sidebar is hidden, the
+        // rename is in the title on the page.
         let in_row = self.sidebar_open
             && self
                 .sidebar

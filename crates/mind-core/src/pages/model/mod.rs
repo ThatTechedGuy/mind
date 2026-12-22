@@ -3,13 +3,16 @@
 //! Why: the service, the rules, and the SQL use the same types. The types have no SQL and no
 //! I/O, thus they are the lowest layer of the feature.
 //! How: `entity` holds a page, its id, and its counts. `query` holds the question of a list,
-//! one batch of rows, and the change between a time and the milliseconds that the database keeps.
+//! one batch of rows, and the change between a time and the milliseconds that the database
+//! keeps. `tree` holds the pages as a tree.
 
 mod entity;
 mod query;
+mod tree;
 
-pub use entity::{Page, PageId, PageStats};
+pub use entity::{Favourite, Page, PageId, PageStats};
 pub use query::{
     DateField, DateRange, Direction, PageBatch, PageCursor, PageOrder, PageQuery, PageRow,
 };
 pub(crate) use query::{milliseconds, time};
+pub use tree::PageTree;

@@ -1,0 +1,156 @@
+//! What: This file is responsible for drawing the sidebar. It draws the "Search", "Create page",
+//! and "Library" rows, the two sections of notes, and the settings row.
+//! Why: the places and the sizes of the parts are in one file, thus a change to the look of the
+//! sidebar does not touch its state.
+//! How: the `Render` of the sidebar. The list draws only the rows on the screen, thus a list of
+//! many notes stays fast. When the rows do not fit, a scrollbar shows while the pointer is on the
+//! list. A line separates the list from the settings row. The rows fade out at the top and at the
+//! bottom of the list while more rows are past that edge.
+
+use std::ops::Range;
+
+use gpui_kit::{
+    Context, TestSupportExt as _, Window,
+    assets::IconName,
+    component::scroll::{Scrollbar, ScrollbarMode},
+    div,
+    prelude::*,
+    uniform_list,
+};
+use mind_core::Page;
+
+use super::{Sidebar, SidebarEvent};
+use crate::{
+    app::commands::OpenSettings,
+    components::{
+        LIBRARY_ICON,
+        controls::nav_row,
+        scroll_fades::scroll_fades,
+        sidebar_parts::{GUTTER, bottom_line, private_header, search_box},
+    },
+    theme::{
+        BORDER, ROW_HEIGHT, SPACE, SPACE_2XS, SPACE_XS, TAB_BAR_HEIGHT, TOP_BAR_HEIGHT, Theme,
+    },
+};
+
+impl Render for Sidebar {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = *Theme::global(cx);
+        let palette = theme.palette();
+        let font = theme.fonts().sidebar();
+        // The theme can have changed since the last render.
+        if let Some(rename) = &self.rename {
+            rename
+                .input
+                .update(cx, |input, _| input.set_editor_style(palette.input_style()));
+        }
+        let favourites: Vec<Page> = self.library.read(cx).favourites().cloned().collect();
+        // As in Notion, the section shows only when there is a favourite.
+        let favourites = (!favourites.is_empty()).then(|| self.favourites(favourites, cx));
+        div()
+            .id("sidebar")
+            // The main window gives the sidebar its width.
+            .size_full()
+            .flex()
+            .flex_col()
+            .font_family(font)
+            .bg(palette.bg_chrome)
+            // The "Create page" row is in the middle of the height of the bar of the note,
+            // under the tabs, thus its text is on one line with the title in the bar.
+            .pt(TAB_BAR_HEIGHT + (TOP_BAR_HEIGHT - ROW_HEIGHT) / 2.)
+            .px(GUTTER)
+            .pb(SPACE)
+            .child(search_box(
+                palette,
+                cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::Search)),
+            ))
+            .child(nav_row(
+                "create-page",
+                IconName::SquarePen,
+                "Create page",
+                palette,
+                cx.listener(|sidebar, _, _, cx| sidebar.create_page(None, cx)),
+            ))
+            .child(
+                nav_row(
+                    "open-library",
+                    LIBRARY_ICON,
+                    "Library",
+                    palette,
+                    cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::OpenLibrary)),
+                )
+                // Space between this row and the header below it.
+                .mb(SPACE),
+            )
+            .children(favourites)
+            .child(private_header(
+                palette,
+                cx.listener(|sidebar, _, _, cx| sidebar.create_page(None, cx)),
+            ))
+            .child(
+                // The box takes all the free height. `min_h_0` lets it be shorter than its rows.
+                // `relative` lets the scrollbar sit on top of the list. The box goes into the
+                // right padding of the sidebar, thus the scrollbar is at the edge of the
+                // sidebar and not on the rows.
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .mr(-GUTTER)
+                    .relative()
+                    .child(
+                        // `processor` lets the list call `rows` on this view when it draws.
+                        uniform_list(
+                            "pages",
+                            self.library.read(cx).rows().len(),
+                            cx.processor(|this, range: Range<usize>, _, cx| this.rows(range, cx)),
+                        )
+                        .track_scroll(&self.scroll)
+                        .size_full()
+                        // Keeps the rows where they were before the box moved right.
+                        .pr(GUTTER)
+                        // Space after the last row, thus it does not touch the line.
+                        .pb(GUTTER),
+                    )
+                    // The fades go across the full sidebar, also into its padding on the left.
+                    .child(scroll_fades(&self.scroll, palette.bg_chrome).left(-GUTTER))
+                    .child(bottom_line(palette))
+                    // As in Notion, the scrollbar shows only while the pointer is on the list,
+                    // and only when the rows do not fit.
+                    .child(
+                        Scrollbar::vertical(&self.scroll)
+                            .mode(ScrollbarMode::Hover)
+                            // The track fills the gutter. The thumb gets wider on hover, but
+                            // stays in the gutter.
+                            .styles(|styles| {
+                                let (gutter, wide, border) = (
+                                    theme.to_px(GUTTER),
+                                    theme.to_px(GUTTER - BORDER * 2.),
+                                    theme.to_px(BORDER),
+                                );
+                                styles
+                                    .track(|track| track.width(gutter))
+                                    .thumb(|thumb| {
+                                        thumb
+                                            .width(theme.to_px(SPACE_XS))
+                                            .inset(theme.to_px(SPACE_2XS))
+                                    })
+                                    .thumb_hover(|thumb| thumb.width(wide).inset(border))
+                                    .thumb_active(|thumb| thumb.width(wide).inset(border))
+                            }),
+                    ),
+            )
+            .child(
+                nav_row(
+                    "open-settings",
+                    IconName::Settings,
+                    "Settings",
+                    palette,
+                    |_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx),
+                )
+                // Space between the line at the bottom of the list and this row.
+                .mt(SPACE_XS),
+            )
+            // Lets the tests find this element by its id. In the app, it does nothing.
+            .test_support()
+    }
+}
