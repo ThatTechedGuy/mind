@@ -65,9 +65,17 @@ impl Render for EditorView {
             .map(|this| Self::listen_full_view(this, cx))
             .map(|this| Self::follow_text_drag(this, cx))
             .on_mouse_move(cx.listener(|this, event, _, cx| this.follow_margin_drag(event, cx)))
-            // A pointer that leaves the editor hides the controls of its table.
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if !hovered {
+            // A pointer that leaves the editor hides the controls of its table. The drag edge of
+            // a column blocks the hover of all that is behind it, thus on an edge the pointer is
+            // in the editor with no hover, and the edge must stay for the press.
+            // shortcut: a pointer that jumps from an edge out of the editor in one move leaves
+            // the controls until it comes back. Track the hover of the edges if that shows.
+            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
+                let inside = this
+                    .list
+                    .viewport_bounds()
+                    .contains(&window.mouse_position());
+                if !hovered && !inside {
                     this.hover_table(None, None, cx);
                 }
             }))

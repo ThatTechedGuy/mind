@@ -58,6 +58,13 @@ pub(crate) fn drag_and_read<T>(
             window.dispatch_event(event, cx);
             window.render_frame(cx);
         };
+        // A real pointer moves onto the handle before the press, and the handle draws its hover.
+        let onto = MouseMoveEvent {
+            position: from,
+            pressed_button: None,
+            modifiers,
+        };
+        send(onto.to_platform_input(), window, cx);
         let down = MouseDownEvent {
             button: MouseButton::Left,
             position: from,

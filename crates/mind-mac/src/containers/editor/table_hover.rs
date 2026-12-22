@@ -7,7 +7,8 @@
 //! keeps the ids of the table and of the row, thus an edit that moves the blocks does not move
 //! the controls to another row. Only a change notifies the view. A move over the table block
 //! keeps the row and the column, thus the pointer can go up to the column handle. A move over
-//! another block, or out of the editor, hides the controls. During a drag of the edge of a
+//! another block, or out of the editor, hides the controls. A pointer on the edge of a column is
+//! still in the editor, thus the edges stay for the press. During a drag of the edge of a
 //! column, the controls and the edges stay.
 
 use mind_editor::table;
