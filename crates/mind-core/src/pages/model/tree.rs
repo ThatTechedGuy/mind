@@ -8,14 +8,14 @@
 //! inside each other. The rows keep their parents, thus a page goes back into its parent when the
 //! parent comes back. The database thread builds the tree, and an app only changes it. A move
 //! changes only the lists of the two parents, thus it does not build the tree again. The rules
-//! that read the tree are in `rules/tree.rs`.
+//! that read the tree are in `rules/tree.rs` and `rules/favourites.rs`.
 
 use std::{
     collections::{HashMap, HashSet},
     iter, mem,
 };
 
-use crate::{Favourite, Page, PageId, PagePlace};
+use crate::{Favourite, FavouritePlace, Page, PageId, PagePlace};
 
 /// The pages that are not in the Trash, as a tree. The default value has no pages.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -211,6 +211,21 @@ impl PageTree {
             }
         }
         self.favourites = Page::favourite_order(&self.pages);
+    }
+
+    /// Gives favourites the order keys `places`, from `favourites_after_drop`, and returns their old
+    /// keys. To give those back is the exact Undo. A page that is no longer a favourite is skipped.
+    pub fn set_favourite_places(&mut self, places: Vec<FavouritePlace>) -> Vec<FavouritePlace> {
+        let mut old = Vec::with_capacity(places.len());
+        for FavouritePlace { id, key } in places {
+            let page = self.page_mut(id);
+            if let Some(favourite) = page.and_then(|page| page.favourite.as_mut()) {
+                let key = mem::replace(&mut favourite.key, key);
+                old.push(FavouritePlace { id, key });
+            }
+        }
+        self.favourites = Page::favourite_order(&self.pages);
+        old
     }
 }
 

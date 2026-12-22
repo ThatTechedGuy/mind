@@ -5,8 +5,8 @@
 //! How: `tree` reads all the pages and builds the tree on the database thread. A new place at the
 //! end gets the key after the last key. The pages in the Trash count also, thus a page that comes
 //! back does not share its key with a newer page. `places_after` gives the place of a copy, from the
-//! keys after the page. The keys of a move come from `rules/tree.rs`, and `set_places` only writes
-//! them.
+//! keys after the page. The keys of a move come from `rules/tree.rs` and `rules/favourites.rs`, and
+//! `set_places` and `set_favourite_places` only write them.
 //!
 //! A page whose parent is in the Trash shows at the top level, thus its key also counts there.
 
@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::page_row::{COLUMNS, read};
 use crate::{
-    Favourite, Page, PageId, PagePlace, PageTree, PagesService, Result,
+    Favourite, FavouritePlace, Page, PageId, PagePlace, PageTree, PagesService, Result,
     pages::{
         model::time,
         rules::order_keys::{key_between, keys_after, short_key_between},
@@ -145,6 +145,29 @@ impl PagesService {
         self.db.call(move |db: &mut Connection| {
             let transaction = db.transaction()?;
             write_places(&transaction, &places)?;
+            transaction.commit()?;
+            Ok(())
+        })
+    }
+
+    /// Writes the order keys that `PageTree::favourites_after_drop` or
+    /// `PageTree::set_favourite_places` gave, in one transaction. A page that is no longer a
+    /// favourite stays out of the favourites.
+    pub fn set_favourite_places(
+        &self,
+        places: Vec<FavouritePlace>,
+    ) -> impl Future<Output = Result<()>> + use<> {
+        self.db.call(move |db: &mut Connection| {
+            let transaction = db.transaction()?;
+            {
+                let mut set = transaction.prepare_cached(
+                    "UPDATE page SET favourite_key = ?2 \
+                     WHERE id = ?1 AND favourite_key IS NOT NULL",
+                )?;
+                for place in &places {
+                    set.execute((place.id.0, &place.key))?;
+                }
+            }
             transaction.commit()?;
             Ok(())
         })
