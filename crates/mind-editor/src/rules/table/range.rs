@@ -1,6 +1,6 @@
 //! What: This file is responsible for a range of cells of a table. It finds the rectangle of cells
 //! that a selection holds, and it moves the head of the selection by one cell, as ⇧ with an
-//! arrow does. It also gives the selection of a whole row or a whole column.
+//! arrow does. It also gives the selection of whole rows or whole columns.
 //! Why: the user selects cells with a drag, ⇧-click, ⇧ with the arrows, or a handle (step 5.5
 //! of Slice 5). Then copy, Delete, a fill, and ⌘B change each cell of the rectangle. The Mac app
 //! and the iPhone app must find the same cells.
@@ -16,7 +16,7 @@ use crate::{Caret, Document, Selection};
 
 use super::{
     TablePart,
-    grid::{cell_in_next_row, row_of},
+    grid::{cell_in_next_row, columns_of, row_of},
     table_of,
 };
 
@@ -132,7 +132,7 @@ pub fn extend(document: &Document, selection: Selection, step: CellStep) -> Opti
 /// The selection of all the cells of `part`: a row from its first cell to its last cell, a
 /// column from its top cell to its bottom cell, or the text of one cell. A row or a column
 /// with one cell selects its text.
-pub fn select(document: &Document, part: TablePart) -> Option<Selection> {
+fn select(document: &Document, part: TablePart) -> Option<Selection> {
     let (first, last) = match part {
         TablePart::Row(row) => (row + 1, document.children_end(row) - 1),
         TablePart::Column(cell) => {
@@ -149,6 +149,47 @@ pub fn select(document: &Document, part: TablePart) -> Option<Selection> {
         anchor: Caret::new(first, 0),
         head: Caret::new(last, if first == last { len } else { 0 }),
     })
+}
+
+/// The selection after a click on the handle of `part`, a row or a column. With `extend`, as
+/// with ⇧, it holds all the rows or the columns from the anchor of `selection` to the part.
+/// Else a range of cells that holds all of the part, but not all of the table, stays, thus the
+/// menu of the handle changes all the selected rows or columns.
+pub fn pick(
+    document: &Document,
+    part: TablePart,
+    selection: Option<Selection>,
+    extend: bool,
+) -> Option<Selection> {
+    let whole = select(document, part)?;
+    let Some(selection) = selection else {
+        return Some(whole);
+    };
+    let anchor = selection.anchor.block;
+    if extend
+        && document.blocks()[anchor].kind().is_cell()
+        && table_of(document, anchor) == table_of(document, part.cell())
+    {
+        let from = match part {
+            TablePart::Row(_) => row_of(document, anchor),
+            TablePart::Column(_) | TablePart::Cell(_) => anchor,
+        };
+        return Some(Selection {
+            anchor: select(document, part.at(from))?.anchor,
+            head: whole.head,
+        });
+    }
+    // A rectangle that holds the first and the last cell of the part holds all of it. The whole
+    // table, such as after a paste, does not tell rows from columns, thus it does not stay.
+    let range = CellRange::holding(document, Some(selection), whole.head.block);
+    let keep = range.is_some_and(|range| {
+        let anchor = whole.anchor.block;
+        let last_row = row_of(document, document.children_end(range.table) - 1);
+        let last_column = columns_of(document, last_row) - 1;
+        let all = range.rows == (range.table + 1, last_row) && range.columns == (0, last_column);
+        range.contains(row_of(document, anchor), anchor) && !all
+    });
+    Some(if keep { selection } else { whole })
 }
 
 /// The cells that an action of the table menu on `part` changes: the cells of `selection` when

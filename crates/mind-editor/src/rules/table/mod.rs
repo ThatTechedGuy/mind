@@ -40,7 +40,7 @@ pub use make::make;
 pub use menu::{TableAction, TablePart, edit};
 pub use moves::{drop_gap, move_column, move_row};
 pub use paste::paste;
-pub use range::{CellRange, CellStep, cells_of, extend, select};
+pub use range::{CellRange, CellStep, cells_of, extend, pick};
 pub use widths::{fit, with_width};
 
 use crate::Document;
@@ -283,5 +283,44 @@ mod tests {
             .rev()
             .for_each(|op| _ = page.apply(&op.inverse()));
         assert_eq!(page, three);
+    }
+
+    #[test]
+    fn duplicate_on_a_range_of_cells_copies_all_its_rows_or_columns() {
+        // "a" to "f", with a first column 160 px wide, and a range from "a" to "d".
+        let mut page = filled();
+        let mut wide = Table::NEW;
+        wide.widths[0] = 40;
+        let from = vec![page.blocks()[1].kind()];
+        let (block, to) = (page.blocks()[1].id(), vec![BlockKind::Table(wide)]);
+        page.apply(&Op::SetKinds { block, from, to });
+        let original = page.clone();
+        let range = Some(Selection {
+            anchor: Caret::new(3, 0),
+            head: Caret::new(7, 0),
+        });
+        let rows = ["", "a", "b", "", "c", "d"];
+        let duplicated_rows = [&rows[..], &rows[..], &["", "e", "f"]].concat();
+        let columns = [
+            "", "a", "b", "a", "b", "", "c", "d", "c", "d", "", "e", "f", "e", "f",
+        ];
+        for (action, want, caret) in [
+            (TableAction::DuplicateRow, duplicated_rows, 9),
+            (TableAction::DuplicateColumn, columns.to_vec(), 5),
+        ] {
+            // The menu is on "a", the first cell of the range.
+            let (ops, after) = edit(&page, TablePart::Cell(3), action, range).unwrap();
+            ops.iter().for_each(|op| _ = page.apply(op));
+            assert_eq!(texts(&page)[2..page.blocks().len() - 1], want);
+            assert_eq!(after, Some(Caret::new(caret, 0)));
+            if action == TableAction::DuplicateColumn {
+                let widths = page.blocks()[1].kind().table().unwrap().widths;
+                assert_eq!(widths[..5], [40, 30, 40, 30, 30]);
+            }
+            ops.iter()
+                .rev()
+                .for_each(|op| _ = page.apply(&op.inverse()));
+            assert_eq!(page, original);
+        }
     }
 }

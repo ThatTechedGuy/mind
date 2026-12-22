@@ -1,7 +1,8 @@
 //! What: This file is responsible for testing the rows and the columns of a table (step 5.3). The
 //! test opens the table menu with the row handle, the column handle, a right-click on a cell, and
 //! "/" in a cell, and it adds a row and a column with the `+` bars. It also duplicates and
-//! deletes the whole table from the menu. It checks the cells after each action, that ⌘Z takes
+//! deletes the whole table from the menu. A second test selects many rows and columns with ⇧
+//! and the handles, and deletes them. It checks the cells after each action, that ⌘Z takes
 //! an action back, and that a restart keeps the result.
 //! Why: the user changes the rows and the columns of a table with the mouse, with no new
 //! shortcut (decision 9 of Slice 5). Each way must open the same menu and give the same ops.
@@ -13,7 +14,10 @@
 use std::{thread, time::Duration};
 
 use futures_executor::block_on;
-use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, ClipboardItem, Modifiers, TestAppContext,
+    test::{ClickOptions, TestWindowExt as _},
+};
 use mind_core::{Database, PagesService};
 
 use crate::support::{TempFolder, click, keys, label, open_app, wait_until};
@@ -227,4 +231,101 @@ fn the_table_menu_changes_rows_and_columns(cx: &mut TestAppContext) {
         window.try_find(("cell", 2u32)).is_some()
     });
     assert_eq!(grid(window, cx), want(&rows));
+}
+
+/// Hovers cell `cell`, clicks `handle` with `modifiers`, and returns the label of the entry at
+/// `entry` of the menu that opens. The menu stays open.
+fn open_with(
+    (handle, cell): ((&'static str, u32), u32),
+    modifiers: Modifiers,
+    entry: usize,
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+) -> Option<String> {
+    hover_cell(cell, window, cx);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let options = ClickOptions::new().with_modifiers(modifiers);
+        window.click_with_options(handle, options, cx);
+    })
+    .unwrap();
+    wait_until(window, cx, |window| window.try_find("popup-menu").is_some());
+    cx.update_window(window, |_, window, _| {
+        let item = window.within("popup-menu").find(entry);
+        item.label().map(str::to_owned)
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn shift_click_on_the_handles_selects_rows_and_columns_to_delete(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    block_on(service.add("Many", vec![String::new()])).unwrap();
+    // The database answers from its own thread.
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 0u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("block", 0u32)).is_some()
+    });
+    click(("block", 0u32), window, cx);
+    keys(&["'/table", "enter"], window, cx);
+    let text = "a\tb\tc\nd\te\tf\ng\th\ti";
+    cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+    keys(&["cmd-v"], window, cx);
+    // The rows are blocks 1, 5, and 9, and the cells are after them.
+    let start = [["a", "b", "c"], ["d", "e", "f"], ["g", "h", "i"]];
+    assert_eq!(grid(window, cx), want(&start));
+    // The entry of Delete row in the menu of a row, and of Delete column in that of a column.
+    let delete = 4;
+    let pick = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.within("popup-menu").click(delete, cx)
+        })
+        .unwrap();
+    };
+    let (plain, shift) = (Modifiers::default(), Modifiers::shift());
+
+    // After the paste, all the table is selected, but a click on the first row handle selects one
+    // row. Escape closes its menu, and ⇧-click on the second handle selects both rows. The menu
+    // deletes both, and one ⌘Z gives them back.
+    let row = (("row-handle", 1), 2);
+    let label = open_with(row, plain, delete, window, cx);
+    assert_eq!(label.as_deref(), Some("Delete row"));
+    keys(&["escape"], window, cx);
+    let label = open_with((("row-handle", 5), 6), shift, delete, window, cx);
+    assert_eq!(label.as_deref(), Some("Delete 2 rows"));
+    pick(cx);
+    assert_eq!(grid(window, cx), want(&[["g", "h", "i"]]));
+    keys(&["cmd-z"], window, cx);
+    assert_eq!(grid(window, cx), want(&start));
+
+    // From the caret in "i", ⇧-click on the handle of the second column selects the last two
+    // columns. A click on the handle of one of them keeps both, and the menu deletes both.
+    click(("cell", 12u32), window, cx);
+    let label = open_with((("column-handle", 3), 3), shift, delete, window, cx);
+    assert_eq!(label.as_deref(), Some("Delete 2 columns"));
+    keys(&["escape"], window, cx);
+    let label = open_with((("column-handle", 4), 4), plain, delete, window, cx);
+    assert_eq!(label.as_deref(), Some("Delete 2 columns"));
+    pick(cx);
+    assert_eq!(grid(window, cx), want(&[["a"], ["d"], ["g"]]));
+    keys(&["cmd-z"], window, cx);
+    assert_eq!(grid(window, cx), want(&start));
+
+    // A click on a handle out of the selected columns selects only its column.
+    open_with((("column-handle", 3), 3), plain, delete, window, cx);
+    keys(&["escape"], window, cx);
+    let label = open_with((("column-handle", 2), 2), plain, delete, window, cx);
+    assert_eq!(label.as_deref(), Some("Delete column"));
+    pick(cx);
+    assert_eq!(
+        grid(window, cx),
+        want(&[["b", "c"], ["e", "f"], ["h", "i"]])
+    );
 }

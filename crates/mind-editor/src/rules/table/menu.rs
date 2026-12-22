@@ -13,10 +13,10 @@ use crate::{BlockKind, Caret, Document, Op, Selection, outline};
 
 use super::{
     cells::clear,
-    columns::{delete_columns, insert_column},
+    columns::{delete_columns, duplicate_columns, insert_column},
     grid::{column_cells, row_of},
     range::{CellRange, cells_of},
-    rows::{delete_rows, duplicate_row, insert_row},
+    rows::{delete_rows, duplicate_rows, insert_row},
     sort::sort_column,
     table_of,
 };
@@ -82,9 +82,10 @@ pub enum TableAction {
     InsertLeft,
     /// Add an empty column at the right.
     InsertRight,
-    /// Put a copy of the row below it.
+    /// Put a copy of the row, or of the rows of the selected range of cells, below them.
     DuplicateRow,
-    /// Put a copy of the column at its right.
+    /// Put a copy of the column, or of the columns of the selected range of cells, at their
+    /// right.
     DuplicateColumn,
     /// Remove the text of the cells of the part, or of the selected range of cells.
     ClearContents,
@@ -191,6 +192,43 @@ impl TableAction {
         }
     }
 
+    /// The name of the entry in the menu of `part`. It tells the number of the rows or the
+    /// columns that the entry changes when `selection` holds more than one of them.
+    pub fn label(
+        self,
+        document: &Document,
+        part: TablePart,
+        selection: Option<Selection>,
+    ) -> String {
+        let Some(range) = CellRange::holding(document, selection, part.cell()) else {
+            return self.name().to_owned();
+        };
+        let columns = range.columns.1 - range.columns.0 + 1;
+        let (verb, count, noun) = match self {
+            Self::DuplicateRow => ("Duplicate", range.rows(document).count(), "rows"),
+            Self::DeleteRow => ("Delete", range.rows(document).count(), "rows"),
+            Self::DuplicateColumn => ("Duplicate", columns, "columns"),
+            Self::DeleteColumn => ("Delete", columns, "columns"),
+            Self::InsertAbove
+            | Self::InsertBelow
+            | Self::InsertLeft
+            | Self::InsertRight
+            | Self::ClearContents
+            | Self::HeaderRow
+            | Self::HeaderColumn
+            | Self::SortAscending
+            | Self::SortDescending
+            | Self::Fill
+            | Self::FitToPageWidth
+            | Self::DuplicateTable
+            | Self::DeleteTable => return self.name().to_owned(),
+        };
+        match count {
+            1 => self.name().to_owned(),
+            _ => format!("{verb} {count} {noun}"),
+        }
+    }
+
     /// True when the name has `query` in it, with no regard to capitals. The menu of "/" in a
     /// cell shows only these entries while the user types after "/".
     pub fn matches(self, query: &str) -> bool {
@@ -228,8 +266,8 @@ impl TableAction {
 
 /// The ops of `action` on `part`, and the caret after them, or `None` when the caret stays
 /// where it is. `None` in all when the block of the part is not in a table. When `selection`
-/// is a range of cells that holds the cell of the part, Clear contents, Delete row, and Delete
-/// column change all of the range, as a fill does. A clear of a range keeps the range. `Fill`
+/// is a range of cells that holds the cell of the part, Clear contents, and the copy and the
+/// removal of rows and columns change all of the range, as a fill does. A clear of a range keeps the range. `Fill`
 /// gives no op, because it needs a colour: the view asks it, and `cells::fill` makes the op.
 /// Also `FitToPageWidth` gives no op, because it needs the width of the page: the view gives
 /// it to `widths::fit`.
@@ -244,23 +282,17 @@ pub fn edit(
     let row = row_of(document, cell);
     let column = cell - row - 1;
     let range = CellRange::holding(document, selection, cell);
+    let rows = range.map_or((row, row), |range| range.rows);
+    let columns = range.map_or((column, column), |range| range.columns);
     let (ops, caret) = match action {
         TableAction::InsertAbove => insert_row(document, row, false, column),
         TableAction::InsertBelow => insert_row(document, row, true, column),
-        TableAction::InsertLeft => insert_column(document, (table, row), column, None),
-        TableAction::InsertRight => insert_column(document, (table, row), column + 1, None),
-        TableAction::DuplicateRow => duplicate_row(document, row, column),
-        TableAction::DuplicateColumn => {
-            insert_column(document, (table, row), column + 1, Some(column))
-        }
-        TableAction::DeleteRow => {
-            let rows = range.map_or((row, row), |range| range.rows);
-            delete_rows(document, (table, rows), column)
-        }
-        TableAction::DeleteColumn => {
-            let columns = range.map_or((column, column), |range| range.columns);
-            delete_columns(document, (table, row), columns)
-        }
+        TableAction::InsertLeft => insert_column(document, (table, row), column),
+        TableAction::InsertRight => insert_column(document, (table, row), column + 1),
+        TableAction::DuplicateRow => duplicate_rows(document, rows, column),
+        TableAction::DuplicateColumn => duplicate_columns(document, (table, row), columns),
+        TableAction::DeleteRow => delete_rows(document, (table, rows), column),
+        TableAction::DeleteColumn => delete_columns(document, (table, row), columns),
         TableAction::SortAscending => sort_column(document, (table, row), column, true),
         TableAction::SortDescending => sort_column(document, (table, row), column, false),
         TableAction::ClearContents => {

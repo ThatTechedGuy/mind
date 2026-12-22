@@ -1,10 +1,10 @@
 //! What: This file is responsible for the rows in the table menu. It adds an empty row above or
-//! below a row, puts a copy of a row below it, and removes rows.
+//! below a row, puts a copy of rows below them, and removes rows.
 //! Why: the user changes the rows of a table with the mouse (step 5.3 of Slice 5). The Mac app
 //! and the iPhone app must make the same ops.
 //! How: a row is a row block with its cells, thus each action is one op of whole blocks, and
 //! one ⌘Z takes it back. The rows of a range of cells are one after the other, thus one op
-//! removes them. The caret goes into the cell of the same column in the row that came, or in
+//! copies or removes them. The caret goes into the cell of the same column in the row that came, or in
 //! the row that takes the place of the removed rows. All the rows remove the table.
 
 use crate::{Caret, Document, Op, outline};
@@ -30,12 +30,16 @@ pub(super) fn insert_row(
     (vec![op], Caret::new(at + 1 + column, 0))
 }
 
-/// The ops that put a copy of row `row` with its text below it, and the caret in the cell of
-/// the copy at `column`.
-pub(super) fn duplicate_row(document: &Document, row: usize, column: usize) -> (Vec<Op>, Caret) {
-    let copy = document.children_end(row);
-    let op = outline::duplicate(document, row);
-    (vec![op], Caret::new(copy + 1 + column, 0))
+/// The ops that put a copy of the rows from row `first` to row `last` with their text below
+/// them, and the caret in the cell at `column` of the copy of the first.
+pub(super) fn duplicate_rows(
+    document: &Document,
+    (first, last): (usize, usize),
+    column: usize,
+) -> (Vec<Op>, Caret) {
+    let end = document.children_end(last);
+    let op = outline::copy_below(document, first..end);
+    (vec![op], Caret::new(end + 1 + column, 0))
 }
 
 /// The ops that remove the rows from row `first` to row `last` of table `table`, and the caret
