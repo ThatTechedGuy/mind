@@ -13,6 +13,7 @@ mod block_handle;
 mod block_kinds;
 mod block_select;
 mod block_shortcuts;
+mod breadcrumb;
 mod callouts;
 mod caret;
 mod clipboard;

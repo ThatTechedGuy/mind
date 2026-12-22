@@ -25,7 +25,7 @@ use crate::{
 
 /// The part of a row under the pointer at the drop.
 #[derive(Clone, Copy)]
-enum Part {
+pub enum Part {
     Top,
     Middle,
     Bottom,
@@ -33,7 +33,7 @@ enum Part {
 
 /// What shows the drop: the depth of the line, or whether the fill shows.
 #[derive(Debug, PartialEq)]
-enum Shown {
+pub enum Shown {
     Line(String),
     Fill,
     Nothing,
@@ -52,7 +52,13 @@ fn line(depth: usize) -> Shown {
 }
 
 /// Drags the row `from` to `part` of the row `to`. Returns what showed just before the mouse up.
-fn drag(from: u32, to: u32, part: Part, window: AnyWindowHandle, cx: &mut TestAppContext) -> Shown {
+pub fn drag(
+    from: u32,
+    to: u32,
+    part: Part,
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+) -> Shown {
     let path = |_, window: &Window| {
         let row = window.find(("page-row", to)).bounds();
         let y = match part {

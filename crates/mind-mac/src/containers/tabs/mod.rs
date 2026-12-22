@@ -10,12 +10,14 @@
 //! tells the main window which note is active, and the main window tells the sidebar. The view
 //! listens to the library: a rename shows in the tab, the bar, the title, and the side peek, and
 //! a note that went to the Trash closes its tab and its side peek, also when another window did
-//! it. A tab can also show the Library screen in place of a note. The menu of a tab closes
-//! groups of tabs, or moves the note of the tab to the side peek.
+//! it. `path` keeps the path of each note on the screen. A tab can also show the Library screen in
+//! place of a note. The menu of a tab closes groups of tabs, or moves the note of the tab to the
+//! side peek.
 
 mod bars;
 mod closing;
 mod opening;
+mod path;
 mod render;
 mod side_peek;
 
@@ -26,14 +28,15 @@ use std::{
 };
 
 use gpui_kit::{
-    Bounds, Context, DismissEvent, Entity, EventEmitter, Focusable as _, Rems, Rgba, Subscription,
-    Task, TestSupportExt as _, Window, component::menu::PopupMenu, div, point, prelude::*, px,
-    size,
+    App, Bounds, Context, DismissEvent, Entity, EventEmitter, Focusable as _, Rems, Rgba,
+    Subscription, Task, TestSupportExt as _, Window, component::menu::PopupMenu, div, point,
+    prelude::*, px, size,
 };
 use mind_core::{Page, PageId, is_just_now};
 
 use crate::{
     components::{
+        OnPick,
         page_bar::{PageBar, PageBarContent},
         popup_side::{Align, PopupSide},
         shown_title,
@@ -66,6 +69,9 @@ pub enum TabsEvent {
 struct Tab {
     /// The note of the tab. A new tab has none.
     page: Option<Page>,
+    /// The path of the note in the tree, for its bar. `refresh_paths` keeps it correct while the
+    /// note is on the screen.
+    path: Rc<[Page]>,
     /// The view of the note, when the database has loaded it.
     editor: Option<Entity<EditorView>>,
     /// The load of the note. To drop it cancels the load.
@@ -126,6 +132,8 @@ pub struct TabsView {
     _clock: Task<()>,
     /// The listener for renames and for notes that go to the Trash.
     _library: Subscription,
+    /// The listener for all the changes of the tree, for the paths.
+    _tree: Subscription,
 }
 
 impl TabsView {
@@ -154,6 +162,7 @@ impl TabsView {
             }
             LibraryEvent::Restored | LibraryEvent::Moved => {}
         });
+        let tree = cx.observe(&library, |this, _, cx| this.refresh_paths(cx));
         let clock = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -180,6 +189,7 @@ impl TabsView {
             left,
             _clock: clock,
             _library: events,
+            _tree: tree,
         }
     }
 
@@ -274,7 +284,8 @@ impl TabsView {
     }
 
     /// Tells the main window the note of the active tab, and draws again.
-    fn selected(&self, cx: &mut Context<Self>) {
+    fn selected(&mut self, cx: &mut Context<Self>) {
+        self.refresh_paths(cx);
         let id = self.tabs[self.active].page.as_ref().map(Page::id);
         cx.emit(TabsEvent::Selected(id));
         cx.notify();

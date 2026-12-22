@@ -7,8 +7,9 @@
 use super::*;
 
 impl Render for TabsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
+        let (bar_width, peek_width) = self.bar_widths(window, cx);
         let tab = &self.tabs[self.active];
         let content = div().id("page-content").flex_1().min_h_0();
         let content = if let Some(screen) = &tab.library_screen {
@@ -54,10 +55,10 @@ impl Render for TabsView {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .child(self.page_bar(cx))
+                            .child(self.page_bar(bar_width, cx))
                             .child(content.test_support()),
                     )
-                    .children(self.side_peek(cx)),
+                    .children(self.side_peek(peek_width, cx)),
             )
             .test_support()
     }

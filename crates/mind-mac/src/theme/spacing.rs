@@ -247,6 +247,30 @@ pub const CELL_PADDING: Rems = dp(8.);
 
 // The sizes of single components and windows.
 
+/// The least room that a part of the path of a page gets, with the `/` after it: about six
+/// letters. With less room, `…` takes the place of the middle parts.
+pub const CRUMB_MIN_WIDTH: Rems = dp(64.);
+
+/// The widest that a page above the open page gets in the path.
+pub const CRUMB_MAX_WIDTH: Rems = dp(160.);
+
+/// The room for a `/` of a path, with the space at its two sides.
+pub const CRUMB_SEPARATOR_WIDTH: Rems = dp(14.);
+
+/// The room for the `…` button of a path, with the `/` after it.
+pub const CRUMB_MORE_WIDTH: Rems = dp(40.);
+
+/// The least room that the bar of a note keeps for the path. With less room, the bar leaves out the
+/// time of the last change, and then "Private". It is the room of three parts.
+pub const BREADCRUMB_MIN_WIDTH: Rems = dp(64. * 3.);
+
+/// The room for the lock and "Private" in the bar of a note, with the space before them.
+pub const PAGE_BAR_PRIVATE_WIDTH: Rems = dp(80.);
+
+/// The room for the time of the last change in the bar of a note, with the space before it. The
+/// longest text is a full date, such as "Last edited Nov 28, 2025".
+pub const PAGE_BAR_EDITED_WIDTH: Rems = dp(180.);
+
 /// The width of the name field in Settings → Profile.
 pub const PROFILE_FIELD_WIDTH: Rems = dp(280.);
 

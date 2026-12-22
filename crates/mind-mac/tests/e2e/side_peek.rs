@@ -55,7 +55,10 @@ fn the_side_peek_shows_a_second_note(cx: &mut TestAppContext) {
     });
     cx.update_window(window, |_, window, _| {
         assert_eq!(label(window, ("tab", 0u32)).as_deref(), Some("Alpha"));
-        assert_eq!(label(window, "header-title").as_deref(), Some("Alpha"));
+        assert_eq!(
+            label_in(window, "page-header", "header-title").as_deref(),
+            Some("Alpha")
+        );
         assert_eq!(
             label_in(window, "page-content", "page-title").as_deref(),
             Some("Alpha")

@@ -7,12 +7,13 @@
 //! drags its left edge to change its width. The width is a part of the tabs area, thus it
 //! stays in proportion when the window changes size. The side peek and the note next to it are
 //! not narrower than 400 px. It shows the same editor view as a tab. Its bar has a button that
-//! closes it, and a button that shows its note in a new tab. Esc also closes it. Its background
-//! is a little different from the page, unless the user turns that off in the settings.
+//! closes it, a button that shows its note in a new tab, and the path of its note. Esc
+//! also closes it. Its background is a little different from the page, unless the user turns that
+//! off in the settings.
 
 use crate::theme::SIDE_PEEK_MIN_WIDTH;
 use gpui_kit::{
-    Axis, Context, DragMoveEvent, TestSupportExt as _, Window,
+    Axis, Context, DragMoveEvent, Pixels, TestSupportExt as _, Window,
     assets::IconName,
     component::{
         Sizable as _,
@@ -21,14 +22,17 @@ use gpui_kit::{
     },
     div,
     prelude::*,
-    relative,
+    px, relative,
 };
 use mind_core::{Page, PageId};
 
 use super::{Tab, TabsView};
 use crate::{
-    components::resize_edge::{dragged_size, resize_edge},
-    theme::{SPACE_M, SPACE_XS, TOP_BAR_HEIGHT, Theme},
+    components::{
+        breadcrumb::Breadcrumb,
+        resize_edge::{dragged_size, resize_edge},
+    },
+    theme::{CONTROL_HEIGHT, SPACE_M, SPACE_XS, TOP_BAR_HEIGHT, Theme},
 };
 
 /// The part of the tabs area that the side peek takes before the user drags its edge.
@@ -52,6 +56,7 @@ impl TabsView {
             _loading: Some(loading),
             ..Tab::default()
         });
+        self.refresh_paths(cx);
         cx.notify();
     }
 
@@ -119,10 +124,17 @@ impl TabsView {
             .filter(|peek| peek.page.as_ref().is_some_and(|page| page.id() == id))
     }
 
-    /// The panel of the side peek, when it is open.
-    pub(super) fn side_peek(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    /// The panel of the side peek, when it is open. The window shows `width` of it.
+    pub(super) fn side_peek(
+        &self,
+        width: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
         let peek = self.peek.as_ref()?;
+        // A page of the path opens in the side peek, thus the open note stays.
+        let on_open = Self::on_open_in_path(Self::open_in_side_peek, cx);
         let theme = Theme::global(cx);
+        let buttons = SPACE_M * 2. + (CONTROL_HEIGHT + SPACE_XS) * 2.;
         Some(
             div()
                 .id("side-peek")
@@ -159,7 +171,12 @@ impl TabsView {
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_side_peek_full(window, cx);
                                 })),
-                        ),
+                        )
+                        .child(Breadcrumb {
+                            path: peek.path.clone(),
+                            room: (width - theme.to_px(buttons)).max(px(0.)),
+                            on_open,
+                        }),
                 )
                 // The database answers in about a millisecond, thus a loading note shows nothing.
                 .child(div().flex_1().min_h_0().children(peek.editor.clone()))
