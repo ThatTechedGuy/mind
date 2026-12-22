@@ -1,7 +1,8 @@
 //! What: This file is responsible for testing the rows and the columns of a table (step 5.3). The
 //! test opens the table menu with the row handle, the column handle, a right-click on a cell, and
-//! "/" in a cell, and it adds a row and a column with the `+` bars. It checks the cells after
-//! each action, that ⌘Z takes an action back, and that a restart keeps the result.
+//! "/" in a cell, and it adds a row and a column with the `+` bars. It also duplicates and
+//! deletes the whole table from the menu. It checks the cells after each action, that ⌘Z takes
+//! an action back, and that a restart keeps the result.
 //! Why: the user changes the rows and the columns of a table with the mouse, with no new
 //! shortcut (decision 9 of Slice 5). Each way must open the same menu and give the same ops.
 //! How: it makes the table with the slash menu on an empty page, types a letter in each cell,
@@ -154,7 +155,10 @@ fn the_table_menu_changes_rows_and_columns(cx: &mut TestAppContext) {
                 .collect::<Vec<_>>()
         })
         .unwrap();
-    assert_eq!(items, ["Duplicate row", "Duplicate column"]);
+    assert_eq!(
+        items,
+        ["Duplicate row", "Duplicate column", "Duplicate table"]
+    );
     keys(&["enter"], window, cx);
     let rows = [["b", "hb"], ["d", "d"], ["d", "d"], ["f", "f"]];
     assert_eq!(grid(window, cx), want(&rows));
@@ -174,6 +178,21 @@ fn the_table_menu_changes_rows_and_columns(cx: &mut TestAppContext) {
     assert_eq!(grid(window, cx), want(&rows));
     keys(&["cmd-z", "cmd-z"], window, cx);
     let rows = [["b", "hb"], ["d", "d"], ["d", "d"], ["f", "f"]];
+    assert_eq!(grid(window, cx), want(&rows));
+
+    // Duplicate table, at the end of the menu of a cell, puts a copy below the table. Delete
+    // table, at the end of the menu of a row, removes the table. ⌘Z takes back each one.
+    menu(("cell", 2), true, 15, window, cx);
+    // The table block of the copy shows as an empty row.
+    let mut two = want(&rows);
+    two.push(Vec::new());
+    two.extend(want(&rows));
+    assert_eq!(grid(window, cx), two);
+    keys(&["cmd-z"], window, cx);
+    hover_cell(2, window, cx);
+    menu(("row-handle", 1), false, 10, window, cx);
+    assert_eq!(grid(window, cx), Vec::<Vec<String>>::new());
+    keys(&["cmd-z"], window, cx);
     assert_eq!(grid(window, cx), want(&rows));
 
     // The database keeps the grid and the header row.

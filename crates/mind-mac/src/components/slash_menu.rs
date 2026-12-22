@@ -140,9 +140,11 @@ fn action_sign(action: TableAction) -> &'static str {
         TableAction::InsertBelow => "↓",
         TableAction::InsertLeft => "←",
         TableAction::InsertRight => "→",
-        TableAction::DuplicateRow | TableAction::DuplicateColumn => "⧉",
+        TableAction::DuplicateRow | TableAction::DuplicateColumn | TableAction::DuplicateTable => {
+            "⧉"
+        }
         TableAction::ClearContents => "⌫",
-        TableAction::DeleteRow | TableAction::DeleteColumn => "✕",
+        TableAction::DeleteRow | TableAction::DeleteColumn | TableAction::DeleteTable => "✕",
         TableAction::HeaderRow => "▤",
         TableAction::HeaderColumn => "▥",
         TableAction::SortAscending => "A↓",

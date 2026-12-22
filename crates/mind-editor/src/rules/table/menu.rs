@@ -104,6 +104,10 @@ pub enum TableAction {
     /// Make the table as wide as the page. The view gives the width of the page, and
     /// `widths::fit` makes the op.
     FitToPageWidth,
+    /// Put a copy of the table with its text below it.
+    DuplicateTable,
+    /// Remove the table with all its rows.
+    DeleteTable,
 }
 
 impl TableAction {
@@ -121,6 +125,8 @@ impl TableAction {
                 HeaderColumn,
                 Fill,
                 FitToPageWidth,
+                DuplicateTable,
+                DeleteTable,
             ],
             TablePart::Column(_) => &[
                 InsertLeft,
@@ -134,6 +140,8 @@ impl TableAction {
                 SortDescending,
                 Fill,
                 FitToPageWidth,
+                DuplicateTable,
+                DeleteTable,
             ],
             TablePart::Cell(_) => &[
                 InsertAbove,
@@ -151,6 +159,8 @@ impl TableAction {
                 SortDescending,
                 Fill,
                 FitToPageWidth,
+                DuplicateTable,
+                DeleteTable,
             ],
         }
     }
@@ -173,6 +183,8 @@ impl TableAction {
             Self::SortDescending => "Sort Z → A",
             Self::Fill => "Fill colour",
             Self::FitToPageWidth => "Fit to page width",
+            Self::DuplicateTable => "Duplicate table",
+            Self::DeleteTable => "Delete table",
         }
     }
 
@@ -204,7 +216,9 @@ impl TableAction {
             | Self::SortAscending
             | Self::SortDescending
             | Self::Fill
-            | Self::FitToPageWidth => false,
+            | Self::FitToPageWidth
+            | Self::DuplicateTable
+            | Self::DeleteTable => false,
         }
     }
 }
@@ -237,6 +251,15 @@ pub fn edit(
         TableAction::SortAscending => sort_column(document, (table, row), column, true),
         TableAction::SortDescending => sort_column(document, (table, row), column, false),
         TableAction::ClearContents => (clear(document, part.cells(document)), Caret::new(cell, 0)),
+        TableAction::DuplicateTable => {
+            // The caret goes into the same cell of the copy, which starts after the table.
+            let copy = document.children_end(table) - table;
+            (
+                vec![outline::duplicate(document, table)],
+                Caret::new(cell + copy, 0),
+            )
+        }
+        TableAction::DeleteTable => delete_table(document, table),
         TableAction::Fill | TableAction::FitToPageWidth => return Some((Vec::new(), None)),
         TableAction::HeaderRow | TableAction::HeaderColumn => {
             let kind = document.blocks()[table].kind();

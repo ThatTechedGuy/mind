@@ -120,7 +120,9 @@ impl EditorView {
             | TableAction::HeaderRow
             | TableAction::HeaderColumn
             | TableAction::SortAscending
-            | TableAction::SortDescending => self.table_action(part, action, cx),
+            | TableAction::SortDescending
+            | TableAction::DuplicateTable
+            | TableAction::DeleteTable => self.table_action(part, action, cx),
         }
     }
 
@@ -175,9 +177,13 @@ fn look(action: TableAction) -> (IconName, bool) {
         TableAction::InsertBelow => (IconName::ArrowDown, false),
         TableAction::InsertLeft => (IconName::ArrowLeft, false),
         TableAction::InsertRight => (IconName::ArrowRight, false),
-        TableAction::DuplicateRow | TableAction::DuplicateColumn => (IconName::Copy, false),
+        TableAction::DuplicateRow | TableAction::DuplicateColumn | TableAction::DuplicateTable => {
+            (IconName::Copy, false)
+        }
         TableAction::ClearContents => (IconName::Eraser, false),
-        TableAction::DeleteRow | TableAction::DeleteColumn => (IconName::Trash, true),
+        TableAction::DeleteRow | TableAction::DeleteColumn | TableAction::DeleteTable => {
+            (IconName::Trash, true)
+        }
         TableAction::HeaderRow => (IconName::PanelTop, false),
         TableAction::HeaderColumn => (IconName::PanelLeft, false),
         TableAction::SortAscending => (IconName::ArrowDownAZ, false),
