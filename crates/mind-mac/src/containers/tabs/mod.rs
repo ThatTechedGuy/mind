@@ -150,7 +150,7 @@ impl TabsView {
                     |tab| !matches!(tab, ClosedTab::Page(page) if ids.contains(&page.id())),
                 );
             }
-            LibraryEvent::Restored => {}
+            LibraryEvent::Restored | LibraryEvent::Moved => {}
         });
         let clock = cx.spawn(async move |this, cx| {
             loop {

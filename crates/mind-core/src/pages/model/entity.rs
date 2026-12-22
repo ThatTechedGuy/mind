@@ -1,5 +1,5 @@
 //! What: This file is responsible for a page (one note) as the list of notes shows it. It also
-//! defines the id of a page.
+//! defines the id of a page, and the place of a page in the tree.
 //! Why: the sidebar needs the id, the title, the icon, and the favourite state of each note, and
 //! not the text, thus a list of many notes loads fast.
 //! How: `PageId` holds a UUIDv7. These ids sort in the order that they were made, and two devices
@@ -78,6 +78,18 @@ pub struct Favourite {
     pub(crate) since: SystemTime,
     /// The order key of the page in the favourites.
     pub(crate) key: String,
+}
+
+/// The place of a page in the tree, as the database keeps it. `PageTree::places_after_drop` gives
+/// the new places of a move, and `PageTree::set_places` gives the old ones back, for Undo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PagePlace {
+    /// The page.
+    pub(crate) id: PageId,
+    /// The page that it is inside, or `None` for the top level.
+    pub(crate) parent: Option<PageId>,
+    /// Its order key among the pages of the same parent.
+    pub(crate) tree_key: String,
 }
 
 /// A page as the list of notes shows it: its id, its title, its icon, its place in the tree, and

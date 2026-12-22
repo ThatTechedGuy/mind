@@ -8,7 +8,8 @@
 //! change. It tells the pages service, changes the tree, and sends a `LibraryEvent`. The sidebars
 //! observe the library, and the tabs listen for the events. The database writes on its own
 //! thread, thus no window waits for the disk. When a write fails, an alert tells the user, and
-//! the tree loads again from the database. `tree` keeps the rows that the sidebars show.
+//! the tree loads again from the database. `tree` keeps the rows that the sidebars show and moves a
+//! note in the tree, and `undo` takes back the last move or the last move to the Trash.
 //!
 //! At the start, the library removes the files that no block uses, such as the picture of a
 //! removed block. It also keeps the pictures, which all the views share, and the maker of the
@@ -18,6 +19,7 @@
 //! all the views of a note edit the same text. When the app quits, each note saves its changes.
 
 mod tree;
+mod undo;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -30,6 +32,8 @@ use mind_core::{
     PagesService, PeopleService, TreeRow,
 };
 use mind_editor::Document;
+
+use undo::UndoStep;
 
 use crate::services::{alert, note::Note, pictures::Pictures, web_views::MakeWebView};
 
@@ -45,6 +49,8 @@ pub enum LibraryEvent {
     Trashed(HashSet<PageId>),
     /// The notes came back from the Trash.
     Restored,
+    /// A note moved to a new place in the tree, in one step that Undo takes back.
+    Moved,
 }
 
 /// The notes of the app.
@@ -58,8 +64,8 @@ pub struct Library {
     tree: PageTree,
     /// The rows of the tree that show now: see `tree_changed`.
     rows: Vec<TreeRow>,
-    /// The notes that went to the Trash in the last step, for Undo.
-    trashed: Vec<Page>,
+    /// The last step on the tree, for Undo.
+    last_step: Option<UndoStep>,
     /// The notes that a view shows. A note goes away when its last view closes.
     open_notes: HashMap<PageId, WeakEntity<Note>>,
     /// The pictures of the notes, which all the views share.
@@ -87,7 +93,7 @@ impl Library {
             people_service: PeopleService::new(db),
             tree: PageTree::default(),
             rows: Vec::new(),
-            trashed: Vec::new(),
+            last_step: None,
             open_notes: HashMap::new(),
             pictures: cx.new(|_| Pictures::new(assets)),
             web_views,
@@ -330,8 +336,7 @@ impl Library {
     }
 
     /// Moves the notes `ids` to the Trash in one step. When the database has done it, the notes
-    /// go out of the tree, the views close their tabs, and `restore_trashed` can take the step
-    /// back.
+    /// go out of the tree, the views close their tabs, and `undo` can take the step back.
     pub fn trash(&mut self, ids: Vec<PageId>, cx: &mut Context<Self>) {
         let trashed = self.pages_service.trash(ids.clone());
         cx.spawn(async move |this, cx| match trashed.await {
@@ -340,38 +345,13 @@ impl Library {
                 // a long Library.
                 let ids: HashSet<PageId> = ids.into_iter().collect();
                 let _ = this.update(cx, |library, cx| {
-                    library.trashed = library.tree.remove(&ids);
+                    library.last_step = Some(UndoStep::Trash(library.tree.remove(&ids)));
                     cx.emit(LibraryEvent::Trashed(ids));
                     library.tree_changed(cx);
                 });
             }
             Err(error) => cx.update(|cx| {
                 alert::show("Mind could not move the note to the Trash", &error, cx);
-            }),
-        })
-        .detach();
-    }
-
-    /// Takes the notes of the last move to the Trash out of it again, for Undo. They come back
-    /// to their places in the tree, with their icon and favourite.
-    pub fn restore_trashed(&mut self, cx: &mut Context<Self>) {
-        let pages = std::mem::take(&mut self.trashed);
-        if pages.is_empty() {
-            return;
-        }
-        let restored = self
-            .pages_service
-            .restore(pages.iter().map(Page::id).collect());
-        cx.spawn(async move |this, cx| match restored.await {
-            Ok(()) => {
-                let _ = this.update(cx, |library, cx| {
-                    library.tree.restore(pages);
-                    cx.emit(LibraryEvent::Restored);
-                    library.tree_changed(cx);
-                });
-            }
-            Err(error) => cx.update(|cx| {
-                alert::show("Mind could not take the note out of the Trash", &error, cx);
             }),
         })
         .detach();

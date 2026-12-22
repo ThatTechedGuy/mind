@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// Waits until the tree shows exactly `rows`: the title of each row and its depth.
-fn wait_for_rows(rows: &[(&str, usize)], window: AnyWindowHandle, cx: &mut TestAppContext) {
+pub fn wait_for_rows(rows: &[(&str, usize)], window: AnyWindowHandle, cx: &mut TestAppContext) {
     let indent = TREE_INDENT.to_pixels(REM_SIZE);
     wait_until(window, cx, |window| {
         let shown: Vec<(String, Pixels)> = (0u32..)
@@ -40,7 +40,12 @@ fn wait_for_rows(rows: &[(&str, usize)], window: AnyWindowHandle, cx: &mut TestA
 }
 
 /// Puts the pointer on the row `row`, which shows its buttons, and clicks the button `button`.
-fn click_in_row(button: &'static str, row: u32, window: AnyWindowHandle, cx: &mut TestAppContext) {
+pub fn click_in_row(
+    button: &'static str,
+    row: u32,
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+) {
     cx.update_window(window, |_, window, cx| {
         window.hover(("page-row", row), cx);
         window.render_frame(cx);

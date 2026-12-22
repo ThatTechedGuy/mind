@@ -6,7 +6,8 @@
 //! How: keys are hexadecimal text that sorts as the blocks do. A key at the end is the next key
 //! of 8 digits, and a key in the middle is between its neighbours. A run of new or moved blocks
 //! gets keys spread evenly in the gap, thus their keys keep one length. When a key gets longer than
-//! `LONGEST_KEY`, the save in `storage/blocks.rs` renumbers the page. This file has no SQL.
+//! `LONGEST_KEY`, the save in `storage/blocks.rs` renumbers the page, and a move of a page in
+//! `tree.rs` moves the keys of the next pages also. This file has no SQL.
 
 /// The order key of the block at `index` in a new page: 8 hexadecimal digits, from 1. Keys of
 /// the same length sort as text in the same order as their numbers. A key for a new block
@@ -15,7 +16,8 @@ pub(in crate::pages) fn order_key(index: usize) -> String {
     format!("{:08x}", index + 1)
 }
 
-/// The longest order key that a save keeps. A longer key renumbers the blocks of its page.
+/// The longest order key that a save keeps. A longer key renumbers the blocks of its page, or
+/// moves the keys of the next pages of the tree.
 pub(in crate::pages) const LONGEST_KEY: usize = 16;
 
 /// An order key between `before` and `after`, which sorts after `before` and before `after`,
@@ -61,6 +63,19 @@ pub(in crate::pages) fn key_between(before: &str, after: Option<&str>, count: us
         }
     }
     unreachable!("the loop returns")
+}
+
+/// `key_between`, or `None` when no key of at most `LONGEST_KEY` digits fits, such as between two
+/// equal keys. `key_between` needs `before` < `after`, and this function does not.
+pub(in crate::pages) fn short_key_between(
+    before: &str,
+    after: Option<&str>,
+    count: usize,
+) -> Option<String> {
+    match after {
+        Some(after) => spread(before, after, count).filter(|key| key.len() <= LONGEST_KEY),
+        None => Some(key_between(before, None, count)),
+    }
 }
 
 /// The first of `count` keys spread evenly between `before` and `after`, at the smallest length

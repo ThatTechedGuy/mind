@@ -1,6 +1,6 @@
 //! What: This file is responsible for the state of the sidebar on the left of the window. The
-//! state is the note of the active tab, the scroll position, and the open rename, menu, and
-//! popover of a row.
+//! state is the note of the active tab, the scroll position, the open rename, menu, and popover of a
+//! row, and the drag of a page.
 //! Why: as in Notion, the sidebar is where the user finds and makes the pages, and opens the
 //! settings.
 //! How: a view that shows the notes of the library as a tree under the "Private" header, and draws
@@ -9,11 +9,12 @@
 //! "Private" header shows one more row for each of them. The view tells the main window which note
 //! or screen to show with a `SidebarEvent`.
 //!
-//! `render` draws the sidebar and `rows` its rows. `create` makes the new notes, `rename` renames
-//! a note in its row, `row_menu` opens the menu of a row, and `rename_popover` opens the popover
-//! of "Rename" in that menu.
+//! `render` draws the sidebar and `rows` its rows. `create` makes the new notes, `drag` moves a
+//! note, `rename` renames a note in its row, `row_menu` opens the menu of a row, and
+//! `rename_popover` opens the popover of "Rename" in that menu.
 
 mod create;
+mod drag;
 mod rename;
 mod rename_popover;
 mod render;
@@ -75,6 +76,8 @@ pub struct Sidebar {
     menu: Option<row_menu::RowMenu>,
     /// The open rename popover of a row, if any.
     popover: Option<rename_popover::RowRenamePopover>,
+    /// The drag of a page, while it goes on.
+    drag: Option<drag::PageDrag>,
     /// Draws the rows again when the library changes.
     _library: Subscription,
 }
@@ -121,6 +124,7 @@ impl Sidebar {
             rename: None,
             menu: None,
             popover: None,
+            drag: None,
             _library: observer,
         }
     }

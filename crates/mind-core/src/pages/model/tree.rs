@@ -6,15 +6,16 @@
 //! map gives the ids of the pages inside a page, in the order of their keys. A page whose parent is
 //! not in the tree is at the top level, and so is each page of a loop, such as two pages that are
 //! inside each other. The rows keep their parents, thus a page goes back into its parent when the
-//! parent comes back. The database thread builds the tree, and an app only changes it. The rules
+//! parent comes back. The database thread builds the tree, and an app only changes it. A move
+//! changes only the lists of the two parents, thus it does not build the tree again. The rules
 //! that read the tree are in `rules/tree.rs`.
 
 use std::{
     collections::{HashMap, HashSet},
-    iter,
+    iter, mem,
 };
 
-use crate::{Favourite, Page, PageId};
+use crate::{Favourite, Page, PageId, PagePlace};
 
 /// The pages that are not in the Trash, as a tree. The default value has no pages.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -94,6 +95,21 @@ impl PageTree {
         (position(&self.pages, parent).is_some() && !self.loops.contains(&id)).then_some(parent)
     }
 
+    /// The page after the page `id` in the list of its parent, or `None` for the last one. The
+    /// list is in the order of the places, thus a binary search finds the page.
+    pub(crate) fn next(&self, id: PageId) -> Option<PageId> {
+        let place = self.page(id)?.place();
+        let siblings = self.children(self.parent(id));
+        let after = siblings
+            .partition_point(|&other| self.page(other).is_some_and(|page| page.place() <= place));
+        siblings.get(after).copied()
+    }
+
+    /// The pages whose parents lead back to themselves. They show at the top level.
+    pub(crate) fn loops(&self) -> impl Iterator<Item = PageId> {
+        self.loops.iter().copied()
+    }
+
     /// The favourites, in the order that the user gave them.
     pub fn favourites(&self) -> &[PageId] {
         &self.favourites
@@ -132,6 +148,59 @@ impl PageTree {
         let mut all = std::mem::take(&mut self.pages);
         all.extend(pages);
         *self = Self::new(all);
+    }
+
+    /// Gives pages the places `places`, from `places_after_drop`, and returns their old places. To
+    /// give those back is the exact Undo. A page that is no longer in the tree is skipped.
+    pub fn set_places(&mut self, places: Vec<PagePlace>) -> Vec<PagePlace> {
+        let mut old = Vec::with_capacity(places.len());
+        // The lists that are not in order now. A move changes one or two lists.
+        let mut changed = HashSet::new();
+        for PagePlace {
+            id,
+            parent,
+            tree_key,
+        } in places
+        {
+            let Some(index) = position(&self.pages, id) else {
+                continue;
+            };
+            let from = self.parent(id);
+            // A page of a loop showed at the top level, thus that is its old place. Undo does not
+            // make the loop again.
+            let in_loop = self.loops.remove(&id);
+            let page = &mut self.pages[index];
+            let old_parent = mem::replace(&mut page.parent, parent);
+            old.push(PagePlace {
+                id,
+                parent: old_parent.filter(|_| !in_loop),
+                tree_key: mem::replace(&mut page.tree_key, tree_key),
+            });
+            let to = self.parent(id);
+            if from != to {
+                self.children
+                    .entry(from)
+                    .or_default()
+                    .retain(|&child| child != id);
+                self.children.entry(to).or_default().push(id);
+                changed.insert(from);
+            }
+            changed.insert(to);
+        }
+        for parent in changed {
+            let children = self.children.remove(&parent).unwrap_or_default();
+            let mut places: Vec<(&str, PageId)> = children
+                .into_iter()
+                .filter_map(|child| self.page(child).map(Page::place))
+                .collect();
+            // Almost all the pages are in order, and then the sort is near one pass.
+            places.sort();
+            if !places.is_empty() {
+                let children = places.into_iter().map(|(_, child)| child).collect();
+                self.children.insert(parent, children);
+            }
+        }
+        old
     }
 
     /// Gives pages the favourite state that `PagesService::set_favourites` returned.

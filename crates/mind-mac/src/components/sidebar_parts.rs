@@ -9,19 +9,21 @@
 //! pointer is on the row, thus all the titles of one level line up.
 
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Div, ElementId, Entity, Rems, Role, SharedString,
-    TestSupportExt as _, Window,
+    AnyElement, App, AppContext as _, ClickEvent, Div, ElementId, EmptyView, Entity, EntityId,
+    Rems, Role, SharedString, TestSupportExt as _, Window,
     assets::IconName,
     base::input::{Escape, InputState},
     div,
     prelude::*,
 };
+use mind_core::PageId;
 
 use crate::{
     components::{
         OnClick,
         chevron::chevron,
         controls::{ControlStates as _, ShowOnHover as _, icon_button, section_header},
+        drop_line::DRAGGED_OPACITY,
     },
     theme::{
         BORDER, ICON_BUTTON, Palette, RADIUS_SMALL, ROW_HEIGHT, SPACE, SPACE_2XS, SPACE_IN_BORDER,
@@ -96,6 +98,21 @@ pub fn private_header(
         )
 }
 
+/// The space at the left of the icon of a row of the page tree with `depth` pages above it. The
+/// drop line of a drag starts there also.
+pub fn tree_indent(depth: usize) -> Rems {
+    SPACE + TREE_INDENT * depth.min(TREE_INDENT_LEVELS) as f32
+}
+
+/// The value that a drag of a row of the page tree carries.
+#[derive(Debug, Clone, Copy)]
+pub struct DraggedPage {
+    /// The view of the row.
+    pub view: EntityId,
+    /// The page of the row.
+    pub page: PageId,
+}
+
 /// The parts of a row that only a row of the page tree has.
 pub struct TreePart {
     /// The id of the page. The chevron keeps its turn under it.
@@ -108,10 +125,14 @@ pub struct TreePart {
     pub on_toggle: OnClick,
     /// Makes a page inside the page. A click on the `+` button calls it.
     pub on_add: OnClick,
+    /// The value that a drag of the row carries.
+    pub drag: DraggedPage,
+    /// `true` while a drag moves the page. The row is then pale.
+    pub dragged: bool,
 }
 
 /// The row of one note: its icon, its title or the input of a rename, and its `…` button. A row of
-/// the page tree also has an indent, a chevron, and a `+` button.
+/// the page tree also has an indent, a chevron, and a `+` button, and a drag of it moves the page.
 #[derive(IntoElement)]
 pub struct NoteRow {
     /// The element id of the row and its index in its section. The tests find the rows by them.
@@ -147,6 +168,11 @@ impl RenderOnce for NoteRow {
         let (on_open, on_rename) = (self.on_open, self.on_rename);
         let renaming = self.rename.is_some();
         let depth = self.tree.as_ref().map_or(0, |tree| tree.depth);
+        let dragged = self.tree.as_ref().is_some_and(|tree| tree.dragged);
+        // While the row has the input, a drag selects its text.
+        let drag = (self.tree.as_ref())
+            .filter(|_| !renaming)
+            .map(|tree| tree.drag);
         let add_button = self
             .tree
             .as_ref()
@@ -162,7 +188,7 @@ impl RenderOnce for NoteRow {
             .w_full()
             .h(ROW_HEIGHT)
             .px(SPACE)
-            .pl(SPACE + TREE_INDENT * depth.min(TREE_INDENT_LEVELS) as f32)
+            .pl(tree_indent(depth))
             .flex()
             .items_center()
             .gap(SPACE)
@@ -189,6 +215,11 @@ impl RenderOnce for NoteRow {
                     }
                 })
             })
+            // The list shows where the page goes, thus the drag shows no image of its own.
+            .when_some(drag, |row, drag| {
+                row.on_drag(drag, |_, _, _, cx| cx.new(|_| EmptyView))
+            })
+            .when(dragged, |row| row.opacity(DRAGGED_OPACITY))
             .test_support()
             // The tests read the title of a row from its label.
             .aria_label(self.title.clone())

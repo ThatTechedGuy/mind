@@ -5,7 +5,8 @@
 //! How: the `Render` of the sidebar. The list draws only the rows on the screen, thus a list of
 //! many notes stays fast. When the rows do not fit, a scrollbar shows while the pointer is on the
 //! list. A line separates the list from the settings row. The rows fade out at the top and at the
-//! bottom of the list while more rows are past that edge.
+//! bottom of the list while more rows are past that edge. The box from the "Private" header to the
+//! settings row follows the drag of a page, and the drop line shows over the list.
 
 use std::ops::Range;
 
@@ -34,7 +35,8 @@ use crate::{
 };
 
 impl Render for Sidebar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.scroll_page_drag(window, cx);
         let theme = *Theme::global(cx);
         let palette = theme.palette();
         let font = theme.fonts().sidebar();
@@ -83,74 +85,91 @@ impl Render for Sidebar {
                 .mb(SPACE),
             )
             .children(favourites)
-            .child(private_header(
-                palette,
-                cx.listener(|sidebar, _, _, cx| sidebar.create_page(None, cx)),
-            ))
             .child(
-                // The box takes all the free height. `min_h_0` lets it be shorter than its rows.
-                // `relative` lets the scrollbar sit on top of the list. The box goes into the
-                // right padding of the sidebar, thus the scrollbar is at the edge of the
-                // sidebar and not on the rows.
-                div()
+                Self::follow_page_drag(div(), cx)
+                    // The box takes all the free height, and it can be shorter than its rows.
                     .flex_1()
                     .min_h_0()
-                    .mr(-GUTTER)
-                    .relative()
+                    .flex()
+                    .flex_col()
+                    .child(private_header(
+                        palette,
+                        cx.listener(|sidebar, _, _, cx| sidebar.create_page(None, cx)),
+                    ))
+                    .child(self.tree_list(window, cx))
                     .child(
-                        // `processor` lets the list call `rows` on this view when it draws.
-                        uniform_list(
-                            "pages",
-                            self.library.read(cx).rows().len(),
-                            cx.processor(|this, range: Range<usize>, _, cx| this.rows(range, cx)),
+                        nav_row(
+                            "open-settings",
+                            IconName::Settings,
+                            "Settings",
+                            palette,
+                            |_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx),
                         )
-                        .track_scroll(&self.scroll)
-                        .size_full()
-                        // Keeps the rows where they were before the box moved right.
-                        .pr(GUTTER)
-                        // Space after the last row, thus it does not touch the line.
-                        .pb(GUTTER),
-                    )
-                    // The fades go across the full sidebar, also into its padding on the left.
-                    .child(scroll_fades(&self.scroll, palette.bg_chrome).left(-GUTTER))
-                    .child(bottom_line(palette))
-                    // As in Notion, the scrollbar shows only while the pointer is on the list,
-                    // and only when the rows do not fit.
-                    .child(
-                        Scrollbar::vertical(&self.scroll)
-                            .mode(ScrollbarMode::Hover)
-                            // The track fills the gutter. The thumb gets wider on hover, but
-                            // stays in the gutter.
-                            .styles(|styles| {
-                                let (gutter, wide, border) = (
-                                    theme.to_px(GUTTER),
-                                    theme.to_px(GUTTER - BORDER * 2.),
-                                    theme.to_px(BORDER),
-                                );
-                                styles
-                                    .track(|track| track.width(gutter))
-                                    .thumb(|thumb| {
-                                        thumb
-                                            .width(theme.to_px(SPACE_XS))
-                                            .inset(theme.to_px(SPACE_2XS))
-                                    })
-                                    .thumb_hover(|thumb| thumb.width(wide).inset(border))
-                                    .thumb_active(|thumb| thumb.width(wide).inset(border))
-                            }),
+                        // Space between the line at the bottom of the list and this row.
+                        .mt(SPACE_XS),
                     ),
-            )
-            .child(
-                nav_row(
-                    "open-settings",
-                    IconName::Settings,
-                    "Settings",
-                    palette,
-                    |_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx),
-                )
-                // Space between the line at the bottom of the list and this row.
-                .mt(SPACE_XS),
             )
             // Lets the tests find this element by its id. In the app, it does nothing.
             .test_support()
+    }
+}
+
+impl Sidebar {
+    /// The list of the rows of the tree, with its fades, its bottom line, its scrollbar, and the
+    /// drop line of a drag.
+    fn tree_list(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = *Theme::global(cx);
+        let palette = theme.palette();
+        // The box takes all the free height. `min_h_0` lets it be shorter than its rows.
+        // `relative` lets the scrollbar sit on top of the list. The box goes into the right
+        // padding of the sidebar, thus the scrollbar is at the edge of the sidebar and not on the
+        // rows.
+        div()
+            .flex_1()
+            .min_h_0()
+            .mr(-GUTTER)
+            .relative()
+            .child(
+                // `processor` lets the list call `rows` on this view when it draws.
+                uniform_list(
+                    "pages",
+                    self.library.read(cx).rows().len(),
+                    cx.processor(|this, range: Range<usize>, _, cx| this.rows(range, cx)),
+                )
+                .track_scroll(&self.scroll)
+                .size_full()
+                // Keeps the rows where they were before the box moved right.
+                .pr(GUTTER)
+                // Space after the last row, thus it does not touch the line.
+                .pb(GUTTER),
+            )
+            // The fades go across the full sidebar, also into its padding on the left.
+            .child(scroll_fades(&self.scroll, palette.bg_chrome).left(-GUTTER))
+            .child(bottom_line(palette))
+            .children(self.drop_view(window, cx))
+            // As in Notion, the scrollbar shows only while the pointer is on the list,
+            // and only when the rows do not fit.
+            .child(
+                Scrollbar::vertical(&self.scroll)
+                    .mode(ScrollbarMode::Hover)
+                    // The track fills the gutter. The thumb gets wider on hover, but
+                    // stays in the gutter.
+                    .styles(|styles| {
+                        let (gutter, wide, border) = (
+                            theme.to_px(GUTTER),
+                            theme.to_px(GUTTER - BORDER * 2.),
+                            theme.to_px(BORDER),
+                        );
+                        styles
+                            .track(|track| track.width(gutter))
+                            .thumb(|thumb| {
+                                thumb
+                                    .width(theme.to_px(SPACE_XS))
+                                    .inset(theme.to_px(SPACE_2XS))
+                            })
+                            .thumb_hover(|thumb| thumb.width(wide).inset(border))
+                            .thumb_active(|thumb| thumb.width(wide).inset(border))
+                    }),
+            )
     }
 }

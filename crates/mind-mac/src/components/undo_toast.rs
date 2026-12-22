@@ -1,7 +1,9 @@
-//! What: This file is responsible for the bar at the bottom of the window after a move to the
-//! Trash. The bar shows "Moved to the Trash" and an Undo button.
+//! What: This file is responsible for the bar at the bottom of the window after a move of a
+//! page or a move to the Trash. The bar shows what moved, such as "Moved to the Trash", and an
+//! Undo button.
 //! Why: one click in a menu moves a note to the Trash, and the Library can move all the selected
-//! notes at once. Undo takes the step back, as in Notion and in Finder.
+//! notes at once. A drag can drop a page at a wrong place. Undo takes the step back, as in
+//! Notion and in Finder.
 //! How: a component. The main window shows it for some seconds after the move, and gives it the
 //! text and the callback of Undo.
 

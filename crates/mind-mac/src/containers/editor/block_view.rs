@@ -37,7 +37,7 @@ use super::{
 use crate::{
     components::{
         OnClick, block_handle::block_handle, block_marker::block_marker, callout_box::callout_box,
-        code_language::code_language,
+        code_language::code_language, drop_line::DRAGGED_OPACITY,
     },
     theme::{
         BLOCK_INDENT, CODE_PADDING, CODE_PADDING_TOP, Palette, RADIUS_SMALL, SPACE_XS,
@@ -47,9 +47,6 @@ use crate::{
 
 /// The hover group of the item of a block. The block handle shows while the pointer is on it.
 pub(super) const BLOCK_GROUP: &str = "block-item";
-
-/// The opacity of the blocks that a drag moves.
-const DRAGGED_OPACITY: f32 = 0.4;
 
 /// A value that the editor keeps in a cache and shares with the view. Two are equal when they
 /// are the same entry of the cache, thus a compare does not walk the value.

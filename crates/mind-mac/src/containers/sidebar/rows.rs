@@ -17,7 +17,7 @@ use crate::{
         OnClick,
         page_row::page_icon,
         shown_title,
-        sidebar_parts::{NoteRow, TreePart, favourites_header},
+        sidebar_parts::{DraggedPage, NoteRow, TreePart, favourites_header},
     },
     theme::{SPACE, Theme},
 };
@@ -136,7 +136,7 @@ impl Sidebar {
     }
 
     /// The parts that only a row of the tree has. A click on its chevron opens or closes the
-    /// page, and a click on its `+` button makes a page inside it.
+    /// page, a click on its `+` button makes a page inside it, and a drag of it moves the page.
     fn tree_part(&self, row: TreeRow, cx: &mut Context<Self>) -> TreePart {
         let (id, sidebar) = (row.id, cx.entity().downgrade());
         let library = self.library.downgrade();
@@ -150,6 +150,11 @@ impl Sidebar {
             on_add: Rc::new(move |_, cx| {
                 let _ = sidebar.update(cx, |sidebar, cx| sidebar.create_page(Some(id), cx));
             }),
+            drag: DraggedPage {
+                view: cx.entity_id(),
+                page: id,
+            },
+            dragged: self.drag.as_ref().is_some_and(|drag| drag.page == id),
         }
     }
 }
