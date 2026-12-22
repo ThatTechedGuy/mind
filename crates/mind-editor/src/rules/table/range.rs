@@ -66,6 +66,14 @@ impl CellRange {
         })
     }
 
+    /// The rectangle of `selection` when it holds cell `cell`, else `None`.
+    pub fn holding(document: &Document, selection: Option<Selection>, cell: usize) -> Option<Self> {
+        let range = Self::of(document, selection?)?;
+        range
+            .contains(row_of(document, cell), cell)
+            .then_some(range)
+    }
+
     /// True when the rectangle holds cell `cell` of row `row`.
     pub fn contains(self, row: usize, cell: usize) -> bool {
         let column = cell - row - 1;
@@ -147,9 +155,7 @@ pub fn select(document: &Document, part: TablePart) -> Option<Selection> {
 /// it is a range of cells that holds the cell of the part, else the cells of the part, in the
 /// order of the page.
 pub fn cells_of(document: &Document, part: TablePart, selection: Option<Selection>) -> Vec<usize> {
-    let cell = part.cell();
-    let range = selection.and_then(|selection| CellRange::of(document, selection));
-    match range.filter(|range| range.contains(row_of(document, cell), cell)) {
+    match CellRange::holding(document, selection, part.cell()) {
         Some(range) => range.cells(document).collect(),
         None => part.cells(document),
     }

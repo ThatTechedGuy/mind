@@ -78,7 +78,7 @@ mod tests {
         let mut page = Document::new(vec![text("a/table")]);
         let (ops, _) = make(&page, 0, 1..7);
         ops.iter().for_each(|op| _ = page.apply(op));
-        let (ops, _) = edit(&page, TablePart::Cell(3), TableAction::InsertRight).unwrap();
+        let (ops, _) = edit(&page, TablePart::Cell(3), TableAction::InsertRight, None).unwrap();
         ops.iter().for_each(|op| _ = page.apply(op));
         let op = fit(&page, 1, 700.).unwrap();
         page.apply(&op);

@@ -9,13 +9,14 @@
 //! are in `rows` and `columns`, a sort is in `sort`, a clear is in `cells`, the widths are in
 //! `widths`, and the menu itself sets the headers.
 
-use crate::{BlockKind, Caret, Document, Op, outline};
+use crate::{BlockKind, Caret, Document, Op, Selection, outline};
 
 use super::{
     cells::clear,
-    columns::{delete_column, insert_column},
+    columns::{delete_columns, insert_column},
     grid::{column_cells, row_of},
-    rows::{delete_row, duplicate_row, insert_row},
+    range::{CellRange, cells_of},
+    rows::{delete_rows, duplicate_row, insert_row},
     sort::sort_column,
     table_of,
 };
@@ -85,11 +86,13 @@ pub enum TableAction {
     DuplicateRow,
     /// Put a copy of the column at its right.
     DuplicateColumn,
-    /// Remove the text of the cells of the part.
+    /// Remove the text of the cells of the part, or of the selected range of cells.
     ClearContents,
-    /// Remove the row. The last row removes the table.
+    /// Remove the row, or the rows of the selected range of cells. All the rows remove the
+    /// table.
     DeleteRow,
-    /// Remove the column. The last column removes the table.
+    /// Remove the column, or the columns of the selected range of cells. All the columns
+    /// remove the table.
     DeleteColumn,
     /// Make the first row a header, or a normal row again.
     HeaderRow,
@@ -224,19 +227,23 @@ impl TableAction {
 }
 
 /// The ops of `action` on `part`, and the caret after them, or `None` when the caret stays
-/// where it is. `None` in all when the block of the part is not in a table. `Fill` gives no
-/// op, because it needs a colour: the view asks it, and `cells::fill` makes the op. Also
-/// `FitToPageWidth` gives no op, because it needs the width of the page: the view gives it to
-/// `widths::fit`.
+/// where it is. `None` in all when the block of the part is not in a table. When `selection`
+/// is a range of cells that holds the cell of the part, Clear contents, Delete row, and Delete
+/// column change all of the range, as a fill does. A clear of a range keeps the range. `Fill`
+/// gives no op, because it needs a colour: the view asks it, and `cells::fill` makes the op.
+/// Also `FitToPageWidth` gives no op, because it needs the width of the page: the view gives
+/// it to `widths::fit`.
 pub fn edit(
     document: &Document,
     part: TablePart,
     action: TableAction,
+    selection: Option<Selection>,
 ) -> Option<(Vec<Op>, Option<Caret>)> {
     let cell = part.cell();
     let table = table_of(document, cell)?;
     let row = row_of(document, cell);
     let column = cell - row - 1;
+    let range = CellRange::holding(document, selection, cell);
     let (ops, caret) = match action {
         TableAction::InsertAbove => insert_row(document, row, false, column),
         TableAction::InsertBelow => insert_row(document, row, true, column),
@@ -246,11 +253,22 @@ pub fn edit(
         TableAction::DuplicateColumn => {
             insert_column(document, (table, row), column + 1, Some(column))
         }
-        TableAction::DeleteRow => delete_row(document, (table, row), column),
-        TableAction::DeleteColumn => delete_column(document, (table, row), column),
+        TableAction::DeleteRow => {
+            let rows = range.map_or((row, row), |range| range.rows);
+            delete_rows(document, (table, rows), column)
+        }
+        TableAction::DeleteColumn => {
+            let columns = range.map_or((column, column), |range| range.columns);
+            delete_columns(document, (table, row), columns)
+        }
         TableAction::SortAscending => sort_column(document, (table, row), column, true),
         TableAction::SortDescending => sort_column(document, (table, row), column, false),
-        TableAction::ClearContents => (clear(document, part.cells(document)), Caret::new(cell, 0)),
+        TableAction::ClearContents => {
+            let cells = cells_of(document, part, selection);
+            // A range of more cells than the part stays, thus the caret does not move.
+            let caret = (cells == part.cells(document)).then_some(Caret::new(cell, 0));
+            return Some((clear(document, cells), caret));
+        }
         TableAction::DuplicateTable => {
             // The caret goes into the same cell of the copy, which starts after the table.
             let copy = document.children_end(table) - table;
