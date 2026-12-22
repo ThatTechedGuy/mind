@@ -3,7 +3,21 @@
 //! Why: each row has the same menu, rename popover, and clicks, in both sections.
 //! How: methods of `Sidebar` that make the elements of the rows from the library.
 
-use super::*;
+use std::{ops::Range, rc::Rc};
+
+use gpui_kit::{AnyElement, Context, SharedString, TestSupportExt as _, div, prelude::*};
+use mind_core::Page;
+
+use super::{Section, Sidebar, SidebarEvent, shown};
+use crate::{
+    components::{
+        OnClick,
+        page_row::page_icon,
+        shown_title,
+        sidebar_parts::{NoteRow, favourites_header, view_all_row},
+    },
+    theme::{SPACE, Theme},
+};
 
 impl Sidebar {
     /// Makes the rows in `range`: the rows of the notes, and "View all" after the last one.
