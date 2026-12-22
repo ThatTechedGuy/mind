@@ -19,7 +19,7 @@ use crate::{
     row_menu::{
         DUPLICATE, MOVE_TO_TRASH, OPEN_IN_NEW_TAB, OPEN_IN_NEW_WINDOW, OPEN_IN_SIDE_PEEK, menu_item,
     },
-    support::{TempFolder, click, label, open_app, type_keys, wait_for_saved, wait_until},
+    support::{TempFolder, click, label, open_app, wait_for_saved, wait_until},
 };
 
 /// The title of a page, the title of its parent, its order key, its order key in the favourites,
@@ -132,9 +132,9 @@ fn a_branch_goes_to_the_trash_and_comes_back_whole(
     // The clock of the test stands still, thus the text is not saved when the page goes.
     cx.update_window(window, |_, window, cx| {
         window.within("page-content").click(("block", 0u32), cx);
+        window.input("Not saved yet", cx);
     })
     .unwrap();
-    type_keys(&[], "Not saved yet", window, cx);
     let (_, saved) = block_on(service.open(seeds)).unwrap();
     assert_eq!(saved.blocks()[0].text(), "");
 
