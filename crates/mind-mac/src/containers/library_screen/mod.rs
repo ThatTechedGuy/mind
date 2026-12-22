@@ -217,7 +217,7 @@ impl LibraryScreen {
                 cx.notify();
             }
             LibraryEvent::Restored => this.find(cx),
-            LibraryEvent::Renamed(..) => {}
+            LibraryEvent::Renamed(..) | LibraryEvent::Moved => {}
         });
         let mut this = Self {
             library,

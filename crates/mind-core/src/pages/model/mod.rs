@@ -10,7 +10,7 @@ mod entity;
 mod query;
 mod tree;
 
-pub use entity::{Favourite, Page, PageId, PageStats};
+pub use entity::{Favourite, Page, PageId, PagePlace, PageStats};
 pub use query::{
     DateField, DateRange, Direction, PageBatch, PageCursor, PageOrder, PageQuery, PageRow,
 };

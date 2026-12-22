@@ -57,7 +57,7 @@ use crate::{
     },
 };
 
-/// How long the Undo bar shows after a move to the Trash.
+/// How long the Undo bar shows after a move or a move to the Trash.
 const UNDO_TIME: Duration = Duration::from_secs(8);
 
 /// The value that a drag of the edge of the sidebar carries.
@@ -82,10 +82,10 @@ pub struct MainWindow {
     settings: Option<Entity<Settings>>,
     /// The search window of a new tab while it is open, and the listener for its events.
     search: Option<(Entity<SearchWindow>, Subscription)>,
-    /// The text of the Undo bar after a move to the Trash in this window, and the timer that
-    /// hides it. To drop the timer stops it.
+    /// The text of the Undo bar after a move or a move to the Trash in this window, and the timer
+    /// that hides it. To drop the timer stops it.
     undo: Option<(String, Task<()>)>,
-    /// The listener for moves to the Trash, for the Undo bar.
+    /// The listener for moves and moves to the Trash, for the Undo bar.
     _library_events: Subscription,
     /// The listener for changes of the macOS appearance. To drop it stops the listener,
     /// thus the view keeps it. The `_` tells Rust that no code reads it.
@@ -156,12 +156,15 @@ impl MainWindow {
             });
         let library_events =
             cx.subscribe_in(&library, window, |this, _, event, window, cx| match event {
-                LibraryEvent::Trashed(ids) => this.show_undo(ids.len(), window, cx),
-                LibraryEvent::Restored => {
-                    this.undo = None;
-                    cx.notify();
+                LibraryEvent::Trashed(ids) => {
+                    let message = match ids.len() {
+                        1 => "Moved to the Trash".to_owned(),
+                        count => format!("Moved {count} pages to the Trash"),
+                    };
+                    this.show_undo(message, window, cx);
                 }
-                LibraryEvent::Renamed(..) => {}
+                LibraryEvent::Moved => this.show_undo("Moved the page".to_owned(), window, cx),
+                LibraryEvent::Renamed(..) | LibraryEvent::Restored => {}
             });
         if let Some(note) = page {
             tabs.update(cx, |view, cx| view.open(note, window, cx));
@@ -238,17 +241,16 @@ impl MainWindow {
         });
     }
 
-    /// Shows the Undo bar for a move of `count` notes to the Trash, for some seconds. Only the
-    /// window of the user shows it: all the windows share the library, thus all get the event.
-    fn show_undo(&mut self, count: usize, window: &mut Window, cx: &mut Context<Self>) {
+    /// Shows the Undo bar with `message`, for some seconds. Only the window of the user shows it:
+    /// all the windows share the library, thus all get the event. The bar of another window goes
+    /// away, because Undo takes back only the last step.
+    fn show_undo(&mut self, message: String, window: &mut Window, cx: &mut Context<Self>) {
+        cx.notify();
         let here = window.window_handle();
         if cx.active_window().is_some_and(|active| active != here) {
+            self.undo = None;
             return;
         }
-        let message = match count {
-            1 => "Moved to the Trash".to_owned(),
-            count => format!("Moved {count} pages to the Trash"),
-        };
         let hide = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(UNDO_TIME).await;
             let _ = this.update(cx, |this, cx| {
@@ -257,6 +259,12 @@ impl MainWindow {
             });
         });
         self.undo = Some((message, hide));
+    }
+
+    /// Takes the last step back, after a click on Undo in the bar, and hides the bar.
+    fn undo_step(&mut self, cx: &mut Context<Self>) {
+        self.undo = None;
+        self.library.update(cx, |library, cx| library.undo(cx));
         cx.notify();
     }
 
@@ -462,11 +470,11 @@ impl Render for MainWindow {
         root.children(self.search.as_ref().map(|(search, _)| search.clone()))
             .children(self.settings.clone())
             .children(self.undo.as_ref().map(|(message, _)| {
-                let library = self.library.downgrade();
+                let this = cx.entity().downgrade();
                 UndoToast {
                     message: message.clone(),
                     on_undo: Rc::new(move |_, cx| {
-                        let _ = library.update(cx, |library, cx| library.restore_trashed(cx));
+                        let _ = this.update(cx, |this, cx| this.undo_step(cx));
                     }),
                 }
             }))

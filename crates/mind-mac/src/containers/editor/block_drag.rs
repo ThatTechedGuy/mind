@@ -24,7 +24,8 @@ use super::{
     *,
 };
 use crate::components::drop_line::drop_line;
-use crate::theme::{BLOCK_DROP_LINE, BLOCK_INDENT, DRAG_SCROLL_EDGE, DRAG_SCROLL_STEP};
+use crate::containers::drag_scroll::drag_scroll_step;
+use crate::theme::{BLOCK_DROP_LINE, BLOCK_INDENT};
 
 /// The value that a drag of a block handle carries: the view and the block. Two views of one
 /// note get the same drag, thus each view follows only its own.
@@ -230,21 +231,10 @@ impl EditorView {
             (None, Some(y), _) | (None, None, Some((_, y))) => y,
             (None, None, None) => return,
         };
-        let view = self.list.viewport_bounds();
-        let edge = DRAG_SCROLL_EDGE.to_pixels(window.rem_size());
-        let step = DRAG_SCROLL_STEP.to_pixels(window.rem_size());
-        // Faster nearer the edge.
-        let delta = if y < view.top() + edge {
-            -step * ((view.top() + edge - y) / edge).min(1.)
-        } else if y > view.bottom() - edge {
-            step * ((y - (view.bottom() - edge)) / edge).min(1.)
-        } else {
+        let Some(step) = drag_scroll_step(y, self.list.viewport_bounds(), window) else {
             return;
         };
-        if view.size.height <= edge * 2. {
-            return;
-        }
-        self.list.scroll_by(delta);
+        self.list.scroll_by(step);
         match (self.block_drag.is_some(), table_y.is_some()) {
             (true, _) => self.aim_drag(window, cx),
             (false, true) => self.aim_table_drag(window, cx),

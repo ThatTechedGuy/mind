@@ -3,7 +3,9 @@
 //! Why: a reader finds each part of the window here, and finds its drawing-only parts in
 //! `components`.
 //! How: one module for each view. `main_window` is the root, and it places the others.
+//! `drag_scroll` is not a view: the views that scroll during a drag use it.
 
+mod drag_scroll;
 pub mod editor;
 pub mod library_screen;
 pub mod main_window;

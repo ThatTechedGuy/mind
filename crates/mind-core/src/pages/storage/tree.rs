@@ -4,13 +4,14 @@
 //! one row, and the other rows do not move.
 //! How: `tree` reads all the pages and builds the tree on the database thread. A new place at the
 //! end gets the key after the last key. The pages in the Trash count also, thus a page that comes
-//! back does not share its key with a newer page. An index gives the last key with no scan.
+//! back does not share its key with a newer page. An index gives the last key with no scan. The keys
+//! of a move come from `rules/tree.rs`, and `set_places` only writes them.
 
 use rusqlite::Connection;
 
 use super::page_row::{COLUMNS, read};
 use crate::{
-    Favourite, Page, PageId, PageTree, PagesService, Result,
+    Favourite, Page, PageId, PagePlace, PageTree, PagesService, Result,
     pages::{model::time, rules::order_keys::key_between, service::now},
 };
 
@@ -47,6 +48,26 @@ impl PagesService {
     pub fn tree(&self) -> impl Future<Output = Result<PageTree>> + use<> {
         self.db
             .call(|db: &mut Connection| Ok(PageTree::new(list(db)?)))
+    }
+
+    /// Writes the places that `PageTree::places_after_drop` or `PageTree::set_places` gave, in one
+    /// transaction. A move does not change the text of a page, thus the page keeps the time of its
+    /// last change.
+    pub fn set_places(&self, places: Vec<PagePlace>) -> impl Future<Output = Result<()>> + use<> {
+        self.db.call(move |db: &mut Connection| {
+            let transaction = db.transaction()?;
+            {
+                let mut set = transaction.prepare_cached(
+                    "UPDATE page SET parent_id = ?2, tree_key = ?3 WHERE id = ?1",
+                )?;
+                for place in places {
+                    let parent = place.parent.map(|parent| parent.0);
+                    set.execute((place.id.0, parent, &place.tree_key))?;
+                }
+            }
+            transaction.commit()?;
+            Ok(())
+        })
     }
 
     /// Adds the pages to the end of the favourites, or removes them, in one transaction. Returns
