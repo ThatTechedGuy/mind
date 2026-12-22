@@ -214,8 +214,7 @@ impl EditorView {
             .fold(Pixels::ZERO, |sum, width| sum + width);
         // The cells move left by the scroll of the table, and the drag keeps the left line of
         // the table with no scroll. Thus a scroll during the drag does not move the drop.
-        let columns = document.children_end(row) - row - 1;
-        let width = cells_width(values, columns);
+        let width = cells_width(values, table::columns_of(document, row));
         let scroll = self.table_offset(blocks[table].id(), blocks[table].depth(), width, rem);
         let left = text - (CELL_PADDING + line).to_pixels(rem) - before + scroll;
         let (change, aim) = match part {
@@ -243,7 +242,7 @@ impl EditorView {
         let table = document.index_of(drag.table)?;
         let values = document.blocks()[table].kind().table()?;
         let rows: Vec<usize> = table::rows_of(document, table).collect();
-        let columns = document.children_end(rows[0]) - rows[0] - 1;
+        let columns = table::columns_of(document, rows[0]);
         let rem = window.rem_size();
         let widths = (0..columns)
             .map(|at| dp(values.width(at)).to_pixels(rem))

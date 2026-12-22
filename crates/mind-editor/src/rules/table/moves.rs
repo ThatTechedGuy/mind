@@ -11,7 +11,10 @@
 
 use crate::{Document, Op, Table};
 
-use super::{columns::widths, grid::rows_of};
+use super::{
+    columns::widths,
+    grid::{columns_of, rows_of},
+};
 
 /// The gap of a drop for a pointer at `at`, from the middles of the rows or of the columns, from
 /// the top or from the left.
@@ -50,7 +53,7 @@ pub fn move_row(document: &Document, table: usize, from: usize, gap: usize) -> O
 /// the column stays at its place, or when the table has no such column or gap.
 pub fn move_column(document: &Document, table: usize, from: usize, gap: usize) -> Option<Vec<Op>> {
     // Each row has the same number of cells as the first row.
-    let columns = document.children_end(table + 1) - table - 2;
+    let columns = columns_of(document, table + 1);
     if from >= columns || gap > columns || gap == from || gap == from + 1 {
         return None;
     }

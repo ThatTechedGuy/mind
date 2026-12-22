@@ -184,12 +184,11 @@ impl EditorView {
         let block = &document.blocks()[table];
         let values = self.resized(block.id(), block.kind()).table()?;
         let first = table::rows_of(document, table).next()?;
-        let columns = document.children_end(first) - first - 1;
         let found = TableOfRows {
             table,
             end: document.children_end(table),
             values,
-            width: cells_width(values, columns),
+            width: cells_width(values, table::columns_of(document, first)),
         };
         self.table_of_rows.set(Some(found));
         Some(found)
@@ -278,18 +277,15 @@ impl BlockView {
         self.cells = layouts;
         // A right-click on the row out of its cells opens the menu of the row. A cell stops
         // its own right-click.
-        let row = row.child(self.add_column_bar(palette)).on_mouse_down(
-            MouseButton::Right,
-            self.on(move |editor, _: &MouseDownEvent, window, cx| {
-                cx.stop_propagation();
-                editor.open_table_menu(TablePart::Row(row_block), window, cx);
-            }),
-        );
-        let props = self
-            .props
-            .table
-            .as_ref()
-            .expect("a row of a table has its props");
+        let row = row
+            .child(self.add_column_bar(props, palette))
+            .on_mouse_down(
+                MouseButton::Right,
+                self.on(move |editor, _: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    editor.open_table_menu(TablePart::Row(row_block), window, cx);
+                }),
+            );
         // The cells, the `+` bars, and the corner move left by the scroll of the table. The box
         // around them clips them at the edges of the page, but not above and below, thus the
         // column handles show on the top line. The `+` bar of a new column is in the margin at
@@ -301,7 +297,9 @@ impl BlockView {
             .relative()
             .left(-props.scroll)
             .child(row)
-            .when(props.last, |this| this.child(self.add_row_bar(palette)));
+            .when(props.last, |this| {
+                this.child(self.add_row_bar(props, palette))
+            });
         let clip = div()
             .id(("table-clip", row_block as u64))
             .flex_1()
@@ -325,12 +323,7 @@ impl BlockView {
     /// The `+` bar at the right of the row, which adds a column at the right of the table. Its
     /// space is always there, thus the row does not move when the bar shows. The first row
     /// shows the `+`, and the bars of all the rows make one bar.
-    fn add_column_bar(&self, palette: &Palette) -> AnyElement {
-        let props = self
-            .props
-            .table
-            .as_ref()
-            .expect("a row of a table has its props");
+    fn add_column_bar(&self, props: &TableRowProps, palette: &Palette) -> AnyElement {
         let last_cell = props.cells.last().map(|cell| cell.block);
         let (Some(_), Some(cell)) = (props.controls, last_cell) else {
             return div()
@@ -365,12 +358,7 @@ impl BlockView {
     /// The `+` bar below the last row, which adds a row at the end of the table, and the corner
     /// handle at its right, under the `+` bar of a new column. Their space is always there, thus
     /// the rows below do not move when they show.
-    fn add_row_bar(&self, palette: &Palette) -> AnyElement {
-        let props = self
-            .props
-            .table
-            .as_ref()
-            .expect("a row of a table has its props");
+    fn add_row_bar(&self, props: &TableRowProps, palette: &Palette) -> AnyElement {
         let width = props.cells.iter().map(|cell| cell.width).sum::<f32>();
         let row = self.props.block;
         let corner = props.controls.map(|_| {

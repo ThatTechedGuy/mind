@@ -13,7 +13,10 @@
 
 use crate::{Document, Op, Table};
 
-use super::{columns::widths, grid::rows_of};
+use super::{
+    columns::widths,
+    grid::{columns_of, rows_of},
+};
 
 /// The values `values` with column `column` `width` pixels wide at 100% zoom, in the limits of a
 /// width. A column after the first 24 has no width of its own, thus the values stay the same.
@@ -30,7 +33,7 @@ pub fn with_width(mut values: Table, column: usize, width: f32) -> Table {
 pub fn fit(document: &Document, table: usize, page: f32) -> Option<Op> {
     let values = document.blocks()[table].kind().table()?;
     let row = rows_of(document, table).next()?;
-    let columns = document.children_end(row) - row - 1;
+    let columns = columns_of(document, row);
     let kept = columns.min(Table::COLUMNS);
     let fixed: f32 = (kept..columns).map(|column| values.width(column)).sum();
     let total: f32 = (0..kept).map(|column| values.width(column)).sum();
