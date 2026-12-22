@@ -15,6 +15,8 @@
 
 mod bars;
 mod closing;
+mod opening;
+mod render;
 mod side_peek;
 
 use std::{
@@ -188,84 +190,6 @@ impl TabsView {
         cx.notify();
     }
 
-    /// Shows `page` in the active tab. When a tab already shows it, that tab becomes active, and
-    /// the note stays where the user left it.
-    pub fn open(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        let id = page.id();
-        if let Some(index) = self.tab_of(id) {
-            self.activate(index, cx);
-            return;
-        }
-        let loading = self.load(
-            id,
-            Self::tab_mut,
-            |theme| theme.palette().bg_base,
-            window,
-            cx,
-        );
-        // The new tab value drops the earlier load of this tab, which stops.
-        self.tabs[self.active] = Tab {
-            page: Some(page),
-            _loading: Some(loading),
-            ..Tab::default()
-        };
-        self.selected(cx);
-    }
-
-    /// Loads the note `id` on the database thread. Then it puts an editor view of the note in the
-    /// tab that `find` gives, on the background that `background` gives. When `find` gives no
-    /// tab, the tab closed or shows another note now, and the view is not made.
-    fn load(
-        &self,
-        id: PageId,
-        find: fn(&mut Self, PageId) -> Option<&mut Tab>,
-        background: fn(&Theme) -> Rgba,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Task<()> {
-        let note = self.library.read(cx).open(id);
-        let edited = self.library.read(cx).edited(id);
-        // `spawn_in` gives the task the window, which the title input needs.
-        cx.spawn_in(window, async move |this, cx| match note.await {
-            Ok((page, document)) => {
-                // The bar needs this time only, thus a failed read leaves it empty.
-                let edited = edited.await.ok();
-                // `update` fails only when the tabs area is gone. Then there is nothing to show.
-                let _ = this.update_in(cx, |this, window, cx| {
-                    if find(this, id).is_none() {
-                        return;
-                    }
-                    let note = this
-                        .library
-                        .update(cx, |library, cx| library.note(id, document, cx));
-                    let note_edits = cx.subscribe(&note, move |this, _, _: &Edited, cx| {
-                        this.edited(find, id, cx)
-                    });
-                    let library = this.library.read(cx);
-                    let media = (library.pictures().clone(), library.web_views().clone());
-                    let editor = cx.new(|cx| {
-                        EditorView::new(page.title(), note, media, background, window, cx)
-                    });
-                    let title_edits =
-                        cx.subscribe(&editor, move |this, _, TitleEdited(title), cx| {
-                            this.library
-                                .update(cx, |library, cx| library.rename(id, title, cx));
-                        });
-                    let Some(tab) = find(this, id) else {
-                        return;
-                    };
-                    tab.page = Some(page);
-                    tab.editor = Some(editor);
-                    tab._title_edits = Some(title_edits);
-                    tab.edited = edited;
-                    tab._note_edits = Some(note_edits);
-                    cx.notify();
-                });
-            }
-            Err(error) => eprintln!("mind: the note did not open: {error}"),
-        })
-    }
-
     /// Sets the time of the last change of the note `id` in the tab that `find` gives to now.
     /// An edit comes with each key, thus the bar draws again only when its text changes: the
     /// first edit after "5m ago", not each edit after "just now".
@@ -284,80 +208,6 @@ impl TabsView {
         if !just_now {
             cx.notify();
         }
-    }
-
-    /// Shows `page` in a new tab on the right of the active tab, and makes that tab active. When
-    /// a tab already shows it, that tab becomes active.
-    pub fn open_in_new_tab(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(index) = self.tab_of(page.id()) {
-            self.activate(index, cx);
-            return;
-        }
-        self.active += 1;
-        self.tabs.insert(self.active, Tab::default());
-        self.open(page, window, cx);
-    }
-
-    /// Adds a tab on the right of the active tab for each of `pages` that no tab shows, in
-    /// their order. The active tab stays active.
-    fn open_in_tabs(&mut self, pages: Vec<Page>, window: &mut Window, cx: &mut Context<Self>) {
-        let mut index = self.active;
-        for page in pages {
-            if self.tab_of(page.id()).is_some() {
-                continue;
-            }
-            let loading = self.load(
-                page.id(),
-                Self::tab_mut,
-                |theme| theme.palette().bg_base,
-                window,
-                cx,
-            );
-            index += 1;
-            self.tabs.insert(
-                index,
-                Tab {
-                    page: Some(page),
-                    _loading: Some(loading),
-                    ..Tab::default()
-                },
-            );
-        }
-        cx.notify();
-    }
-
-    /// Shows the Library in the active tab. When a tab already shows it, that tab becomes
-    /// active.
-    pub fn open_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(index) = self
-            .tabs
-            .iter()
-            .position(|tab| tab.library_screen.is_some())
-        {
-            self.activate(index, cx);
-            return;
-        }
-        let library = self.library.clone();
-        let screen = cx.new(|cx| LibraryScreen::new(library, window, cx));
-        let events = cx.subscribe_in(&screen, window, |this, _, event, window, cx| {
-            match event.clone() {
-                LibraryScreenEvent::Open(page) => this.open(page, window, cx),
-                LibraryScreenEvent::OpenInNewTab(page) => this.open_in_new_tab(page, window, cx),
-                LibraryScreenEvent::OpenInSidePeek(page) => {
-                    this.open_in_side_peek(page, window, cx);
-                }
-                LibraryScreenEvent::OpenInTabs(pages) => this.open_in_tabs(pages, window, cx),
-                LibraryScreenEvent::OpenInNewWindow(page) => {
-                    cx.emit(TabsEvent::OpenInNewWindow(page));
-                }
-            }
-        });
-        self.tabs[self.active] = Tab {
-            library_screen: Some(screen),
-            _library_screen_events: Some(events),
-            ..Tab::default()
-        };
-        self.selected(cx);
     }
 
     /// The editor of the note in the active tab, or `None` when the tab shows no note.
@@ -388,14 +238,6 @@ impl TabsView {
             }
             cx.notify();
         }
-    }
-
-    /// Adds an empty tab on the right of the active tab, as in Notion, makes it active, and asks
-    /// for the search window.
-    pub fn new_tab(&mut self, cx: &mut Context<Self>) {
-        self.tabs.insert(self.active + 1, Tab::default());
-        self.activate(self.active + 1, cx);
-        cx.emit(TabsEvent::NewTab);
     }
 
     /// Makes tab `index` active. The Library asks for its rows again, thus the times of the last
@@ -441,60 +283,3 @@ impl TabsView {
 
 // Lets the main window listen for `TabsEvent`.
 impl EventEmitter<TabsEvent> for TabsView {}
-
-impl Render for TabsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = Theme::global(cx).palette();
-        let tab = &self.tabs[self.active];
-        let content = div().id("page-content").flex_1().min_h_0();
-        let content = if let Some(screen) = &tab.library_screen {
-            content.child(screen.clone())
-        } else {
-            match (&tab.page, &tab.editor) {
-                (_, Some(editor)) => content.child(editor.clone()),
-                // The database answers in about a millisecond, thus a loading note shows nothing.
-                (Some(_), None) => content,
-                (None, None) => content
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(TEXT_BODY)
-                    .text_color(palette.content_tertiary)
-                    .child("No page is open"),
-            }
-        };
-        div()
-            .id("page")
-            .flex_1()
-            // Lets the page get narrower than its content when the window is small.
-            .min_w_0()
-            .h_full()
-            .flex()
-            .flex_col()
-            .bg(palette.bg_base)
-            .child(self.tab_bar(cx))
-            // Under the tabs: the open note on the left, and the side peek on the right.
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    // The drag of the edge of the side peek. The row and the side peek have the
-                    // same right edge.
-                    .on_drag_move(cx.listener(|this, event, _, cx| {
-                        this.resize_side_peek(event, cx);
-                    }))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .child(self.page_bar(cx))
-                            .child(content.test_support()),
-                    )
-                    .children(self.side_peek(cx)),
-            )
-            .test_support()
-    }
-}
