@@ -252,7 +252,7 @@ impl EditorView {
     /// new height, and the rows that come or go, such as after a split or a click on a toggle,
     /// add or remove items. `rows` gives the item of a block. An op that is not typing can
     /// change the numbers of a list, thus the view counts them again at the next frame.
-    pub(super) fn show_edit(&self, op: &Op, block: usize, cx: &App) {
+    pub(super) fn show_edit(&mut self, op: &Op, block: usize, cx: &App) {
         self.format_bar.forget();
         // Typed text changes no row: only its block can get a new height. The item joins the
         // items of the text ops just before it when it is next to them, as the cells of a paste
@@ -299,6 +299,10 @@ impl EditorView {
             Op::InsertBlocks { blocks, .. } => block.saturating_sub(1)..block + blocks.len(),
             Op::RemoveBlocks { blocks, .. } => {
                 self.forget_blocks(blocks.iter().map(|block| block.id()));
+                // A removed table forgets its side scroll.
+                for table in blocks.iter().filter(|block| block.kind().table().is_some()) {
+                    self.table_scroll.remove(&table.id());
+                }
                 block.saturating_sub(1)..block
             }
             // The blocks from the old place to the new place change places.

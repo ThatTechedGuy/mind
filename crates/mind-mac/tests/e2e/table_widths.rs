@@ -258,4 +258,20 @@ fn tab_into_a_hidden_cell_scrolls_the_table(cx: &mut TestAppContext) {
         keys(&["tab"], window, cx);
         assert!(cell_shows(cell, room, window, cx), "cell {cell} is hidden");
     }
+
+    // In the scrolled table, the drop line of a row shows only on the part of the table that
+    // shows: in the room, and in the margin of the `+` bar at its right. The last row is block
+    // 19.
+    hover_cell(9, window, cx);
+    let below = |from: Point<Pixels>, window: &Window| {
+        let last = window.find(("cell", 27u32)).bounds();
+        vec![point(from.x, last.bottom() - px(4.))]
+    };
+    let read = |window: &Window| window.find("table-drop-line").bounds();
+    let line = drag_and_read(("row-handle", 1), below, read, window, cx);
+    let thick = line.size.height;
+    assert!(
+        line.left() >= room.0 - thick && line.right() <= room.1 + px(40.),
+        "{line:?} is out of {room:?}"
+    );
 }

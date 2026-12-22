@@ -16,7 +16,9 @@
 //! on, only the drop line, or the new cells of the corner, and the pale moved row draw, and
 //! only when the drop changes. At the mouse up, the rules in `mind_editor::table` give the ops,
 //! and the editor does them as one undo group. A mouse up outside the editor cancels the drag.
-//! A row drag and a corner drag scroll the page near its edges with `drag_scroll`.
+//! A row drag and a corner drag scroll the page near its edges with `drag_scroll`. In a table
+//! that scrolls to the side, the drop line and the new cells show only on the part of the table
+//! that shows. A column drop at a gap that the scroll hides shows at the nearest edge.
 
 use gpui_kit::{Div, DragMoveEvent, EntityId, MouseUpEvent, Stateful};
 use mind_editor::{Table, table};
@@ -99,6 +101,9 @@ struct TableFrame {
     widths: Vec<Pixels>,
     /// The x of the left line of the table, with the scroll of the table.
     left: Pixels,
+    /// The x of the left edge and of the right edge of the box that clips the cells: the part of
+    /// the table that shows, with the margin of the `+` bar at its right.
+    shown: (Pixels, Pixels),
 }
 
 impl TableFrame {
@@ -107,6 +112,17 @@ impl TableFrame {
         self.widths
             .iter()
             .fold(Pixels::ZERO, |sum, &width| sum + width)
+    }
+
+    /// `bounds` cut at the left edge and at the right edge of the part of the table that shows,
+    /// with `slack` more at each side. `None` when no part of them shows.
+    fn clip(&self, bounds: Bounds<Pixels>, slack: Pixels) -> Option<Bounds<Pixels>> {
+        let left = bounds.left().max(self.shown.0 - slack);
+        let right = bounds.right().min(self.shown.1 + slack);
+        (right > left).then(|| {
+            let at = point(left, bounds.top());
+            Bounds::new(at, size(right - left, bounds.size.height))
+        })
     }
 }
 
@@ -234,10 +250,14 @@ impl EditorView {
             .collect();
         let depth = document.blocks()[table].depth();
         let scroll = self.table_offset(drag.table, depth, cells_width(values, columns), rem);
+        // The box that clips the cells starts at the left line of the table with no scroll.
+        let bar = (SPACE_XS + TABLE_BAR_HEIGHT).to_pixels(rem);
+        let right = drag.left + self.table_room(depth, rem) + bar;
         Some(TableFrame {
             rows,
             widths,
             left: drag.left - scroll,
+            shown: (drag.left, right),
         })
     }
 
@@ -375,7 +395,9 @@ impl EditorView {
             }
             Change::Column(_) => {
                 let before = frame.widths[..gap].iter().fold(Pixels::ZERO, |s, &w| s + w);
-                let at = point(frame.left + before - thick / 2., top);
+                // A gap that the scroll hides shows at the nearest edge of the part that shows.
+                let x = (frame.left + before).max(frame.shown.0).min(frame.shown.1);
+                let at = point(x - thick / 2., top);
                 Bounds::new(at, size(thick, (bottom - top).max(px(0.))))
             }
             Change::Grow => {
@@ -388,18 +410,24 @@ impl EditorView {
                 };
                 let new_columns = (columns > 0).then(|| {
                     let at = point(right, top);
-                    shift(Bounds::new(at, size(column * columns as f32, bottom - top)))
+                    Bounds::new(at, size(column * columns as f32, bottom - top))
                 });
                 let new_rows = (rows > 0).then(|| {
                     let at = point(frame.left, bottom);
                     let wide = width + column * columns as f32;
-                    shift(Bounds::new(at, size(wide, row * rows as f32)))
+                    Bounds::new(at, size(wide, row * rows as f32))
                 });
+                // The new cells show only on the part of the table that shows.
+                let shown = |bounds: Option<_>| bounds.and_then(|b| frame.clip(b, px(0.)));
+                let new = (shown(new_columns).map(shift), shown(new_rows).map(shift));
                 let total = (frame.rows.len() + rows, frame.widths.len() + columns);
                 let label = format!("{} × {}", total.0, total.1);
-                return Some(new_cells((new_columns, new_rows), label.into(), palette));
+                return Some(new_cells(new, label.into(), palette));
             }
         };
+        // The line shows only on the part of the table that shows. A line on the edge keeps
+        // all its width.
+        let bounds = frame.clip(bounds, thick / 2.)?;
         let bounds = Bounds {
             origin: bounds.origin - view.origin,
             size: bounds.size,
