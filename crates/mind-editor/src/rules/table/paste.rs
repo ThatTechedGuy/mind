@@ -15,7 +15,13 @@
 
 use crate::{Block, BlockId, BlockKind, Caret, Document, Op, Selection, Spans, Table};
 
-use super::{columns::widths, grid::row_of, range::CellRange, table_of, tsv};
+use super::{
+    columns::widths,
+    grid::{columns_of, row_of},
+    make::cell,
+    range::CellRange,
+    table_of, tsv,
+};
 
 /// The ops of a paste of `text` at `selection` in a table, and the selection after them. `None`
 /// when the selection is not in a cell, or when the selection is not a range of cells and
@@ -41,7 +47,7 @@ pub fn paste(
     };
     let table = table_of(document, start)?;
     let row = row_of(document, start);
-    let (column, columns) = (start - row - 1, document.children_end(row) - row - 1);
+    let (column, columns) = (start - row - 1, columns_of(document, row));
     let (height, width) = (grid.len(), grid[0].len());
     let end = document.children_end(table);
     // The walk stops at the end of the table: `successors` finds the next row before it gives one.
@@ -119,11 +125,6 @@ pub fn paste(
         },
     };
     Some((ops, selection))
-}
-
-/// A new cell at `depth` with the plain text `text`.
-fn cell(text: String, depth: u8) -> Block {
-    Block::new(BlockId::new(), text).with_kind(BlockKind::CELL, depth)
 }
 
 /// The ops that give cell `cell` the plain text `text`. No op when it already has that text.

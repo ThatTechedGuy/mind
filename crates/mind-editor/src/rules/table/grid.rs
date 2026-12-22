@@ -1,6 +1,6 @@
 //! What: This file is responsible for the grid of a table. It finds the row of a cell, the rows of
 //! a table, the cells of a column, and the cell in the same column of the row above or below. It
-//! also makes the op of a new row.
+//! also counts the columns, and makes the op of a new row.
 //! Why: the keys of a cell move as in a spreadsheet (decision 2 of Slice 5): Enter and the arrows
 //! go up and down a column, and Tab and Enter add a row after the last row. The Mac app and the
 //! iPhone app must find the same cells.
@@ -20,6 +20,11 @@ pub fn row_of(document: &Document, cell: usize) -> usize {
         .iter()
         .rposition(|block| block.kind() == BlockKind::TableRow)
         .unwrap_or(0)
+}
+
+/// The number of cells of row `row`, which is the number of columns of its table.
+pub fn columns_of(document: &Document, row: usize) -> usize {
+    document.children_end(row) - row - 1
 }
 
 /// The indexes of the rows of table `table`, from the top.
@@ -63,8 +68,7 @@ pub fn add_row(document: &Document, table: usize) -> (Op, usize) {
     let end = document.children_end(table);
     let blocks = document.blocks();
     let last = row_of(document, end - 1);
-    let columns = end - last - 1;
-    let new = rows(1, columns, blocks[last].depth());
+    let new = rows(1, columns_of(document, last), blocks[last].depth());
     let op = Op::InsertBlocks {
         after: Some(blocks[end - 1].id()),
         blocks: new,

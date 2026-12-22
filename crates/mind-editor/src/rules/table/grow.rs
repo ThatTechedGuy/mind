@@ -10,9 +10,13 @@
 //! `InsertBlocks` op for the new rows, one `InsertColumn` op for each new column with a cell in
 //! each row, and one `SetKinds` op for the widths of the new columns, as a paste does.
 
-use crate::{Block, BlockId, BlockKind, Document, Op, Table};
+use crate::{Document, Op, Table};
 
-use super::{columns::widths, make};
+use super::{
+    columns::widths,
+    grid::columns_of,
+    make::{self, cell},
+};
 
 /// The number of rows or columns that a drag of the corner adds: one for each `step` that
 /// `distance` goes past the corner, from the half of the step. A distance back gives 0.
@@ -26,7 +30,7 @@ pub fn grow(document: &Document, table: usize, (rows, columns): (usize, usize)) 
     let blocks = document.blocks();
     let (first, end) = (table + 1, document.children_end(table));
     // Each row has the same number of cells as the first row.
-    let width = document.children_end(first) - first - 1;
+    let width = columns_of(document, first);
     let depth = blocks[first].depth();
     let mut ops = Vec::new();
     if rows > 0 {
@@ -37,12 +41,12 @@ pub fn grow(document: &Document, table: usize, (rows, columns): (usize, usize)) 
     }
     let height = (end - first) / (width + 1) + rows;
     for at in width..width + columns {
-        let cell =
-            || Block::new(BlockId::new(), String::new()).with_kind(BlockKind::CELL, depth + 1);
         ops.push(Op::InsertColumn {
             table: blocks[table].id(),
             at,
-            cells: (0..height).map(|_| cell()).collect(),
+            cells: (0..height)
+                .map(|_| cell(String::new(), depth + 1))
+                .collect(),
         });
     }
     if columns > 0 {

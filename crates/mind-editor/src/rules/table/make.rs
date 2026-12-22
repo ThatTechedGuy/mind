@@ -1,5 +1,6 @@
 //! What: This file is responsible for a new table. It makes the ops of a table with 2 columns and
-//! 3 rows, as `/table` in the slash menu does.
+//! 3 rows, as `/table` in the slash menu does. It also makes the new rows and the new cells that
+//! the other rules of a table add.
 //! Why: the Mac app and the iPhone app must make the same table (decision 6 of Slice 5). The new
 //! table is ops of today, thus undo, the save, and the other views of the note need no change.
 //! How: a table block, then each row as a table row one level deeper, then its cells one more
@@ -16,14 +17,19 @@ const COLUMNS: usize = 2;
 /// The number of rows of a new table.
 const ROWS: usize = 3;
 
+/// A new cell at `depth` with the plain text `text`.
+pub(super) fn cell(text: String, depth: u8) -> Block {
+    Block::new(BlockId::new(), text).with_kind(BlockKind::CELL, depth)
+}
+
 /// `count` empty rows of a table with `columns` cells, at `depth`: each row, then its cells one
 /// level deeper.
 pub(super) fn rows(count: usize, columns: usize, depth: u8) -> Vec<Block> {
-    let block = |kind, depth| Block::new(BlockId::new(), String::new()).with_kind(kind, depth);
     (0..count)
         .flat_map(|_| {
-            std::iter::once(block(BlockKind::TableRow, depth))
-                .chain((0..columns).map(|_| block(BlockKind::CELL, depth + 1)))
+            let row =
+                Block::new(BlockId::new(), String::new()).with_kind(BlockKind::TableRow, depth);
+            std::iter::once(row).chain((0..columns).map(|_| cell(String::new(), depth + 1)))
         })
         .collect()
 }

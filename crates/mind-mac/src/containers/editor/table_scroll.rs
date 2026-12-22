@@ -63,7 +63,7 @@ impl EditorView {
             return;
         };
         let row = table::row_of(document, cell);
-        let (column, columns) = (cell - row - 1, document.children_end(row) - row - 1);
+        let (column, columns) = (cell - row - 1, table::columns_of(document, row));
         let (id, depth, rem) = (block.id(), block.depth(), Theme::global(cx).rem_size());
         let left = dp(cells_width(values, column)).to_pixels(rem);
         let right = left + dp(values.width(column)).to_pixels(rem);

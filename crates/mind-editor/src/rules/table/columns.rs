@@ -11,7 +11,8 @@
 use crate::{Block, BlockId, BlockKind, Caret, Document, Op, Table};
 
 use super::{
-    grid::{column_cells, rows_of},
+    grid::{column_cells, columns_of, rows_of},
+    make::cell,
     menu::delete_table,
 };
 
@@ -36,10 +37,7 @@ pub(super) fn insert_column(
             })
             .collect(),
         None => rows_of(document, table)
-            .map(|row| {
-                let depth = blocks[row].depth() + 1;
-                Block::new(BlockId::new(), String::new()).with_kind(BlockKind::CELL, depth)
-            })
+            .map(|row| cell(String::new(), blocks[row].depth() + 1))
             .collect(),
     };
     let width = copy.and_then(|column| {
@@ -69,7 +67,7 @@ pub(super) fn delete_columns(
     (first, last): (usize, usize),
 ) -> (Vec<Op>, Caret) {
     debug_assert!(first <= last, "the columns are from left to right");
-    let columns = document.children_end(row) - row - 1;
+    let columns = columns_of(document, row);
     let count = last - first + 1;
     if count == columns {
         return delete_table(document, table);

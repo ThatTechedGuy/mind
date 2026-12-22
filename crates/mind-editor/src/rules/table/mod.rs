@@ -33,7 +33,7 @@ mod tsv;
 mod widths;
 
 pub use cells::{clear, copy, fill};
-pub use grid::{row_of, rows_of};
+pub use grid::{columns_of, row_of, rows_of};
 pub use grow::{added, grow};
 pub use keys::{CellSelectAll, enter, line_target, select_all, tab};
 pub use make::make;
