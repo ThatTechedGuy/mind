@@ -8,9 +8,9 @@
 //! menu opens at the pointer with `open_menu`, as the menu of the block handle does, and it keeps
 //! the id of its block, thus it stays on its part when other blocks come or go.
 //! `table::edit` gives the ops of an action, which are one undo group. A row or a column handle
-//! also selects its cells. Fill colour and Clear contents change the selected range of cells
-//! when the menu opened on a cell of it: Fill colour opens the fill menu in the place of this
-//! menu. Fit to page width gives the width of the page to the rules (`fit_table`). To add an entry, add it in `mind_editor::table`, then give it an icon in `look`.
+//! also selects its cells. Fill colour, Clear contents, Delete row, and Delete column change
+//! the selected range of cells when the menu opened on a cell of it: Fill colour opens the fill
+//! menu in the place of this menu. Fit to page width gives the width of the page to the rules (`fit_table`). To add an entry, add it in `mind_editor::table`, then give it an icon in `look`.
 
 use gpui_kit::{Anchor, assets::IconName, component::menu::PopupMenuItem};
 use mind_editor::table::{self, TableAction, TablePart};
@@ -84,9 +84,8 @@ impl EditorView {
     }
 
     /// Does `action` on `part`, as a pick in the table menu or in the slash menu does. Fill colour
-    /// and Clear contents change the selected range of cells when it holds the cell of the part.
-    /// Fill colour opens the fill menu at `place`, the place of the menu of the pick, and does
-    /// nothing when it is `None`.
+    /// changes the selected range of cells when it holds the cell of the part. It opens the fill
+    /// menu at `place`, the place of the menu of the pick, and does nothing when it is `None`.
     pub(super) fn run_table_action(
         &mut self,
         part: TablePart,
@@ -94,20 +93,15 @@ impl EditorView {
         place: Option<(Point<Pixels>, Anchor)>,
         cx: &mut Context<Self>,
     ) {
-        let document = self.note.read(cx).document();
-        let cells = table::cells_of(document, part, self.selection);
         match action {
             TableAction::Fill => {
                 if let Some(place) = place {
+                    let document = self.note.read(cx).document();
+                    let cells = table::cells_of(document, part, self.selection);
                     self.fill_cells(cells, place, cx);
                 }
             }
             TableAction::FitToPageWidth => self.fit_table(part, cx),
-            // On a range of cells, Clear contents clears all of it, and the range stays.
-            TableAction::ClearContents if cells != part.cells(document) => {
-                self.apply(table::clear(document, cells), cx);
-                cx.notify();
-            }
             TableAction::InsertAbove
             | TableAction::InsertBelow
             | TableAction::InsertLeft
@@ -151,7 +145,8 @@ impl EditorView {
         self.table_action(part, action, cx);
     }
 
-    /// Does `action` on `part`, and moves the caret where `table::edit` puts it.
+    /// Does `action` on `part`, and on the selected range of cells when it holds the cell of the
+    /// part. Moves the caret where `table::edit` puts it.
     pub(super) fn table_action(
         &mut self,
         part: TablePart,
@@ -159,7 +154,7 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         let document = self.note.read(cx).document();
-        let Some((ops, caret)) = table::edit(document, part, action) else {
+        let Some((ops, caret)) = table::edit(document, part, action, self.selection) else {
             return;
         };
         self.apply(ops, cx);

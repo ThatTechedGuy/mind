@@ -166,9 +166,8 @@ mod tests {
         page.blocks().iter().map(|block| block.text()).collect()
     }
 
-    #[test]
-    fn the_table_menu_changes_columns_in_one_op_with_an_exact_undo() {
-        // The cells "a" to "f", and a first column 160 px wide.
+    /// The page of `page`, with the text "a" to "f" in the cells, row by row.
+    fn filled() -> Document {
         let mut page = page();
         for (cell, text) in [(3, "a"), (4, "b"), (6, "c"), (7, "d"), (9, "e"), (10, "f")] {
             let block = page.blocks()[cell].id();
@@ -180,6 +179,13 @@ mod tests {
                 spans,
             });
         }
+        page
+    }
+
+    #[test]
+    fn the_table_menu_changes_columns_in_one_op_with_an_exact_undo() {
+        // The cells "a" to "f", and a first column 160 px wide.
+        let mut page = filled();
         let mut wide = Table::NEW;
         wide.widths[0] = 40;
         let from = vec![page.blocks()[1].kind()];
@@ -188,7 +194,7 @@ mod tests {
         let original = page.clone();
 
         // Insert left on "c": one new cell in each row, and the widths move right.
-        let (ops, caret) = edit(&page, TablePart::Cell(6), TableAction::InsertLeft).unwrap();
+        let (ops, caret) = edit(&page, TablePart::Cell(6), TableAction::InsertLeft, None).unwrap();
         for op in &ops {
             page.apply(op);
         }
@@ -211,7 +217,8 @@ mod tests {
 
         // Delete column on "b": the caret goes to the cell before. A caret of another view in
         // "d", which went, goes to "c".
-        let (ops, caret) = edit(&page, TablePart::Column(4), TableAction::DeleteColumn).unwrap();
+        let (ops, caret) =
+            edit(&page, TablePart::Column(4), TableAction::DeleteColumn, None).unwrap();
         for op in &ops {
             page.apply(op);
         }
@@ -219,7 +226,8 @@ mod tests {
         assert_eq!(texts(&page), ["a", "", "", "a", "", "c", "", "e", "b"]);
         assert_eq!(Caret::new(7, 1).after(&ops[0], 1, &page), Caret::new(5, 0));
         // The last column, and then the last row, remove the table.
-        let (ops, caret) = edit(&page, TablePart::Cell(5), TableAction::DeleteColumn).unwrap();
+        let (ops, caret) =
+            edit(&page, TablePart::Cell(5), TableAction::DeleteColumn, None).unwrap();
         let mut one_column = page.clone();
         for op in &ops {
             page.apply(op);
@@ -229,9 +237,51 @@ mod tests {
             (vec!["a", "b"], Some(Caret::new(0, 0)))
         );
         for row in [2, 2] {
-            let (ops, _) = edit(&one_column, TablePart::Row(row), TableAction::DeleteRow).unwrap();
+            let (ops, _) = edit(
+                &one_column,
+                TablePart::Row(row),
+                TableAction::DeleteRow,
+                None,
+            )
+            .unwrap();
             ops.iter().for_each(|op| _ = one_column.apply(op));
         }
         assert_eq!(texts(&one_column), ["a", "", "", "e", "b"]);
+    }
+
+    #[test]
+    fn delete_on_a_range_of_cells_removes_all_its_rows_or_columns() {
+        let range = |anchor, head| {
+            Some(Selection {
+                anchor: Caret::new(anchor, 0),
+                head: Caret::new(head, 0),
+            })
+        };
+        // A range from "a" to "d": Delete row on "d" removes the rows of "a" and "c" in one
+        // op, and the caret goes into the row of "e".
+        let mut page = filled();
+        let original = page.clone();
+        let delete = TableAction::DeleteRow;
+        let (ops, caret) = edit(&page, TablePart::Cell(7), delete, range(3, 7)).unwrap();
+        assert_eq!((ops.len(), caret), (1, Some(Caret::new(4, 0))));
+        ops.iter().for_each(|op| _ = page.apply(op));
+        assert_eq!(texts(&page), ["a", "", "", "e", "f", "b"]);
+        page.apply(&ops[0].inverse());
+        assert_eq!(page, original);
+
+        // In 3 columns, a range from "b" to the cell after "d": Delete column removes the two
+        // columns at the right, and ⌘Z gives them back.
+        let (ops, _) = edit(&page, TablePart::Cell(4), TableAction::InsertRight, None).unwrap();
+        ops.iter().for_each(|op| _ = page.apply(op));
+        let three = page.clone();
+        let delete = TableAction::DeleteColumn;
+        let (ops, caret) = edit(&page, TablePart::Cell(4), delete, range(4, 9)).unwrap();
+        assert_eq!(caret, Some(Caret::new(3, 0)));
+        ops.iter().for_each(|op| _ = page.apply(op));
+        assert_eq!(texts(&page), ["a", "", "", "a", "", "c", "", "e", "b"]);
+        ops.iter()
+            .rev()
+            .for_each(|op| _ = page.apply(&op.inverse()));
+        assert_eq!(page, three);
     }
 }

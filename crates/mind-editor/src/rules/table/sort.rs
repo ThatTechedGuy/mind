@@ -190,7 +190,7 @@ mod tests {
             };
             // The menu of the column opens on its cell in the first row.
             let part = TablePart::Column(2 + column);
-            let (ops, caret) = edit(&before, part, action).unwrap();
+            let (ops, caret) = edit(&before, part, action, None).unwrap();
             let mut after = before.clone();
             let changed: Vec<_> = ops.iter().map(|op| after.apply(op)).collect();
 
