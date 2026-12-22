@@ -3,18 +3,20 @@
 //! Why: one click or one drag can change many notes, and the Undo bar takes the step back. ⌘Z stays
 //! with the text of the note.
 //! How: the library keeps only the last step, because the bar shows only the last step. The step
-//! keeps what the tree gave back at the change, thus Undo puts back the exact old state.
+//! keeps what the change gave back: the old places of a move, or all the pages that went to the
+//! Trash, also the pages inside the page that the user picked. Thus Undo puts back the exact old
+//! state, and a page that was in the Trash before the step stays there.
 
 use gpui_kit::Context;
-use mind_core::{Page, PagePlace};
+use mind_core::{PageId, PagePlace};
 
 use super::{Library, LibraryEvent};
 use crate::services::alert;
 
 /// The last step on the tree, with the state from before it.
 pub(super) enum UndoStep {
-    /// The notes went to the Trash.
-    Trash(Vec<Page>),
+    /// The notes went to the Trash. The database keeps their places.
+    Trash(Vec<PageId>),
     /// The notes moved. These are their old places.
     Move(Vec<PagePlace>),
 }
@@ -23,7 +25,7 @@ impl Library {
     /// Takes the last step back.
     pub fn undo(&mut self, cx: &mut Context<Self>) {
         match self.last_step.take() {
-            Some(UndoStep::Trash(pages)) => self.restore_trashed(pages, cx),
+            Some(UndoStep::Trash(ids)) => self.restore_trashed(ids, cx),
             Some(UndoStep::Move(places)) => {
                 self.set_places(places, cx);
                 self.tree_changed(cx);
@@ -32,14 +34,12 @@ impl Library {
         }
     }
 
-    /// Takes `pages` out of the Trash again. They come back to their places in the tree, with
+    /// Takes the notes `ids` out of the Trash again. They come back to their places in the tree, with
     /// their icon and favourite.
-    fn restore_trashed(&mut self, pages: Vec<Page>, cx: &mut Context<Self>) {
-        let restored = self
-            .pages_service
-            .restore(pages.iter().map(Page::id).collect());
+    fn restore_trashed(&mut self, ids: Vec<PageId>, cx: &mut Context<Self>) {
+        let restored = self.pages_service.restore(ids);
         cx.spawn(async move |this, cx| match restored.await {
-            Ok(()) => {
+            Ok(pages) => {
                 let _ = this.update(cx, |library, cx| {
                     library.tree.restore(pages);
                     cx.emit(LibraryEvent::Restored);

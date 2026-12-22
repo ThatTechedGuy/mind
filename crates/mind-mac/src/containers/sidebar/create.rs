@@ -1,6 +1,6 @@
 //! What: This file is responsible for the new notes that the sidebar makes. They are an empty
 //! note from "Create page" or a `+` button, an empty note inside another note from the `+` button
-//! of its row, and a copy of a note from "Duplicate" in its menu.
+//! of its row, and a copy of a note next to it from "Duplicate" in its menu.
 //! Why: the user must see the row of the new note, also when the list is longer than the window.
 //! How: the sidebar asks the library for the note. The library adds it to the tree when the
 //! database answers, opens the pages above it, and then calls the sidebar back, which scrolls the

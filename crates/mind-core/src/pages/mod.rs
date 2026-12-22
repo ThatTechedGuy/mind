@@ -3,7 +3,7 @@
 //! Why: all the code of the pages is in one folder, thus a change to the pages stays here.
 //! How: `service` is the API that the apps call, with the SQL of each short call. `model` holds
 //! the types, `rules` holds the rules that need no database, and `storage` holds the SQL of the
-//! search, of the blocks, and of the tree.
+//! search, of the blocks, of the tree, and of the Trash.
 
 mod model;
 mod rules;

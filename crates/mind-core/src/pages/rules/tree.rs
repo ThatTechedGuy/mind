@@ -16,7 +16,7 @@
 
 use std::{collections::HashSet, iter};
 
-use super::order_keys::short_key_between;
+use super::order_keys::keys_after;
 use crate::{Page, PageId, PagePlace, PageTree};
 
 /// One row of the list that shows the tree.
@@ -139,28 +139,21 @@ impl PageTree {
             None => siblings.len(),
         };
         let (left, right) = siblings.split_at(at);
-        let mut low = match left.iter().rfind(|&&id| id != page) {
-            Some(&id) => self.page(id)?.tree_key.clone(),
-            None => String::new(),
+        let low = match left.iter().rfind(|&&id| id != page) {
+            Some(&id) => self.page(id)?.tree_key.as_str(),
+            None => "",
         };
         let next: Vec<&Page> = right
             .iter()
             .filter(|&&id| id != page)
             .filter_map(|&id| self.page(id))
             .collect();
-        // Most drops find a key at once. If not, one more of the next pages gets a new key, until
-        // the keys fit. Past the last page, they always fit.
-        let key_after = |low: &str, shifted: usize, count: usize| {
-            let high = next.get(shifted).map(|page| page.tree_key.as_str());
-            short_key_between(low, high, count)
-        };
-        let shifted = (0..=next.len()).find(|&n| key_after(&low, n, n + 1).is_some())?;
+        let keys = keys_after(low, next.iter().map(|page| page.tree_key.as_str()));
 
         let mut freed = self.freed_by_drop(parent);
         freed.remove(&page);
-        let mut places = Vec::with_capacity(1 + shifted + freed.len());
-        for index in 0..=shifted {
-            low = key_after(&low, shifted, shifted + 1 - index)?;
+        let mut places = Vec::with_capacity(keys.len() + freed.len());
+        for (index, tree_key) in keys.into_iter().enumerate() {
             let (id, parent) = match index.checked_sub(1).map(|index| next[index]) {
                 None => (page, parent),
                 // Only the key of a next page changes, unless it also loses its old parent.
@@ -169,7 +162,7 @@ impl PageTree {
             places.push(PagePlace {
                 id,
                 parent,
-                tree_key: low.clone(),
+                tree_key,
             });
         }
         places.extend(freed.into_iter().filter_map(|id| {

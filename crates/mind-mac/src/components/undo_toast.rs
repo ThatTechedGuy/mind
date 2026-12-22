@@ -54,7 +54,7 @@ impl RenderOnce for UndoToast {
                     .border_color(palette.border_primary)
                     .bg(palette.bg_elevated)
                     .shadow(modal_shadow())
-                    .child(self.message)
+                    .child(self.message.clone())
                     .child(
                         div()
                             .id("undo")
@@ -71,7 +71,8 @@ impl RenderOnce for UndoToast {
                             .child("Undo")
                             .test_support(),
                     )
-                    .test_support(),
+                    .test_support()
+                    .aria_label(self.message),
             )
     }
 }

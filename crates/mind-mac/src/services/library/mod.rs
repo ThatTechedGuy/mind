@@ -28,8 +28,8 @@ use std::{
 
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, WeakEntity};
 use mind_core::{
-    AssetsService, Database, Page, PageBatch, PageCursor, PageId, PageQuery, PageStats, PageTree,
-    PagesService, PeopleService, TreeRow,
+    AssetsService, Database, Page, PageBatch, PageCursor, PageId, PagePlace, PageQuery, PageStats,
+    PageTree, PagesService, PeopleService, TreeRow,
 };
 use mind_editor::Document;
 
@@ -45,7 +45,8 @@ const PICTURES_NOT_REMOVED: &str = "Mind could not remove the pictures that no n
 pub enum LibraryEvent {
     /// The note has this new title.
     Renamed(PageId, String),
-    /// The notes went to the Trash, in one step that Undo takes back.
+    /// The notes went to the Trash, in one step that Undo takes back. The notes inside them went
+    /// also, and are in the set.
     Trashed(HashSet<PageId>),
     /// The notes came back from the Trash.
     Restored,
@@ -258,11 +259,11 @@ impl Library {
         then: impl FnOnce(Page, &mut App) + 'static,
     ) {
         let page = self.pages_service.create(parent);
-        Self::add_when_made(page, cx, then);
+        Self::add_when_made(async move { Ok((page.await?, Vec::new())) }, cx, then);
     }
 
-    /// Makes a copy of the note `id`. When the database has made it, the copy goes into the
-    /// tree and `then` gets it.
+    /// Makes a copy of the note `id` next to it, without the notes inside it. When the database
+    /// has made it, the copy goes into the tree and `then` gets it.
     pub fn duplicate(
         &mut self,
         id: PageId,
@@ -273,16 +274,18 @@ impl Library {
         Self::add_when_made(page, cx, then);
     }
 
-    /// Waits for the database to make `page`, then adds it to the tree, opens the pages above it,
-    /// and gives it to `then`.
+    /// Waits for the database to make a page, then adds it to the tree, opens the pages above it,
+    /// and gives it to `then`. The places are the new places of the pages after it, when they moved
+    /// to make room.
     fn add_when_made(
-        page: impl Future<Output = mind_core::Result<Page>> + 'static,
+        made: impl Future<Output = mind_core::Result<(Page, Vec<PagePlace>)>> + 'static,
         cx: &mut Context<Self>,
         then: impl FnOnce(Page, &mut App) + 'static,
     ) {
-        cx.spawn(async move |this, cx| match page.await {
-            Ok(page) => {
+        cx.spawn(async move |this, cx| match made.await {
+            Ok((page, moved)) => {
                 let _ = this.update(cx, |library, cx| {
+                    library.tree.set_places(moved);
                     library.tree.insert(page.clone());
                     library.reveal(page.id(), cx);
                 });
@@ -335,17 +338,21 @@ impl Library {
         cx.notify();
     }
 
-    /// Moves the notes `ids` to the Trash in one step. When the database has done it, the notes
-    /// go out of the tree, the views close their tabs, and `undo` can take the step back.
+    /// Moves the notes `ids`, with all the notes inside them, to the Trash in one step. When the
+    /// database has done it, the notes go out of the tree, the views close their tabs, and `undo`
+    /// can take the step back.
     pub fn trash(&mut self, ids: Vec<PageId>, cx: &mut Context<Self>) {
-        let trashed = self.pages_service.trash(ids.clone());
+        let trashed = self.pages_service.trash(ids);
         cx.spawn(async move |this, cx| match trashed.await {
-            Ok(()) => {
-                // A set finds each note in one step, also when the user selected all the rows of
-                // a long Library.
-                let ids: HashSet<PageId> = ids.into_iter().collect();
+            // The notes were already in the Trash, such as after a second click before the first
+            // answer. Undo must still take back the step that moved them.
+            Ok(gone) if gone.is_empty() => {}
+            Ok(gone) => {
+                // A set finds each note in one step, because a branch can have all the notes.
+                let ids: HashSet<PageId> = gone.iter().copied().collect();
                 let _ = this.update(cx, |library, cx| {
-                    library.last_step = Some(UndoStep::Trash(library.tree.remove(&ids)));
+                    library.tree.remove(&ids);
+                    library.last_step = Some(UndoStep::Trash(gone));
                     cx.emit(LibraryEvent::Trashed(ids));
                     library.tree_changed(cx);
                 });

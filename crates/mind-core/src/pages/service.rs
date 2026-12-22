@@ -7,7 +7,7 @@
 //! that writes uses one transaction, thus a crash leaves all of the change or none of it.
 //! `prepare_cached` parses each SQL text one time for the life of the connection. The search
 //! is in `storage/search.rs`, the load and the save of the blocks are in `storage/blocks.rs`,
-//! and the tree and the favourites are in `storage/tree.rs`.
+//! the tree and the favourites are in `storage/tree.rs`, and the Trash is in `storage/trash.rs`.
 
 use std::time::SystemTime;
 
@@ -21,10 +21,10 @@ use super::{
     storage::{
         blocks::load,
         page_row::{COLUMNS, read},
-        tree::{last_tree_key, list},
+        tree::{last_tree_key, list, places_after, write_places},
     },
 };
-use crate::{Database, Page, PageId, PageStats, Result};
+use crate::{Database, Page, PageId, PagePlace, PageStats, Result};
 
 /// The pages API. A clone is cheap and uses the same database thread.
 #[derive(Debug, Clone)]
@@ -123,46 +123,17 @@ impl PagesService {
         })
     }
 
-    /// Moves the pages to the Trash, in one transaction. A page that is already there keeps
-    /// its first time.
-    pub fn trash(&self, ids: Vec<PageId>) -> impl Future<Output = Result<()>> + use<> {
-        let now = now();
-        self.db.call(move |db: &mut Connection| {
-            let transaction = db.transaction()?;
-            {
-                let mut trash = transaction.prepare_cached(
-                    "UPDATE page SET trashed_at = ?2 WHERE id = ?1 AND trashed_at IS NULL",
-                )?;
-                for id in ids {
-                    trash.execute((id.0, now))?;
-                }
-            }
-            transaction.commit()?;
-            Ok(())
-        })
-    }
-
-    /// Takes the pages out of the Trash, in one transaction, such as for Undo after a move to
-    /// the Trash. They come back with their text, icon, and favourite.
-    pub fn restore(&self, ids: Vec<PageId>) -> impl Future<Output = Result<()>> + use<> {
-        self.db.call(move |db: &mut Connection| {
-            let transaction = db.transaction()?;
-            {
-                let mut restore = transaction
-                    .prepare_cached("UPDATE page SET trashed_at = NULL WHERE id = ?1")?;
-                for id in ids {
-                    restore.execute([id.0])?;
-                }
-            }
-            transaction.commit()?;
-            Ok(())
-        })
-    }
-
     /// Makes a copy of the page and of all its blocks, in one transaction, and returns the copy.
     /// The blocks keep their order and get new ids. A title that is not empty gets " (1)". The
-    /// copy keeps the icon, as in Notion, and goes at the end of the top level.
-    pub fn duplicate(&self, id: PageId) -> impl Future<Output = Result<Page>> + use<> {
+    /// copy keeps the icon, as in Notion, and goes next to the page, inside the same parent. It has
+    /// no pages inside.
+    ///
+    /// When the keys leave no room for the copy, the pages after it get new keys. Then the second
+    /// value has their new places, for `PageTree::set_places`.
+    pub fn duplicate(
+        &self,
+        id: PageId,
+    ) -> impl Future<Output = Result<(Page, Vec<PagePlace>)>> + use<> {
         self.db.call(move |db: &mut Connection| {
             let copy = PageId(Uuid::now_v7());
             let transaction = db.transaction()?;
@@ -175,14 +146,26 @@ impl PagesService {
                 "" => title,
                 _ => format!("{title} (1)"),
             };
-            let tree_key = last_tree_key(&transaction, None)?;
+            let mut moved = places_after(&transaction, id, copy)?;
+            let PagePlace {
+                parent, tree_key, ..
+            } = moved.remove(0);
+            write_places(&transaction, &moved)?;
             transaction
-                // The copy is a new page, thus its time of the last change is now.
+                // The copy is a new page, thus its time of the last change is now, and the person
+                // who uses this Mac made it.
                 .prepare_cached(
-                    "INSERT INTO page (id, title, icon, edited_at, tree_key) \
-                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    "INSERT INTO page (id, title, icon, edited_at, created_by, parent_id, tree_key) \
+                     VALUES (?1, ?2, ?3, ?4, (SELECT id FROM person WHERE me = 1), ?5, ?6)",
                 )?
-                .execute((copy.0, &title, &icon, now(), &tree_key))?;
+                .execute((
+                    copy.0,
+                    &title,
+                    &icon,
+                    now(),
+                    parent.map(|parent| parent.0),
+                    &tree_key,
+                ))?;
             // One statement copies all the blocks inside SQLite, thus a page of 10,000 blocks
             // does not go through Rust one block at a time. The copy keeps the order keys, the
             // styles, the kinds with their values and files, and the depths. The copy uses the
@@ -198,14 +181,15 @@ impl PagesService {
                 .execute((id.0, copy.0))?;
             transaction.commit()?;
             // The copy is not a favourite.
-            Ok(Page {
+            let copy = Page {
                 id: copy,
                 title,
                 icon,
                 favourite: None,
-                parent: None,
+                parent,
                 tree_key,
-            })
+            };
+            Ok((copy, moved))
         })
     }
 
@@ -307,7 +291,7 @@ mod tests {
 
     use mind_editor::Op;
 
-    use crate::{Database, Page, PagesService};
+    use crate::{Database, PagesService};
 
     /// Enter 300 times at the end of a page, and 300 times in its middle, each in its own save,
     /// as a user writes. Then 300 drags of random blocks to random places and depths, in saves
@@ -399,35 +383,6 @@ mod tests {
         let texts: Vec<_> = document.blocks().iter().map(|block| block.text()).collect();
         assert_eq!(texts, ["abc", "def"]);
         assert!(document.blocks()[0].spans().is_empty());
-        fs::remove_dir_all(folder).unwrap();
-    }
-
-    /// Undo after a move of two pages to the Trash brings back both, with their favourite,
-    /// and leaves the third page as it was.
-    #[test]
-    fn restore_brings_back_the_pages_that_went_to_the_trash() {
-        let folder = env::temp_dir().join(format!("mind-restore-{}", Uuid::now_v7()));
-        fs::create_dir_all(&folder).unwrap();
-        let pages = PagesService::new(&Database::open(folder.join("mind.db")).unwrap());
-        let [a, b, _] = ["A", "B", "C"]
-            .map(|title| block_on(pages.add(title, vec![format!("text of {title}")])).unwrap());
-        block_on(pages.set_favourites(vec![b], true)).unwrap();
-        let titles = || -> Vec<String> {
-            block_on(pages.list())
-                .unwrap()
-                .iter()
-                .map(|page| page.title().to_owned())
-                .collect()
-        };
-
-        block_on(pages.trash(vec![a, b])).unwrap();
-        assert_eq!(titles(), ["C"]);
-
-        block_on(pages.restore(vec![a, b])).unwrap();
-        assert_eq!(titles(), ["A", "B", "C"]);
-        let listed = block_on(pages.list()).unwrap();
-        assert_eq!(Page::favourite_order(&listed), [b]);
-        assert_eq!(block_on(pages.preview(a, 1)).unwrap(), ["text of A"]);
         fs::remove_dir_all(folder).unwrap();
     }
 }

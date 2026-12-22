@@ -148,13 +148,17 @@ impl TabsView {
         let events = cx.subscribe_in(&library, window, |this, _, event, window, cx| match event {
             LibraryEvent::Renamed(id, title) => this.rename(*id, title, window, cx),
             LibraryEvent::Trashed(ids) => {
-                for id in ids {
-                    if let Some(index) = this.tab_of(*id) {
-                        this.close(index, cx);
-                    }
-                    if this.peek_of(*id).is_some() {
-                        this.close_side_peek(cx);
-                    }
+                // The loops go over the tabs, because a branch can have thousands of notes.
+                let went = |tab: &Tab| {
+                    tab.page
+                        .as_ref()
+                        .is_some_and(|page| ids.contains(&page.id()))
+                };
+                while let Some(index) = this.tabs.iter().rposition(went) {
+                    this.close(index, cx);
+                }
+                if this.peek.as_ref().is_some_and(went) {
+                    this.close_side_peek(cx);
                 }
                 this.closed.retain(
                     |tab| !matches!(tab, ClosedTab::Page(page) if ids.contains(&page.id())),
