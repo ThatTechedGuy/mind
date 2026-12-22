@@ -8,9 +8,13 @@
 //! menu opens at the pointer with `open_menu`, as the menu of the block handle does, and it keeps
 //! the id of its block, thus it stays on its part when other blocks come or go.
 //! `table::edit` gives the ops of an action, which are one undo group. A row or a column handle
-//! also selects its cells. Fill colour, Clear contents, Delete row, and Delete column change
-//! the selected range of cells when the menu opened on a cell of it: Fill colour opens the fill
-//! menu in the place of this menu. Fit to page width gives the width of the page to the rules (`fit_table`). To add an entry, add it in `mind_editor::table`, then give it an icon in `look`.
+//! also selects its cells. ⇧ with a click on a handle selects all the rows or the columns from the
+//! selection to the handle, and a click on a handle in them keeps them (`table::pick`). Fill
+//! colour, Clear contents, and the copy and the removal of rows and columns change the selected
+//! range of cells when the menu opened on a cell of it, and `TableAction::label` tells how many
+//! rows or columns. Fill colour opens the fill menu in the place of this menu. Fit to page width
+//! gives the width of the page to the rules (`fit_table`). To add an entry, add it in
+//! `mind_editor::table`, then give it an icon in `look`.
 
 use gpui_kit::{Anchor, assets::IconName, component::menu::PopupMenuItem};
 use mind_editor::table::{self, TableAction, TablePart};
@@ -20,7 +24,7 @@ use crate::{components::controls::menu_icon, theme::MENU_WIDTH};
 
 impl EditorView {
     /// Opens the table menu of `part` at the pointer. A row or a column handle also selects
-    /// all the cells of its row or column.
+    /// all the cells of its row or column, or of all the rows or columns up to it with ⇧.
     pub(super) fn open_table_menu(
         &mut self,
         part: TablePart,
@@ -28,7 +32,12 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         if let TablePart::Row(_) | TablePart::Column(_) = part
-            && let Some(cells) = table::select(self.note.read(cx).document(), part)
+            && let Some(cells) = table::pick(
+                self.note.read(cx).document(),
+                part,
+                self.selection,
+                window.modifiers().shift,
+            )
         {
             self.select(cells, false, cx);
         }
@@ -36,7 +45,10 @@ impl EditorView {
         let id = document.blocks()[part.block()].id();
         let entries: Vec<_> = TableAction::of(part)
             .iter()
-            .map(|&action| (action, action.is_on(document, part.block())))
+            .map(|&action| {
+                let label = action.label(document, part, self.selection);
+                (action, label, action.is_on(document, part.block()))
+            })
             .collect();
         let view = cx.weak_entity();
         self.open_menu(
@@ -46,10 +58,10 @@ impl EditorView {
                 let (palette, width) = (theme.palette(), theme.to_px(MENU_WIDTH));
                 entries
                     .into_iter()
-                    .fold(menu.min_w(width), |menu, (action, on)| {
+                    .fold(menu.min_w(width), |menu, (action, label, on)| {
                         let view = view.clone();
                         let (icon, danger) = look(action);
-                        let item = PopupMenuItem::new(action.name())
+                        let item = PopupMenuItem::new(label)
                             .icon(menu_icon(icon, palette))
                             .checked(on)
                             .on_click(move |_, window, cx| {
