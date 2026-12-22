@@ -34,11 +34,11 @@ fn fades_show_only_at_edges_with_more_content(cx: &mut TestAppContext) {
     // A little down: both fades.
     scroll(window, ("page-row", 0u32), -40., cx);
     assert_eq!(fades(window, "sidebar", cx), (true, true));
-    // At the end: only the top fade, and "View all" is fully in the list.
+    // At the end: only the top fade, and the last note is fully in the list.
     scroll(window, ("page-row", 5u32), -5000., cx);
     assert_eq!(fades(window, "sidebar", cx), (true, false));
     cx.update_window(window, |_, window, _| {
-        assert!(window.find("view-all").visible());
+        assert!(window.find(("page-row", 59u32)).visible());
     })
     .unwrap();
 

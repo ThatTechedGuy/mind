@@ -6,8 +6,8 @@
 //! future does not borrow the service, thus a view can keep it in a background task. A job
 //! that writes uses one transaction, thus a crash leaves all of the change or none of it.
 //! `prepare_cached` parses each SQL text one time for the life of the connection. The search
-//! is in `storage/search.rs`, and the load and the save of the blocks are in
-//! `storage/blocks.rs`.
+//! is in `storage/search.rs`, the load and the save of the blocks are in `storage/blocks.rs`,
+//! and the tree and the favourites are in `storage/tree.rs`.
 
 use std::time::SystemTime;
 
@@ -18,7 +18,11 @@ use uuid::Uuid;
 use super::{
     model::{milliseconds, time},
     rules::order_keys::order_key,
-    storage::blocks::load,
+    storage::{
+        blocks::load,
+        page_row::{COLUMNS, read},
+        tree::{last_tree_key, list},
+    },
 };
 use crate::{Database, Page, PageId, PageStats, Result};
 
@@ -36,24 +40,7 @@ impl PagesService {
 
     /// Returns all the pages that are not in the Trash, in the order that they were made.
     pub fn list(&self) -> impl Future<Output = Result<Vec<Page>>> + use<> {
-        self.db.call(|db: &mut Connection| {
-            // UUIDv7 ids sort in the order that they were made.
-            let mut query = db.prepare_cached(
-                "SELECT id, title, favourite_at, icon FROM page WHERE trashed_at IS NULL \
-                 ORDER BY id",
-            )?;
-            let pages = query
-                .query_map([], |row| {
-                    Ok(Page {
-                        id: PageId(row.get(0)?),
-                        title: row.get(1)?,
-                        favourite: row.get::<_, Option<i64>>(2)?.map(time),
-                        icon: row.get(3)?,
-                    })
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            Ok(pages)
-        })
+        self.db.call(|db: &mut Connection| Ok(list(db)?))
     }
 
     /// Returns the page with this id and its blocks, in their order on the page, and keeps the
@@ -65,25 +52,10 @@ impl PagesService {
                 .execute((id.0, now))?;
             // The jobs run one after the other on one connection, thus no write comes between
             // the two reads, and they need no transaction.
-            let (title, favourite, icon) = db
-                .prepare_cached("SELECT title, favourite_at, icon FROM page WHERE id = ?1")?
-                .query_row([id.0], |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get::<_, Option<i64>>(1)?.map(time),
-                        row.get(2)?,
-                    ))
-                })?;
-            let blocks = load(db, id)?;
-            Ok((
-                Page {
-                    id,
-                    title,
-                    favourite,
-                    icon,
-                },
-                Document::new(blocks),
-            ))
+            let page = db
+                .prepare_cached(&format!("SELECT {COLUMNS} FROM page WHERE id = ?1"))?
+                .query_row([id.0], read)?;
+            Ok((page, Document::new(load(db, id)?)))
         })
     }
 
@@ -187,31 +159,9 @@ impl PagesService {
         })
     }
 
-    /// Adds the page to the favourites, or removes it from them. A page that is already a
-    /// favourite keeps its first time.
-    pub fn set_favourite(
-        &self,
-        id: PageId,
-        favourite: bool,
-    ) -> impl Future<Output = Result<()>> + use<> {
-        let now = now();
-        self.db.call(move |db: &mut Connection| {
-            if favourite {
-                db.prepare_cached(
-                    "UPDATE page SET favourite_at = ?2 WHERE id = ?1 AND favourite_at IS NULL",
-                )?
-                .execute((id.0, now))?;
-            } else {
-                db.prepare_cached("UPDATE page SET favourite_at = NULL WHERE id = ?1")?
-                    .execute([id.0])?;
-            }
-            Ok(())
-        })
-    }
-
     /// Makes a copy of the page and of all its blocks, in one transaction, and returns the copy.
     /// The blocks keep their order and get new ids. A title that is not empty gets " (1)". The
-    /// copy keeps the icon, as in Notion.
+    /// copy keeps the icon, as in Notion, and goes at the end of the top level.
     pub fn duplicate(&self, id: PageId) -> impl Future<Output = Result<Page>> + use<> {
         self.db.call(move |db: &mut Connection| {
             let copy = PageId(Uuid::now_v7());
@@ -225,12 +175,14 @@ impl PagesService {
                 "" => title,
                 _ => format!("{title} (1)"),
             };
+            let tree_key = last_tree_key(&transaction, None)?;
             transaction
                 // The copy is a new page, thus its time of the last change is now.
                 .prepare_cached(
-                    "INSERT INTO page (id, title, icon, edited_at) VALUES (?1, ?2, ?3, ?4)",
+                    "INSERT INTO page (id, title, icon, edited_at, tree_key) \
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
                 )?
-                .execute((copy.0, &title, &icon, now()))?;
+                .execute((copy.0, &title, &icon, now(), &tree_key))?;
             // One statement copies all the blocks inside SQLite, thus a page of 10,000 blocks
             // does not go through Rust one block at a time. The copy keeps the order keys, the
             // styles, the kinds with their values and files, and the depths. The copy uses the
@@ -249,29 +201,25 @@ impl PagesService {
             Ok(Page {
                 id: copy,
                 title,
-                favourite: None,
                 icon,
+                favourite: None,
+                parent: None,
+                tree_key,
             })
         })
     }
 
-    /// Makes a new empty page with no title, in one transaction, and returns it. Its id is the
-    /// newest, thus it comes last in `list`.
-    pub fn create(&self) -> impl Future<Output = Result<Page>> + use<> {
-        let id = self.add("", Vec::new());
-        async move {
-            Ok(Page {
-                id: id.await?,
-                title: String::new(),
-                favourite: None,
-                icon: None,
-            })
-        }
+    /// Makes a new empty page with no title at the end of the pages inside `parent`, or at the end
+    /// of the top level for `None`, in one transaction, and returns it. Its id is the newest,
+    /// thus it comes last in `list`.
+    pub fn create(&self, parent: Option<PageId>) -> impl Future<Output = Result<Page>> + use<> {
+        self.db
+            .call(move |db: &mut Connection| insert(db, String::new(), &[String::new()], parent))
     }
 
-    /// Adds a page with this title and one paragraph for each string, in one transaction.
-    /// An empty list gives one empty paragraph, because each page has at least one paragraph.
-    /// Returns the id of the new page.
+    /// Adds a page with this title and one paragraph for each string at the end of the top level,
+    /// in one transaction. An empty list gives one empty paragraph, because each page has at least
+    /// one paragraph. Returns the id of the new page.
     pub fn add(
         &self,
         title: &str,
@@ -281,26 +229,8 @@ impl PagesService {
         if paragraphs.is_empty() {
             paragraphs.push(String::new());
         }
-        self.db.call(move |db: &mut Connection| {
-            let id = PageId(Uuid::now_v7());
-            let transaction = db.transaction()?;
-            transaction
-                .prepare_cached(
-                    "INSERT INTO page (id, title, edited_at, created_by) \
-                     VALUES (?1, ?2, ?3, (SELECT id FROM person WHERE me = 1))",
-                )?
-                .execute((id.0, &title, now()))?;
-            {
-                let mut insert = transaction.prepare_cached(
-                    "INSERT INTO block (id, page_id, order_key, text) VALUES (?1, ?2, ?3, ?4)",
-                )?;
-                for (index, text) in paragraphs.iter().enumerate() {
-                    insert.execute((Uuid::now_v7(), id.0, order_key(index), text))?;
-                }
-            }
-            transaction.commit()?;
-            Ok(id)
-        })
+        self.db
+            .call(move |db: &mut Connection| Ok(insert(db, title, &paragraphs, None)?.id))
     }
 
     /// Returns the text of the first `count` blocks of the page, for a preview.
@@ -319,6 +249,48 @@ impl PagesService {
             Ok(lines)
         })
     }
+}
+
+/// Adds a page of the person who uses this Mac at the end of the pages inside `parent`, with one
+/// block for each of `paragraphs`, in one transaction.
+fn insert(
+    db: &mut Connection,
+    title: String,
+    paragraphs: &[String],
+    parent: Option<PageId>,
+) -> Result<Page> {
+    let id = PageId(Uuid::now_v7());
+    let transaction = db.transaction()?;
+    let tree_key = last_tree_key(&transaction, parent)?;
+    transaction
+        .prepare_cached(
+            "INSERT INTO page (id, title, edited_at, created_by, parent_id, tree_key) \
+             VALUES (?1, ?2, ?3, (SELECT id FROM person WHERE me = 1), ?4, ?5)",
+        )?
+        .execute((
+            id.0,
+            &title,
+            now(),
+            parent.map(|parent| parent.0),
+            &tree_key,
+        ))?;
+    {
+        let mut insert = transaction.prepare_cached(
+            "INSERT INTO block (id, page_id, order_key, text) VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for (index, text) in paragraphs.iter().enumerate() {
+            insert.execute((Uuid::now_v7(), id.0, order_key(index), text))?;
+        }
+    }
+    transaction.commit()?;
+    Ok(Page {
+        id,
+        title,
+        icon: None,
+        favourite: None,
+        parent,
+        tree_key,
+    })
 }
 
 /// The time now, in milliseconds since 1970: the form of the times in the database.
@@ -439,7 +411,7 @@ mod tests {
         let pages = PagesService::new(&Database::open(folder.join("mind.db")).unwrap());
         let [a, b, _] = ["A", "B", "C"]
             .map(|title| block_on(pages.add(title, vec![format!("text of {title}")])).unwrap());
-        block_on(pages.set_favourite(b, true)).unwrap();
+        block_on(pages.set_favourites(vec![b], true)).unwrap();
         let titles = || -> Vec<String> {
             block_on(pages.list())
                 .unwrap()

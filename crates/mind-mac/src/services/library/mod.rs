@@ -1,14 +1,14 @@
-//! What: This file is responsible for the list of notes that all the windows share, and the list of
-//! favourites. It also has the changes to them: rename, a new icon, add to the favourites or remove
-//! from them, and move to the Trash.
+//! What: This file is responsible for the notes that all the windows share: the tree of the notes
+//! and the favourites. It also has the changes to them: a new note, rename, a new icon, add to the
+//! favourites or remove from them, and move to the Trash.
 //! Why: two windows can show the same note. A change in one window must show in the other at
 //! once: in each sidebar, each tab, and each open page.
-//! How: one GPUI entity for the whole app holds the services and the list. The views read and
+//! How: one GPUI entity for the whole app holds the services and the tree. The views read and
 //! change the notes only through it, thus no change can skip the events. A view asks it for a
-//! change. It tells the pages service, changes the list, and sends a `LibraryEvent`. The sidebars
-//! observe the list, and the tabs listen for the events. The database writes on its own
+//! change. It tells the pages service, changes the tree, and sends a `LibraryEvent`. The sidebars
+//! observe the library, and the tabs listen for the events. The database writes on its own
 //! thread, thus no window waits for the disk. When a write fails, an alert tells the user, and
-//! the list loads again from the database.
+//! the tree loads again from the database. `tree` keeps the rows that the sidebars show.
 //!
 //! At the start, the library removes the files that no block uses, such as the picture of a
 //! removed block. It also keeps the pictures, which all the views share, and the maker of the
@@ -17,6 +17,8 @@
 //! The library also keeps the open notes. Each note has one `Note` while a view shows it, thus
 //! all the views of a note edit the same text. When the app quits, each note saves its changes.
 
+mod tree;
+
 use std::{
     collections::{HashMap, HashSet},
     time::SystemTime,
@@ -24,8 +26,8 @@ use std::{
 
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, WeakEntity};
 use mind_core::{
-    AssetsService, Database, Page, PageBatch, PageCursor, PageId, PageQuery, PageStats,
-    PagesService, PeopleService,
+    AssetsService, Database, Page, PageBatch, PageCursor, PageId, PageQuery, PageStats, PageTree,
+    PagesService, PeopleService, TreeRow,
 };
 use mind_editor::Document;
 
@@ -51,12 +53,11 @@ pub struct Library {
     pages_service: PagesService,
     /// The people of the database.
     people_service: PeopleService,
-    /// The notes that are not in the Trash, oldest first: the order of the sidebar. It is
-    /// empty until the database answers.
-    pages: Vec<Page>,
-    /// The ids of the favourite notes, in the order that the user added them. `mind-core`
-    /// gives the order; the list keeps it, thus each frame of the sidebar does not sort.
-    favourites: Vec<PageId>,
+    /// The notes that are not in the Trash, and the favourites. It is empty until the database
+    /// answers.
+    tree: PageTree,
+    /// The rows of the tree that show now: see `tree_changed`.
+    rows: Vec<TreeRow>,
     /// The notes that went to the Trash in the last step, for Undo.
     trashed: Vec<Page>,
     /// The notes that a view shows. A note goes away when its last view closes.
@@ -84,8 +85,8 @@ impl Library {
         let library = Self {
             pages_service: PagesService::new(db),
             people_service: PeopleService::new(db),
-            pages: Vec::new(),
-            favourites: Vec::new(),
+            tree: PageTree::default(),
+            rows: Vec::new(),
             trashed: Vec::new(),
             open_notes: HashMap::new(),
             pictures: cx.new(|_| Pictures::new(assets)),
@@ -115,17 +116,16 @@ impl Library {
         library
     }
 
-    /// Loads the notes from the database and shows them in place of the list. The database
-    /// reads on its own thread, thus the window shows at once, and the rows come when the
-    /// notes are ready. A note with a new title also gets it in its tabs.
+    /// Loads the notes from the database and shows them in place of the tree now. The database
+    /// thread reads them and builds the tree, thus the window shows at once, and the rows come
+    /// when the tree is ready. A note with a new title also gets it in its tabs.
     fn reload(&self, cx: &mut Context<Self>) {
-        let pages = self.pages_service.list();
-        cx.spawn(async move |this, cx| match pages.await {
-            Ok(pages) => {
+        let tree = self.pages_service.tree();
+        cx.spawn(async move |this, cx| match tree.await {
+            Ok(tree) => {
                 // `update` fails only when the library is gone. Then there is nothing to show.
                 let _ = this.update(cx, |library, cx| {
-                    library.favourites = Page::favourite_order(&pages);
-                    for page in &pages {
+                    for page in tree.pages() {
                         if library
                             .page(page.id())
                             .is_some_and(|old| old.title() != page.title())
@@ -133,8 +133,7 @@ impl Library {
                             cx.emit(LibraryEvent::Renamed(page.id(), page.title().to_owned()));
                         }
                     }
-                    library.pages = pages;
-                    cx.notify();
+                    library.show_tree(tree, cx);
                 });
             }
             Err(error) => cx.update(|cx| alert::show("Mind could not load your notes", &error, cx)),
@@ -142,8 +141,8 @@ impl Library {
         .detach();
     }
 
-    /// Waits for a write that the list already shows. When it fails, the user sees an alert
-    /// with `message`, and the list loads again from the database, thus it shows what is saved.
+    /// Waits for a write that the views already show. When it fails, the user sees an alert
+    /// with `message`, and the tree loads again from the database, thus it shows what is saved.
     fn save(
         &self,
         saved: impl Future<Output = mind_core::Result<()>> + 'static,
@@ -230,36 +229,34 @@ impl Library {
         &self.people_service
     }
 
-    /// The notes, oldest first.
-    pub fn pages(&self) -> &[Page] {
-        &self.pages
-    }
-
-    /// The note `id`, when it is in the list.
+    /// The note `id`, when it is not in the Trash.
     pub fn page(&self, id: PageId) -> Option<&Page> {
-        self.position(id).map(|index| &self.pages[index])
-    }
-
-    /// The index of the note `id` in the list, when it is there.
-    pub fn position(&self, id: PageId) -> Option<usize> {
-        // The list of notes is in the order of the ids, thus a binary search finds it.
-        self.pages.binary_search_by_key(&id, Page::id).ok()
+        self.tree.page(id)
     }
 
     /// The favourite notes, in the order that the user added them.
     pub fn favourites(&self) -> impl Iterator<Item = &Page> {
-        self.favourites.iter().filter_map(|id| self.page(*id))
+        self.tree
+            .favourites()
+            .iter()
+            .filter_map(|id| self.page(*id))
     }
 
-    /// Makes a new empty note. When the database has made it, the note goes into the list and
-    /// `then` gets it, such as to open it or to scroll to its row.
-    pub fn create(&mut self, cx: &mut Context<Self>, then: impl FnOnce(Page, &mut App) + 'static) {
-        let page = self.pages_service.create();
+    /// Makes a new empty note at the end of the notes inside `parent`, or at the end of the top
+    /// level for `None`. When the database has made it, the note goes into the tree and `then`
+    /// gets it, such as to open it or to scroll to its row.
+    pub fn create(
+        &mut self,
+        parent: Option<PageId>,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(Page, &mut App) + 'static,
+    ) {
+        let page = self.pages_service.create(parent);
         Self::add_when_made(page, cx, then);
     }
 
     /// Makes a copy of the note `id`. When the database has made it, the copy goes into the
-    /// list and `then` gets it.
+    /// tree and `then` gets it.
     pub fn duplicate(
         &mut self,
         id: PageId,
@@ -270,7 +267,8 @@ impl Library {
         Self::add_when_made(page, cx, then);
     }
 
-    /// Waits for the database to make `page`, then adds it to the list and gives it to `then`.
+    /// Waits for the database to make `page`, then adds it to the tree, opens the pages above it,
+    /// and gives it to `then`.
     fn add_when_made(
         page: impl Future<Output = mind_core::Result<Page>> + 'static,
         cx: &mut Context<Self>,
@@ -279,11 +277,8 @@ impl Library {
         cx.spawn(async move |this, cx| match page.await {
             Ok(page) => {
                 let _ = this.update(cx, |library, cx| {
-                    // The list is in the order of the ids. A new note has the newest id, thus
-                    // it goes at the end, also when two new notes come back in the other order.
-                    let index = library.pages.partition_point(|row| row.id() < page.id());
-                    library.pages.insert(index, page.clone());
-                    cx.notify();
+                    library.tree.insert(page.clone());
+                    library.reveal(page.id(), cx);
                 });
                 cx.update(|cx| then(page, cx));
             }
@@ -297,61 +292,57 @@ impl Library {
     pub fn rename(&mut self, id: PageId, title: &str, cx: &mut Context<Self>) {
         let saved = self.pages_service.rename(id, title);
         self.save(saved, "Mind could not save the title", cx);
-        if let Some(index) = self.position(id) {
-            self.pages[index].set_title(title);
+        if let Some(page) = self.tree.page_mut(id) {
+            page.set_title(title);
         }
         cx.emit(LibraryEvent::Renamed(id, title.to_owned()));
         cx.notify();
     }
 
-    /// Adds the note `id` to the end of the favourites, or removes it from them. All the
-    /// sidebars show the change at once. The database writes it on its own thread.
-    pub fn set_favourite(&mut self, id: PageId, favourite: bool, cx: &mut Context<Self>) {
-        let Some(index) = self.position(id) else {
-            return;
-        };
-        if self.pages[index].favourite().is_some() == favourite {
-            return;
-        }
-        let saved = self.pages_service.set_favourite(id, favourite);
-        self.save(saved, "Mind could not save the favourite", cx);
-        self.pages[index].set_favourite(favourite.then(SystemTime::now));
-        self.favourites = Page::favourite_order(&self.pages);
-        cx.notify();
+    /// Adds the notes `ids` to the end of the favourites in one step, or removes them. The
+    /// database gives each new favourite its place, thus the sidebars show the change when it
+    /// answers.
+    pub fn set_favourites(&mut self, ids: Vec<PageId>, favourite: bool, cx: &mut Context<Self>) {
+        let changed = self.pages_service.set_favourites(ids, favourite);
+        cx.spawn(async move |this, cx| match changed.await {
+            Ok(changed) => {
+                let _ = this.update(cx, |library, cx| {
+                    library.tree.set_favourites(changed);
+                    cx.notify();
+                });
+            }
+            Err(error) => {
+                cx.update(|cx| alert::show("Mind could not save the favourite", &error, cx));
+            }
+        })
+        .detach();
     }
 
     /// Gives the note `id` a new icon, or removes its icon with `None`. Only the sidebar shows
-    /// the icon, and it draws from this list.
+    /// the icon, and it draws from this tree.
     pub fn set_icon(&mut self, id: PageId, icon: Option<String>, cx: &mut Context<Self>) {
         let saved = self.pages_service.set_icon(id, icon.as_deref());
         self.save(saved, "Mind could not save the icon", cx);
-        if let Some(index) = self.position(id) {
-            self.pages[index].set_icon(icon);
+        if let Some(page) = self.tree.page_mut(id) {
+            page.set_icon(icon);
         }
         cx.notify();
     }
 
     /// Moves the notes `ids` to the Trash in one step. When the database has done it, the notes
-    /// go out of the list, the views close their tabs, and `restore_trashed` can take the step
+    /// go out of the tree, the views close their tabs, and `restore_trashed` can take the step
     /// back.
     pub fn trash(&mut self, ids: Vec<PageId>, cx: &mut Context<Self>) {
         let trashed = self.pages_service.trash(ids.clone());
         cx.spawn(async move |this, cx| match trashed.await {
             Ok(()) => {
-                // A set finds each note in one step, thus all 10,000 notes of a Library with
-                // all rows selected leave the list in a fraction of a millisecond.
+                // A set finds each note in one step, also when the user selected all the rows of
+                // a long Library.
                 let ids: HashSet<PageId> = ids.into_iter().collect();
                 let _ = this.update(cx, |library, cx| {
-                    let (gone, kept) = std::mem::take(&mut library.pages)
-                        .into_iter()
-                        .partition(|page| ids.contains(&page.id()));
-                    library.pages = kept;
-                    library.trashed = gone;
-                    library
-                        .favourites
-                        .retain(|favourite| !ids.contains(favourite));
+                    library.trashed = library.tree.remove(&ids);
                     cx.emit(LibraryEvent::Trashed(ids));
-                    cx.notify();
+                    library.tree_changed(cx);
                 });
             }
             Err(error) => cx.update(|cx| {
@@ -362,7 +353,7 @@ impl Library {
     }
 
     /// Takes the notes of the last move to the Trash out of it again, for Undo. They come back
-    /// into the list with their icon and favourite.
+    /// to their places in the tree, with their icon and favourite.
     pub fn restore_trashed(&mut self, cx: &mut Context<Self>) {
         let pages = std::mem::take(&mut self.trashed);
         if pages.is_empty() {
@@ -374,11 +365,9 @@ impl Library {
         cx.spawn(async move |this, cx| match restored.await {
             Ok(()) => {
                 let _ = this.update(cx, |library, cx| {
-                    library.pages.extend(pages);
-                    library.pages.sort_by_key(Page::id);
-                    library.favourites = Page::favourite_order(&library.pages);
+                    library.tree.restore(pages);
                     cx.emit(LibraryEvent::Restored);
-                    cx.notify();
+                    library.tree_changed(cx);
                 });
             }
             Err(error) => cx.update(|cx| {

@@ -18,9 +18,12 @@ use rusqlite::{Connection, ToSql, types::Value};
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::{
-    DateField, Direction, Page, PageBatch, PageCursor, PageId, PageOrder, PageQuery, PageRow,
+    DateField, Direction, PageBatch, PageCursor, PageId, PageOrder, PageQuery, PageRow,
     PagesService, Result,
-    pages::model::{milliseconds, time},
+    pages::{
+        model::milliseconds,
+        storage::page_row::{self, COLUMNS},
+    },
 };
 
 /// The number of rows in one batch. A search window shows about 12 rows, thus a batch fills
@@ -66,10 +69,8 @@ fn select(
     query: &PageQuery,
     window: Option<(usize, usize)>,
 ) -> Result<Vec<PageRow>> {
-    let mut sql = String::from(
-        "SELECT id, title, edited_at, opened_at, favourite_at, icon FROM page \
-         WHERE trashed_at IS NULL",
-    );
+    let mut sql =
+        format!("SELECT {COLUMNS}, edited_at, opened_at FROM page WHERE trashed_at IS NULL");
     let mut values: Vec<Value> = Vec::new();
     if let Some(range) = query.date {
         let column = match range.field {
@@ -122,16 +123,10 @@ fn select(
     let rows = db
         .prepare_cached(&sql)?
         .query_map(parameters.as_slice(), |row| {
-            let favourite: Option<i64> = row.get(4)?;
             Ok(PageRow {
-                page: Page {
-                    id: PageId(row.get(0)?),
-                    title: row.get(1)?,
-                    favourite: favourite.map(time),
-                    icon: row.get(5)?,
-                },
-                edited_ms: row.get(2)?,
-                opened_ms: row.get(3)?,
+                page: page_row::read(row)?,
+                edited_ms: row.get(page_row::COUNT)?,
+                opened_ms: row.get(page_row::COUNT + 1)?,
                 highlights: Vec::new(),
             })
         })?

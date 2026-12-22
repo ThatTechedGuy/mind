@@ -1,48 +1,44 @@
 //! What: This file is responsible for the rows of the sidebar. They are the favourites and the
-//! newest private notes.
+//! tree of the notes.
 //! Why: each row has the same menu, rename popover, and clicks, in both sections.
-//! How: methods of `Sidebar` that make the elements of the rows from the library.
+//! How: methods of `Sidebar` that make the elements of the rows from the library. A row of the tree
+//! also has an indent, a chevron when it has pages inside, and a `+` button.
 
 use std::{ops::Range, rc::Rc};
 
-use gpui_kit::{AnyElement, Context, SharedString, TestSupportExt as _, div, prelude::*};
-use mind_core::Page;
+use gpui_kit::{
+    AnyElement, Context, ElementId, SharedString, TestSupportExt as _, div, prelude::*,
+};
+use mind_core::{Page, TreeRow};
 
-use super::{Section, Sidebar, SidebarEvent, shown};
+use super::{Section, Sidebar, SidebarEvent};
 use crate::{
     components::{
         OnClick,
         page_row::page_icon,
         shown_title,
-        sidebar_parts::{NoteRow, favourites_header, view_all_row},
+        sidebar_parts::{NoteRow, TreePart, favourites_header},
     },
     theme::{SPACE, Theme},
 };
 
 impl Sidebar {
-    /// Makes the rows in `range`: the rows of the notes, and "View all" after the last one.
-    /// The list calls it only for the rows on the screen.
+    /// Makes the rows of the tree in `range`. The list calls it only for the rows on the screen.
     pub(super) fn rows(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let notes = shown(self.library.read(cx).pages().len());
-        let view_all = (range.end > notes.len()).then(|| {
-            view_all_row(
-                Theme::global(cx).palette(),
-                cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::OpenLibrary)),
-            )
-        });
-        let range = range.start..range.end.min(notes.len());
+        let library = self.library.read(cx);
         // A clone of the visible rows only, thus the rows below can borrow `cx`.
-        let pages = self.library.read(cx).pages()[notes][range.clone()].to_vec();
-        pages
-            .into_iter()
+        let rows: Vec<(Page, TreeRow)> = library.rows()[range.clone()]
+            .iter()
+            .filter_map(|row| Some((library.page(row.id)?.clone(), *row)))
+            .collect();
+        rows.into_iter()
             .zip(range)
-            .map(|(page, index)| self.row(page, Section::Private, index, cx))
-            .chain(view_all)
+            .map(|((page, row), index)| self.row(page, Section::Private, index, Some(row), cx))
             .collect()
     }
 
     /// The "Favourites" header and one row for each favourite, in the order that the user
-    /// added them.
+    /// gave them.
     // shortcut: these rows are not in a virtual list, thus all of them draw and they can push
     // the list down out of view; move them into the list if users keep many favourites.
     pub(super) fn favourites(&self, favourites: Vec<Page>, cx: &mut Context<Self>) -> AnyElement {
@@ -57,19 +53,21 @@ impl Sidebar {
                 favourites
                     .into_iter()
                     .enumerate()
-                    .map(|(index, page)| self.row(page, Section::Favourites, index, cx)),
+                    .map(|(index, page)| self.row(page, Section::Favourites, index, None, cx)),
             )
             // Lets the tests find the section.
             .test_support()
             .into_any_element()
     }
 
-    /// Makes the row of `page` at `index` in `section`.
+    /// Makes the row of `page` at `index` in `section`. `tree` has its place in the tree, and is
+    /// `None` for a favourite.
     pub(super) fn row(
         &self,
         page: Page,
         section: Section,
         index: usize,
+        tree: Option<TreeRow>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (row_id, _) = section.ids();
@@ -118,6 +116,7 @@ impl Sidebar {
             open_above,
             rename,
             menu_button,
+            tree: tree.map(|row| self.tree_part(row, cx)),
             // The main window opens the note, then selects its row.
             on_open: Rc::new({
                 let sidebar = sidebar.clone();
@@ -134,5 +133,23 @@ impl Sidebar {
         }
         .into_any_element();
         self.with_rename_popover(row, index, id, section, cx)
+    }
+
+    /// The parts that only a row of the tree has. A click on its chevron opens or closes the
+    /// page, and a click on its `+` button makes a page inside it.
+    fn tree_part(&self, row: TreeRow, cx: &mut Context<Self>) -> TreePart {
+        let (id, sidebar) = (row.id, cx.entity().downgrade());
+        let library = self.library.downgrade();
+        TreePart {
+            key: ElementId::Uuid(id.into()),
+            depth: row.depth,
+            open: row.open,
+            on_toggle: Rc::new(move |_, cx| {
+                let _ = library.update(cx, |library, cx| library.toggle(id, cx));
+            }),
+            on_add: Rc::new(move |_, cx| {
+                let _ = sidebar.update(cx, |sidebar, cx| sidebar.create_page(Some(id), cx));
+            }),
+        }
     }
 }

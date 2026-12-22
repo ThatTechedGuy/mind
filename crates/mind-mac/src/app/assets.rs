@@ -14,6 +14,7 @@ gpui_kit::assets::icon_assets!(
     ExtraIcons,
     [
         SquarePen,
+        FilePlus,
         Lock,
         Trash,
         PenLine,
@@ -165,9 +166,9 @@ mod tests {
     use gpui_kit::assets::IconName;
     use mind_editor::Mark;
 
-    /// Each icon of the icon picker, the format toolbar, and the table menu loads. An icon that is
-    /// not in
-    /// `icon_assets!` or in the default set draws as an empty box, and no other check finds it.
+    /// Each icon of the icon picker, the format toolbar, the table menu, and the page tree loads.
+    /// An icon that is not in `icon_assets!` or in the default set draws as an empty box, and no
+    /// other check finds it.
     #[test]
     fn each_icon_of_the_picker_and_the_toolbar_loads() {
         let picker = LINE_ICONS
@@ -186,6 +187,9 @@ mod tests {
             IconName::MoveHorizontal,
             IconName::ArrowLeft,
             IconName::ArrowRight,
+            IconName::FilePlus,
+            IconName::Plus,
+            IconName::ChevronRight,
         ];
         for icon in picker.chain(toolbar).chain(buttons) {
             let path = icon.path();

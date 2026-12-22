@@ -1,20 +1,19 @@
-//! What: This file is responsible for testing the sidebar limit, "View all", and the Library
+//! What: This file is responsible for testing the "Library" row of the sidebar and the Library
 //! screen.
-//! Why: with many notes, the sidebar shows only the 25 newest. "View all" must open the Library
-//! in the tab with all the notes. A row and the "Create page" button must open a note.
-//! How: it puts 30 notes in a temporary database, reads the rows, scrolls to "View all" and
-//! clicks it, and later the "Library" row. In the Library, it clicks the tabs and a row,
-//! searches, sorts with the Title header, and clicks "Create page", as the user does.
-//! Then it reads the tab, the page, and the database.
+//! Why: the row must open the Library in the tab with all the notes. A row of the Library and
+//! the "Create page" button must open a note.
+//! How: it puts 30 notes in a temporary database and clicks the "Library" row. In the Library,
+//! it clicks the tabs and a row, searches, sorts with the Title header, and clicks "Create
+//! page", as the user does. Then it reads the tab, the page, and the database.
 
 use futures_executor::block_on;
-use gpui_kit::{AppContext as _, ScrollDelta, TestAppContext, point, px, test::TestWindowExt as _};
+use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt as _};
 use mind_core::{Database, PagesService};
 
 use crate::support::{TempFolder, click, label, open_app, wait_until};
 
 #[gpui_kit::test]
-fn view_all_opens_the_library_and_it_creates_a_page(cx: &mut TestAppContext) {
+fn the_library_shows_all_notes_and_creates_a_page(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let paths = folder.paths();
     let service = PagesService::new(&Database::open(&paths.database).unwrap());
@@ -25,33 +24,13 @@ fn view_all_opens_the_library_and_it_creates_a_page(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (window, _) = open_app(paths, cx);
 
-    // The list starts at the 25th newest note, "Note 6".
     wait_until(window, cx, |window| {
-        label(window, ("page-row", 0u32)).as_deref() == Some("Note 6")
+        window.try_find(("page-row", 0u32)).is_some()
     });
 
-    // At the end of the list, the newest note, then "View all", and no more rows.
-    cx.update_window(window, |_, window, cx| {
-        window.scroll(
-            ("page-row", 0u32),
-            ScrollDelta::Pixels(point(px(0.), px(-5000.))),
-            cx,
-        );
-    })
-    .unwrap();
-    wait_until(window, cx, |window| window.try_find("view-all").is_some());
-    cx.update_window(window, |_, window, _| {
-        assert_eq!(
-            label(window, ("page-row", 24u32)).as_deref(),
-            Some("Note 30")
-        );
-        assert!(window.try_find(("page-row", 25u32)).is_none());
-    })
-    .unwrap();
-
-    // "View all" shows the Library in the active tab, with all the notes, the last edited
+    // The "Library" row shows the Library in the active tab, with all the notes, the last edited
     // first.
-    click("view-all", window, cx);
+    click("open-library", window, cx);
     wait_until(window, cx, |window| {
         label(window, ("tab", 0u32)).as_deref() == Some("Library")
             && label(window, ("library-row", 0u32)).as_deref() == Some("Note 30")
@@ -85,7 +64,7 @@ fn view_all_opens_the_library_and_it_creates_a_page(cx: &mut TestAppContext) {
     })
     .unwrap();
 
-    // The "Library" row under "Create page" also shows the Library in the same tab. Recents
+    // The "Library" row shows the Library again in the same tab. Recents
     // has the note that opened.
     click("open-library", window, cx);
     click("library-tab-recents", window, cx);

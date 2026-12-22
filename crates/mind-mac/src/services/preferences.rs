@@ -1,41 +1,56 @@
 //! What: This file is responsible for the preferences of the user that stay after a restart. They
 //! are the theme mode, the light and dark themes, the random theme, the background of the side
-//! peek, the fonts of the Typewriter Paper themes, and the zoom.
+//! peek, the fonts of the Typewriter Paper themes, the zoom, and the open pages of the page tree.
 //! Why: the user sets them one time, not at each start.
 //! How: a small text file of `key = value` lines, next to the database. The app reads it one
 //! time at the start, and writes it again after each change. A missing or broken file, an
 //! unknown key, an unknown theme, or an unknown font gives the default for that value.
 
-use std::{fs, io, path::PathBuf};
+use std::{collections::HashSet, fs, io, path::PathBuf};
 
 use gpui_kit::{App, Global};
+use mind_core::PageId;
 
 use crate::theme::{Appearance, Theme, ThemeMode, ThemeSettings, ZOOM_LEVELS, find, font_choice};
 
 /// The preferences file. A global, thus each window saves to the same file.
 pub struct Preferences {
     path: PathBuf,
+    /// The pages that are open in the tree of the sidebar.
+    open_pages: HashSet<PageId>,
 }
 
 impl Global for Preferences {}
 
 impl Preferences {
-    /// Reads the theme settings from the file at `path`, and keeps the path for `save`.
+    /// Reads the file at `path`, and returns the theme settings. It keeps the open pages, and the
+    /// path for `save`.
     pub fn load(path: PathBuf, cx: &mut App) -> ThemeSettings {
         // No file is the first start: all the defaults.
-        let settings = fs::read_to_string(&path)
+        let (settings, open_pages) = fs::read_to_string(&path)
             .map(|text| parse(&text))
             .unwrap_or_default();
-        cx.set_global(Preferences { path });
+        cx.set_global(Preferences { path, open_pages });
         settings
     }
 
-    /// Writes the settings of the global theme to the file.
+    /// The pages that are open in the tree of the sidebar.
+    pub fn open_pages(cx: &App) -> &HashSet<PageId> {
+        &cx.global::<Preferences>().open_pages
+    }
+
+    /// The pages that are open in the tree of the sidebar, to change them. Call `save` after the
+    /// change.
+    pub fn open_pages_mut(cx: &mut App) -> &mut HashSet<PageId> {
+        &mut cx.global_mut::<Preferences>().open_pages
+    }
+
+    /// Writes the settings of the global theme and the open pages to the file.
     pub fn save(cx: &App) {
-        let path = &cx.global::<Preferences>().path;
-        let text = format(Theme::global(cx).settings());
-        // The file is less than 100 bytes and changes only on a click in the settings, thus
-        // the write is on this thread. Then two fast clicks cannot write in the wrong order.
+        let Preferences { path, open_pages } = cx.global::<Preferences>();
+        let text = format(Theme::global(cx).settings(), open_pages);
+        // The file is small and changes only on a click, thus the write is on this thread. Then
+        // two fast clicks cannot write in the wrong order.
         if let Err(error) = write(path, &text) {
             eprintln!("mind: the preferences were not saved: {error}");
         }
@@ -53,9 +68,10 @@ fn write(path: &PathBuf, text: &str) -> io::Result<()> {
     fs::rename(temporary, path)
 }
 
-/// Reads the settings from the lines of the file.
-fn parse(text: &str) -> ThemeSettings {
+/// Reads the settings and the open pages from the lines of the file.
+fn parse(text: &str) -> (ThemeSettings, HashSet<PageId>) {
     let mut settings = ThemeSettings::default();
+    let mut open_pages = HashSet::new();
     for (key, value) in text.lines().filter_map(|line| line.split_once('=')) {
         let value = match value.trim() {
             // The Crimson themes became the Red themes.
@@ -89,10 +105,13 @@ fn parse(text: &str) -> ThemeSettings {
                     settings.zoom = zoom;
                 }
             }
+            "open_pages" => {
+                open_pages = value.split(',').filter_map(|id| id.parse().ok()).collect();
+            }
             _ => {}
         }
     }
-    settings
+    (settings, open_pages)
 }
 
 /// Puts the font with the name `value` in `slot`, or keeps the default for an unknown font.
@@ -102,18 +121,20 @@ fn font(value: &str, slot: &mut &'static str) {
     }
 }
 
-/// Writes the settings as the lines of the file.
-fn format(settings: ThemeSettings) -> String {
+/// Writes the settings and the open pages as the lines of the file.
+fn format(settings: ThemeSettings, open_pages: &HashSet<PageId>) -> String {
     let mode = match settings.mode {
         ThemeMode::Light => "light",
         ThemeMode::Dark => "dark",
         ThemeMode::System => "system",
     };
     let fonts = settings.paper_fonts;
+    let open_pages: Vec<String> = open_pages.iter().map(PageId::to_string).collect();
     format!(
         "theme_mode = {mode}\nlight_theme = {}\ndark_theme = {}\nside_peek_tinted = {}\n\
          random_theme = {}\npaper_ui_font = {}\npaper_body_font = {}\n\
-         paper_heading_font = {}\npaper_system_sidebar = {}\nzoom = {}\n",
+         paper_heading_font = {}\npaper_system_sidebar = {}\nzoom = {}\n\
+         open_pages = {}\n",
         settings.light.id,
         settings.dark.id,
         settings.side_peek_tinted,
@@ -123,5 +144,6 @@ fn format(settings: ThemeSettings) -> String {
         fonts.heading,
         fonts.system_sidebar,
         settings.zoom,
+        open_pages.join(","),
     )
 }

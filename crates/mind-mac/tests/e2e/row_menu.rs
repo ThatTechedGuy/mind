@@ -14,14 +14,15 @@ use mind_core::{Database, PagesService};
 
 use crate::support::{TempFolder, click, label, open_app, wait_until};
 
-/// The items of the menu, by their place in it. Places 1 and 5 are the lines between the
+/// The items of the menu, by their place in it. Places 1 and 6 are the lines between the
 /// groups.
-pub const DUPLICATE: usize = 2;
-pub const RENAME: usize = 3;
-pub const MOVE_TO_TRASH: usize = 4;
-pub const OPEN_IN_NEW_TAB: usize = 6;
-const OPEN_IN_NEW_WINDOW: usize = 7;
-pub const OPEN_IN_SIDE_PEEK: usize = 8;
+pub const ADD_INSIDE: usize = 2;
+pub const DUPLICATE: usize = 3;
+pub const RENAME: usize = 4;
+pub const MOVE_TO_TRASH: usize = 5;
+pub const OPEN_IN_NEW_TAB: usize = 7;
+const OPEN_IN_NEW_WINDOW: usize = 8;
+pub const OPEN_IN_SIDE_PEEK: usize = 9;
 
 /// Opens the menu of row `row` with its `…` button, and clicks the item at `item`.
 pub fn menu_item(row: u32, item: usize, window: AnyWindowHandle, cx: &mut TestAppContext) {

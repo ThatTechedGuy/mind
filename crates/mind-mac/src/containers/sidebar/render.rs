@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 use mind_core::Page;
 
-use super::{Sidebar, SidebarEvent, shown};
+use super::{Sidebar, SidebarEvent};
 use crate::{
     app::commands::OpenSettings,
     components::{
@@ -69,7 +69,7 @@ impl Render for Sidebar {
                 IconName::SquarePen,
                 "Create page",
                 palette,
-                cx.listener(|sidebar, _, _, cx| sidebar.create_page(cx)),
+                cx.listener(|sidebar, _, _, cx| sidebar.create_page(None, cx)),
             ))
             .child(
                 nav_row(
@@ -85,7 +85,7 @@ impl Render for Sidebar {
             .children(favourites)
             .child(private_header(
                 palette,
-                cx.listener(|sidebar, _, _, cx| sidebar.create_page(cx)),
+                cx.listener(|sidebar, _, _, cx| sidebar.create_page(None, cx)),
             ))
             .child(
                 // The box takes all the free height. `min_h_0` lets it be shorter than its rows.
@@ -99,10 +99,9 @@ impl Render for Sidebar {
                     .relative()
                     .child(
                         // `processor` lets the list call `rows` on this view when it draws.
-                        // One row more than the notes, for "View all".
                         uniform_list(
                             "pages",
-                            shown(self.library.read(cx).pages().len()).len() + 1,
+                            self.library.read(cx).rows().len(),
                             cx.processor(|this, range: Range<usize>, _, cx| this.rows(range, cx)),
                         )
                         .track_scroll(&self.scroll)

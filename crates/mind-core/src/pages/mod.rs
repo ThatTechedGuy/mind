@@ -3,7 +3,7 @@
 //! Why: all the code of the pages is in one folder, thus a change to the pages stays here.
 //! How: `service` is the API that the apps call, with the SQL of each short call. `model` holds
 //! the types, `rules` holds the rules that need no database, and `storage` holds the SQL of the
-//! search and of the blocks.
+//! search, of the blocks, and of the tree.
 
 mod model;
 mod rules;
@@ -11,8 +11,8 @@ mod service;
 mod storage;
 
 pub use model::{
-    DateField, DateRange, Direction, Page, PageBatch, PageCursor, PageId, PageOrder, PageQuery,
-    PageRow, PageStats,
+    DateField, DateRange, Direction, Favourite, Page, PageBatch, PageCursor, PageId, PageOrder,
+    PageQuery, PageRow, PageStats, PageTree,
 };
-pub use rules::{DateChoice, Recency, date_time, is_just_now, time_ago};
+pub use rules::{DateChoice, Recency, TreeRow, date_time, is_just_now, time_ago};
 pub use service::PagesService;

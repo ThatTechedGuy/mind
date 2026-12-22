@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use mind_core::PageId;
 
-use super::{Section, Sidebar, shown};
+use super::{Section, Sidebar};
 use crate::components::UNTITLED;
 
 /// The rename of one row: the note, its section, the input in its row, and the listener for
@@ -30,14 +30,12 @@ pub(super) struct Rename {
 impl Sidebar {
     /// Renames the note of the active tab in its row, as a double-click on the row does. The list
     /// first scrolls to the row when it is not on the screen. Returns false when the list does
-    /// not show the note, because it is older than the notes in the list.
+    /// not show the note, because a page above it is closed.
     pub fn rename_open_note(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(id) = self.open else {
             return false;
         };
-        let pages = self.library.read(cx).pages();
-        let rows = shown(pages.len());
-        let Some(row) = pages[rows].iter().position(|page| page.id() == id) else {
+        let Some(row) = self.library.read(cx).row_of(id) else {
             return false;
         };
         self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
@@ -55,7 +53,7 @@ impl Sidebar {
         cx: &mut Context<Self>,
     ) {
         let library = self.library.read(cx);
-        let Some(page) = library.pages().iter().find(|page| page.id() == id) else {
+        let Some(page) = library.page(id) else {
             return;
         };
         let title = page.title().to_owned();

@@ -150,6 +150,38 @@ const STEPS: &[&str] = &[
     ALTER TABLE block ADD COLUMN asset BLOB REFERENCES asset (id);
     CREATE INDEX block_asset ON block (asset) WHERE asset IS NOT NULL;
     ",
+    // Version 10: the tree of the pages, and the order of the favourites (decisions 1, 2, and 7 of
+    // Slice 6).
+    //
+    // `parent_id` is the page that a page is inside. NULL is the top level. When a page is deleted
+    // for good, the pages inside it go to the top level, thus no page goes with another by
+    // accident.
+    // `tree_key` sorts the pages of one parent as text, as `order_key` sorts the blocks of a page,
+    // thus a move writes one row. The keys are not `UNIQUE`: the id sorts two pages with one key.
+    // `favourite_key` sorts the favourites in the same way, and `favourite_at` stays the time that
+    // the page became a favourite. NULL means that the page is not a favourite.
+    //
+    // The pages of older versions go to the top level, oldest first, and the favourites keep
+    // their order. The pages in the Trash get keys also, thus each one comes back to its place.
+    // The keys are the keys of `order_key` in `pages/rules/order_keys.rs`: 8 hexadecimal digits,
+    // from 1.
+    //
+    // The indexes come after the keys, thus each index is built one time. `page_tree` finds the
+    // last page of a parent, and `page_favourite` the last favourite, with no scan of the pages.
+    "
+    ALTER TABLE page ADD COLUMN parent_id BLOB REFERENCES page (id) ON DELETE SET NULL;
+    ALTER TABLE page ADD COLUMN tree_key TEXT NOT NULL DEFAULT '';
+    ALTER TABLE page ADD COLUMN favourite_key TEXT;
+    UPDATE page SET tree_key = printf('%08x', place.number)
+        FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM page) AS place
+        WHERE page.id = place.id;
+    UPDATE page SET favourite_key = printf('%08x', place.number)
+        FROM (SELECT id, row_number() OVER (ORDER BY favourite_at, id) AS number
+              FROM page WHERE favourite_at IS NOT NULL) AS place
+        WHERE page.id = place.id;
+    CREATE INDEX page_tree ON page (parent_id, tree_key);
+    CREATE INDEX page_favourite ON page (favourite_key) WHERE favourite_key IS NOT NULL;
+    ",
 ];
 
 /// The schema version that this build writes.
@@ -180,42 +212,52 @@ pub(super) fn migrate(db: &mut Connection) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, fs};
+    use std::{env, fs, path::PathBuf};
 
     use futures_executor::block_on;
     use mind_editor::BlockKind;
     use rusqlite::Connection;
     use uuid::Uuid;
 
-    use super::STEPS;
-    use crate::{Database, PageId, PageQuery, PagesService, PeopleService};
+    use super::{STEPS, VERSION};
+    use crate::{
+        Database, PageId, PageQuery, PageTree, PagesService, PeopleService, database::add_functions,
+    };
+
+    /// Makes a file of the schema `version` in a new folder, as an older Mind left it. Returns
+    /// the folder, the path of the file, and a connection that adds the rows.
+    fn old_file(version: usize) -> (PathBuf, PathBuf, Connection) {
+        let folder = env::temp_dir().join(format!("mind-migration-{}", Uuid::now_v7()));
+        let path = folder.join("mind.db");
+        fs::create_dir_all(&folder).unwrap();
+        let db = Connection::open(&path).unwrap();
+        add_functions(&db).unwrap();
+        for script in &STEPS[..version] {
+            db.execute_batch(script).unwrap();
+        }
+        db.pragma_update(None, "user_version", version as u32)
+            .unwrap();
+        (folder, path, db)
+    }
 
     /// Opens a file of schema version 3, as Mind 0.3 left it: pages with no time of the last
     /// change, no author, and no search index. Version 4 must fill all three.
     #[test]
     fn a_version_3_database_opens_with_its_pages_searchable() {
-        let folder = env::temp_dir().join(format!("mind-migration-{}", Uuid::now_v7()));
-        let path = folder.join("mind.db");
-        fs::create_dir_all(&folder).unwrap();
+        let (folder, path, db) = old_file(3);
         let tent = Uuid::now_v7();
-        {
-            let db = Connection::open(&path).unwrap();
-            for script in &STEPS[..3] {
-                db.execute_batch(script).unwrap();
-            }
-            db.pragma_update(None, "user_version", 3).unwrap();
-            db.execute(
-                "INSERT INTO page (id, title) VALUES (?1, 'Trip'), (?2, 'Groceries')",
-                (tent, Uuid::now_v7()),
-            )
-            .unwrap();
-            db.execute(
-                "INSERT INTO block (id, page_id, order_key, text) \
+        db.execute(
+            "INSERT INTO page (id, title) VALUES (?1, 'Trip'), (?2, 'Groceries')",
+            (tent, Uuid::now_v7()),
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO block (id, page_id, order_key, text) \
                  VALUES (?1, ?2, '00000001', 'Pack the tent and two lamps')",
-                (Uuid::now_v7(), tent),
-            )
-            .unwrap();
-        }
+            (Uuid::now_v7(), tent),
+        )
+        .unwrap();
+        drop(db);
 
         let db = Database::open(&path).unwrap();
         let pages = PagesService::new(&db);
@@ -266,6 +308,83 @@ mod tests {
             .unwrap();
         assert_eq!(asset, None);
 
+        drop((pages, db));
+        let _ = fs::remove_dir_all(folder);
+    }
+
+    /// Opens a file of schema version 7, as Mind 0.3.0 left it, and reads the tree and the
+    /// favourites. A page comes back from the Trash to its place in both. A new page and a new
+    /// favourite go after all the others, also after the pages in the Trash.
+    #[test]
+    fn a_version_7_database_opens_as_a_tree_with_its_favourites_in_order() {
+        let (folder, path, db) = old_file(7);
+        // The ids go up from A to F, but the rows go in in another order. The favourites are in
+        // the order E, D, A, B: D is in the Trash, and A and B have the same time.
+        let ids: Vec<PageId> = (0..6).map(|_| PageId(Uuid::now_v7())).collect();
+        let rows = [
+            (4, "E", Some(10), None),
+            (1, "B", Some(30), None),
+            (5, "F", None, Some(50)),
+            (0, "A", Some(30), None),
+            (3, "D", Some(20), Some(40)),
+            (2, "C", None, None),
+        ];
+        for (index, title, favourite, trashed) in rows {
+            let id = ids[index].0;
+            db.execute(
+                "INSERT INTO page (id, title, favourite_at, trashed_at, edited_at, icon) \
+                 VALUES (?1, ?2, ?3, ?4, 5, '🚀')",
+                (id, title, favourite, trashed),
+            )
+            .unwrap();
+            for (key, text) in [("00000001", "First"), ("00000002", "Second")] {
+                db.execute(
+                    "INSERT INTO block (id, page_id, order_key, text, kind) \
+                     VALUES (?1, ?2, ?3, ?4, 1)",
+                    (Uuid::now_v7(), id, key, format!("{text} of {title}")),
+                )
+                .unwrap();
+            }
+        }
+        drop(db);
+
+        let pages = PagesService::new(&Database::open(&path).unwrap());
+        let tree = || block_on(pages.tree()).unwrap();
+        let titles = |tree: &PageTree, ids: &[PageId]| -> String {
+            let title = |id: &PageId| tree.page(*id).unwrap().title().to_owned();
+            ids.iter().map(title).collect()
+        };
+        let shown = || {
+            let tree = tree();
+            let top = titles(&tree, tree.children(None));
+            (top, titles(&tree, tree.favourites()))
+        };
+        assert_eq!(shown(), ("ABCE".into(), "EAB".into()));
+        assert!(tree().pages().iter().all(|page| page.icon() == Some("🚀")));
+        for (id, title) in ids.iter().zip(["A", "B", "C", "D", "E", "F"]) {
+            let lines = [format!("First of {title}"), format!("Second of {title}")];
+            assert_eq!(block_on(pages.preview(*id, 5)).unwrap(), lines);
+        }
+
+        // F is still in the Trash, thus the key of the new page must be after its key.
+        let new = block_on(pages.create(None)).unwrap().id();
+        block_on(pages.rename(new, "G")).unwrap();
+        block_on(pages.set_favourites(vec![new, ids[2]], true)).unwrap();
+        block_on(pages.restore(vec![ids[3], ids[5]])).unwrap();
+        assert_eq!(shown(), ("ABCDEFG".into(), "EDABGC".into()));
+
+        // The file is of the newest version, and each `REFERENCES` is correct.
+        let db = Connection::open(&path).unwrap();
+        let version: u32 = db
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, VERSION);
+        assert!(
+            !db.prepare("PRAGMA foreign_key_check")
+                .unwrap()
+                .exists([])
+                .unwrap()
+        );
         drop((pages, db));
         let _ = fs::remove_dir_all(folder);
     }

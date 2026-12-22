@@ -109,6 +109,7 @@ The base unit is 1 px. The steps are 0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 
 | Component | Value |
 |---|---|
 | Sidebar row | 30 px high, 8 px side padding, 6 px radius, 14 px medium text. |
+| Page tree | The rows of the sidebar under "Private". Each level has an indent of 8 px, for 8 levels at most. While the pointer is on a row, the chevron of the toggle takes the place of the icon of a page with pages inside, and the `…` and `+` buttons show at the right end, 2 px apart. |
 | Menu | 200 px minimum width. Items: 8 px side padding, 4 px vertical padding (12 px on the iPhone), 6 px radius. |
 | Text input | 28 px high, 3 × 6 px padding. |
 | Button | Small 28 px, medium 32 px, large 36 px high. Side padding 8, 12, and 14 px. 6 px radius. |

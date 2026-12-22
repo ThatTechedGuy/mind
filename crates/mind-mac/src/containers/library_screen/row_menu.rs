@@ -42,6 +42,10 @@ impl LibraryScreen {
             return;
         };
         let event = match command {
+            PageCommand::AddInside => {
+                self.create_page(Some(id), cx);
+                return;
+            }
             // The copy shows in the table when the library has it.
             PageCommand::Duplicate => {
                 self.library
