@@ -133,14 +133,19 @@ fn a_table_takes_text_in_its_cells_and_keeps_its_shape(cx: &mut TestAppContext) 
     assert_eq!(first.as_deref(), Some("Insert above"));
     keys(&["escape"], window, cx);
 
-    // Two lines on the clipboard go into the cell as one line.
+    // Lines on the clipboard go down the column, one line in each cell, as in a spreadsheet.
+    // The third line adds a row.
     click(("cell", 6u32), window, cx);
-    cx.write_to_clipboard(ClipboardItem::new_string("a\nb".to_owned()));
+    cx.write_to_clipboard(ClipboardItem::new_string("a\nb\nc".to_owned()));
     keys(&["cmd-v"], window, cx);
     assert_eq!(
         cells(window, cx),
-        texts(["xPear", "# 3/", "", "a b", "", ""])
+        texts(["xPear", "# 3/", "", "a", "", "b"])
     );
+    let added = cx
+        .update_window(window, |_, window, _| label(window, ("cell", 12u32)))
+        .unwrap();
+    assert_eq!(added.as_deref(), Some("c"));
 
     // ⌘Z takes back the paste and the typed text of the second cell, and the table stays.
     keys(&["cmd-z", "cmd-z"], window, cx);
