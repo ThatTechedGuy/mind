@@ -2,11 +2,11 @@
 //! and "Library" rows, the two sections of notes, and the settings row.
 //! Why: the places and the sizes of the parts are in one file, thus a change to the look of the
 //! sidebar does not touch its state.
-//! How: the `Render` of the sidebar. The list draws only the rows on the screen, thus a list of
-//! many notes stays fast. When the rows do not fit, a scrollbar shows while the pointer is on the
+//! How: the `Render` of the sidebar. One list has the rows of the two sections with their headers, and
+//! draws only the rows on the screen, thus many notes and many favourites stay fast. When the rows do not fit, a scrollbar shows while the pointer is on the
 //! list. A line separates the list from the settings row. The rows fade out at the top and at the
-//! bottom of the list while more rows are past that edge. The box from the "Private" header to the
-//! settings row follows the drag of a page, and the drop line shows over the list.
+//! bottom of the list while more rows are past that edge. The box of the list and the settings row
+//! follows the drag of a page or of a favourite, and the drop line shows over the list.
 
 use std::ops::Range;
 
@@ -18,16 +18,15 @@ use gpui_kit::{
     prelude::*,
     uniform_list,
 };
-use mind_core::Page;
 
-use super::{Sidebar, SidebarEvent};
+use super::{Section, Sidebar, SidebarEvent, items::Items};
 use crate::{
     app::commands::OpenSettings,
     components::{
         LIBRARY_ICON,
         controls::nav_row,
         scroll_fades::scroll_fades,
-        sidebar_parts::{GUTTER, bottom_line, private_header, search_box},
+        sidebar_parts::{GUTTER, bottom_line, search_box},
     },
     theme::{
         BORDER, ROW_HEIGHT, SPACE, SPACE_2XS, SPACE_XS, TAB_BAR_HEIGHT, TOP_BAR_HEIGHT, Theme,
@@ -46,9 +45,6 @@ impl Render for Sidebar {
                 .input
                 .update(cx, |input, _| input.set_editor_style(palette.input_style()));
         }
-        let favourites: Vec<Page> = self.library.read(cx).favourites().cloned().collect();
-        // As in Notion, the section shows only when there is a favourite.
-        let favourites = (!favourites.is_empty()).then(|| self.favourites(favourites, cx));
         div()
             .id("sidebar")
             // The main window gives the sidebar its width.
@@ -71,7 +67,9 @@ impl Render for Sidebar {
                 IconName::SquarePen,
                 "Create page",
                 palette,
-                cx.listener(|sidebar, _, _, cx| sidebar.create_page(None, cx)),
+                cx.listener(|sidebar, _, _, cx| {
+                    sidebar.create_page(None, Section::Private, cx);
+                }),
             ))
             .child(
                 nav_row(
@@ -84,7 +82,6 @@ impl Render for Sidebar {
                 // Space between this row and the header below it.
                 .mb(SPACE),
             )
-            .children(favourites)
             .child(
                 Self::follow_page_drag(div(), cx)
                     // The box takes all the free height, and it can be shorter than its rows.
@@ -92,11 +89,7 @@ impl Render for Sidebar {
                     .min_h_0()
                     .flex()
                     .flex_col()
-                    .child(private_header(
-                        palette,
-                        cx.listener(|sidebar, _, _, cx| sidebar.create_page(None, cx)),
-                    ))
-                    .child(self.tree_list(window, cx))
+                    .child(self.list(window, cx))
                     .child(
                         nav_row(
                             "open-settings",
@@ -115,9 +108,9 @@ impl Render for Sidebar {
 }
 
 impl Sidebar {
-    /// The list of the rows of the tree, with its fades, its bottom line, its scrollbar, and the
-    /// drop line of a drag.
-    fn tree_list(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// The list of the two sections, with its fades, its bottom line, its scrollbar, and the drop
+    /// line of a drag.
+    fn list(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = *Theme::global(cx);
         let palette = theme.palette();
         // The box takes all the free height. `min_h_0` lets it be shorter than its rows.
@@ -130,11 +123,11 @@ impl Sidebar {
             .mr(-GUTTER)
             .relative()
             .child(
-                // `processor` lets the list call `rows` on this view when it draws.
+                // `processor` lets the list call `items` on this view when it draws.
                 uniform_list(
                     "pages",
-                    self.library.read(cx).rows().len(),
-                    cx.processor(|this, range: Range<usize>, _, cx| this.rows(range, cx)),
+                    Items::new(self.library.read(cx)).count(),
+                    cx.processor(|this, range: Range<usize>, _, cx| this.items(range, cx)),
                 )
                 .track_scroll(&self.scroll)
                 .size_full()

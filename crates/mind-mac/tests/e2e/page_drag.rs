@@ -46,7 +46,7 @@ fn shown(window: &Window) -> Shown {
     }
 }
 
-fn line(depth: usize) -> Shown {
+pub fn line(depth: usize) -> Shown {
     Shown::Line(depth.to_string())
 }
 
@@ -58,8 +58,19 @@ pub fn drag(
     window: AnyWindowHandle,
     cx: &mut TestAppContext,
 ) -> Shown {
+    drag_row(("page-row", from), ("page-row", to), part, window, cx)
+}
+
+/// Drags the row `from` to `part` of the row `to`, as `drag` does, in each section.
+pub fn drag_row(
+    from: (&'static str, u32),
+    to: (&'static str, u32),
+    part: Part,
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+) -> Shown {
     let path = |_, window: &Window| {
-        let row = window.find(("page-row", to)).bounds();
+        let row = window.find(to).bounds();
         let y = match part {
             Part::Top => row.top() + px(2.),
             Part::Middle => row.center().y,
@@ -67,7 +78,7 @@ pub fn drag(
         };
         vec![point(row.center().x, y)]
     };
-    drag_and_read(("page-row", from), path, shown, window, cx)
+    drag_and_read(from, path, shown, window, cx)
 }
 
 /// The title of a page, the title of its parent, and its order key.

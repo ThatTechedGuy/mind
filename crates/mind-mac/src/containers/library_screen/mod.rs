@@ -52,7 +52,7 @@ use crate::{
         page_menu::{self, OpenPageMenu},
         rename_popover::OpenRenamePopover,
     },
-    services::library::{Library, LibraryEvent},
+    services::library::{self, Library, LibraryEvent},
     theme::{PAGE_WIDTH, SPACE, SPACE_2XL, SPACE_L, TABLE_ROW_HEIGHT, Theme},
 };
 
@@ -217,7 +217,7 @@ impl LibraryScreen {
                 cx.notify();
             }
             LibraryEvent::Restored => this.find(cx),
-            LibraryEvent::Renamed(..) | LibraryEvent::Moved => {}
+            LibraryEvent::Renamed(..) | LibraryEvent::Moved | LibraryEvent::FavouriteMoved => {}
         });
         let mut this = Self {
             library,
@@ -297,7 +297,7 @@ impl LibraryScreen {
     fn create_page(&mut self, parent: Option<PageId>, cx: &mut Context<Self>) {
         let screen = cx.entity().downgrade();
         self.library.update(cx, |library, cx| {
-            library.create(parent, cx, move |page, cx| {
+            library.create(parent, library::Section::Private, cx, move |page, cx| {
                 let _ = screen.update(cx, |_, cx| cx.emit(LibraryScreenEvent::Open(page)));
             });
         });

@@ -6,15 +6,17 @@
 //! How: a view that shows the notes of the library as a tree under the "Private" header, and draws
 //! again when the library changes. The library keeps the rows of the tree and the open pages, thus
 //! all the windows show the same tree. When there are favourites, a "Favourites" section above the
-//! "Private" header shows one more row for each of them. The view tells the main window which note
-//! or screen to show with a `SidebarEvent`.
+//! "Private" header shows them, with the notes inside them. The view tells the main window which
+//! note or screen to show with a `SidebarEvent`.
 //!
-//! `render` draws the sidebar and `rows` its rows. `create` makes the new notes, `drag` moves a
-//! note, `rename` renames a note in its row, `row_menu` opens the menu of a row, and
-//! `rename_popover` opens the popover of "Rename" in that menu.
+//! `render` draws the sidebar, `items` puts the two sections in one list, and `rows` draws the rows
+//! of the list. `create` makes the new notes, `drag` moves a note or a favourite, `rename` renames a
+//! note in its row, `row_menu` opens the menu of a row, and `rename_popover` opens the popover of
+//! "Rename" in that menu.
 
 mod create;
 mod drag;
+mod items;
 mod rename;
 mod rename_popover;
 mod render;
@@ -24,7 +26,10 @@ mod rows;
 use gpui_kit::{Context, Entity, EventEmitter, Subscription, UniformListScrollHandle};
 use mind_core::{Page, PageId};
 
-use crate::services::library::Library;
+use crate::{
+    components::sidebar_parts::RowIds,
+    services::library::{Library, Section},
+};
 
 /// What the sidebar asks the main window to do.
 #[derive(Debug, Clone)]
@@ -43,21 +48,24 @@ pub enum SidebarEvent {
     OpenLibrary,
 }
 
-/// A list of rows in the sidebar. A favourite note has a row in each list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Section {
-    /// The rows under the "Favourites" header.
-    Favourites,
-    /// The rows under the "Private" header: the tree of all the notes.
-    Private,
-}
-
 impl Section {
-    /// The element ids of a row and of its `…` button. The tests find the rows by them.
-    fn ids(self) -> (&'static str, &'static str) {
+    /// The element ids of the rows of the section.
+    fn ids(self) -> &'static RowIds {
         match self {
-            Self::Favourites => ("favourite-row", "favourite-row-menu"),
-            Self::Private => ("page-row", "row-menu"),
+            Self::Favourite(_) => &RowIds {
+                row: "favourite-row",
+                icon: "favourite-row-icon",
+                chevron: "favourite-row-chevron",
+                menu: "favourite-row-menu",
+                add: "favourite-row-add",
+            },
+            Self::Private => &RowIds {
+                row: "page-row",
+                icon: "page-row-icon",
+                chevron: "page-row-chevron",
+                menu: "row-menu",
+                add: "page-row-add",
+            },
         }
     }
 }
@@ -89,11 +97,7 @@ impl Sidebar {
             // The row of the open menu or the rename can have gone: its note went to the
             // Trash or out of the favourites, or a page above it closed.
             let library = library.read(cx);
-            let exists = |id: PageId, section: Section| match section {
-                Section::Favourites => library.favourites().any(|page| page.id() == id),
-                // A note inside a closed page has no row.
-                Section::Private => library.row_of(id).is_some(),
-            };
+            let exists = |id: PageId, section: Section| library.row_of(id, section).is_some();
             if sidebar
                 .rename
                 .as_ref()

@@ -9,7 +9,8 @@
 //! observe the library, and the tabs listen for the events. The database writes on its own
 //! thread, thus no window waits for the disk. When a write fails, an alert tells the user, and
 //! the tree loads again from the database. `tree` keeps the rows that the sidebars show and moves a
-//! note in the tree, and `undo` takes back the last move or the last move to the Trash.
+//! note in the tree or in the favourites, and `undo` takes back the last move or the last move to
+//! the Trash.
 //!
 //! At the start, the library removes the files that no block uses, such as the picture of a
 //! removed block. It also keeps the pictures, which all the views share, and the maker of the
@@ -28,11 +29,12 @@ use std::{
 
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, WeakEntity};
 use mind_core::{
-    AssetsService, Database, Page, PageBatch, PageCursor, PageId, PagePlace, PageQuery, PageStats,
-    PageTree, PagesService, PeopleService, TreeRow,
+    AssetsService, Database, FavouriteRows, Page, PageBatch, PageCursor, PageId, PagePlace,
+    PageQuery, PageStats, PageTree, PagesService, PeopleService, TreeRow,
 };
 use mind_editor::Document;
 
+pub use tree::Section;
 use undo::UndoStep;
 
 use crate::services::{alert, note::Note, pictures::Pictures, web_views::MakeWebView};
@@ -52,6 +54,8 @@ pub enum LibraryEvent {
     Restored,
     /// A note moved to a new place in the tree, in one step that Undo takes back.
     Moved,
+    /// A favourite moved to a new place in the favourites, in one step that Undo takes back.
+    FavouriteMoved,
 }
 
 /// The notes of the app.
@@ -65,6 +69,8 @@ pub struct Library {
     tree: PageTree,
     /// The rows of the tree that show now: see `tree_changed`.
     rows: Vec<TreeRow>,
+    /// The rows of the favourites that show now: see `tree_changed`.
+    favourite_rows: FavouriteRows,
     /// The last step on the tree, for Undo.
     last_step: Option<UndoStep>,
     /// The notes that a view shows. A note goes away when its last view closes.
@@ -94,6 +100,7 @@ impl Library {
             people_service: PeopleService::new(db),
             tree: PageTree::default(),
             rows: Vec::new(),
+            favourite_rows: FavouriteRows::default(),
             last_step: None,
             open_notes: HashMap::new(),
             pictures: cx.new(|_| Pictures::new(assets)),
@@ -241,7 +248,7 @@ impl Library {
         self.tree.page(id)
     }
 
-    /// The favourite notes, in the order that the user added them.
+    /// The favourite notes, in the order that the user gave them.
     pub fn favourites(&self) -> impl Iterator<Item = &Page> {
         self.tree
             .favourites()
@@ -251,34 +258,39 @@ impl Library {
 
     /// Makes a new empty note at the end of the notes inside `parent`, or at the end of the top
     /// level for `None`. When the database has made it, the note goes into the tree and `then`
-    /// gets it, such as to open it or to scroll to its row.
+    /// gets it, such as to open it or to scroll to its row. The pages above it open in `section`.
     pub fn create(
         &mut self,
         parent: Option<PageId>,
+        section: Section,
         cx: &mut Context<Self>,
         then: impl FnOnce(Page, &mut App) + 'static,
     ) {
         let page = self.pages_service.create(parent);
-        Self::add_when_made(async move { Ok((page.await?, Vec::new())) }, cx, then);
+        let page = async move { Ok((page.await?, Vec::new())) };
+        Self::add_when_made(page, section, cx, then);
     }
 
     /// Makes a copy of the note `id` next to it, without the notes inside it. When the database
-    /// has made it, the copy goes into the tree and `then` gets it.
+    /// has made it, the copy goes into the tree and `then` gets it. The pages above it open in
+    /// `section`.
     pub fn duplicate(
         &mut self,
         id: PageId,
+        section: Section,
         cx: &mut Context<Self>,
         then: impl FnOnce(Page, &mut App) + 'static,
     ) {
         let page = self.pages_service.duplicate(id);
-        Self::add_when_made(page, cx, then);
+        Self::add_when_made(page, section, cx, then);
     }
 
-    /// Waits for the database to make a page, then adds it to the tree, opens the pages above it,
-    /// and gives it to `then`. The places are the new places of the pages after it, when they moved
+    /// Waits for the database to make a page, then adds it to the tree, opens the pages above it in
+    /// `section`, and gives it to `then`. The places are the new places of the pages after it, when they moved
     /// to make room.
     fn add_when_made(
         made: impl Future<Output = mind_core::Result<(Page, Vec<PagePlace>)>> + 'static,
+        section: Section,
         cx: &mut Context<Self>,
         then: impl FnOnce(Page, &mut App) + 'static,
     ) {
@@ -287,7 +299,7 @@ impl Library {
                 let _ = this.update(cx, |library, cx| {
                     library.tree.set_places(moved);
                     library.tree.insert(page.clone());
-                    library.reveal(page.id(), cx);
+                    library.reveal(page.id(), section, cx);
                 });
                 cx.update(|cx| then(page, cx));
             }
@@ -317,7 +329,7 @@ impl Library {
             Ok(changed) => {
                 let _ = this.update(cx, |library, cx| {
                     library.tree.set_favourites(changed);
-                    cx.notify();
+                    library.tree_changed(cx);
                 });
             }
             Err(error) => {

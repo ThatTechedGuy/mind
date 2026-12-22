@@ -70,8 +70,11 @@ pub fn search_box(
 }
 
 /// The "Favourites" header, in the same style as the "Private" header.
-pub fn favourites_header(palette: &Palette) -> Div {
+pub fn favourites_header(palette: &Palette) -> impl IntoElement {
     section_header("Favourites", palette)
+        .id("favourites")
+        // Lets the tests find the section.
+        .test_support()
 }
 
 /// The "Private" header with its `+` button, which makes a note. As in Notion, the `+` button
@@ -81,6 +84,8 @@ pub fn private_header(
     on_create: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
     section_header("Private", palette)
+        // The list does not limit the width of an item, thus the header sets it.
+        .w_full()
         .group("private-header")
         // The `+` button is a box, thus less space on its side.
         .pr(SPACE_XS)
@@ -111,9 +116,26 @@ pub struct DraggedPage {
     pub view: EntityId,
     /// The page of the row.
     pub page: PageId,
+    /// Whether the row is a favourite. Its drag changes only the order of the favourites.
+    pub favourite: bool,
 }
 
-/// The parts of a row that only a row of the page tree has.
+/// The element ids of the parts of a row. Each section of the list has its own ids, thus the two
+/// rows of one page do not mix. The tests find the parts by them.
+pub struct RowIds {
+    /// The row itself.
+    pub row: &'static str,
+    /// The icon of the note.
+    pub icon: &'static str,
+    /// The chevron of a page with pages inside.
+    pub chevron: &'static str,
+    /// The `…` button.
+    pub menu: &'static str,
+    /// The `+` button.
+    pub add: &'static str,
+}
+
+/// The parts of a row that come from the tree of the pages.
 pub struct TreePart {
     /// The id of the page. The chevron keeps its turn under it.
     pub key: ElementId,
@@ -125,18 +147,20 @@ pub struct TreePart {
     pub on_toggle: OnClick,
     /// Makes a page inside the page. A click on the `+` button calls it.
     pub on_add: OnClick,
-    /// The value that a drag of the row carries.
-    pub drag: DraggedPage,
+    /// The value that a drag of the row carries, or `None` for a row that does not move.
+    pub drag: Option<DraggedPage>,
     /// `true` while a drag moves the page. The row is then pale.
     pub dragged: bool,
 }
 
-/// The row of one note: its icon, its title or the input of a rename, and its `…` button. A row of
-/// the page tree also has an indent, a chevron, and a `+` button, and a drag of it moves the page.
+/// The row of one note: an indent, its icon or its chevron, its title or the input of a rename, and
+/// its `…` and `+` buttons.
 #[derive(IntoElement)]
 pub struct NoteRow {
-    /// The element id of the row and its index in its section. The tests find the rows by them.
-    pub id: (&'static str, usize),
+    /// The element ids of the row and its parts.
+    pub ids: &'static RowIds,
+    /// The index of the row in its section, for the element ids.
+    pub index: usize,
     /// The hover group of the row. The `…` button shows while the pointer is in it.
     pub group: SharedString,
     /// The icon of the note.
@@ -153,8 +177,8 @@ pub struct NoteRow {
     pub rename: Option<(Entity<InputState>, OnClick)>,
     /// The `…` button.
     pub menu_button: AnyElement,
-    /// The parts of a row of the page tree, or `None` for a favourite.
-    pub tree: Option<TreePart>,
+    /// The parts that come from the tree.
+    pub tree: TreePart,
     /// Opens the note. A click calls it.
     pub on_open: OnClick,
     /// Renames the note in the row. The second click of a double-click calls it.
@@ -164,25 +188,18 @@ pub struct NoteRow {
 impl RenderOnce for NoteRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
-        let (row_id, index) = self.id;
+        let (ids, index) = (self.ids, self.index);
         let (on_open, on_rename) = (self.on_open, self.on_rename);
         let renaming = self.rename.is_some();
-        let depth = self.tree.as_ref().map_or(0, |tree| tree.depth);
-        let dragged = self.tree.as_ref().is_some_and(|tree| tree.dragged);
+        let TreePart { depth, dragged, .. } = self.tree;
         // While the row has the input, a drag selects its text.
-        let drag = (self.tree.as_ref())
-            .filter(|_| !renaming)
-            .map(|tree| tree.drag);
-        let add_button = self
-            .tree
-            .as_ref()
-            .map(|tree| tree.add_button(index, &self.group, palette));
-        let icon = match self.tree {
-            Some(tree) => tree.icon_or_chevron(self.icon, index, &self.group, palette),
-            None => self.icon,
-        };
+        let drag = self.tree.drag.filter(|_| !renaming);
+        let add_id = (ids.add, index as u64);
+        let add_button = self.tree.add_button(add_id, &self.group, palette);
+        let chevron_id = (ids.chevron, index as u64);
+        let icon = (self.tree).icon_or_chevron(self.icon, chevron_id, &self.group, palette);
         div()
-            .id((row_id, index as u64))
+            .id((ids.row, index as u64))
             .group(self.group)
             // The list does not limit the width of a row, thus the row sets it.
             .w_full()
@@ -241,7 +258,7 @@ impl RenderOnce for NoteRow {
                     .items_center()
                     .gap(SPACE_2XS)
                     .child(self.menu_button)
-                    .children(add_button),
+                    .child(add_button),
             )
     }
 }
@@ -253,7 +270,7 @@ impl TreePart {
     fn icon_or_chevron(
         self,
         icon: AnyElement,
-        index: usize,
+        id: (&'static str, u64),
         group: &SharedString,
         palette: &Palette,
     ) -> AnyElement {
@@ -271,7 +288,7 @@ impl TreePart {
             )
             .child(
                 div()
-                    .id(("page-row-chevron", index as u64))
+                    .id(id)
                     .absolute()
                     // A little larger than the icon, thus it is easy to click.
                     .inset(-SPACE_2XS)
@@ -295,12 +312,11 @@ impl TreePart {
     /// The `+` button at the end of the row. It shows while the pointer is on the row `group`.
     fn add_button(
         &self,
-        index: usize,
+        id: (&'static str, u64),
         group: &SharedString,
         palette: &Palette,
     ) -> impl IntoElement + use<> {
         let on_add = self.on_add.clone();
-        let id = ("page-row-add", index as u64);
         icon_button(id, IconName::Plus, ICON_BUTTON, palette)
             .show_on_hover(group.clone())
             .on_click(move |_, window, cx| {

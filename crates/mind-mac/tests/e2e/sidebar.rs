@@ -70,8 +70,10 @@ fn each_create_button_makes_an_untitled_note(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
 
     let (window, _) = open_app(paths, cx);
-    // Each new note goes at the end of the top level.
-    for (new_row, button) in [(30u32, "create-page"), (31, "new-page")] {
+    wait_until(window, cx, |window| window.try_find("new-page").is_some());
+    // Each new note goes at the end of the top level. The "Private" header with its button scrolls
+    // away with the rows, thus the test clicks it first.
+    for (new_row, button) in [(30u32, "new-page"), (31, "create-page")] {
         cx.update_window(window, |_, window, cx| window.click(button, cx))
             .unwrap();
 

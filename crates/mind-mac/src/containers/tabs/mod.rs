@@ -164,7 +164,7 @@ impl TabsView {
                     |tab| !matches!(tab, ClosedTab::Page(page) if ids.contains(&page.id())),
                 );
             }
-            LibraryEvent::Restored | LibraryEvent::Moved => {}
+            LibraryEvent::Restored | LibraryEvent::Moved | LibraryEvent::FavouriteMoved => {}
         });
         let tree = cx.observe(&library, |this, _, cx| this.refresh_paths(cx));
         let clock = cx.spawn(async move |this, cx| {
