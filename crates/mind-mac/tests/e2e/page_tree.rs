@@ -1,7 +1,7 @@
 //! What: This file is responsible for testing the page tree in the sidebar. The test checks the
 //! chevron, the `+` button of a row, "Add a page inside", and the open pages after a restart.
-//! Why: a page inside another page must show under it, and must never go out of the sidebar, also
-//! when the page above it goes to the Trash. The tree must look the same after a restart.
+//! Why: a page inside another page must show under it, and must go to the Trash and come back with
+//! the page above it. The tree must look the same after a restart.
 //! How: it makes pages inside a page as the user does, closes and opens the page, moves it to the
 //! Trash, and takes that back. After each step, it reads the titles and the indents of the rows.
 //! Then it opens the app again on the same files.
@@ -115,14 +115,9 @@ fn pages_nest_and_the_tree_stays_after_a_restart(
     click_in_row("page-row-chevron", 0, window, cx);
     wait_for_rows(&all, window, cx);
 
-    // Home goes to the Trash alone. The pages inside it go to the top level, each at the place of
-    // its key: "Untitled" is a second page, as Work is, and is newer. Undo puts them back.
+    // Home goes to the Trash with all the pages inside it. Undo puts them back.
     menu_item(0, MOVE_TO_TRASH, window, cx);
-    wait_for_rows(
-        &[("Garden", 0), ("Seeds", 1), ("Work", 0), ("Untitled", 0)],
-        window,
-        cx,
-    );
+    wait_for_rows(&[("Work", 0)], window, cx);
     click("undo", window, cx);
     wait_for_rows(&all, window, cx);
 

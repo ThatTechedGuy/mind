@@ -28,6 +28,7 @@ mod library_screen;
 mod links;
 mod main_window;
 mod nesting;
+mod page_branch;
 mod page_drag;
 mod page_tree;
 mod paragraphs;

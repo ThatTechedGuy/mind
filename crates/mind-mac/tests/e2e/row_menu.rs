@@ -131,7 +131,7 @@ fn the_row_menu_opens_and_trashes_notes(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn duplicate_copies_a_note_to_the_end_of_the_list(cx: &mut TestAppContext) {
+fn duplicate_copies_a_note_next_to_it(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let paths = folder.paths();
     let service = PagesService::new(&Database::open(&paths.database).unwrap());
@@ -149,15 +149,16 @@ fn duplicate_copies_a_note_to_the_end_of_the_list(cx: &mut TestAppContext) {
         label(window, "page-title").as_deref() == Some("Plans")
     });
 
-    // The copy has the newest id, thus its row comes after the other rows. It does not open.
+    // The row of the copy comes after the row of the note, and before "Other". It does not open.
     menu_item(0, DUPLICATE, window, cx);
     wait_until(window, cx, |window| {
-        label(window, ("page-row", 2u32)).as_deref() == Some("Plans (1)")
+        label(window, ("page-row", 1u32)).as_deref() == Some("Plans (1)")
+            && label(window, ("page-row", 2u32)).as_deref() == Some("Other")
     });
     assert_eq!(tabs(window, cx), ["Plans"]);
 
     // The copy has the text of the note, in the same order.
-    click(("page-row", 2u32), window, cx);
+    click(("page-row", 1u32), window, cx);
     wait_until(window, cx, |window| {
         label(window, "page-title").as_deref() == Some("Plans (1)")
     });

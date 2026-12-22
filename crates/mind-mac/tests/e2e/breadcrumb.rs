@@ -4,7 +4,7 @@
 //! Why: the path tells the user where the page is. A wrong path, or a page of the path that the user
 //! cannot reach, would send the user to the wrong place.
 //! How: it opens the deepest of five pages in a tab, in the side peek, and in a second window. It
-//! renames a page above it, moves it, takes that back, and moves a page above it to the Trash.
+//! renames a page above it, moves it, and takes that back.
 //! After each step, it reads all the paths. Then it gives two pages a long title, and compares the
 //! bounds of the parts in the smallest window at 80%, 100%, and 150% zoom.
 
@@ -18,7 +18,7 @@ use mind_mac::theme::{WINDOW_MIN_SIZE, WINDOW_SIZE};
 use crate::{
     page_drag::{Part, Shown, drag},
     page_tree::{click_in_row, name, wait_for_rows},
-    row_menu::{MOVE_TO_TRASH, OPEN_IN_NEW_TAB, OPEN_IN_NEW_WINDOW, OPEN_IN_SIDE_PEEK, menu_item},
+    row_menu::{OPEN_IN_NEW_TAB, OPEN_IN_NEW_WINDOW, OPEN_IN_SIDE_PEEK, menu_item},
     support::{TempFolder, click, keys, label, open_app, wait_until},
 };
 
@@ -138,15 +138,11 @@ fn the_path_follows_the_tree_and_opens_each_page_of_it(cx: &mut TestAppContext) 
     };
     check("Home / … / Tools / Shelf", "Home / Garden / Seeds", cx);
 
-    // A rename, a move, its Undo, a move to the Trash, and its Undo.
+    // A rename, a move, and its Undo.
     name(0, "House", window, cx);
     check("House / … / Tools / Shelf", "House / Garden / Seeds", cx);
     assert_eq!(drag(2, 5, Part::Middle, window, cx), Shown::Fill);
     check("Work / Seeds / Tools / Shelf", "Work / Seeds", cx);
-    click("undo", window, cx);
-    check("House / … / Tools / Shelf", "House / Garden / Seeds", cx);
-    menu_item(0, MOVE_TO_TRASH, window, cx);
-    check("Garden / Seeds / Tools / Shelf", "Garden / Seeds", cx);
     click("undo", window, cx);
     check("House / … / Tools / Shelf", "House / Garden / Seeds", cx);
 

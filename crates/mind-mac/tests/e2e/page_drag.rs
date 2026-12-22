@@ -18,7 +18,6 @@ use mind_core::{Database, PagesService};
 
 use crate::{
     page_tree::{click_in_row, wait_for_rows},
-    row_menu::{MOVE_TO_TRASH, menu_item},
     support::{TempFolder, click, label, open_app, wait_until},
     table_drag::drag_and_read,
 };
@@ -205,8 +204,8 @@ fn a_drag_moves_a_page_to_the_line_or_into_the_fill(
         .unwrap();
     cx.run_until_parked();
 
-    // B is in the Trash, and D and A have the same key at the top level, as two pages with
-    // different parents can have. A drop between them lands there, also after a restart.
+    // Only B is in the Trash, as an older build left it, thus the pages inside it show at the top
+    // level. D and A have the same key there, as two pages with different parents can have. A drop between them lands there, also after a restart.
     let same_key = "UPDATE page SET tree_key = '00000001' WHERE title IN ('D', 'A')";
     let db = rusqlite::Connection::open(&paths.database).unwrap();
     db.execute(same_key, []).unwrap();
@@ -215,10 +214,10 @@ fn a_drag_moves_a_page_to_the_line_or_into_the_fill(
         [],
     )
     .unwrap();
+    db.execute("UPDATE page SET trashed_at = 1 WHERE title = 'B'", [])
+        .unwrap();
     restart.executor().allow_parking();
     let (window, _) = open_app(paths.clone(), restart);
-    wait_for_rows(&whole, window, restart);
-    menu_item(0, MOVE_TO_TRASH, window, restart);
     let equal = [("C", 0), ("A", 0), ("D", 0), ("B2", 0), ("B1", 0)];
     wait_for_rows(&equal, window, restart);
     assert_eq!(drag(3, 2, Part::Top, window, restart), line(0));

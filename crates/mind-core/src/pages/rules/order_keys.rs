@@ -6,8 +6,8 @@
 //! How: keys are hexadecimal text that sorts as the blocks do. A key at the end is the next key
 //! of 8 digits, and a key in the middle is between its neighbours. A run of new or moved blocks
 //! gets keys spread evenly in the gap, thus their keys keep one length. When a key gets longer than
-//! `LONGEST_KEY`, the save in `storage/blocks.rs` renumbers the page, and a move of a page in
-//! `tree.rs` moves the keys of the next pages also. This file has no SQL.
+//! `LONGEST_KEY`, the save in `storage/blocks.rs` renumbers the page. A page that goes between two
+//! pages also gives new keys to the next pages: see `keys_after`. This file has no SQL.
 
 /// The order key of the block at `index` in a new page: 8 hexadecimal digits, from 1. Keys of
 /// the same length sort as text in the same order as their numbers. A key for a new block
@@ -76,6 +76,33 @@ pub(in crate::pages) fn short_key_between(
         Some(after) => spread(before, after, count).filter(|key| key.len() <= LONGEST_KEY),
         None => Some(key_between(before, None, count)),
     }
+}
+
+/// The keys to write when one page goes after the key `before` and in front of the pages with the
+/// keys `next`, in their order. The first key is for the page itself. Most times it is the only
+/// one. When no short key fits, such as between two equal keys, the other keys are for the first
+/// pages of `next`: one more of them gets a new key, until the keys fit. Past the last page, they
+/// always fit.
+pub(in crate::pages) fn keys_after<'a>(
+    before: &str,
+    next: impl IntoIterator<Item = &'a str>,
+) -> Vec<String> {
+    let mut next = next.into_iter();
+    let mut keys = Vec::new();
+    let mut count = 1;
+    let high = loop {
+        let high = next.next();
+        if let Some(key) = short_key_between(before, high, count) {
+            keys.push(key);
+            break high;
+        }
+        count += 1;
+    };
+    // The first key leaves room for the others, thus they have its length.
+    for left in (1..count).rev() {
+        keys.push(key_between(&keys[keys.len() - 1], high, left));
+    }
+    keys
 }
 
 /// The first of `count` keys spread evenly between `before` and `after`, at the smallest length

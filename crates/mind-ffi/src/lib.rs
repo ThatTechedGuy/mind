@@ -306,7 +306,8 @@ impl Store {
 
     /// Makes a copy of the note `id` and its text.
     pub async fn duplicate(&self, id: Uuid) -> Result<Note, MindError> {
-        Ok((&self.pages.duplicate(id.into()).await?).into())
+        let (copy, _) = self.pages.duplicate(id.into()).await?;
+        Ok((&copy).into())
     }
 
     /// Gives the note `id` a new title.
@@ -327,17 +328,18 @@ impl Store {
         Ok(())
     }
 
-    /// Moves the note `id` to the Trash.
+    /// Moves the note `id` to the Trash, with the notes inside it.
     pub async fn trash(&self, id: Uuid) -> Result<(), MindError> {
-        Ok(self.pages.trash(vec![id.into()]).await?)
+        self.pages.trash(vec![id.into()]).await?;
+        Ok(())
     }
 
     /// Takes the notes out of the Trash, such as for Undo after a move to the Trash.
     pub async fn restore(&self, ids: Vec<Uuid>) -> Result<(), MindError> {
-        Ok(self
-            .pages
+        self.pages
             .restore(ids.into_iter().map(Into::into).collect())
-            .await?)
+            .await?;
+        Ok(())
     }
 
     /// The name of the user. Empty until the app or the user gives one.
