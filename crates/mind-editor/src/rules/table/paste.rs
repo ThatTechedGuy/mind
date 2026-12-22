@@ -5,7 +5,8 @@
 //! A paste is one user action, thus it must be one undo group and one save, also when it makes
 //! the table larger.
 //! How: `tsv::parse` gives the rows of cells. They go from the cell of the caret, or from the top
-//! left cell of a range of cells. At a caret, only text with a tab is cells. A cell that changes
+//! left cell of a range of cells. At a caret, text of one cell goes into the cell as text, and
+//! lines with no tab go down the column, one line in each cell. A cell that changes
 //! gets a `DeleteText` and an `InsertText` op. One `InsertBlocks` op adds the new rows with their
 //! text, then one `InsertColumn` op for each new column adds its cells with their text, and one
 //! `SetKinds` op gives the new columns their widths. Each row keeps the same number of cells. The
@@ -18,8 +19,7 @@ use super::{columns::widths, grid::row_of, range::CellRange, table_of, tsv};
 
 /// The ops of a paste of `text` at `selection` in a table, and the selection after them. `None`
 /// when the selection is not in a cell, or when the selection is not a range of cells and
-/// `text` is one cell or has no tab: then the text goes into the cell as text, on one line.
-/// Thus lines from another app stay in one cell, as in step 5.1.
+/// `text` is one cell: then the text goes into the cell as text.
 pub fn paste(
     document: &Document,
     selection: Selection,
@@ -33,11 +33,7 @@ pub fn paste(
         None => {
             let block = selection.head.block;
             let one_cell = grid.len() == 1 && grid[0].len() == 1;
-            if one_cell
-                || !text.contains('\t')
-                || selection.anchor.block != block
-                || !blocks[block].kind().is_cell()
-            {
+            if one_cell || selection.anchor.block != block || !blocks[block].kind().is_cell() {
                 return None;
             }
             block
