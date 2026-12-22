@@ -398,7 +398,7 @@ impl EditorView {
                 // A gap that the scroll hides shows at the nearest edge of the part that shows.
                 let x = (frame.left + before).max(frame.shown.0).min(frame.shown.1);
                 let at = point(x - thick / 2., top);
-                Bounds::new(at, size(thick, (bottom - top).max(px(0.))))
+                Bounds::new(at, size(thick, (bottom - top).max(Pixels::ZERO)))
             }
             Change::Grow => {
                 let (rows, columns) = drag.aim;
@@ -418,7 +418,7 @@ impl EditorView {
                     Bounds::new(at, size(wide, row * rows as f32))
                 });
                 // The new cells show only on the part of the table that shows.
-                let shown = |bounds: Option<_>| bounds.and_then(|b| frame.clip(b, px(0.)));
+                let shown = |bounds: Option<_>| bounds.and_then(|b| frame.clip(b, Pixels::ZERO));
                 let new = (shown(new_columns).map(shift), shown(new_rows).map(shift));
                 let total = (frame.rows.len() + rows, frame.widths.len() + columns);
                 let label = format!("{} × {}", total.0, total.1);
