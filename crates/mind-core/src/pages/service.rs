@@ -8,6 +8,7 @@
 //! `prepare_cached` parses each SQL text one time for the life of the connection. The search
 //! is in `storage/search.rs`, the load and the save of the blocks are in `storage/blocks.rs`,
 //! the tree and the favourites are in `storage/tree.rs`, and the Trash is in `storage/trash.rs`.
+//! `insert_page`, `copy_page`, and `write_title` are also for the databases, whose rows are pages.
 
 use std::time::SystemTime;
 
@@ -24,7 +25,9 @@ use super::{
         tree::{last_tree_key, list, places_after, write_places},
     },
 };
-use crate::{Database, Page, PageId, PagePlace, PageStats, Result};
+use crate::{
+    Database, Page, PageCopy, PageId, PagePlace, PageStats, Result, databases::copy_fields,
+};
 
 /// The pages API. A clone is cheap and uses the same database thread.
 #[derive(Debug, Clone)]
@@ -64,8 +67,7 @@ impl PagesService {
     pub fn rename(&self, id: PageId, title: &str) -> impl Future<Output = Result<()>> + use<> {
         let title = title.to_owned();
         self.db.call(move |db: &mut Connection| {
-            db.prepare_cached("UPDATE page SET title = ?2, edited_at = ?3 WHERE id = ?1")?
-                .execute((id.0, &title, now()))?;
+            write_title(db, id, &title)?;
             Ok(())
         })
     }
@@ -126,71 +128,37 @@ impl PagesService {
     /// Makes a copy of the page and of all its blocks, in one transaction, and returns the copy.
     /// The blocks keep their order and get new ids. A title that is not empty gets " (1)". The
     /// copy keeps the icon, as in Notion, and goes next to the page, inside the same parent. It has
-    /// no pages inside.
+    /// no pages inside. A copy of a row of a database keeps its values, and a copy of a database
+    /// has its fields, its views, and copies of its rows.
     ///
-    /// When the keys leave no room for the copy, the pages after it get new keys. Then the second
-    /// value has their new places, for `PageTree::set_places`.
-    pub fn duplicate(
-        &self,
-        id: PageId,
-    ) -> impl Future<Output = Result<(Page, Vec<PagePlace>)>> + use<> {
+    /// When the keys leave no room for the copy, the pages after it get new keys. Then `moved` has
+    /// their new places, for `PageTree::set_places`.
+    pub fn duplicate(&self, id: PageId) -> impl Future<Output = Result<PageCopy>> + use<> {
         self.db.call(move |db: &mut Connection| {
             let copy = PageId(Uuid::now_v7());
             // `Immediate`, because the job reads before it writes: see `save_blocks`.
             let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let (title, icon): (String, Option<String>) = transaction
-                .prepare_cached("SELECT title, icon FROM page WHERE id = ?1")?
-                .query_row([id.0], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            let mut moved = places_after(&transaction, id, copy)?;
+            let place = moved.remove(0);
+            write_places(&transaction, &moved)?;
+            let title: String = transaction
+                .prepare_cached("SELECT title FROM page WHERE id = ?1")?
+                .query_row([id.0], |row| row.get(0))?;
             // The copy of "Plans" is "Plans (1)". An empty title stays empty, thus the copy
             // also shows "Untitled".
             let title = match title.as_str() {
                 "" => title,
                 _ => format!("{title} (1)"),
             };
-            let mut moved = places_after(&transaction, id, copy)?;
-            let PagePlace {
-                parent, tree_key, ..
-            } = moved.remove(0);
-            write_places(&transaction, &moved)?;
-            transaction
-                // The copy is a new page, thus its time of the last change is now, and the person
-                // who uses this Mac made it.
-                .prepare_cached(
-                    "INSERT INTO page (id, title, icon, edited_at, created_by, parent_id, tree_key) \
-                     VALUES (?1, ?2, ?3, ?4, (SELECT id FROM person WHERE me = 1), ?5, ?6)",
-                )?
-                .execute((
-                    copy.0,
-                    &title,
-                    &icon,
-                    now(),
-                    parent.map(|parent| parent.0),
-                    &tree_key,
-                ))?;
-            // One statement copies all the blocks inside SQLite, thus a page of 10,000 blocks
-            // does not go through Rust one block at a time. The copy keeps the order keys, the
-            // styles, the kinds with their values and files, and the depths. The copy uses the
-            // same files, thus a picture is not saved two times.
-            transaction
-                .prepare_cached(
-                    "INSERT INTO block \
-                     (id, page_id, order_key, text, kind, depth, styles, data, asset)
-                     SELECT uuid_v7(), ?2, order_key, text, kind, depth, styles, data, asset \
-                     FROM block
-                     WHERE page_id = ?1 ORDER BY order_key",
-                )?
-                .execute((id.0, copy.0))?;
+            let page = copy_page(&transaction, id, &title, place)?;
+            let (rows, values) = copy_fields(&transaction, id, page.id)?;
             transaction.commit()?;
-            // The copy is not a favourite.
-            let copy = Page {
-                id: copy,
-                title,
-                icon,
-                favourite: None,
-                parent,
-                tree_key,
-            };
-            Ok((copy, moved))
+            Ok(PageCopy {
+                page,
+                rows,
+                moved,
+                values,
+            })
         })
     }
 
@@ -242,39 +210,64 @@ impl PagesService {
     }
 }
 
-/// Adds a page of the person who uses this Mac at the end of the pages inside `parent`, with one
-/// block for each of `paragraphs`, in one transaction.
+/// Gives the page `id` the title `title`.
+pub(crate) fn write_title(db: &Connection, id: PageId, title: &str) -> rusqlite::Result<()> {
+    db.prepare_cached("UPDATE page SET title = ?2, edited_at = ?3 WHERE id = ?1")?
+        .execute((id.0, title, now()))?;
+    Ok(())
+}
+
+/// Adds a page at the end of the pages inside `parent`, with one block for each of `paragraphs`, in
+/// one transaction.
 fn insert(
     db: &mut Connection,
     title: String,
     paragraphs: &[String],
     parent: Option<PageId>,
 ) -> Result<Page> {
-    let id = PageId(Uuid::now_v7());
     // `Immediate`, because the job reads before it writes: see `save_blocks`.
     let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let tree_key = last_tree_key(&transaction, parent)?;
-    transaction
-        .prepare_cached(
-            "INSERT INTO page (id, title, edited_at, created_by, parent_id, tree_key) \
-             VALUES (?1, ?2, ?3, (SELECT id FROM person WHERE me = 1), ?4, ?5)",
-        )?
-        .execute((
-            id.0,
-            &title,
-            now(),
-            parent.map(|parent| parent.0),
-            &tree_key,
-        ))?;
-    {
-        let mut insert = transaction.prepare_cached(
-            "INSERT INTO block (id, page_id, order_key, text) VALUES (?1, ?2, ?3, ?4)",
-        )?;
-        for (index, text) in paragraphs.iter().enumerate() {
-            insert.execute((Uuid::now_v7(), id.0, order_key(index), text))?;
-        }
-    }
+    let page = insert_page(
+        &transaction,
+        PageId(Uuid::now_v7()),
+        title,
+        paragraphs,
+        parent,
+        false,
+    )?;
     transaction.commit()?;
+    Ok(page)
+}
+
+/// Adds a page of the person who uses this Mac at the end of the pages inside `parent`, with one
+/// block for each of `paragraphs`. The caller has the transaction.
+pub(crate) fn insert_page(
+    db: &Connection,
+    id: PageId,
+    title: String,
+    paragraphs: &[String],
+    parent: Option<PageId>,
+    is_database: bool,
+) -> rusqlite::Result<Page> {
+    let tree_key = last_tree_key(db, parent)?;
+    db.prepare_cached(
+        "INSERT INTO page (id, title, edited_at, created_by, parent_id, tree_key, is_database) \
+         VALUES (?1, ?2, ?3, (SELECT id FROM person WHERE me = 1), ?4, ?5, ?6)",
+    )?
+    .execute((
+        id.0,
+        &title,
+        now(),
+        parent.map(|parent| parent.0),
+        &tree_key,
+        is_database,
+    ))?;
+    let mut insert = db.prepare_cached(
+        "INSERT INTO block (id, page_id, order_key, text) VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    for (index, text) in paragraphs.iter().enumerate() {
+        insert.execute((Uuid::now_v7(), id.0, order_key(index), text))?;
+    }
     Ok(Page {
         id,
         title,
@@ -282,11 +275,61 @@ fn insert(
         favourite: None,
         parent,
         tree_key,
+        is_database,
     })
 }
 
+/// Copies the page `id` with its blocks to a new page with the title `title` at `place`, and returns
+/// the copy, which is not a favourite. The caller has the transaction.
+pub(crate) fn copy_page(
+    db: &Connection,
+    id: PageId,
+    title: &str,
+    place: PagePlace,
+) -> rusqlite::Result<Page> {
+    let PagePlace {
+        id: copy,
+        parent,
+        tree_key,
+    } = place;
+    // The copy is a new page, thus its time of the last change is now, and the person who uses
+    // this Mac made it.
+    let page = db
+        .prepare_cached(&format!(
+            "INSERT INTO page \
+             (id, title, icon, edited_at, created_by, parent_id, tree_key, is_database) \
+             SELECT ?2, ?3, icon, ?4, (SELECT id FROM person WHERE me = 1), ?5, ?6, is_database \
+             FROM page WHERE id = ?1 \
+             RETURNING {COLUMNS}"
+        ))?
+        .query_row(
+            (
+                id.0,
+                copy.0,
+                title,
+                now(),
+                parent.map(|parent| parent.0),
+                &tree_key,
+            ),
+            read,
+        )?;
+    // One statement copies all the blocks inside SQLite, thus a page of 10,000 blocks does not go
+    // through Rust one block at a time. The copy keeps the order keys, the styles, the kinds with
+    // their values and files, and the depths. The copy uses the same files, thus a picture is not
+    // saved two times.
+    db.prepare_cached(
+        "INSERT INTO block \
+         (id, page_id, order_key, text, kind, depth, styles, data, asset)
+         SELECT uuid_v7(), ?2, order_key, text, kind, depth, styles, data, asset \
+         FROM block
+         WHERE page_id = ?1 ORDER BY order_key",
+    )?
+    .execute((id.0, copy.0))?;
+    Ok(page)
+}
+
 /// The time now, in milliseconds since 1970: the form of the times in the database.
-pub(super) fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     milliseconds(SystemTime::now())
 }
 

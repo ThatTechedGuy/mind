@@ -60,8 +60,10 @@ pub enum PageOrder {
     RecentlyOpened,
 }
 
-/// The direction of an order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The direction of an order. The names of the variants are in the settings of the views of a
+/// database, thus they do not change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Direction {
     /// Smallest first: A to Z, or oldest first.
     Ascending,
@@ -198,6 +200,7 @@ mod tests {
                 favourite: None,
                 parent: None,
                 tree_key: String::new(),
+                is_database: false,
             },
             edited_ms: 0,
             opened_ms: None,

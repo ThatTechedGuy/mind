@@ -1,8 +1,8 @@
 //! What: This file is responsible for the small controls that many views share. They are: the
 //! pointer states of a control, a button with only an icon, a button of a bar, the icon of a menu
 //! item, the "Move to trash" item, a checkbox, a row that does one thing, the frame of a floating
-//! panel, the panel of a modal, the box of a text field, the header of a section, and a part that
-//! shows on hover.
+//! panel, the panel of a modal, the box of a text field, the header of a section, a part that
+//! shows on hover, and the focus ring.
 //! Why: each view drew these parts itself, and the copies went out of step: the bar of the
 //! selected Library rows had a grey "Move to trash", while the menus had a red one. One copy
 //! of each part keeps all the views the same.
@@ -62,6 +62,16 @@ pub trait ShowOnHover: InteractiveElement + Styled {
 }
 
 impl<E: InteractiveElement + Styled> ShowOnHover for E {}
+
+/// The ring around the part with the keys, such as a cell. It is over the part and takes no room, thus
+/// the part does not move. The caller rounds its corners as the corners of the part.
+pub fn focus_ring(palette: &Palette) -> Div {
+    div()
+        .absolute()
+        .inset_0()
+        .border_2()
+        .border_color(palette.focus_ring)
+}
 
 /// A square button with only an icon, such as × or +: `size` wide and high, with the icon in
 /// grey at its centre.

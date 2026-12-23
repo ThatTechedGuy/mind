@@ -10,7 +10,7 @@
 
 use std::cmp::Ordering;
 
-use gpui_kit::{Div, ExternalPaths};
+use gpui_kit::{Div, ExternalPaths, Focusable as _};
 use mind_editor::code::Language;
 
 use super::{
@@ -226,19 +226,48 @@ impl EditorView {
         let column = div().flex_1().min_w_0().max_w(PAGE_TEXT_WIDTH);
         let block = self.shown.borrow().block(index);
         let content = match block {
-            None => column
-                .id("page-title")
-                .pb(TITLE_GAP)
-                .px(BLOCK_PADDING_X)
-                .font_family(Theme::global(cx).fonts().heading)
-                .text_size(TEXT_TITLE)
-                .line_height(LINE_TITLE)
-                .font_weight(WEIGHT_BOLD)
-                .child(self.title.clone())
-                .test_support()
-                // The tests read the title from the label. An empty label means no title.
-                .aria_label(self.title.read(cx).value())
-                .into_any_element(),
+            None => {
+                let title = div()
+                    .id("page-title")
+                    .pb(TITLE_GAP)
+                    .px(BLOCK_PADDING_X)
+                    .font_family(Theme::global(cx).fonts().heading)
+                    .text_size(TEXT_TITLE)
+                    .line_height(LINE_TITLE)
+                    .font_weight(WEIGHT_BOLD)
+                    .child(self.title.clone())
+                    .test_support()
+                    // The tests read the title from the label. An empty label means no title.
+                    .aria_label(self.title.read(cx).value());
+                match &self.under_title {
+                    None => column.child(title).into_any_element(),
+                    Some((view, focus)) => {
+                        let focus = focus.clone();
+                        // Tab in the title goes to the part under it.
+                        let title = div().child(title).capture_action(
+                            move |_: &IndentInline, window: &mut Window, cx: &mut App| {
+                                cx.stop_propagation();
+                                window.focus(&focus, cx);
+                            },
+                        );
+                        // The part sends a key that goes above its first line up to here.
+                        let title_input = self.title.focus_handle(cx);
+                        let (up, back) = (title_input.clone(), title_input);
+                        let part = div()
+                            .pb(TITLE_GAP)
+                            .on_action(move |_: &MoveUp, window: &mut Window, cx: &mut App| {
+                                window.focus(&up, cx);
+                            })
+                            .on_action(
+                                move |_: &OutdentInline, window: &mut Window, cx: &mut App| {
+                                    window.focus(&back, cx);
+                                },
+                            )
+                            .child(view.clone());
+                        column.child(title).child(part).into_any_element()
+                    }
+                }
+            }
             Some(block) => self.block_item(block, column, window, cx),
         };
         // The space above the title and the space after the last block are parts of the

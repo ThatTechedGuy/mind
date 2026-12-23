@@ -153,10 +153,10 @@ mod tests {
                 let page = (below(2) == 0 && !tree.pages().is_empty())
                     .then(|| tree.pages()[below(tree.pages().len())].id());
                 let copy = page.map(|page| {
-                    let (copy, moved) = block_on(pages.duplicate(page)).unwrap();
-                    let id = copy.id();
-                    tree.set_places(moved);
-                    tree.insert(copy);
+                    let copy = block_on(pages.duplicate(page)).unwrap();
+                    let id = copy.page.id();
+                    tree.set_places(copy.moved);
+                    tree.insert(copy.page);
                     assert_eq!(tree, saved());
                     next_to(&tree, page, id);
                     ids.push(id);

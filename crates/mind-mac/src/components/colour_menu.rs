@@ -10,14 +10,14 @@
 //! take the keyboard focus. Each button has the id `("colour-text", index)` or
 //! `("colour-highlight", index)`, with the index in `Colour::ALL`, and a label such as "red text".
 
-use gpui_kit::{App, MouseButton, TestSupportExt as _, Window, div, prelude::*};
+use gpui_kit::{App, Div, MouseButton, TestSupportExt as _, Window, div, prelude::*};
 use mind_editor::{Colour, format::Paint};
 
 use crate::{
     components::{OnPick, controls::floating_panel},
     theme::{
-        BORDER, CONTROL_HEIGHT, ICON_SIZE, RADIUS_CHECKBOX, RADIUS_SMALL, SPACE_2XS, SPACE_XS,
-        TEXT_SMALL, Theme, WEIGHT_BOLD, highlight_fill, text_colour,
+        BORDER, CONTROL_HEIGHT, ICON_SIZE, Palette, RADIUS_CHECKBOX, RADIUS_SMALL, SPACE_2XS,
+        SPACE_XS, TEXT_SMALL, Theme, WEIGHT_BOLD, highlight_fill, text_colour,
     },
 };
 
@@ -37,47 +37,18 @@ impl RenderOnce for ColourMenu {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::global(cx);
         let palette = theme.palette();
-        let dark = theme.is_dark();
-        let button = |id: &'static str, index: usize, paint: Paint| {
-            let on_pick = self.on_pick.clone();
-            div()
-                .id((id, index as u64))
-                .size(CONTROL_HEIGHT)
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(RADIUS_SMALL)
-                .cursor_pointer()
-                .hover(|style| style.bg(palette.bg_hover))
-                .on_click(move |_, window, cx| on_pick(paint, window, cx))
-                .test_support()
-                .aria_label(paint.name())
-        };
         let texts = Colour::ALL.into_iter().enumerate().map(|(index, colour)| {
-            button("colour-text", index, Paint::Text(colour))
-                .text_size(TEXT_SMALL)
-                .font_weight(WEIGHT_BOLD)
-                .text_color(text_colour(colour).unwrap_or(palette.content_primary))
-                .child("A")
+            colour_button(
+                ("colour-text", index as u64),
+                Paint::Text(colour),
+                &self.on_pick,
+                palette,
+            )
+            .text_size(TEXT_SMALL)
+            .font_weight(WEIGHT_BOLD)
+            .text_color(text_colour(colour).unwrap_or(palette.content_primary))
+            .child("A")
         });
-        let (fills_only, no_fill) = (self.fills_only, self.no_fill);
-        let highlights = Colour::ALL.into_iter().enumerate();
-        let highlights = highlights
-            .filter(move |&(_, colour)| no_fill || colour != Colour::Default)
-            .map(|(index, colour)| {
-                let swatch = div()
-                    .size(ICON_SIZE)
-                    .rounded(RADIUS_CHECKBOX)
-                    .border(BORDER)
-                    .border_color(palette.divider);
-                button("colour-highlight", index, Paint::Highlight(colour)).child(
-                    match highlight_fill(colour, dark) {
-                        Some(fill) => swatch.bg(fill),
-                        None => swatch,
-                    },
-                )
-            });
-        let row = || div().flex().items_center();
         floating_panel("colour-menu", palette)
             .p(SPACE_XS)
             .flex()
@@ -88,8 +59,65 @@ impl RenderOnce for ColourMenu {
                 window.prevent_default();
                 cx.stop_propagation();
             })
-            .when(!fills_only, |this| this.child(row().children(texts)))
-            .child(row().children(highlights))
+            .when(!self.fills_only, |this| {
+                this.child(div().flex().items_center().children(texts))
+            })
+            .child(fill_row(
+                self.no_fill,
+                &self.on_pick,
+                palette,
+                theme.is_dark(),
+            ))
             .test_support()
     }
+}
+
+/// The row of the ten highlight fills, or of nine with no "Default" when `no_fill` is false. The colours
+/// of a choice of a database also use it.
+pub fn fill_row(no_fill: bool, on_pick: &OnPick<Paint>, palette: &Palette, dark: bool) -> Div {
+    let fills = Colour::ALL.into_iter().enumerate();
+    let fills = fills.filter(move |&(_, colour)| no_fill || colour != Colour::Default);
+    div()
+        .flex()
+        .items_center()
+        .children(fills.map(|(index, colour)| {
+            let swatch = div()
+                .size(ICON_SIZE)
+                .rounded(RADIUS_CHECKBOX)
+                .border(BORDER)
+                .border_color(palette.divider);
+            colour_button(
+                ("colour-highlight", index as u64),
+                Paint::Highlight(colour),
+                on_pick,
+                palette,
+            )
+            .child(match highlight_fill(colour, dark) {
+                Some(fill) => swatch.bg(fill),
+                None => swatch,
+            })
+        }))
+}
+
+/// The button that gives `paint` to `on_pick`.
+fn colour_button(
+    id: (&'static str, u64),
+    paint: Paint,
+    on_pick: &OnPick<Paint>,
+    palette: &Palette,
+) -> impl IntoElement + Styled + ParentElement + use<> {
+    let on_pick = on_pick.clone();
+    let hover = palette.bg_hover;
+    div()
+        .id(id)
+        .size(CONTROL_HEIGHT)
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(RADIUS_SMALL)
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover))
+        .on_click(move |_, window, cx| on_pick(paint, window, cx))
+        .test_support()
+        .aria_label(paint.name())
 }

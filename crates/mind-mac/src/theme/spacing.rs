@@ -290,6 +290,56 @@ pub const TABLE_DATE_WIDTH: Rems = dp(140.);
 /// The narrowest that the Title column of the Library table gets before a time column folds.
 pub const TABLE_TITLE_MIN_WIDTH: Rems = dp(160.);
 
+/// The width of a column of a table view before the user drags its edge.
+pub const COLUMN_WIDTH: Rems = dp(200.);
+
+/// The narrowest that a drag makes a column of a table view.
+pub const COLUMN_MIN_WIDTH: Rems = dp(100.);
+
+/// The width of the name of a field under the title of a row.
+pub const FIELD_NAME_WIDTH: Rems = dp(160.);
+
+/// The width of a column of a board.
+pub const BOARD_COLUMN_WIDTH: Rems = dp(260.);
+
+/// The space between two columns of a board.
+pub const BOARD_COLUMN_GAP: Rems = dp(16.);
+
+/// The padding of a card of a board.
+pub const CARD_PADDING: Rems = dp(10.);
+
+/// The space between the top bar and the title of a database. It is less than on a page, thus more
+/// rows show.
+pub const DATABASE_TITLE_TOP: Rems = dp(48.);
+
+/// The least height of the rows of a database. In a lower window, all of the view scrolls.
+pub const DATABASE_ROWS_MIN_HEIGHT: Rems = dp(200.);
+
+/// The least width of the names of the views. With less room, the buttons go under the names.
+pub const VIEW_NAMES_MIN_WIDTH: Rems = dp(160.);
+
+/// The height of a part of a setting of a view. The box around it is as high as a control.
+pub const SETTING_PART_HEIGHT: Rems = dp(26.);
+
+/// The narrowest that the value of a filter gets, thus its input has room for some text.
+pub const FILTER_VALUE_MIN_WIDTH: Rems = dp(120.);
+
+/// The width of the list of the choices or the pages under a value of a database.
+pub const VALUE_PANEL_WIDTH: Rems = dp(280.);
+
+/// The most rows of that list. A longer list scrolls.
+pub const OPTION_LIST_ROWS: usize = 8;
+
+/// The height that the list or the calendar under a value needs: eight rows of the list with its
+/// frame, or a month of six weeks.
+pub const VALUE_PANEL_HEIGHT: Rems = dp(290.);
+
+/// The width of the calendar under a day: seven days of 32 px in 12 px padding.
+pub const CALENDAR_WIDTH: Rems = dp(248.);
+
+/// The height of a chip of a choice in a cell.
+pub const CHIP_HEIGHT: Rems = dp(20.);
+
 /// The height of the fade at the top or the bottom of a list that scrolls.
 pub const FADE_HEIGHT: Rems = dp(32.);
 

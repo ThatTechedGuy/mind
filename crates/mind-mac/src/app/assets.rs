@@ -36,6 +36,13 @@ gpui_kit::assets::icon_assets!(
         ArrowDownAZ,
         ArrowDownZA,
         MoveHorizontal,
+        // The kinds of the fields of a database, and the table view.
+        TextAlignStart,
+        CircleChevronDown,
+        List,
+        SquareCheck,
+        ArrowUpRight,
+        Table,
         // The buttons of the format toolbar.
         Bold,
         Italic,
@@ -162,11 +169,15 @@ impl AssetSource for Assets {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::components::{format_toolbar::look, note_icon::LINE_ICONS};
+    use crate::components::{
+        database_table::kind_icon, format_toolbar::look, note_icon::LINE_ICONS,
+    };
     use gpui_kit::assets::IconName;
+    use mind_core::FieldKind;
     use mind_editor::Mark;
 
-    /// Each icon of the icon picker, the format toolbar, the table menu, and the page tree loads.
+    /// Each icon of the icon picker, the format toolbar, the table menu, the page tree, and the
+    /// databases loads.
     /// An icon that is not in `icon_assets!` or in the default set draws as an empty box, and no
     /// other check finds it.
     #[test]
@@ -190,8 +201,16 @@ mod tests {
             IconName::FilePlus,
             IconName::Plus,
             IconName::ChevronRight,
+            IconName::Table,
+            IconName::Kanban,
+            IconName::Database,
+            IconName::ArrowUpRight,
         ];
-        for icon in picker.chain(toolbar).chain(buttons) {
+        let kinds = [FieldKind::Title]
+            .into_iter()
+            .chain(FieldKind::SIMPLE)
+            .map(kind_icon);
+        for icon in picker.chain(toolbar).chain(buttons).chain(kinds) {
             let path = icon.path();
             assert!(
                 matches!(Assets.load(&path), Ok(Some(_))),
