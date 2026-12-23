@@ -41,6 +41,8 @@ in a moment, it works with no internet, and your notes never leave your Mac.
 - Link notes with `[[`, and see which notes link to the open one.
 - See all your notes in the Library, sorted and filtered as you like.
 - Rename, duplicate, or move a note to the Trash from its menu.
+- Keep notes with the same fields in a database, as a table or as a board, each view with its own
+  filter, sort, and group.
 
 <p align="center">
   <img alt="The menu of a note in the sidebar" src=".github/assets/screenshot-menu.png" width="900">
@@ -51,7 +53,6 @@ in a moment, it works with no internet, and your notes never leave your Mac.
 Mind is in early development. Next on the list:
 
 - A full block editor: headings, lists, to-dos, tables, code, images, and `/` commands.
-- Databases with table and board views.
 - Sync between your Mac and your iPhone, with no account and no server that can read your
   notes.
 - AI assistants, such as Claude Code and Amp, that read and change your notes safely. You can

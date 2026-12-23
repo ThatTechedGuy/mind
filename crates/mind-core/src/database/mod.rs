@@ -8,7 +8,7 @@
 
 mod migrations;
 
-use std::{cmp::Ordering, fs, path::Path, sync::mpsc, thread};
+use std::{fs, path::Path, sync::mpsc, thread};
 
 use futures_channel::oneshot;
 use rusqlite::{Connection, functions::FunctionFlags};
@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::{
     Error, Result,
     pages::{linked_pages, search_words},
+    reading::reading,
 };
 
 /// A job for the database thread. It gets the one connection to the database.
@@ -136,51 +137,8 @@ fn add_functions(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Compares two titles as a person reads them: with no difference between capital and small
-/// letters, and each run of digits as one number, thus "Note 2" comes before "Note 10".
-pub(crate) fn reading(mut a: &str, mut b: &str) -> Ordering {
-    /// Takes the number from the start of `text`, and returns it with no leading zeros.
-    fn number<'a>(text: &mut &'a str) -> &'a str {
-        let rest = text.trim_start_matches(|letter: char| letter.is_ascii_digit());
-        let digits = &text[..text.len() - rest.len()];
-        *text = rest;
-        digits.trim_start_matches('0')
-    }
-    while let (Some(x), Some(y)) = (a.chars().next(), b.chars().next()) {
-        let order = if x.is_ascii_digit() && y.is_ascii_digit() {
-            // The longer number is the larger one. Numbers of the same length compare as text.
-            let (x, y) = (number(&mut a), number(&mut b));
-            x.len().cmp(&y.len()).then(x.cmp(y))
-        } else {
-            (a, b) = (&a[x.len_utf8()..], &b[y.len_utf8()..]);
-            x.to_lowercase().cmp(y.to_lowercase())
-        };
-        if order != Ordering::Equal {
-            return order;
-        }
-    }
-    // At least one of them is at its end.
-    a.len().cmp(&b.len())
-}
-
 impl From<rusqlite::Error> for Error {
     fn from(error: rusqlite::Error) -> Self {
         Self::Database(Box::new(error))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::cmp::Ordering;
-
-    use super::reading;
-
-    #[test]
-    fn reading_order_reads_numbers_as_numbers_and_ignores_case() {
-        assert_eq!(reading("Note 2", "Note 10"), Ordering::Less);
-        assert_eq!(reading("Note 10", "Note 9b"), Ordering::Greater);
-        assert_eq!(reading("beta", "Alpha"), Ordering::Greater);
-        assert_eq!(reading("Note 007", "note 7"), Ordering::Equal);
-        assert_eq!(reading("Note", "Note 1"), Ordering::Less);
     }
 }

@@ -20,11 +20,11 @@ use rusqlite::{Connection, ToSql, types::Value};
 use crate::{
     DateField, Direction, PageBatch, PageCursor, PageId, PageOrder, PageQuery, PageRow,
     PagesService, Result,
-    database::reading,
     pages::{
         model::milliseconds,
         storage::page_row::{self, COLUMNS},
     },
+    reading::reading,
 };
 use text::TextSearch;
 use titles::TitleSearch;

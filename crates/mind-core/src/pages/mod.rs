@@ -6,13 +6,13 @@
 //! search, of the blocks, of the links, of the tree, and of the Trash.
 
 mod model;
-mod rules;
-mod service;
+pub(crate) mod rules;
+pub(crate) mod service;
 mod storage;
 
 pub use model::{
     DateField, DateRange, Direction, Favourite, FavouritePlace, FoundLine, Page, PageBatch,
-    PageCursor, PageId, PageOrder, PagePlace, PageQuery, PageRow, PageStats, PageTree,
+    PageCopy, PageCursor, PageId, PageOrder, PagePlace, PageQuery, PageRow, PageStats, PageTree,
 };
 pub(crate) use rules::words::search_words;
 pub use rules::{

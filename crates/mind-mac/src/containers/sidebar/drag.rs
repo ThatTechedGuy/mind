@@ -181,9 +181,10 @@ impl Sidebar {
             return;
         };
         let list = self.scroll.0.borrow().base_handle.clone();
+        let bounds = list.bounds();
         if let Some(step) = drag
             .pointer
-            .and_then(|y| drag_scroll_step(y, list.bounds(), window))
+            .and_then(|y| drag_scroll_step(y, (bounds.top(), bounds.bottom()), window))
         {
             let now = list.offset();
             let y = (now.y - step).clamp(-list.max_offset().y, Pixels::ZERO);

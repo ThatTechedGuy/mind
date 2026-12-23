@@ -10,8 +10,8 @@ use mind_core::Page;
 use crate::{components::note_icon::NoteIcon, theme::TEXT_BODY};
 
 /// The icon of `page` in a row: its own icon, such as an emoji or a line icon, or the
-/// page icon when it has none, as in Notion. The tests read the icon from the label of the
-/// element `id`.
+/// page icon when it has none, as in Notion. A database has its own icon there. The tests read the
+/// icon from the label of the element `id`.
 pub fn page_icon(page: &Page, id: impl Into<ElementId>) -> AnyElement {
     // An emoji is wider than the page icon. A box of one width keeps all the titles in line.
     let icon = div()
@@ -30,7 +30,10 @@ pub fn page_icon(page: &Page, id: impl Into<ElementId>) -> AnyElement {
             .aria_label(value.to_owned())
             .into_any_element(),
         None => icon
-            .child(IconName::FileText)
+            .child(match page.is_database() {
+                true => IconName::Database,
+                false => IconName::FileText,
+            })
             .test_support()
             .aria_label("")
             .into_any_element(),

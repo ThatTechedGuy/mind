@@ -279,6 +279,7 @@ mod tests {
             favourite: None,
             parent: parent.map(id),
             tree_key: format!("{key:08x}"),
+            is_database: false,
         }
     }
 

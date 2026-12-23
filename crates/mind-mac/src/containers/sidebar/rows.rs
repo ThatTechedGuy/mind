@@ -36,8 +36,13 @@ impl Sidebar {
                     let on_create = cx.listener(|sidebar: &mut Self, _: &ClickEvent, _, cx| {
                         sidebar.create_page(None, Section::Private, cx);
                     });
+                    let on_create_database =
+                        cx.listener(|sidebar: &mut Self, _: &ClickEvent, _, cx| {
+                            sidebar.create_database(cx);
+                        });
                     let palette = Theme::global(cx).palette();
-                    Some(private_header(palette, on_create).into_any_element())
+                    let header = private_header(palette, on_create, on_create_database);
+                    Some(header.into_any_element())
                 }
                 Item::Favourite(row) => {
                     let library = self.library.read(cx);

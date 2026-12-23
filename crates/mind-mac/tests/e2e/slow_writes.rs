@@ -52,7 +52,7 @@ fn wait_for_database(other: &Connection, sql: &str) {
 }
 
 /// Waits until the app shows an alert, and closes it.
-fn close_alert(message: &str, cx: &mut TestAppContext) {
+pub fn close_alert(message: &str, cx: &mut TestAppContext) {
     for _ in 0..1000 {
         cx.run_until_parked();
         if cx.has_pending_prompt() {
@@ -230,14 +230,17 @@ fn the_app_waits_for_the_last_text_before_it_stops(cx: &mut TestAppContext) {
     })
     .unwrap();
 
-    // The window closes, thus the note sends its text. The database is busy for a short time.
+    // The window closes, thus the note sends its text. The database is busy for longer than the 200 ms
+    // that GPUI waits.
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
     let busy = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(50));
+        thread::sleep(Duration::from_millis(400));
         other.execute_batch("COMMIT").unwrap();
     });
+    // In a test, GPUI stops each wait after a random number of polls. This is the most.
+    cx.executor().set_block_on_ticks(1000..=1000);
     cx.quit();
     let text: String = Connection::open(&database)
         .unwrap()
