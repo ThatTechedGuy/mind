@@ -7,9 +7,8 @@
 //! path gets the room that the other parts leave. In a narrow bar, the time goes away first, and
 //! then "Private", thus the user can still read the path. The arrows also show for the Library and in
 //! an empty tab, thus they stay at one place. They go away only in a bar with no room for them and
-//! the `…` button, next to a wide side peek. An arrow with no place to go to is
-//! disabled. The time shows as "just now", "5m ago", "3h ago", or a date in the time zone of the
-//! Mac. The `…` button opens a GPUI Kit menu, and "Move to trash" calls back into the container.
+//! the `…` button, next to a wide side peek. An arrow with no place to go to is disabled. The time
+//! shows as "just now", "5m ago", "3h ago", or a date in the time zone of the Mac. The `…` button opens a GPUI Kit menu, and "Move to trash" calls back into the container.
 
 use std::{rc::Rc, time::SystemTime};
 
@@ -91,39 +90,7 @@ impl RenderOnce for PageBar {
             .items_center()
             .gap(SPACE)
             .text_color(palette.content_secondary)
-            .when(has_arrows, |row| {
-                let arrow = |id, icon, tooltip, step, enabled: bool| {
-                    let on_go = self.on_go.clone();
-                    Button::new(id)
-                        .ghost()
-                        .small()
-                        .icon(icon)
-                        .tooltip(tooltip)
-                        .disabled(!enabled)
-                        .on_click(move |_, window, cx| on_go(step, window, cx))
-                };
-                let (back, forward) = (HistoryStep::Back, HistoryStep::Forward);
-                row.child(
-                    div()
-                        .flex_none()
-                        .flex()
-                        .gap(SPACE_XS)
-                        .child(arrow(
-                            "go-back",
-                            IconName::ArrowLeft,
-                            "Back",
-                            back,
-                            self.can_go_back,
-                        ))
-                        .child(arrow(
-                            "go-forward",
-                            IconName::ArrowRight,
-                            "Forward",
-                            forward,
-                            self.can_go_forward,
-                        )),
-                )
-            })
+            .when(has_arrows, |row| row.child(self.arrows()))
             .test_support();
         let (path, edited) = match self.content {
             PageBarContent::Empty => return row,
@@ -168,17 +135,7 @@ impl RenderOnce for PageBar {
                     room: (room - private - time).max(px(0.)),
                     on_open: self.on_open,
                 })
-                .when(private > px(0.), |row| {
-                    row.child(
-                        div()
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .gap(SPACE_XS)
-                            .child(IconName::Lock)
-                            .child("Private"),
-                    )
-                }),
+                .when(private > px(0.), |row| row.child(private_label())),
         )
         .when(time > px(0.), |row| {
             row.child(
@@ -206,4 +163,45 @@ impl RenderOnce for PageBar {
             },
         ))
     }
+}
+
+impl PageBar {
+    /// The back and forward arrows. An arrow with no place to go to is disabled.
+    fn arrows(&self) -> impl IntoElement + use<> {
+        let arrow = |id, icon, tooltip, step, enabled: bool| {
+            let on_go = self.on_go.clone();
+            Button::new(id)
+                .ghost()
+                .small()
+                .icon(icon)
+                .tooltip(tooltip)
+                .disabled(!enabled)
+                .on_click(move |_, window, cx| on_go(step, window, cx))
+        };
+        let (back, forward) = (HistoryStep::Back, HistoryStep::Forward);
+        let (left, right) = (IconName::ArrowLeft, IconName::ArrowRight);
+        div()
+            .flex_none()
+            .flex()
+            .gap(SPACE_XS)
+            .child(arrow("go-back", left, "Back", back, self.can_go_back))
+            .child(arrow(
+                "go-forward",
+                right,
+                "Forward",
+                forward,
+                self.can_go_forward,
+            ))
+    }
+}
+
+/// The lock and "Private". Each page is private, because Mind has one user.
+fn private_label() -> impl IntoElement {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(SPACE_XS)
+        .child(IconName::Lock)
+        .child("Private")
 }

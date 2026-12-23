@@ -11,7 +11,6 @@
 //! also closes it. Its background is a little different from the page, unless the user turns that
 //! off in the settings.
 
-use crate::theme::SIDE_PEEK_MIN_WIDTH;
 use gpui_kit::{
     Axis, Context, DragMoveEvent, Pixels, TestSupportExt as _, Window,
     assets::IconName,
@@ -32,7 +31,7 @@ use crate::{
         breadcrumb::Breadcrumb,
         resize_edge::{dragged_size, resize_edge},
     },
-    theme::{CONTROL_HEIGHT, SPACE_M, SPACE_XS, TOP_BAR_HEIGHT, Theme},
+    theme::{CONTROL_HEIGHT, SIDE_PEEK_MIN_WIDTH, SPACE_M, SPACE_XS, TOP_BAR_HEIGHT, Theme},
 };
 
 /// The part of the tabs area that the side peek takes before the user drags its edge.
