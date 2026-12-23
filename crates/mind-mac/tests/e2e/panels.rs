@@ -157,3 +157,50 @@ fn the_panels_fit_in_the_smallest_window_at_150_percent(cx: &mut TestAppContext)
     keys(&["escape"], window, cx);
     wait_until(window, cx, |window| window.try_find("settings").is_none());
 }
+
+/// Tab and ⇧Tab go around in each panel. They never give the keys to the page under it.
+#[gpui_kit::test]
+fn tab_stays_in_the_open_panel(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let service = PagesService::new(&Database::open(folder.paths().database).unwrap());
+    let plan = block_on(service.add("Plan", vec!["one".into()])).unwrap();
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    wait_for_rows(&[("Plan", 0)], window, cx);
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("block", 0u32)).is_some()
+    });
+    click(("block", 0u32), window, cx);
+    keys(&["cmd-right"], window, cx);
+    // A window that is not in front gets no focus events.
+    cx.update_window(window, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+
+    let panels: [(Box<dyn Action>, &str); 4] = [
+        (Box::new(OpenPageHistory(plan)), "page-history"),
+        (Box::new(OpenTrash), "trash"),
+        (Box::new(ShowShortcuts), "shortcuts"),
+        (Box::new(OpenSettings), "settings"),
+    ];
+    for (action, panel) in panels {
+        cx.update_window(window, |_, window, cx| window.dispatch_action(action, cx))
+            .unwrap();
+        wait_until(window, cx, |window| window.try_find(panel).is_some());
+        for _ in 0..30 {
+            keys(&["tab", "'x"], window, cx);
+        }
+        for _ in 0..30 {
+            keys(&["shift-tab", "'x"], window, cx);
+        }
+        keys(&["escape"], window, cx);
+        wait_until(window, cx, |window| window.try_find(panel).is_none());
+    }
+    // The user types on where the caret was.
+    keys(&["' two"], window, cx);
+    wait_until(window, cx, |window| {
+        label(window, "page-title").as_deref() == Some("Plan")
+            && label(window, ("block", 0u32)).as_deref() == Some("one two")
+    });
+}

@@ -7,7 +7,7 @@
 use std::{
     env, fs,
     path::PathBuf,
-    time::{Duration, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use futures_executor::block_on;
@@ -267,15 +267,18 @@ fn a_version_11_database_opens_with_its_words_and_takes_links() {
 }
 
 /// Opens a file of schema version 12 with a page and its text, and a page in the Trash. The first change
-/// keeps the text from before it as a version, and the page in the Trash keeps its days.
+/// keeps the text from before it as a version. The pages that were in the Trash for years get 30 days
+/// from now, and each step stays one row.
 #[test]
 fn a_version_12_database_opens_and_keeps_the_old_text_as_a_version() {
     let (folder, path, db) = old_file(12);
-    let (trip, gone) = (PageId(Uuid::now_v7()), PageId(Uuid::now_v7()));
+    let trip = PageId(Uuid::now_v7());
+    let (gone, inside, early) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     db.execute(
-        "INSERT INTO page (id, title, tree_key, edited_at, trashed_at) \
-         VALUES (?1, 'Trip', '00000001', 5, NULL), (?2, 'Gone', '00000002', 6, 7)",
-        (trip.0, gone.0),
+        "INSERT INTO page (id, title, tree_key, edited_at, trashed_at, parent_id) \
+         VALUES (?1, 'Trip', '00000001', 5, NULL, NULL), (?2, 'Gone', '00000002', 6, 7, NULL), \
+         (?3, 'Inside', '00000001', 6, 7, ?2), (?4, 'Early', '00000002', 6, 6, ?2)",
+        (trip.0, gone, inside, early),
     )
     .unwrap();
     db.execute(
@@ -294,8 +297,22 @@ fn a_version_12_database_opens_and_keeps_the_old_text_as_a_version() {
     assert_eq!(versions[1].edited(), UNIX_EPOCH + Duration::from_millis(5));
     let (title, text) = block_on(history.restore(trip, versions[1].id().unwrap())).unwrap();
     assert_eq!((title.as_str(), text.blocks()[0].text()), ("Trip", "Tent"));
-    let trashed = block_on(pages.trashed("")).unwrap();
-    assert_eq!(trashed[0].page().title(), "Gone");
+    assert_eq!(
+        block_on(pages.delete_expired(SystemTime::now())).unwrap(),
+        0
+    );
+    let rows: Vec<_> = block_on(pages.trashed(""))
+        .unwrap()
+        .iter()
+        .map(|row| {
+            let days = row.days_left(SystemTime::now());
+            (row.page().title().to_owned(), row.step().len(), days)
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [("Gone".to_owned(), 2, 30), ("Early".to_owned(), 1, 30)]
+    );
     drop((pages, history, db));
     let _ = fs::remove_dir_all(folder);
 }

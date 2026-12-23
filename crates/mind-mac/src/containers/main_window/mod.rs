@@ -3,9 +3,9 @@
 //! Why: the commands that apply to the whole window, such as the settings, need one owner, and
 //! the sidebar and the tabs need one view that joins them.
 //! How: `MainWindow::open` opens a window with this view. The view handles those commands,
-//! draws its two parts in a row, and a panel over them, such as the settings. When the sidebar tells it to open
-//! a note, it tells the tabs, or opens a new window with the same library. When the tabs add a
-//! tab, or the user clicks "Search" in the sidebar, the view opens the search window over the
+//! draws its two parts in a row, and a panel over them, such as the settings. When the sidebar tells
+//! it to open a note, it tells the tabs, or opens a new window with the same library. When the tabs
+//! add a tab, or the user clicks "Search" in the sidebar, the view opens the search window over the
 //! app, and shows the page that the user picks in the active tab.
 //!
 //! The view also owns the width of the sidebar and whether it shows. A button next to the
@@ -49,6 +49,17 @@ const UNDO_TIME: Duration = Duration::from_secs(8);
 /// The value that a drag of the edge of the sidebar carries.
 struct ResizeSidebar;
 
+/// The open panel: the settings, the history of a page, the Trash, or the list of the shortcuts.
+struct Panel {
+    view: AnyView,
+    /// The keyboard focus around the panel.
+    focus: FocusHandle,
+    /// The part that had the focus before the panel.
+    before: Option<FocusHandle>,
+    /// The listener that keeps the focus in the panel.
+    _focus_out: Subscription,
+}
+
 /// The root view of the main window.
 pub struct MainWindow {
     /// The files of the app, for a new window.
@@ -64,9 +75,8 @@ pub struct MainWindow {
     /// Whether the sidebar shows.
     sidebar_open: bool,
     tabs: Entity<TabsView>,
-    /// The panel over the window while one is open: the settings, the history of a page, the Trash, or
-    /// the list of the shortcuts. With it, the part that had the focus before.
-    panel: Option<(AnyView, Option<FocusHandle>)>,
+    /// The panel over the window, while one is open.
+    panel: Option<Panel>,
     /// The search window of a new tab while it is open, and the listener for its events.
     search: Option<(Entity<SearchWindow>, Subscription)>,
     /// The text of the Undo bar after a move or a move to the Trash in this window, and the timer

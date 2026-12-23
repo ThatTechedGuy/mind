@@ -7,15 +7,12 @@
 //! and ⌘Z takes it back. Text that the user typed during the restore goes with that edit, and ⌘Z
 //! brings it back also. A new title goes the way of a rename.
 
-use gpui_kit::{AppContext as _, Context, Entity};
+use gpui_kit::Context;
 use mind_core::{PageId, PageVersion, VersionId};
 use mind_editor::Document;
 
-use super::Library;
-use crate::services::{
-    alert,
-    note::{Note, SAVE_FAILED},
-};
+use super::{Library, LibraryEvent};
+use crate::services::{alert, note::SAVE_FAILED};
 
 impl Library {
     /// Returns the versions of the page `id`, the newest first. The first one is the page as it is now,
@@ -41,18 +38,6 @@ impl Library {
         self.history_service.open(id, version)
     }
 
-    /// Makes a note that shows `document`, an old text of the page `id`. The library does not keep it,
-    /// thus the open note of the page stays as it is.
-    pub fn preview_note(
-        &self,
-        id: PageId,
-        document: Document,
-        cx: &mut Context<Self>,
-    ) -> Entity<Note> {
-        let pages_service = self.pages_service.clone();
-        cx.new(|_| Note::new(id, document, pages_service))
-    }
-
     /// Gives the page `id` the title and the text of its version `version`. The text of now first
     /// becomes a version. When the save of that text or the restore fails, an alert tells the user, and
     /// the page stays as it is.
@@ -61,15 +46,17 @@ impl Library {
         self.update_links(cx);
         let note = self.open_note(id);
         cx.spawn(async move |this, cx| {
-            // The user can type in another window while a save runs. The restore starts only when no text
-            // waits, and nothing can come between the last check and the job of the restore.
+            // The user can type in another window while a save runs, and an earlier save can fail. The
+            // restore starts only when the database has all the text, and nothing can come between the
+            // last check and the job of the restore.
             while let Some(note) = &note
-                && let Some((saved, blocks)) = note.update(cx, |note, _| note.save())
+                && let Some((saved, blocks)) = note.update(cx, |note, _| note.save_all())
             {
                 if let Err(error) = saved.await {
                     note.update(cx, |note, cx| note.save_failed(blocks, cx));
                     return cx.update(|cx| alert::show(SAVE_FAILED, &error, cx));
                 }
+                note.update(cx, |note, _| note.answered());
             }
             // This fails only when the library is gone.
             let _ = this.update(cx, |library, cx| library.restore_saved(id, version, cx));
@@ -99,6 +86,8 @@ impl Library {
                             }
                         });
                     }
+                    // The old text can have other links, thus the backlinks load again.
+                    cx.emit(LibraryEvent::NoteSaved);
                 });
             }
             Err(error) => {

@@ -18,8 +18,8 @@
 //! Trash.
 //!
 //! At the start, the library removes the pages that are in the Trash for 30 days, and the files that no
-//! block uses, such as the picture of a removed block. It also keeps the pictures, which all the views share, and the maker of the
-//! web views of the artifacts.
+//! block uses, such as the picture of a removed block. It also keeps the pictures, which all the views
+//! share, and the maker of the web views of the artifacts.
 //!
 //! `notes` keeps the open notes. When the app quits, each note saves its changes, and the app waits
 //! for all the writes.

@@ -1,6 +1,6 @@
 //! What: This file is responsible for the commands of the main window. They open and close the
-//! search window and the panels, such as the settings and the Trash, make a new page, hide the sidebar and change its width, and
-//! rename the open note.
+//! search window and the panels, such as the settings and the Trash, make a new page, hide the
+//! sidebar and change its width, and rename the open note.
 //! Why: each command joins two or more parts of the window, such as the sidebar and the tabs. Only
 //! the main window knows all its parts.
 //! How: methods of `MainWindow`. `render` connects them to the actions and to the drag of the edge
@@ -8,7 +8,7 @@
 
 use gpui_kit::{Axis, DragMoveEvent, Window, component::resizable::HandleEdge, prelude::*, rems};
 
-use super::{MainWindow, ResizeSidebar};
+use super::{MainWindow, Panel, ResizeSidebar};
 use crate::{
     app::commands::{
         ClosePanel, CloseSidePeek, FindInPage, FindPage, NewTab, OpenPageHistory, OpenSettings,
@@ -126,22 +126,51 @@ impl MainWindow {
     }
 
     /// Opens the panel that `make` gives over the window, in the place of the open one. The keys must not
-    /// go to the note under it, thus the window takes the focus, and the panel can take it from there. The
-    /// full view of an artifact closes when the editor loses the focus, because it would draw over it.
+    /// go to the note under it, thus the panel takes the focus and keeps it. The full view of an artifact
+    /// closes when the editor loses the focus, because it would draw over the panel.
     fn open_panel<V: Render>(
         &mut self,
         make: impl FnOnce(&mut Window, &mut Context<V>) -> V,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let focus = match self.panel.take() {
-            Some((_, focus)) => focus,
+        let before = match self.panel.take() {
+            Some(panel) => panel.before,
             None => window.focused(cx),
         };
-        window.focus(&self.focus, cx);
-        let panel = cx.new(|cx| make(window, cx));
-        self.panel = Some((panel.into(), focus));
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        let focus_out = cx.on_focus_out(&focus, window, |this, _, window, cx| {
+            this.keep_focus_in_panel(window, cx);
+        });
+        self.panel = Some(Panel {
+            view: cx.new(|cx| make(window, cx)).into(),
+            focus,
+            before,
+            _focus_out: focus_out,
+        });
         cx.notify();
+    }
+
+    /// Goes on with Tab or ⇧Tab until the focus is in the open panel again, thus the user cannot type in
+    /// the note under it.
+    fn keep_focus_in_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Panel { focus, .. }) = &self.panel else {
+            return;
+        };
+        let mut seen = Vec::new();
+        while !focus.contains_focused(window, cx) {
+            let at = window.focused(cx);
+            // No part of the panel takes Tab.
+            if seen.contains(&at) {
+                return window.focus(focus, cx);
+            }
+            seen.push(at);
+            match window.modifiers().shift {
+                true => window.focus_prev(cx),
+                false => window.focus_next(cx),
+            }
+        }
     }
 
     pub(super) fn open_settings(
@@ -200,8 +229,8 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some((_, focus)) = self.panel.take() {
-            window.focus(focus.as_ref().unwrap_or(&self.focus), cx);
+        if let Some(panel) = self.panel.take() {
+            window.focus(panel.before.as_ref().unwrap_or(&self.focus), cx);
             cx.notify();
         }
     }
@@ -222,7 +251,7 @@ impl MainWindow {
 
     pub(super) fn find_page(&mut self, _: &FindPage, window: &mut Window, cx: &mut Context<Self>) {
         // A panel draws over the search window. A second ⌘P keeps the typed text.
-        self.panel = None;
+        self.close_panel(&ClosePanel, window, cx);
         if self.search.is_none() {
             self.open_search("Search…", window, cx);
         }

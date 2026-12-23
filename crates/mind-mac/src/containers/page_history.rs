@@ -2,9 +2,10 @@
 //! time, a preview of the selected version, and the Restore button.
 //! Why: the user can see an old text before it comes back, also after an assistant changed the page.
 //! How: the list has no text, thus it opens at once, and each selection loads one version. The preview is
-//! the editor view of a note that only this panel has, with a cover over it: the cover takes the clicks,
-//! and the page still scrolls. ↑ and ↓ select, as in the search window. Restore goes to the library,
-//! which keeps the text of now as a version, and closes the panel.
+//! the editor view of a note that only this panel has and that is never saved. A cover over it takes the
+//! clicks, and the page still scrolls. When Tab gives it the keys, the list takes them back.
+//! ↑ and ↓ select, as in the search window. Restore goes to the library, which keeps the text of now as a
+//! version, and closes the panel.
 
 use std::{ops::Range, rc::Rc};
 
@@ -34,7 +35,10 @@ use crate::{
         load::{Load, Wait},
         panel::{panel_backdrop, panel_header},
     },
-    services::library::{Library, LibraryEvent},
+    services::{
+        library::{Library, LibraryEvent},
+        note::Note,
+    },
     theme::{BORDER, HISTORY_LIST_SHARE, HISTORY_LIST_WIDTH, SPACE, Theme},
 };
 
@@ -58,6 +62,9 @@ pub struct PageHistory {
     scroll: UniformListScrollHandle,
     /// The keyboard focus of the panel, for ↑ and ↓.
     focus: FocusHandle,
+    /// The keyboard focus around the preview, and the listener that takes the keys from it.
+    preview_focus: FocusHandle,
+    _preview_focused: Subscription,
     /// The listener that closes the panel when the page goes to the Trash.
     _library: Subscription,
 }
@@ -72,6 +79,10 @@ impl PageHistory {
     ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        let preview_focus = cx.focus_handle();
+        let focused = cx.on_focus_in(&preview_focus, window, |this, window, cx| {
+            window.focus(&this.focus, cx);
+        });
         let events = cx.subscribe_in(&library, window, |this, _, event, window, cx| {
             if let LibraryEvent::Trashed(ids) = event
                 && ids.contains(&this.page.id())
@@ -89,6 +100,8 @@ impl PageHistory {
             text: Load::default(),
             scroll: UniformListScrollHandle::new(),
             focus,
+            preview_focus,
+            _preview_focused: focused,
             _library: events,
         };
         this.load(window, cx);
@@ -153,9 +166,7 @@ impl PageHistory {
         let document = Document::new(document.blocks().iter().map(open).collect());
         let mut page = self.page.clone();
         page.set_title(title);
-        let note = self.library.update(cx, |library, cx| {
-            library.preview_note(page.id(), document, cx)
-        });
+        let note = cx.new(|_| Note::new(page.id(), document, None));
         let library = self.library.clone();
         self.preview = Some(cx.new(|cx| {
             let background = |theme: &Theme| theme.palette().bg_elevated;
@@ -190,6 +201,7 @@ impl PageHistory {
                 return div()
                     .size_full()
                     .relative()
+                    .track_focus(&self.preview_focus)
                     .child(preview.clone())
                     // The cover: the preview is only to read.
                     .child(
@@ -259,7 +271,8 @@ impl Render for PageHistory {
                 .on_action(cx.listener(|this, _: &MoveDown, window, cx| {
                     this.select(this.selected + 1, window, cx);
                 }))
-                .child(div().flex_1().min_w_0().h_full().child(self.preview(cx)))
+                // The preview is at the left, but the last part for Tab, thus Tab reaches "Restore".
+                .flex_row_reverse()
                 .child(
                     div()
                         .flex_none()
@@ -313,6 +326,7 @@ impl Render for PageHistory {
                             ),
                         ),
                 )
+                .child(div().flex_1().min_w_0().h_full().child(self.preview(cx)))
                 .test_support(),
         )
     }

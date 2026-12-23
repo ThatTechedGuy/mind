@@ -33,8 +33,13 @@ impl Library {
 
     /// Takes the pages `ids`, which went to the Trash in one step, out of it.
     pub fn restore_trashed(&mut self, ids: Vec<PageId>, cx: &mut Context<Self>) {
-        self.forget_trashed(&ids, cx);
-        self.restore(ids, cx, |_, _| {});
+        let this = cx.weak_entity();
+        self.restore(ids, cx, move |restored, ids, cx| {
+            // After an error, Undo can still take the pages back.
+            if restored {
+                let _ = this.update(cx, |library, cx| library.forget_trashed(&ids, cx));
+            }
+        });
     }
 
     /// Deletes the page `id` for ever, with the pages inside it that are in the Trash.
@@ -44,13 +49,20 @@ impl Library {
             Ok(gone) => {
                 let _ = this.update(cx, |library, cx| {
                     library.forget_trashed(&gone, cx);
-                    cx.emit(LibraryEvent::Deleted);
+                    library.show_deleted(cx);
                 });
             }
             Err(error) => {
                 cx.update(|cx| alert::show("Mind could not delete the page", &error, cx));
             }
         });
+    }
+
+    /// Tells the views that pages are gone. The tree loads again, because a page that was inside one of
+    /// them, and that the user restored alone, is now at the top level.
+    fn show_deleted(&mut self, cx: &mut Context<Self>) {
+        self.reload(cx);
+        cx.emit(LibraryEvent::Deleted);
     }
 
     /// Whether the Undo bar has a step to take back.
@@ -78,7 +90,7 @@ impl Library {
                 match removed.await {
                     Ok(0) => {}
                     Ok(_) => {
-                        let _ = this.update(cx, |_, cx| cx.emit(LibraryEvent::Deleted));
+                        let _ = this.update(cx, |library, cx| library.show_deleted(cx));
                     }
                     Err(error) => cx.update(|cx| {
                         alert::show(

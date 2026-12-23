@@ -311,7 +311,10 @@ const STEPS: &[&str] = &[
     // `version_link` has the title that the links to each page showed in the version. A rename does not
     // change the old versions, thus an old link gets the new title when the version opens.
     //
-    // `page_trashed` finds the pages in the Trash, and the ones that are there for too long.
+    // `page_trashed` finds the pages in the Trash, and the ones that are there for too long. Before this
+    // version, Mind had no Trash screen and removed no page. Thus the pages that are in the Trash get all
+    // of their 30 days from now, and the user can see them first. The steps keep their order, one
+    // millisecond after the other.
     "
     CREATE TABLE page_version (
         id         BLOB PRIMARY KEY NOT NULL,
@@ -346,6 +349,12 @@ const STEPS: &[&str] = &[
     ) STRICT, WITHOUT ROWID;
 
     CREATE INDEX page_trashed ON page (trashed_at) WHERE trashed_at IS NOT NULL;
+    UPDATE page SET trashed_at = unixepoch() * 1000 + step.number
+    FROM (
+        SELECT id, dense_rank() OVER (ORDER BY trashed_at) AS number
+        FROM page WHERE trashed_at IS NOT NULL
+    ) AS step
+    WHERE step.id = page.id;
     ",
 ];
 

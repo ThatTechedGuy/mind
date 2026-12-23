@@ -108,7 +108,13 @@ impl Render for MainWindow {
                     ),
             );
         root.children(self.search.as_ref().map(|(search, _)| search.clone()))
-            .children(self.panel.as_ref().map(|(panel, _)| panel.clone()))
+            .children(self.panel.as_ref().map(|panel| {
+                div()
+                    .absolute()
+                    .inset_0()
+                    .track_focus(&panel.focus)
+                    .child(panel.view.clone())
+            }))
             .children(self.undo.as_ref().map(|(message, _)| {
                 let this = cx.entity().downgrade();
                 UndoToast {

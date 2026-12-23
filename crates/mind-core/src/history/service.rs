@@ -288,7 +288,9 @@ mod tests {
         let databases = DatabasesService::new(&claude);
         let database = block_on(databases.create(None)).unwrap();
         let row = block_on(databases.add_row(database.id(), "Row", Vec::new()).1).unwrap();
-        for page in [page.id(), database.id(), row.id()] {
+        let copy = PagesService::new(&claude).duplicate(database.id());
+        let copied = block_on(copy).unwrap().rows[0].id();
+        for page in [page.id(), database.id(), row.id(), copied] {
             assert_eq!(authors(page), slice::from_ref(&by));
         }
         // The title of a row in a table is a title of its page.

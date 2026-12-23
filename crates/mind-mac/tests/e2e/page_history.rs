@@ -13,7 +13,8 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, ElementId, TestAppContext, Window, test::TestWindowExt as _,
 };
 use mind_core::{Database, PageId, PagesService};
-use mind_mac::app::commands::NewWindow;
+use mind_editor::page_links;
+use mind_mac::app::commands::{NewWindow, OpenPageHistory};
 use rusqlite::Connection;
 
 use crate::{
@@ -122,9 +123,29 @@ fn a_restore_shows_in_each_window_and_can_be_taken_back(cx: &mut TestAppContext)
         window.input("X", cx);
     })
     .unwrap();
+    // The window with the keys is the active one, as in macOS.
+    cx.update_window(second, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    // Tab does not give the keys to the title or the text of the preview, or to the page under the panel.
+    for _ in 0..12 {
+        keys(&["tab", "' X", "enter", "' Y"], second, cx);
+    }
+    cx.executor().advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    wait_for_saved(&service, id, &["one two three"]);
+    assert!(
+        cx.update_window(second, |_, window, _| previews(
+            window,
+            "Trip 2",
+            "one two three"
+        ))
+        .unwrap()
+    );
     keys(&["down"], second, cx);
     wait_until(second, cx, |window| previews(window, "Trip", "one"));
-    click("version-restore", second, cx);
+    // Tab goes from the list to "Restore".
+    keys(&["tab", "enter"], second, cx);
     wait_for_page("Trip", "one", &[first, second], cx);
 
     // The text from before the restore is the last version. The menu of the row also opens the history.
@@ -221,4 +242,83 @@ fn the_history_tells_when_it_is_empty_or_fails_and_loses_no_text(cx: &mut TestAp
     file.execute_batch("DROP TRIGGER no_save").unwrap();
     cx.executor().advance_clock(Duration::from_secs(5));
     wait_for_saved(&service, id, &["one two!"]);
+}
+
+/// A save of the first window waits for the file when the user clicks Restore in the second one. The save
+/// then fails, thus the text of now is not in the database, and no restore takes its place.
+#[gpui_kit::test]
+fn a_restore_does_not_start_while_an_earlier_save_can_fail(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let (service, id, file, first) = open_trip(&folder, cx);
+    click(("block", 0u32), first, cx);
+    keys(&["cmd-right", "' two"], first, cx);
+    cx.executor().advance_clock(Duration::from_millis(300));
+    wait_for_saved(&service, id, &["one two"]);
+    cx.update_window(first, |_, window, cx| {
+        window.dispatch_action(Box::new(NewWindow), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let second = *cx.windows().iter().find(|other| **other != first).unwrap();
+    show_trip(second, cx);
+    open_history(second, cx);
+    click(("version", 1u32), second, cx);
+    wait_until(second, cx, |window| previews(window, "Trip", "one"));
+
+    file.execute_batch("BEGIN IMMEDIATE").unwrap();
+    keys(&["' three"], first, cx);
+    cx.executor().advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    click("version-restore", second, cx);
+    cx.run_until_parked();
+    file.execute_batch(
+        "CREATE TRIGGER no_save BEFORE UPDATE ON block WHEN new.text = 'one two three' \
+         BEGIN SELECT RAISE(ABORT, 'disk is full'); END; COMMIT;",
+    )
+    .unwrap();
+    // The two saves fail at the same time, thus one alert shows.
+    close_alert("Mind could not save the note", cx);
+    wait_for_page("Trip", "one two three", &[first, second], cx);
+    file.execute_batch("DROP TRIGGER no_save").unwrap();
+    cx.executor().advance_clock(Duration::from_secs(5));
+    wait_for_saved(&service, id, &["one two three"]);
+}
+
+/// "Trip" had a link to "Lisbon". A restore of "Trip", which no tab shows, gives "Lisbon" its backlink.
+#[gpui_kit::test]
+fn a_restore_of_a_closed_page_shows_its_links_again(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let service = PagesService::new(&Database::open(folder.paths().database).unwrap());
+    let lisbon = block_on(service.add("Lisbon", Vec::new())).unwrap();
+    let trip = block_on(service.add("Trip", vec![String::new()])).unwrap();
+    let (_, empty) = block_on(service.open(trip)).unwrap();
+    let mut linked = empty.clone();
+    for op in page_links::insert(&empty, 0, 0..0, lisbon.into(), "Lisbon") {
+        linked.apply(&op);
+    }
+    let block = vec![empty.blocks()[0].id()];
+    block_on(service.save_changes(trip, &linked, block.clone())).unwrap();
+    Connection::open(folder.paths().database)
+        .unwrap()
+        .execute("UPDATE page_version SET started_at = 0", [])
+        .unwrap();
+    block_on(service.save_changes(trip, &empty, block)).unwrap();
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    show_trip(window, cx);
+    cx.update_window(window, |_, window, cx| {
+        assert_eq!(label(window, "page-title").as_deref(), Some("Lisbon"));
+        assert!(window.try_find("backlinks").is_none());
+        window.dispatch_action(Box::new(OpenPageHistory(trip)), cx);
+    })
+    .unwrap();
+    wait_until(window, cx, |window| {
+        window.try_find(("version", 1u32)).is_some()
+    });
+    click(("version", 1u32), window, cx);
+    wait_until(window, cx, |window| previews(window, "Trip", "Lisbon"));
+    click("version-restore", window, cx);
+    wait_until(window, cx, |window| {
+        label(window, "backlinks").as_deref() == Some("1 backlink")
+    });
 }

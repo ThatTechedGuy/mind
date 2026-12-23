@@ -35,7 +35,10 @@ impl Library {
             Some(UndoStep::Trash(ids)) => {
                 let databases = self.forget_restore(&ids, cx);
                 let this = cx.weak_entity();
-                self.restore(ids, cx, move |ids, cx| {
+                self.restore(ids, cx, move |restored, ids, cx| {
+                    if restored {
+                        return;
+                    }
                     for (database, redo) in databases {
                         database.update(cx, |database, _| database.keep_restore(redo, ids.clone()));
                     }
@@ -90,17 +93,18 @@ impl Library {
     }
 
     /// Takes the notes `ids` out of the Trash again. They come back to their places in the tree, with
-    /// their icon and favourite. When this fails, `failed` gets `ids`.
+    /// their icon and favourite. After the answer, `done` gets whether they came back, and `ids`.
     pub(in crate::services) fn restore(
         &mut self,
         ids: Vec<PageId>,
         cx: &mut Context<Self>,
-        failed: impl FnOnce(Vec<PageId>, &mut App) + 'static,
+        done: impl FnOnce(bool, Vec<PageId>, &mut App) + 'static,
     ) {
         self.restores += 1;
         let restored = self.write().restore(ids.clone());
         self.when_answered(cx, async move |this, cx| match restored.await {
             Ok(pages) => {
+                cx.update(|cx| done(true, ids, cx));
                 let _ = this.update(cx, |library, cx| {
                     library.restores -= 1;
                     // shortcut: when the database refuses a title and the page goes to the Trash before
@@ -114,7 +118,7 @@ impl Library {
             Err(error) => {
                 cx.update(|cx| {
                     alert::show("Mind could not take the note out of the Trash", &error, cx);
-                    failed(ids, cx);
+                    done(false, ids, cx);
                 });
                 let _ = this.update(cx, |library, _| library.restores -= 1);
             }

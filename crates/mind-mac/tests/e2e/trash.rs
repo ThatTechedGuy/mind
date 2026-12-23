@@ -14,9 +14,10 @@ use mind_mac::app::commands::NewWindow;
 use rusqlite::Connection;
 
 use crate::{
+    page_drag::{Part, drag},
     page_tree::wait_for_rows,
     row_menu::{MOVE_TO_TRASH, menu_item},
-    slow_writes::close_alert,
+    slow_writes::{close_alert, wait_for_database},
     support::{TempFolder, click, keys, label, open_app, wait_until},
 };
 
@@ -204,4 +205,58 @@ fn the_trash_tells_when_it_fails_and_keeps_its_pages(cx: &mut TestAppContext) {
         .unwrap();
     keys(&["tab", "enter"], window, cx);
     wait_for_rows(&[("Plan", 0), ("Notes", 0)], window, cx);
+}
+
+/// A restore that fails keeps the step of the Undo bar. A page that the user restored alone stays when
+/// the page around it is deleted, and it moves and comes back as each other page.
+#[gpui_kit::test]
+fn undo_works_after_a_failed_restore_and_after_a_delete(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let (_, service, [_, goals, _], file) = pages(&folder);
+    block_on(service.trash(vec![goals])).unwrap();
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    wait_for_rows(&[("Plan", 0), ("Notes", 0)], window, cx);
+    menu_item(0, MOVE_TO_TRASH, window, cx);
+    wait_for_rows(&[("Notes", 0)], window, cx);
+    file.execute_batch(
+        "CREATE TRIGGER no_restore BEFORE UPDATE OF trashed_at ON page \
+         BEGIN SELECT RAISE(ABORT, 'disk is full'); END;",
+    )
+    .unwrap();
+    click("open-trash", window, cx);
+    let (plan_row, goals_row) = (
+        "Plan, 30 days left · 1 page inside it",
+        "Goals, 30 days left",
+    );
+    wait_for_trash(&[plan_row, goals_row], None, window, cx);
+    click(("trash-restore", 0u32), window, cx);
+    close_alert("Mind could not take the note out of the Trash", cx);
+    file.execute_batch("DROP TRIGGER no_restore").unwrap();
+    keys(&["escape"], window, cx);
+    click("undo", window, cx);
+    wait_for_rows(&[("Plan", 0), ("Notes", 0)], window, cx);
+
+    menu_item(0, MOVE_TO_TRASH, window, cx);
+    click("open-trash", window, cx);
+    wait_for_trash(&[plan_row, goals_row], None, window, cx);
+    click(("trash-restore", 1u32), window, cx);
+    wait_for_trash(&["Plan, 30 days left"], None, window, cx);
+    let question = "Delete “Plan” for ever?";
+    delete(0, question, "Delete for ever", window, cx);
+    wait_for_trash(&[], Some("The Trash is empty."), window, cx);
+    keys(&["escape"], window, cx);
+    wait_for_rows(&[("Goals", 0), ("Notes", 0)], window, cx);
+    drag(0, 1, Part::Middle, window, cx);
+    wait_for_rows(&[("Notes", 0), ("Goals", 1)], window, cx);
+    wait_for_database(
+        &file,
+        "SELECT parent_id IS NOT NULL FROM page WHERE title = 'Goals'",
+    );
+    click("undo", window, cx);
+    wait_for_database(
+        &file,
+        "SELECT parent_id IS NULL FROM page WHERE title = 'Goals'",
+    );
+    wait_for_rows(&[("Goals", 0), ("Notes", 0)], window, cx);
 }

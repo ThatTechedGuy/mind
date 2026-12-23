@@ -158,8 +158,10 @@ impl PagesService {
                 _ => format!("{title} (1)"),
             };
             let page = copy_page(&transaction, id, &title, place)?;
-            history::made(&transaction, page.id, author.as_deref())?;
             let (rows, values) = copy_fields(&transaction, id, page.id)?;
+            for page in rows.iter().chain([&page]) {
+                history::made(&transaction, page.id, author.as_deref())?;
+            }
             transaction.commit()?;
             Ok(PageCopy {
                 page,
