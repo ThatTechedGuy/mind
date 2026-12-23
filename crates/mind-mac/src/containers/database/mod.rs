@@ -41,7 +41,10 @@ use mind_core::{
 
 use crate::{
     components::UNTITLED,
-    containers::value_editor::OpenEditor,
+    containers::{
+        backlinks::{Backlinks, OpenPage},
+        value_editor::OpenEditor,
+    },
     services::{
         database::OpenDatabase,
         library::{Library, LibraryEvent},
@@ -58,7 +61,7 @@ const TITLE_MAX_LINES: usize = 5;
 /// What the view asks the tabs to do.
 #[derive(Debug, Clone)]
 pub enum DatabaseViewEvent {
-    /// Show the row in this tab, in the place of the database.
+    /// Show the row, or a note that links to the database, in this tab, in the place of the database.
     Open(Page),
     /// Show the row in the side peek.
     OpenInSidePeek(Page),
@@ -89,6 +92,8 @@ pub struct DatabaseView {
     database: Entity<OpenDatabase>,
     /// The title of the database, as the user edits it.
     title: Entity<TextareaState>,
+    /// The notes that link to the database, under the title.
+    backlinks: Entity<Backlinks>,
     /// The view that the user picked, or `None` before the first pick: then the first view shows.
     picked: Option<ViewId>,
     /// The groups of the view that shows, from the last `refresh`.
@@ -126,8 +131,8 @@ pub struct DatabaseView {
     swipe: OngoingScroll,
     /// Gives the background behind the view. The tabs and the side peek can have different ones.
     background: fn(&Theme) -> Rgba,
-    /// The listeners for the title, the content, the tree, and the renames.
-    _listeners: [Subscription; 4],
+    /// The listeners for the title, the content, the tree, the renames, and the backlinks.
+    _listeners: [Subscription; 5],
 }
 
 impl DatabaseView {
@@ -149,6 +154,7 @@ impl DatabaseView {
                 .placeholder(UNTITLED)
                 .default_value(title.to_owned())
         });
+        let backlinks = cx.new(|cx| Backlinks::new(library.clone(), id, cx));
         let listeners = [
             cx.subscribe(&title, move |this, title, event, cx| {
                 if let InputEvent::Change = event {
@@ -170,11 +176,15 @@ impl DatabaseView {
                     this.set_title(title, window, cx);
                 }
             }),
+            cx.subscribe(&backlinks, |_, _, OpenPage(page), cx| {
+                cx.emit(DatabaseViewEvent::Open(page.clone()));
+            }),
         ];
         let mut this = Self {
             library,
             database,
             title,
+            backlinks,
             picked: None,
             groups: Vec::new(),
             board: HashMap::new(),
@@ -359,7 +369,7 @@ impl DatabaseView {
         rows.bounds().contains(&position) && rows.offset().y < Pixels::ZERO
     }
 
-    /// The title of the database.
+    /// The title of the database, and the notes that link to it.
     fn title_view(&self, cx: &App) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
         div()
@@ -371,7 +381,9 @@ impl DatabaseView {
             .line_height(LINE_TITLE)
             .font_weight(WEIGHT_BOLD)
             .text_color(palette.content_primary)
-            .child(self.title.clone())
+            // The box is necessary, as in the title of a note: see `EditorView`.
+            .child(div().child(self.title.clone()))
+            .child(self.backlinks.clone())
             .test_support()
             .aria_label(self.title.read(cx).value().to_string())
     }
