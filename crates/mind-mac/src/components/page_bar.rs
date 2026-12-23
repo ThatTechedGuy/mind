@@ -74,9 +74,8 @@ impl RenderOnce for PageBar {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::global(cx);
         let palette = theme.palette();
-        // The room without the padding, the `…` button, and the space at the two sides of the free
-        // space in the middle.
-        let room = self.width - theme.to_px(SPACE_M + SPACE * 3. + CONTROL_HEIGHT);
+        // The room without the padding, the `…` button, and the space before it.
+        let room = self.width - theme.to_px(SPACE_M + SPACE * 2. + CONTROL_HEIGHT);
         let arrows = theme.to_px(PAGE_BAR_ARROWS_WIDTH);
         let has_arrows = room >= arrows;
         let room = if has_arrows { room - arrows } else { room };
@@ -156,24 +155,31 @@ impl RenderOnce for PageBar {
             format!("Last edited {}", time_ago(edited, SystemTime::now()))
         });
         let on_trash = self.on_trash;
-        row.child(Breadcrumb {
-            path,
-            room: (room - private - time).max(px(0.)),
-            on_open: self.on_open,
-        })
-        .when(private > px(0.), |row| {
-            row.child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(SPACE_XS)
-                    .child(IconName::Lock)
-                    .child("Private"),
-            )
-        })
-        // Takes the free space, thus the rest goes to the right end.
-        .child(div().flex_1())
+        row.child(
+            div()
+                // Takes the free space, thus the rest goes to the right end.
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(SPACE)
+                .child(Breadcrumb {
+                    path,
+                    room: (room - private - time).max(px(0.)),
+                    on_open: self.on_open,
+                })
+                .when(private > px(0.), |row| {
+                    row.child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(SPACE_XS)
+                            .child(IconName::Lock)
+                            .child("Private"),
+                    )
+                }),
+        )
         .when(time > px(0.), |row| {
             row.child(
                 div()

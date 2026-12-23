@@ -196,4 +196,18 @@ fn the_path_follows_the_tree_and_opens_each_page_of_it(cx: &mut TestAppContext) 
         let parts = parts(window, PEEK);
         !parts.is_empty() && parts.iter().all(|part| part.2 <= right)
     });
+
+    // At 100%, the side peek leaves 80 px for the bar of the page. The two `…` buttons are not cut.
+    keys(&["cmd--"; 10], second, cx);
+    keys(&["cmd-="; 2], second, cx);
+    cx.update_window(second, |_, window, cx| {
+        window.render_frame(cx);
+        let [menu, peek] = ["page-menu", PEEK].map(|id| window.find(id).bounds());
+        assert!(menu.right() <= peek.left(), "{menu:?} {peek:?}");
+        let bar = window.within(PAGE);
+        let [path, more] = ["breadcrumb", "crumb-more"].map(|id| bar.find(id).bounds());
+        assert!(more.right() <= path.right(), "{more:?} {path:?}");
+        assert!(more.right() <= menu.left(), "{more:?} {menu:?}");
+    })
+    .unwrap();
 }
