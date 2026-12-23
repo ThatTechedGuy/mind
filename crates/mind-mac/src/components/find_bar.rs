@@ -60,6 +60,7 @@ impl RenderOnce for FindBar {
         };
         floating_panel("find-bar", palette)
             .w(FIND_BAR_WIDTH)
+            .max_w_full()
             .p(SPACE_2XS)
             .flex()
             .items_center()

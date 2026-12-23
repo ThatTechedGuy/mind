@@ -259,7 +259,10 @@ impl EditorView {
         let bar = div()
             .absolute()
             .top(SPACE)
+            .left(SPACE_L)
             .right(SPACE_L)
+            .flex()
+            .justify_end()
             // The input does not use Esc, and sends it up to this element.
             .on_action(cx.listener(|this, _: &Escape, window, cx| this.close_find(window, cx)))
             .child(bar);
