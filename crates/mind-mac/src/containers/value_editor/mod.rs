@@ -11,11 +11,14 @@
 //! goes away, because the input can not keep the keyboard. A checkbox has no editor: a click changes
 //! it.
 //!
-//! `picks` picks from a list, and changes the choices of a field. `panel` draws the parts under the
+//! `open` keeps the editor of a view. `picks` picks from a list, and changes the choices of a field. `panel` draws the parts under the
 //! input.
 
+mod open;
 mod panel;
 mod picks;
+
+pub use open::OpenEditor;
 
 use gpui_kit::{
     App, Context, Entity, EventEmitter, Subscription, TestSupportExt as _, Window,

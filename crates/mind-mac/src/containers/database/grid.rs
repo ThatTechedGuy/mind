@@ -27,7 +27,7 @@ use mind_core::{Change, FieldKind};
 use super::*;
 
 /// The key context of the GPUI Kit text inputs. With it, the grid gets the same editing keys.
-const INPUT_CONTEXT: &str = "Input";
+pub(super) const INPUT_CONTEXT: &str = "Input";
 
 /// The places of the selected cells in the lines and the columns that show.
 pub(super) struct SelectedCells {

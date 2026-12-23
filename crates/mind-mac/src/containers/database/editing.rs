@@ -12,19 +12,7 @@ use gpui_kit::{
 use mind_core::{Change, FieldKind};
 
 use super::*;
-use crate::containers::value_editor::{ValueEditor, ValueEditorEvent, ValueOf};
-
-/// The open editor of a value.
-pub(super) struct OpenEditor {
-    /// The value.
-    of: ValueOf,
-    /// The field of the value.
-    field: FieldId,
-    /// The editor.
-    editor: Entity<ValueEditor>,
-    /// The listener for its end.
-    _events: Subscription,
-}
+use crate::containers::value_editor::{OpenEditor, ValueEditor, ValueOf};
 
 /// What has the open name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,41 +72,29 @@ impl DatabaseView {
         let Some(shown) = self.database.read(cx).content().field(field).cloned() else {
             return;
         };
-        let shared = (self.library.clone(), self.database.clone());
-        let editor = cx.new(|cx| ValueEditor::new(shared, of, &shown, typed, window, cx));
-        let events = cx.subscribe_in(&editor, window, move |this, editor, event, window, cx| {
-            // A click in another value can open its editor before this event comes.
-            if this
-                .editor
-                .as_ref()
-                .is_none_or(|open| open.editor != *editor)
-            {
-                return;
+        let done = move |this: &mut Self,
+                         (rows, columns): (isize, isize),
+                         window: &mut Window,
+                         cx: &mut Context<Self>| {
+            window.focus(&this.focus, cx);
+            if matches!(of, ValueOf::Row(_)) && (rows, columns) != (0, 0) {
+                this.step((rows, columns), false, window, cx);
             }
-            this.editor = None;
-            if let ValueEditorEvent::Done(rows, columns) = *event {
-                window.focus(&this.focus, cx);
-                if matches!(of, ValueOf::Row(_)) && (rows, columns) != (0, 0) {
-                    this.step((rows, columns), false, window, cx);
-                }
-            }
-            cx.notify();
-        });
-        self.editor = Some(OpenEditor {
-            of,
-            field,
-            editor,
-            _events: events,
-        });
+        };
+        self.editor = Some(OpenEditor::new(
+            (self.library.clone(), self.database.clone()),
+            (of, &shown, typed),
+            |this| &mut this.editor,
+            done,
+            window,
+            cx,
+        ));
         cx.notify();
     }
 
     /// The open editor of the value `of` of `field`, to draw in the place of the value.
     pub(super) fn editor_of(&self, of: ValueOf, field: FieldId) -> Option<Entity<ValueEditor>> {
-        self.editor
-            .as_ref()
-            .filter(|open| (open.of, open.field) == (of, field))
-            .map(|open| open.editor.clone())
+        self.editor.as_ref()?.at(of, field)
     }
 
     /// Checks the checkbox of `cell`, or unchecks it.

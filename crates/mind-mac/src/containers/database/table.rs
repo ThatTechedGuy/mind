@@ -19,7 +19,7 @@ use super::{
     editing::AskFor,
     grid::SelectedCells,
     menus::KindFor,
-    rows::{linked_pages, web_address},
+    rows::opens,
     *,
 };
 use crate::{
@@ -356,36 +356,13 @@ impl DatabaseView {
     ) -> Option<Div> {
         let palette = Theme::global(cx).palette();
         let content = self.database.read(cx).content();
-        let (icon, label) = match kind {
-            FieldKind::Title => (IconName::Maximize2, "Open the row as a page"),
-            FieldKind::Link => {
-                web_address(content, cell)?;
-                (IconName::ArrowUpRight, "Open the link")
-            }
-            FieldKind::Relation(_) => {
-                let tree = self.library.read(cx).tree();
-                linked_pages(content, tree, cell).next()?;
-                (IconName::ArrowUpRight, "Open the page")
-            }
-            FieldKind::Text
-            | FieldKind::Number
-            | FieldKind::Choice
-            | FieldKind::Choices
-            | FieldKind::Date
-            | FieldKind::Checkbox => return None,
-        };
+        let (icon, label) = opens(content, self.library.read(cx).tree(), cell, kind)?;
         let id = SharedString::from(format!("database-open-{}-{}", place.0, place.1));
         let button = icon_button(id, icon, ICON_BUTTON, palette)
             .show_on_hover(group.clone())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _, window, cx| match kind {
-                FieldKind::Title => this.open_row(cell.0, cx),
-                FieldKind::Link => {
-                    if let Some(address) = web_address(this.database.read(cx).content(), cell) {
-                        cx.open_url(&address);
-                    }
-                }
-                _ => this.open_linked(cell, window, cx),
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_value(cell, kind, window, cx);
             }))
             .test_support()
             .aria_label(label);

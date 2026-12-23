@@ -4,12 +4,12 @@
 //! the view in the tab is different.
 //! How: `load` calls `load_database` for a page that is a database. The database thread reads the
 //! content, and the library gives the `OpenDatabase` that all the views share. The load has a number, as
-//! the load of a note has. A row opens where its database is: in the tab, or in the side peek.
+//! the load of a note has. A row is a note, and `show_fields` puts its fields under its title. A row opens where its database is: in the tab, or in the side peek.
 
 use super::*;
 use crate::{
-    containers::database::{DatabaseView, DatabaseViewEvent},
-    services::library::Section,
+    containers::database::{DatabaseView, DatabaseViewEvent, RowFields},
+    services::{database::OpenDatabase, library::Section},
 };
 
 impl TabsView {
@@ -84,6 +84,30 @@ impl TabsView {
             load,
             _loading: Some(loading),
             ..Tab::default()
+        }
+    }
+
+    /// Puts the fields of the row `row` of `database` under the title of its page in `editor`. The tab of
+    /// the load `load` opens the pages that the fields link to.
+    pub(super) fn show_fields(
+        &mut self,
+        (row, load): (PageId, u64),
+        database: Entity<OpenDatabase>,
+        editor: &Entity<EditorView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let library = self.library.clone();
+        let fields = cx.new(|cx| RowFields::new(row, database, library, cx));
+        let events = cx.subscribe_in(&fields, window, move |this, _, event, window, cx| {
+            this.open_row(load, event.clone(), window, cx);
+        });
+        editor.update(cx, |editor, cx| {
+            let focus = fields.read(cx).focus().clone();
+            editor.set_under_title(fields.into(), focus, cx);
+        });
+        if let Some(tab) = self.loading_tab(load) {
+            tab._row_events = Some(events);
         }
     }
 

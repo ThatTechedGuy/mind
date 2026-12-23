@@ -52,7 +52,7 @@ fn wait_for_database(other: &Connection, sql: &str) {
 }
 
 /// Waits until the app shows an alert, and closes it.
-fn close_alert(message: &str, cx: &mut TestAppContext) {
+pub fn close_alert(message: &str, cx: &mut TestAppContext) {
     for _ in 0..1000 {
         cx.run_until_parked();
         if cx.has_pending_prompt() {

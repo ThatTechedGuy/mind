@@ -296,6 +296,9 @@ pub const COLUMN_WIDTH: Rems = dp(200.);
 /// The narrowest that a drag makes a column of a table view.
 pub const COLUMN_MIN_WIDTH: Rems = dp(100.);
 
+/// The width of the name of a field under the title of a row.
+pub const FIELD_NAME_WIDTH: Rems = dp(160.);
+
 /// The width of a column of a board.
 pub const BOARD_COLUMN_WIDTH: Rems = dp(260.);
 

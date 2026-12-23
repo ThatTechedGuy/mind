@@ -98,6 +98,8 @@ struct Tab {
     database: Option<Entity<DatabaseView>>,
     /// The listener for the rows that the database opens, or for "/database" in a note.
     _database_events: Option<Subscription>,
+    /// The listener for the pages that the fields of a row open.
+    _row_events: Option<Subscription>,
     /// The Library screen, when the tab shows it in place of a note.
     library_screen: Option<Entity<LibraryScreen>>,
     /// The listener for the notes that the Library screen opens.

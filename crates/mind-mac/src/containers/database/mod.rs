@@ -10,7 +10,7 @@
 //!
 //! `cells` turns the values into what a cell draws, `table` draws the table view, `board` draws the board view, `grid` has the
 //! selected cells and their keys, and `editing` opens the editor of a value or a name. `rows` adds,
-//! opens, and removes rows. `menus` has the menus of the fields and the views, and `settings` has the
+//! opens, and removes rows. `row_fields` is the view of the fields of a row that is open as a page. `menus` has the menus of the fields and the views, and `settings` has the
 //! filters, the sort, the group, and the hidden fields.
 
 mod board;
@@ -18,9 +18,12 @@ mod cells;
 mod editing;
 mod grid;
 mod menus;
+mod row_fields;
 mod rows;
 mod settings;
 mod table;
+
+pub use row_fields::RowFields;
 
 use std::collections::HashMap;
 
@@ -39,6 +42,7 @@ use mind_core::{
 
 use crate::{
     components::UNTITLED,
+    containers::value_editor::OpenEditor,
     services::{
         database::OpenDatabase,
         library::{Library, LibraryEvent},
@@ -96,7 +100,7 @@ pub struct DatabaseView {
     /// The selected cells, from the cell where the selection started to the cell with the keys.
     selection: Option<(CellId, CellId)>,
     /// The editor of the value of a cell or of a filter, while it is open.
-    editor: Option<editing::OpenEditor>,
+    editor: Option<OpenEditor>,
     /// The input of the name of a field or a view, while it is open.
     ask: Option<editing::Ask>,
     /// The menu that is open.

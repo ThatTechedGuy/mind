@@ -42,6 +42,12 @@ impl Library {
         self.databases_service.load(id)
     }
 
+    /// The database that the page `id` is a row of.
+    pub fn database_of(&self, id: PageId) -> Option<PageId> {
+        let parent = self.tree.page(self.tree.parent(id)?)?;
+        parent.is_database().then(|| parent.id())
+    }
+
     /// Returns the open database of `content`, for a view. When the database is open already,
     /// `content` is older than it, and the open database stays.
     pub fn database(

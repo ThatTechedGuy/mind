@@ -37,6 +37,7 @@ pub mod paper_fonts;
 pub mod popup_side;
 pub mod profile_form;
 pub mod resize_edge;
+pub mod row_field;
 pub mod scroll_fades;
 pub mod search_parts;
 pub mod settings_tab;

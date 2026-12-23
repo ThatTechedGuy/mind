@@ -6,7 +6,7 @@
 //! one that a note also opens.
 
 use gpui_kit::{assets::IconName, component::menu::PopupMenuItem};
-use mind_core::PageTree;
+use mind_core::{FieldKind, PageTree};
 use mind_editor::link;
 
 use super::*;
@@ -37,7 +37,53 @@ pub(super) fn linked_pages<'a>(
     ids.iter().filter_map(|&id| tree.page(id))
 }
 
+/// What the button at the end of a value of the type `kind` opens: its icon and its label. `None` when
+/// the value has nothing to open. The title opens the row itself.
+pub(super) fn opens(
+    content: &DatabaseContent,
+    tree: &PageTree,
+    cell: CellId,
+    kind: FieldKind,
+) -> Option<(IconName, &'static str)> {
+    match kind {
+        FieldKind::Title => Some((IconName::Maximize2, "Open the row as a page")),
+        FieldKind::Link => {
+            web_address(content, cell)?;
+            Some((IconName::ArrowUpRight, "Open the link"))
+        }
+        FieldKind::Relation(_) => {
+            linked_pages(content, tree, cell).next()?;
+            Some((IconName::ArrowUpRight, "Open the page"))
+        }
+        FieldKind::Text
+        | FieldKind::Number
+        | FieldKind::Choice
+        | FieldKind::Choices
+        | FieldKind::Date
+        | FieldKind::Checkbox => None,
+    }
+}
+
 impl DatabaseView {
+    /// Opens what `cell` of the type `kind` links to. With many pages, a menu asks which.
+    pub(super) fn open_value(
+        &mut self,
+        cell: CellId,
+        kind: FieldKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match kind {
+            FieldKind::Title => self.open_row(cell.0, cx),
+            FieldKind::Link => {
+                if let Some(address) = web_address(self.database.read(cx).content(), cell) {
+                    cx.open_url(&address);
+                }
+            }
+            _ => self.open_linked(cell, window, cx),
+        }
+    }
+
     /// Adds an empty row to the group at `group` of the view, with the values that keep it in the view.
     /// Then its title opens, thus the user can type it at once.
     pub(super) fn add_row(&mut self, group: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -67,12 +113,7 @@ impl DatabaseView {
     }
 
     /// Opens the page that `cell` links to, next to the database. With many pages, a menu asks which.
-    pub(super) fn open_linked(
-        &mut self,
-        cell: CellId,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn open_linked(&mut self, cell: CellId, window: &mut Window, cx: &mut Context<Self>) {
         let content = self.database.read(cx).content();
         let tree = self.library.read(cx).tree();
         let pages: Vec<(PageId, String)> = linked_pages(content, tree, cell)
