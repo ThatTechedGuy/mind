@@ -9,7 +9,7 @@
 //! with one typing error come from the table `search_word`: an error is in one half of the word,
 //! thus the other half finds the word.
 
-use std::{collections::HashMap, iter, ops::Range};
+use std::{collections::HashMap, iter, ops::Range, result};
 
 use rusqlite::Connection;
 
@@ -80,9 +80,12 @@ impl<'a> TextSearch<'a> {
         })
     }
 
-    /// True when page `id` has each word in its text or in its title. `in_title` has one bit for
-    /// each word, which is 1 for a word that the title has.
-    pub fn matches(&self, id: PageId, in_title: u64) -> Result<bool> {
+    /// True when page `id` has each word in its text or in its title. `title` is the match of the
+    /// title, as `TitleSearch::score` gives it.
+    pub fn matches(&self, id: PageId, title: result::Result<u32, u64>) -> Result<bool> {
+        let Err(in_title) = title else {
+            return Ok(true);
+        };
         let others = (0..self.words.len()).filter(|&index| index != self.rarest);
         for index in iter::once(self.rarest).chain(others) {
             if in_title & (1 << index) == 0 && self.block(index, id)?.is_none() {

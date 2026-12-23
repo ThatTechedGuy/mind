@@ -161,6 +161,8 @@ impl Library {
 
     /// Saves the text of all the open notes, and waits for all the writes before it also.
     fn save_notes(&mut self, cx: &mut App) -> impl Future<Output = ()> + use<> {
+        // shortcut: when the database refuses a title and the app quits before the answer, the links
+        // keep the refused title; let this job read the titles first if a user finds such a link.
         self.update_open_links(cx);
         let saves: Vec<_> = self
             .open_notes

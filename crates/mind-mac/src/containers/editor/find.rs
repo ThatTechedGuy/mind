@@ -38,7 +38,8 @@ pub(super) struct Find {
     old: bool,
     /// The index of the current match.
     current: usize,
-    /// Where the search starts: the caret from before the bar opened, or the current match.
+    /// Where the search starts when the text has no caret: the first block on the screen, or the last
+    /// match.
     start: Caret,
     /// The element that had the focus before the bar opened.
     focus: Option<FocusHandle>,
@@ -57,13 +58,15 @@ impl Find {
             .collect()
     }
 
-    /// The index of the first match at `start` or after it, or else the first match of the page.
-    fn first(&self) -> usize {
+    /// Makes the first match after the caret of `selection` the current one, or else the first match
+    /// of the page. With no caret, it goes from `start`.
+    fn go_from(&mut self, selection: Option<Selection>) {
+        self.start = selection.map_or(self.start, |selection| selection.ordered().0);
         let start = (self.start.block, self.start.offset);
         let first = self
             .matches
             .partition_point(|found| (found.block, found.range.start) < start);
-        if first < self.matches.len() { first } else { 0 }
+        self.current = if first < self.matches.len() { first } else { 0 };
     }
 }
 
@@ -79,15 +82,13 @@ impl EditorView {
                     InputEvent::PressEnter { shift, .. } => this.find_step(!shift, cx),
                     _ => {}
                 });
-                // With no caret, the search starts at the first block on the screen.
                 let top = self.shown.borrow().block(self.top.item_ix).unwrap_or(0);
-                let start = self.selection.map_or(Caret::new(top, 0), |s| s.ordered().0);
                 self.find = Some(Find {
                     input: input.clone(),
                     matches: Vec::new(),
                     old: false,
                     current: 0,
-                    start,
+                    start: Caret::new(top, 0),
                     focus: window.focused(cx),
                     _events: events,
                 });
@@ -141,11 +142,10 @@ impl EditorView {
         let Some(find) = &mut self.find else {
             return;
         };
-        find.start = self.selection.map_or(find.start, |s| s.ordered().0);
         let text = find.input.read(cx).value();
         find.matches = mind_editor::find::find(self.note.read(cx).document(), &text);
         find.old = false;
-        find.current = find.first();
+        find.go_from(self.selection);
         cx.notify();
     }
 
@@ -164,9 +164,7 @@ impl EditorView {
             head: Caret::new(found.block, found.range.end),
         };
         if self.selection != Some(shown) {
-            let caret = self.selection.map(|selection| selection.ordered().0);
-            find.start = caret.unwrap_or(find.start);
-            find.current = find.first();
+            find.go_from(self.selection);
             // The first match after the caret is the next one.
             step = if next { 0 } else { step };
         }

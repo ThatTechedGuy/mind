@@ -4,19 +4,16 @@
 //! pages, and the lists must open at once and load more as they scroll.
 //! How: with no search text, SQL sorts and filters the pages and returns one batch with
 //! `LIMIT` and `OFFSET`; the indexes of the schema give the first rows with no sort. With
-//! search text, SQL gives only the ids and the titles that pass the filters. Rust sorts them, which
-//! takes less time than in SQL, and `titles` scores each title in memory. The best titles come first
-//! in the order of the best match. When they do not fill the batch, `text` finds
-//! the pages with the words in their text: first the exact words, and then the words with one
-//! typing error. Only the rows of the batch are read in full.
+//! search text, SQL gives only the ids and the titles that pass the filters. `titles` scores each
+//! title in memory, and Rust sorts the pages, which takes less time than in SQL. For the best match,
+//! the best titles come first. When they do not fill the batch, `text` finds the pages with the
+//! words in their text: first the exact words, and then the words with one typing error. Only the
+//! rows of the batch are read in full.
 
 mod text;
 mod titles;
 
-use std::{
-    cmp::{Ordering, Reverse},
-    result, thread,
-};
+use std::{cmp::Ordering, result, thread};
 
 use rusqlite::{Connection, ToSql, types::Value};
 
@@ -52,6 +49,8 @@ struct Candidate {
     title: String,
     /// The time that the order of the query uses, if any.
     time: Option<i64>,
+    /// The match of the title, as `TitleSearch::score` gives it.
+    score: result::Result<u32, u64>,
 }
 
 impl PagesService {
@@ -178,11 +177,16 @@ fn select(
     rows(db, &sql, &values, read_row)
 }
 
-/// Compares two pages for the order `order`, as `order_by` does in SQL.
+/// Compares two pages for the order `order`, as `order_by` does in SQL. For the best match, the score
+/// of the title comes first, and a page with no match in its title comes last.
 fn compare(order: PageOrder, a: &Candidate, b: &Candidate) -> Ordering {
     let time = || (a.time, a.id).cmp(&(b.time, b.id));
     let (direction, compared) = match order {
-        PageOrder::BestMatch | PageOrder::RecentlyOpened => (Direction::Descending, time()),
+        PageOrder::BestMatch => {
+            let score = a.score.ok().cmp(&b.score.ok());
+            (Direction::Descending, score.then_with(time))
+        }
+        PageOrder::RecentlyOpened => (Direction::Descending, time()),
         PageOrder::Edited(direction)
         | PageOrder::Created(direction)
         | PageOrder::Visited(direction) => (direction, time()),
@@ -201,34 +205,23 @@ fn compare(order: PageOrder, a: &Candidate, b: &Candidate) -> Ordering {
     }
 }
 
-/// Sorts `pages` in the order `order`, and gives the score of the title of each for `text`, as
-/// `TitleSearch::score` gives it. Four threads share the work, because the titles of 50,000 pages and
-/// a text of five words take 30 ms on one thread.
-fn sort_and_score(
-    pages: &mut [Candidate],
-    order: PageOrder,
-    text: &str,
-) -> Vec<result::Result<u32, u64>> {
+/// Puts `pages` in the order `order`, with the score of each title for `text`. Four threads share the
+/// work, because the scores of 50,000 titles for a text of five words take 30 ms on one thread.
+fn rank(pages: &mut [Candidate], order: PageOrder, text: &str) {
     let part = pages.len() / 4 + 1;
     thread::scope(|scope| {
         for pages in pages.chunks_mut(part) {
-            scope.spawn(move || pages.sort_unstable_by(|a, b| compare(order, a, b)));
+            scope.spawn(move || {
+                let mut titles = TitleSearch::new(text);
+                for page in &mut *pages {
+                    page.score = titles.score(&page.title);
+                }
+                pages.sort_unstable_by(|a, b| compare(order, a, b));
+            });
         }
     });
     // The stable sort finds the four sorted parts, and only merges them.
     pages.sort_by(|a, b| compare(order, a, b));
-    let score = |pages: &[Candidate]| -> Vec<_> {
-        let mut titles = TitleSearch::new(text);
-        pages.iter().map(|page| titles.score(&page.title)).collect()
-    };
-    thread::scope(|scope| {
-        let parts = pages.chunks(part);
-        let parts: Vec<_> = parts.map(|part| scope.spawn(move || score(part))).collect();
-        let scores = parts.into_iter().map(|part| part.join());
-        scores
-            .flat_map(|scores| scores.expect("a score does not panic"))
-            .collect()
-    })
 }
 
 /// Returns the pages that pass the filters and match `text`, in the order of `query`, from match
@@ -254,29 +247,20 @@ fn matched(
             id: PageId(row.get(0)?),
             title: row.get(1)?,
             time: row.get(2)?,
+            score: Err(0),
         })
     })?;
-    // The other orders always need the text also, thus it loads during the sort.
-    let (scores, mut texts) = thread::scope(|scope| {
-        let scores = scope.spawn(|| sort_and_score(&mut pages, query.order, text));
-        let texts = match best_first || query.titles_only {
-            true => None,
-            false => Some(TextSearch::new(db, text, true)?),
-        };
-        Ok::<_, crate::Error>((scores.join().expect("a sort does not panic"), texts))
+    // The other orders always need the text also, thus it loads at the same time as the scores.
+    let mut texts = thread::scope(|scope| {
+        scope.spawn(|| rank(&mut pages, query.order, text));
+        let texts = !best_first && !query.titles_only;
+        texts.then(|| TextSearch::new(db, text, true)).transpose()
     })?;
-    // The indexes of the matches in `pages`. A match in the title has its score.
-    let mut found: Vec<(usize, Option<u32>)> = Vec::new();
+    let mut found: Vec<&Candidate> = Vec::new();
     if best_first {
-        let mut rest = Vec::new();
-        for (index, score) in scores.into_iter().enumerate() {
-            match score {
-                Ok(score) => found.push((index, Some(score))),
-                Err(words) => rest.push((index, words)),
-            }
-        }
-        // The sort is stable, thus equal matches show the most recent first.
-        found.sort_by_key(|&(_, score)| Reverse(score));
+        let (titles, rest) = pages.split_at(pages.partition_point(|page| page.score.is_ok()));
+        found.extend(titles);
+        let mut rest: Vec<&Candidate> = rest.iter().collect();
         // Each match in a title comes above each match in the text, and each exact word above a
         // near word. Thus each step runs only when the steps before it do not fill the batch.
         for near in [false, true] {
@@ -285,23 +269,23 @@ fn matched(
             }
             let texts = texts.insert(TextSearch::new(db, text, near)?);
             let mut left = Vec::new();
-            for (index, words) in rest {
-                if found.len() < end && texts.matches(pages[index].id, words)? {
-                    found.push((index, None));
+            for page in rest {
+                if found.len() < end && texts.matches(page.id, page.score)? {
+                    found.push(page);
                 } else {
-                    left.push((index, words));
+                    left.push(page);
                 }
             }
             rest = left;
         }
     } else {
-        for (index, (page, score)) in pages.iter().zip(scores).enumerate() {
-            let matches = match (score, &texts) {
-                (Err(words), Some(texts)) => texts.matches(page.id, words)?,
-                (score, _) => score.is_ok(),
+        for page in &pages {
+            let matches = match &texts {
+                Some(texts) => texts.matches(page.id, page.score)?,
+                None => page.score.is_ok(),
             };
             if matches {
-                found.push((index, score.ok()));
+                found.push(page);
                 if found.len() == end {
                     break;
                 }
@@ -315,12 +299,11 @@ fn matched(
         .into_iter()
         .take(end)
         .skip(start)
-        .map(|(index, score)| {
-            let page = &pages[index];
+        .map(|page| {
             let mut row = full.query_row([page.id.0], read_row)?;
-            match score {
-                Some(_) => row.highlights = titles.highlights(&page.title),
-                None => {
+            match page.score {
+                Ok(_) => row.highlights = titles.highlights(&page.title),
+                Err(_) => {
                     // The last step finds the text of the steps before it also.
                     if let Some(texts) = &texts {
                         row.line = texts.line(page.id)?;

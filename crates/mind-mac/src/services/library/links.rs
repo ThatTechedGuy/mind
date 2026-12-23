@@ -3,11 +3,11 @@
 //! Why: the title input renames the note at each key. A write of all the links at each key would
 //! keep the disk busy, and a link must also change in a note that is not open.
 //! How: `rename` keeps the old title and starts a timer, which each key starts again. `reload` does
-//! the same for a title that the database refused, which goes back to the old one. At its end,
-//! the open notes change their links in the memory, and one job changes the database. Both have the
-//! same rules, thus they have the same text. The load of a note does not wait for the timer, thus
-//! a note never opens with an old title. The database also keeps the old title until the job, thus
-//! the next rename and the next start also do a job that failed. Until then, `renames` has the
+//! the same for a title that the database refused, which goes back to the old one. At the end of the
+//! timer, the open notes change their links in the memory, and one job changes the database. Both
+//! have the same rules, thus they have the same text. The load of a note does not wait for the timer,
+//! thus a note never opens with an old title. The database also keeps the old title until the job,
+//! thus the next rename and the next start also do a job that failed. Until then, `renames` has the
 //! renames of the open notes: a note that opens also gets them, and the next job gets them for the
 //! text that a save wrote in between.
 
