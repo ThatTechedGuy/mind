@@ -11,7 +11,7 @@
 mod dates;
 mod favourites;
 mod history;
-pub(super) mod order_keys;
+pub(crate) mod order_keys;
 mod time_text;
 mod tree;
 

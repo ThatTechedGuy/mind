@@ -14,6 +14,10 @@ impl Render for TabsView {
         let content = div().id("page-content").flex_1().min_h_0();
         let content = if let Some(screen) = &tab.library_screen {
             content.child(screen.clone())
+        } else if let Some(database) = &tab.database {
+            content.child(database.clone())
+        } else if let Some(wait) = self.database_wait(tab, cx) {
+            content.child(wait)
         } else {
             match (&tab.page, &tab.editor) {
                 (_, Some(editor)) => content.child(editor.clone()),

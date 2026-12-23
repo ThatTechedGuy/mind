@@ -7,11 +7,11 @@
 //! Trash, also the pages inside the page that the user picked. Thus Undo puts back the exact old
 //! state, and a page that was in the Trash before the step stays there.
 
-use gpui_kit::Context;
+use gpui_kit::{App, Context, Entity, WeakEntity};
 use mind_core::{FavouritePlace, PageId, PagePlace};
 
 use super::{Library, LibraryEvent};
-use crate::services::alert;
+use crate::services::{alert, database::OpenDatabase};
 
 /// The last step on the tree, with the state from before it.
 pub(super) enum UndoStep {
@@ -32,7 +32,14 @@ impl Library {
     /// Takes the last step back.
     pub fn undo(&mut self, cx: &mut Context<Self>) {
         match self.last_step.take() {
-            Some(UndoStep::Trash(ids)) => self.restore_trashed(ids, cx),
+            Some(UndoStep::Trash(ids)) => {
+                let databases = self.forget_restore(&ids, cx);
+                self.restore(ids, cx, move |ids, cx| {
+                    for (database, redo) in databases {
+                        database.update(cx, |database, _| database.keep_restore(redo, ids.clone()));
+                    }
+                });
+            }
             Some(UndoStep::Move {
                 id,
                 next,
@@ -57,13 +64,37 @@ impl Library {
         }
     }
 
+    /// Takes the restore of the notes `ids` out of the undo history of the open databases, because these
+    /// notes are not in the Trash. Else the next ⌘Z in a database would do nothing.
+    /// Returns the databases that had it, and whether it was a step of Redo.
+    pub(super) fn forget_restore(
+        &self,
+        ids: &[PageId],
+        cx: &mut Context<Self>,
+    ) -> Vec<(Entity<OpenDatabase>, bool)> {
+        let databases = self.open_databases.values().filter_map(WeakEntity::upgrade);
+        databases
+            .filter_map(|database| {
+                let redo = database.update(cx, |database, _| database.forget_restore(ids))?;
+                Some((database, redo))
+            })
+            .collect()
+    }
+
     /// Takes the notes `ids` out of the Trash again. They come back to their places in the tree, with
-    /// their icon and favourite.
-    fn restore_trashed(&mut self, ids: Vec<PageId>, cx: &mut Context<Self>) {
+    /// their icon and favourite. When this fails, `failed` gets `ids`.
+    pub(in crate::services) fn restore(
+        &mut self,
+        ids: Vec<PageId>,
+        cx: &mut Context<Self>,
+        failed: impl FnOnce(Vec<PageId>, &mut App) + 'static,
+    ) {
+        self.restores += 1;
         let restored = self.write().restore(ids.clone());
         self.when_answered(cx, async move |this, cx| match restored.await {
             Ok(pages) => {
                 let _ = this.update(cx, |library, cx| {
+                    library.restores -= 1;
                     library.tree.restore(pages);
                     cx.emit(LibraryEvent::Restored);
                     library.tree_changed(cx);
@@ -72,9 +103,11 @@ impl Library {
             Err(error) => {
                 cx.update(|cx| {
                     alert::show("Mind could not take the note out of the Trash", &error, cx);
+                    failed(ids.clone(), cx);
                 });
                 // Undo is the only way back from the Trash, thus the Undo bar shows again.
                 let _ = this.update(cx, |library, cx| {
+                    library.restores -= 1;
                     if library.last_step.is_none() {
                         cx.emit(LibraryEvent::Trashed(ids.iter().copied().collect()));
                         library.last_step = Some(UndoStep::Trash(ids));

@@ -231,7 +231,8 @@ impl EditorView {
             (None, Some(y), _) | (None, None, Some((_, y))) => y,
             (None, None, None) => return,
         };
-        let Some(step) = drag_scroll_step(y, self.list.viewport_bounds(), window) else {
+        let view = self.list.viewport_bounds();
+        let Some(step) = drag_scroll_step(y, (view.top(), view.bottom()), window) else {
             return;
         };
         self.list.scroll_by(step);

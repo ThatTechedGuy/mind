@@ -104,8 +104,12 @@ impl PageTree {
                 levels.pop();
                 continue;
             };
-            let children = self.children(Some(id));
-            // Most pages have no pages inside, thus they need no search in `open`.
+            let mut children = self.children(Some(id));
+            // The rows of a database are pages, but the list does not show them, as in Notion.
+            // Most pages have no pages inside, thus they need no search for the page.
+            if !children.is_empty() && self.page(id).is_some_and(Page::is_database) {
+                children = &[];
+            }
             let is_open = !children.is_empty() && open.contains(&id);
             rows.push(TreeRow {
                 id,
@@ -326,6 +330,7 @@ mod tests {
                 // 0 is the top level, and a number after `count` is a missing page.
                 parent: Some(below(count + 3)).filter(|&n| n > 0).map(id),
                 tree_key: format!("{:08x}", below(4)),
+                is_database: false,
             });
             let mut tree = PageTree::new(pages.collect());
             let damaged = tree.loops().next().is_some();

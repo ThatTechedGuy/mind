@@ -47,6 +47,9 @@ impl TabsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Tab {
+        if page.is_database() {
+            return self.load_database(page, background, window, cx);
+        }
         self.loads += 1;
         let (id, load) = (page.id(), self.loads);
         let library = self.library.read(cx);
@@ -55,12 +58,30 @@ impl TabsView {
         // Another view can show the note, with text that is not saved yet. The load keeps the note
         // open, thus that text stays when the other view closes before the database answers.
         let open_note = library.open_note(id);
+        // The page of a row shows its fields. When no view shows the database, it loads also.
+        let database = library.database_of(id);
+        let open_database = database.and_then(|id| library.open_database(id));
+        let content = database
+            .filter(|_| open_database.is_none())
+            .map(|id| library.load_database(id));
         // `spawn_in` gives the task the window, which the title input needs.
         let loading = cx.spawn_in(window, async move |this, cx| {
             match note.await {
                 Ok((page, document)) => {
                     // The bar needs this time only, thus a failed read leaves it empty.
                     let edited = edited.await.ok();
+                    // With no fields, the user can still read and edit the text.
+                    let content = match content {
+                        Some(content) => content.await.map_or_else(
+                            |error| {
+                                let what = "Mind could not load the fields of the page";
+                                let _ = this.update(cx, |_, cx| alert::show(what, &error, cx));
+                                None
+                            },
+                            Some,
+                        ),
+                        None => None,
+                    };
                     // `update` fails only when the tabs area is gone. Then there is nothing to show.
                     let _ = this.update_in(cx, |this, window, cx| {
                         if this.loading_tab(load).is_none() {
@@ -84,14 +105,31 @@ impl TabsView {
                                 this.library
                                     .update(cx, |library, cx| library.rename(id, title, cx));
                             });
+                        let databases = cx.subscribe_in(
+                            &editor,
+                            window,
+                            move |this, _, _: &MakeDatabase, window, cx| {
+                                this.create_database(id, load, window, cx);
+                            },
+                        );
                         let Some(tab) = this.loading_tab(load) else {
                             return;
                         };
+                        tab._database_events = Some(databases);
                         tab.page = Some(page);
-                        tab.editor = Some(editor);
+                        tab.editor = Some(editor.clone());
                         tab._title_edits = Some(title_edits);
                         tab.edited = edited;
                         tab._note_edits = Some(note_edits);
+                        let database = open_database.or_else(|| {
+                            let library = this.library.clone();
+                            content.map(|content| {
+                                library.update(cx, |library, cx| library.database(content, cx))
+                            })
+                        });
+                        if let Some(database) = database {
+                            this.show_fields((id, load), database, &editor, window, cx);
+                        }
                         cx.notify();
                     });
                 }
