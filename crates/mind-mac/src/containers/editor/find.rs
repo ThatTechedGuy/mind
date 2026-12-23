@@ -135,11 +135,13 @@ impl EditorView {
         self.selection = self.selection.map(start);
     }
 
-    /// Finds the matches in the text of now. The current match stays the first one after the start.
+    /// Finds the matches in the text of now. The current match is the first one after the caret, or
+    /// after the start when there is no caret.
     fn find_again(&mut self, cx: &mut Context<Self>) {
         let Some(find) = &mut self.find else {
             return;
         };
+        find.start = self.selection.map_or(find.start, |s| s.ordered().0);
         let text = find.input.read(cx).value();
         find.matches = mind_editor::find::find(self.note.read(cx).document(), &text);
         find.old = false;
@@ -149,7 +151,7 @@ impl EditorView {
 
     /// Goes to the next match, or to the one before, and around at the ends. After a click or an
     /// edit in the text, it goes from the caret. When typing did not show the current match, because
-    /// it is hidden, it goes to that match.
+    /// it is hidden, Enter goes to that match, and ⇧Enter to the one before it.
     fn find_step(&mut self, next: bool, cx: &mut Context<Self>) {
         let Some(find) = self.find.as_mut().filter(|find| !find.matches.is_empty()) else {
             return;
@@ -238,11 +240,7 @@ impl EditorView {
 
     /// The find bar at the top right of the page, or `None` when it is closed.
     pub(super) fn find_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let selection = self.selection;
-        let find = self.find.as_mut()?;
-        if find.old {
-            // The selection moved with the edit, and the start did not.
-            find.start = selection.map_or(find.start, |selection| selection.ordered().0);
+        if self.find.as_ref()?.old {
             self.find_again(cx);
         }
         let find = self.find.as_ref()?;

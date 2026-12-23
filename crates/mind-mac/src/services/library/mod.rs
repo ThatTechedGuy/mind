@@ -96,10 +96,9 @@ pub struct Library {
     /// The renamed notes whose links wait for the new title, with the title of the links and the new
     /// title: see `links`.
     renamed: HashMap<PageId, (String, String)>,
-    /// The renames that the open notes have, and the database not yet, in their order. And the count
-    /// of all the renames: see `update_links`.
+    /// The renames that the open notes have, and the database not yet, in their order: see
+    /// `update_links`.
     renames: Vec<Rename>,
-    renames_made: usize,
     /// The timer of the change of those links.
     links_timer: Task<()>,
     /// The pictures of the notes, which all the views share.
@@ -134,7 +133,6 @@ impl Library {
             open_notes: HashMap::new(),
             renamed: HashMap::new(),
             renames: Vec::new(),
-            renames_made: 0,
             links_timer: Task::ready(()),
             pictures: cx.new(|_| Pictures::new(assets)),
             web_views,
@@ -162,7 +160,8 @@ impl Library {
     }
 
     /// Saves the text of all the open notes, and waits for all the writes before it also.
-    fn save_notes(&self, cx: &mut App) -> impl Future<Output = ()> + use<> {
+    fn save_notes(&mut self, cx: &mut App) -> impl Future<Output = ()> + use<> {
+        self.update_open_links(cx);
         let saves: Vec<_> = self
             .open_notes
             .values()
@@ -201,7 +200,8 @@ impl Library {
 
     /// Loads the notes from the database and shows them in place of the tree now. The database
     /// thread reads them and builds the tree, thus the window shows at once, and the rows come
-    /// when the tree is ready. A note with a new title also gets it in its tabs.
+    /// when the tree is ready. A note with a new title, such as the old one after a write that failed,
+    /// also gets it in its tabs and in its links.
     fn reload(&mut self, cx: &mut Context<Self>) {
         let (tree, writes) = (self.pages_service.tree(), self.writes);
         self.when_answered(cx, async move |this, cx| match tree.await {
@@ -214,11 +214,11 @@ impl Library {
                         return library.reload(cx);
                     }
                     for page in tree.pages() {
-                        if library
-                            .page(page.id())
-                            .is_some_and(|old| old.title() != page.title())
-                        {
-                            cx.emit(LibraryEvent::Renamed(page.id(), page.title().to_owned()));
+                        let (id, title) = (page.id(), page.title());
+                        let old = library.page(id).map(|old| old.title().to_owned());
+                        if let Some(old) = old.filter(|old| old != title) {
+                            library.update_links_soon(id, old, title, cx);
+                            cx.emit(LibraryEvent::Renamed(id, title.to_owned()));
                         }
                     }
                     library.show_tree(tree, cx);
@@ -416,8 +416,7 @@ impl Library {
         if let Some(page) = self.tree.page_mut(id) {
             let old = page.title().to_owned();
             page.set_title(title);
-            self.renamed.entry(id).or_insert((old, String::new())).1 = title.to_owned();
-            self.update_links_soon(cx);
+            self.update_links_soon(id, old, title, cx);
         }
         cx.emit(LibraryEvent::Renamed(id, title.to_owned()));
         cx.notify();

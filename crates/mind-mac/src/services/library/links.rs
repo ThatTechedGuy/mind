@@ -2,7 +2,8 @@
 //! note its new title, and it gives the notes that link to a note.
 //! Why: the title input renames the note at each key. A write of all the links at each key would
 //! keep the disk busy, and a link must also change in a note that is not open.
-//! How: `rename` keeps the old title and starts a timer, which each key starts again. At its end,
+//! How: `rename` keeps the old title and starts a timer, which each key starts again. `reload` does
+//! the same for a title that the database refused, which goes back to the old one. At its end,
 //! the open notes change their links in the memory, and one job changes the database. Both have the
 //! same rules, thus they have the same text. The load of a note does not wait for the timer, thus
 //! a note never opens with an old title. The database also keeps the old title until the job, thus
@@ -12,7 +13,7 @@
 
 use std::{mem, time::Duration};
 
-use gpui_kit::{Context, WeakEntity};
+use gpui_kit::{App, Context, WeakEntity};
 use mind_core::{Page, PageId};
 use mind_editor::Rename;
 
@@ -26,36 +27,47 @@ const LINKS_DELAY: Duration = Duration::from_secs(1);
 pub(super) const LINKS_NOT_UPDATED: &str = "Mind could not change the links to the page";
 
 impl Library {
-    /// Changes the links to the renamed notes when no key comes for `LINKS_DELAY`.
-    pub(super) fn update_links_soon(&mut self, cx: &mut Context<Self>) {
+    /// Changes the links to the note `id` from its title `old` to `new` when no key comes for
+    /// `LINKS_DELAY`.
+    pub(super) fn update_links_soon(
+        &mut self,
+        id: PageId,
+        old: String,
+        new: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.renamed.entry(id).or_insert((old, String::new())).1 = new.to_owned();
         self.links_timer = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(LINKS_DELAY).await;
             let _ = this.update(cx, |library, cx| library.update_links(cx));
         });
     }
 
-    /// Changes the links to the renamed notes now, in the open notes and in the database.
-    pub(super) fn update_links(&mut self, cx: &mut Context<Self>) {
+    /// Changes the links to the renamed notes now in the open notes, and keeps the renames for the
+    /// next job of the database.
+    pub(super) fn update_open_links(&mut self, cx: &mut App) {
         for (id, (from, to)) in mem::take(&mut self.renamed) {
-            // A title that the database refused is the old one again.
-            let to = self.page(id).map_or(to, |page| page.title().to_owned());
             let page = id.into();
             let rename = Rename { page, from, to };
             for note in self.open_notes.values().filter_map(WeakEntity::upgrade) {
                 note.update(cx, |note, cx| note.rename_links(rename.clone(), cx));
             }
             self.renames.push(rename);
-            self.renames_made += 1;
         }
-        let made = self.renames_made;
-        let updated = self.pages_service.update_links(self.renames.clone());
+    }
+
+    /// Changes the links to the renamed notes now, in the open notes and in the database.
+    pub(super) fn update_links(&mut self, cx: &mut Context<Self>) {
+        self.update_open_links(cx);
+        let done = self.renames.clone();
+        let updated = self.pages_service.update_links(done.clone());
         self.when_answered(cx, async move |this, cx| match updated.await {
             Ok(()) => {
                 let _ = this.update(cx, |library, _| {
-                    // The renames since the start of this job wait for their own job.
-                    let newer = library.renames_made - made;
-                    let done = library.renames.len().saturating_sub(newer);
-                    library.renames.drain(..done);
+                    // After a newer rename, its own job has all of them.
+                    if library.renames == done {
+                        library.renames.clear();
+                    }
                 });
             }
             Err(error) => cx.update(|cx| alert::show(LINKS_NOT_UPDATED, &error, cx)),

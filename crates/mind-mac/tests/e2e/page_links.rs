@@ -427,3 +427,70 @@ fn a_write_that_fails_tells_the_user_and_the_next_start_does_it(cx: &mut TestApp
     wait_for_rows(&[("Goal", 0), ("Trip", 0)], window, cx);
     wait_for_saved(&service, ids[1], &["Goal!"]);
 }
+
+#[gpui_kit::test]
+fn a_title_that_the_database_refuses_goes_out_of_the_links(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let database = folder.paths().database;
+    let list = [("Plan", ""), ("Open", "See @"), ("Closed", "@")];
+    let (service, ids) = pages(&database, &list);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    wait_for_rows(&[("Plan", 0), ("Open", 0), ("Closed", 0)], window, cx);
+    let other = Connection::open(&database).unwrap();
+    other
+        .execute_batch(
+            "CREATE TRIGGER no_title BEFORE UPDATE OF title ON page \
+             BEGIN SELECT RAISE(ABORT, 'disk is full'); END;",
+        )
+        .unwrap();
+
+    // The note opens before the answer of the database, thus the links change at once.
+    cx.update_window(window, |_, window, cx| {
+        window.double_click(("page-row", 0u32), cx);
+        window.render_frame(cx);
+        window.input("Goal", cx);
+        window.press("enter", cx);
+        window.render_frame(cx);
+        window.click(("page-row", 1u32), cx);
+    })
+    .unwrap();
+    close_alert("Mind could not save the title", cx);
+    wait_for_title("Open", window, cx);
+    wait_for_rows(&[("Plan", 0), ("Open", 0), ("Closed", 0)], window, cx);
+    cx.executor().advance_clock(Duration::from_secs(1));
+    wait_for_text(0, "See Plan", window, cx);
+    wait_for_saved(&service, ids[1], &["See Plan"]);
+    wait_for_saved(&service, ids[2], &["Plan"]);
+}
+
+#[gpui_kit::test]
+fn a_quit_after_a_rename_that_failed_saves_the_last_title(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let database = folder.paths().database;
+    let (service, ids) = pages(&database, &[("Plan", ""), ("Trip", "@")]);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    wait_for_rows(&[("Plan", 0), ("Trip", 0)], window, cx);
+    open(1, "Trip", window, cx);
+    let other = Connection::open(&database).unwrap();
+    other
+        .execute_batch(
+            "CREATE TRIGGER no_text BEFORE UPDATE OF text ON block \
+             BEGIN SELECT RAISE(ABORT, 'disk is full'); END;",
+        )
+        .unwrap();
+    rename("Goal", window, cx);
+    cx.executor().advance_clock(Duration::from_secs(1));
+    close_alert("Mind could not change the links to the page", cx);
+    other.execute_batch("DROP TRIGGER no_text;").unwrap();
+
+    // The edit saves the title that the database does not have in its links.
+    click(("block", 0u32), window, cx);
+    keys(&["cmd-right", "'!"], window, cx);
+    cx.executor().advance_clock(Duration::from_millis(300));
+    wait_for_saved(&service, ids[1], &["Goal!"]);
+    rename("Way", window, cx);
+    cx.quit();
+    wait_for_saved(&service, ids[1], &["Way!"]);
+}

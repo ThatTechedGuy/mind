@@ -141,6 +141,12 @@ fn command_f_goes_through_the_matches_and_opens_hidden_blocks(cx: &mut TestAppCo
     keys(&["cmd-left", "cmd-f", "enter"], window, cx);
     assert_eq!(count(window, cx).as_deref(), Some("5 of 5"));
     assert_eq!(text(2, window, cx), None);
+    // New text also starts at the caret, thus the bar and Enter have the same match.
+    keys(&["enter"], window, cx);
+    assert_eq!(count(window, cx).as_deref(), Some("1 of 5"));
+    click(("block", 11u32), window, cx);
+    keys(&["cmd-left", "cmd-f", "'ros", "'e"], window, cx);
+    assert_eq!(count(window, cx).as_deref(), Some("5 of 5"));
     // "se" is in "Rose", and "se i" only in the toggle. After Esc, no text of "Rose" is selected.
     keys(&["escape"], window, cx);
     click(("block", 0u32), window, cx);

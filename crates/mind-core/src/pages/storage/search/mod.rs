@@ -4,15 +4,19 @@
 //! pages, and the lists must open at once and load more as they scroll.
 //! How: with no search text, SQL sorts and filters the pages and returns one batch with
 //! `LIMIT` and `OFFSET`; the indexes of the schema give the first rows with no sort. With
-//! search text, SQL gives only the ids and the titles that pass the filters. `titles` scores each
-//! title in memory, and the best titles come first. When they do not fill the batch, `text` finds
+//! search text, SQL gives only the ids and the titles that pass the filters. Rust sorts them, which
+//! takes less time than in SQL, and `titles` scores each title in memory. The best titles come first
+//! in the order of the best match. When they do not fill the batch, `text` finds
 //! the pages with the words in their text: first the exact words, and then the words with one
 //! typing error. Only the rows of the batch are read in full.
 
 mod text;
 mod titles;
 
-use std::{cmp::Reverse, result, thread};
+use std::{
+    cmp::{Ordering, Reverse},
+    result, thread,
+};
 
 use rusqlite::{Connection, ToSql, types::Value};
 
@@ -46,8 +50,8 @@ fn typed_words(text: &str) -> impl Iterator<Item = &str> {
 struct Candidate {
     id: PageId,
     title: String,
-    /// The time of the last open or change.
-    recent: i64,
+    /// The time that the order of the query uses, if any.
+    time: Option<i64>,
 }
 
 impl PagesService {
@@ -174,16 +178,51 @@ fn select(
     rows(db, &sql, &values, read_row)
 }
 
-/// The score of the title of each of `pages` for `text`, as `TitleSearch::score` gives it. Four
-/// threads share the work, because the titles of 50,000 pages and a text of five words take 30 ms on
-/// one thread.
-fn scores(pages: &[Candidate], text: &str) -> Vec<result::Result<u32, u64>> {
+/// Compares two pages for the order `order`, as `order_by` does in SQL.
+fn compare(order: PageOrder, a: &Candidate, b: &Candidate) -> Ordering {
+    let time = || (a.time, a.id).cmp(&(b.time, b.id));
+    let (direction, compared) = match order {
+        PageOrder::BestMatch | PageOrder::RecentlyOpened => (Direction::Descending, time()),
+        PageOrder::Edited(direction)
+        | PageOrder::Created(direction)
+        | PageOrder::Visited(direction) => (direction, time()),
+        PageOrder::Title(direction) => {
+            let empty = a.title.is_empty().cmp(&b.title.is_empty());
+            if empty.is_ne() {
+                return empty;
+            }
+            let title = reading(&a.title, &b.title);
+            (direction, title.then_with(|| a.id.cmp(&b.id)))
+        }
+    };
+    match direction {
+        Direction::Ascending => compared,
+        Direction::Descending => compared.reverse(),
+    }
+}
+
+/// Sorts `pages` in the order `order`, and gives the score of the title of each for `text`, as
+/// `TitleSearch::score` gives it. Four threads share the work, because the titles of 50,000 pages and
+/// a text of five words take 30 ms on one thread.
+fn sort_and_score(
+    pages: &mut [Candidate],
+    order: PageOrder,
+    text: &str,
+) -> Vec<result::Result<u32, u64>> {
+    let part = pages.len() / 4 + 1;
+    thread::scope(|scope| {
+        for pages in pages.chunks_mut(part) {
+            scope.spawn(move || pages.sort_unstable_by(|a, b| compare(order, a, b)));
+        }
+    });
+    // The stable sort finds the four sorted parts, and only merges them.
+    pages.sort_by(|a, b| compare(order, a, b));
     let score = |pages: &[Candidate]| -> Vec<_> {
         let mut titles = TitleSearch::new(text);
         pages.iter().map(|page| titles.score(&page.title)).collect()
     };
     thread::scope(|scope| {
-        let parts = pages.chunks(pages.len() / 4 + 1);
+        let parts = pages.chunks(part);
         let parts: Vec<_> = parts.map(|part| scope.spawn(move || score(part))).collect();
         let scores = parts.into_iter().map(|part| part.join());
         scores
@@ -202,38 +241,30 @@ fn matched(
     end: usize,
 ) -> Result<Vec<PageRow>> {
     let best_first = query.order == PageOrder::BestMatch;
-    let title_order = match query.order {
-        PageOrder::Title(direction) => Some(direction),
-        _ => None,
-    };
     let (filters, values) = filters(query);
-    // The best match first needs a sort by the score, thus SQL does not sort. The order of the
-    // titles is a function of Rust, and a call of it from SQLite takes much more time than from here.
-    let order = match best_first || title_order.is_some() {
-        true => String::new(),
-        false => order_by(query.order),
+    let time = match query.order {
+        PageOrder::BestMatch => RECENT,
+        PageOrder::Edited(_) => "edited_at",
+        PageOrder::Visited(_) | PageOrder::RecentlyOpened => "opened_at",
+        PageOrder::Created(_) | PageOrder::Title(_) => "NULL",
     };
-    let sql = format!("SELECT id, title, {RECENT} FROM page WHERE {filters}{order}");
+    let sql = format!("SELECT id, title, {time} FROM page WHERE {filters}");
     let mut pages = rows(db, &sql, &values, |row| {
         Ok(Candidate {
             id: PageId(row.get(0)?),
             title: row.get(1)?,
-            recent: row.get(2)?,
+            time: row.get(2)?,
         })
     })?;
-    if let Some(direction) = title_order {
-        // The same order as `order_by` gives.
-        pages.sort_unstable_by(|a, b| {
-            let order = reading(&a.title, &b.title).then(a.id.cmp(&b.id));
-            let order = match direction {
-                Direction::Ascending => order,
-                Direction::Descending => order.reverse(),
-            };
-            a.title.is_empty().cmp(&b.title.is_empty()).then(order)
-        });
-    }
-    let scores = scores(&pages, text);
-    let mut texts = None;
+    // The other orders always need the text also, thus it loads during the sort.
+    let (scores, mut texts) = thread::scope(|scope| {
+        let scores = scope.spawn(|| sort_and_score(&mut pages, query.order, text));
+        let texts = match best_first || query.titles_only {
+            true => None,
+            false => Some(TextSearch::new(db, text, true)?),
+        };
+        Ok::<_, crate::Error>((scores.join().expect("a sort does not panic"), texts))
+    })?;
     // The indexes of the matches in `pages`. A match in the title has its score.
     let mut found: Vec<(usize, Option<u32>)> = Vec::new();
     if best_first {
@@ -244,10 +275,8 @@ fn matched(
                 Err(words) => rest.push((index, words)),
             }
         }
-        // Equal matches show the most recent first.
-        let recent = |index: usize| Reverse((pages[index].recent, pages[index].id));
-        found.sort_unstable_by_key(|&(index, score)| (Reverse(score), recent(index)));
-        rest.sort_unstable_by_key(|&(index, _)| recent(index));
+        // The sort is stable, thus equal matches show the most recent first.
+        found.sort_by_key(|&(_, score)| Reverse(score));
         // Each match in a title comes above each match in the text, and each exact word above a
         // near word. Thus each step runs only when the steps before it do not fill the batch.
         for near in [false, true] {
@@ -266,9 +295,6 @@ fn matched(
             rest = left;
         }
     } else {
-        if !query.titles_only {
-            texts = Some(TextSearch::new(db, text, true)?);
-        }
         for (index, (page, score)) in pages.iter().zip(scores).enumerate() {
             let matches = match (score, &texts) {
                 (Err(words), Some(texts)) => texts.matches(page.id, words)?,
@@ -311,34 +337,56 @@ mod tests {
     use std::{env, fs};
 
     use futures_executor::block_on;
+    use rusqlite::Connection;
     use uuid::Uuid;
 
     use crate::{Database, Direction, PageOrder, PageQuery, PagesService};
 
     /// SQL sorts the pages with no search text, and Rust sorts them with a text.
     #[test]
-    fn a_search_gives_the_titles_in_the_order_of_the_list() {
+    fn a_search_gives_the_pages_in_the_order_of_the_list() {
         let folder = env::temp_dir().join(format!("mind-order-{}", Uuid::now_v7()));
         let pages = PagesService::new(&Database::open(folder.join("mind.db").as_path()).unwrap());
         for title in ["Note 10", "", "note 2", "Note 2", "Apple", ""] {
             block_on(pages.add(title, vec!["word".into()])).unwrap();
         }
-        for (direction, last) in [
-            (Direction::Ascending, "Note 10"),
-            (Direction::Descending, "Apple"),
-        ] {
-            let ids = |text: &str| -> Vec<_> {
-                let query = PageQuery {
-                    text: text.into(),
-                    order: PageOrder::Title(direction),
-                    ..PageQuery::default()
-                };
-                let rows = block_on(pages.find(query, None)).unwrap().rows;
-                assert_eq!(rows[3].page().title(), last);
-                rows.iter().map(|row| row.page().id()).collect()
+        // Pages with the same time, and pages that no tab showed.
+        let times = "UPDATE page SET edited_at = rowid % 3, opened_at = nullif(rowid * 2 % 5, 1)";
+        let other = Connection::open(folder.join("mind.db")).unwrap();
+        other.execute(times, []).unwrap();
+        let find = |text: &str, order| {
+            let query = PageQuery {
+                text: text.into(),
+                order,
+                ..PageQuery::default()
             };
-            assert_eq!(ids("word"), ids(""));
+            block_on(pages.find(query, None)).unwrap().rows
+        };
+        let ids = |text: &str, order| -> Vec<_> {
+            let rows = find(text, order);
+            rows.iter().map(|row| row.page().id()).collect()
+        };
+        for direction in [Direction::Ascending, Direction::Descending] {
+            for order in [
+                PageOrder::BestMatch,
+                PageOrder::Title(direction),
+                PageOrder::Edited(direction),
+                PageOrder::Created(direction),
+                PageOrder::Visited(direction),
+                PageOrder::RecentlyOpened,
+            ] {
+                assert_eq!(ids("word", order), ids("", order), "{order:?}");
+            }
         }
+        let last = |direction| {
+            find("word", PageOrder::Title(direction))[3]
+                .page
+                .title()
+                .to_owned()
+        };
+        assert_eq!(last(Direction::Ascending), "Note 10");
+        assert_eq!(last(Direction::Descending), "Apple");
+        drop(other);
         fs::remove_dir_all(folder).unwrap();
     }
 
