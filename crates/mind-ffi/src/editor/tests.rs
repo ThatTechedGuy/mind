@@ -230,6 +230,20 @@ fn the_slash_menu_finds_a_kind_and_removes_the_typed_text() {
     assert_eq!(editor.slash_menu(block, 6), []);
 }
 
+/// A pick of the kind that the block has only removes text. Undo still takes back the pick alone,
+/// not the words typed just before it.
+#[test]
+fn a_pick_in_the_slash_menu_is_its_own_undo_group() {
+    let notes = Notes::new();
+    let editor = &notes.editor;
+    let block = editor.row(0).unwrap().id;
+    type_at(editor, block, 0, "Buy /text");
+    editor.pick_slash(block, 9, KindChoice::Paragraph);
+    assert_eq!(text_of(editor, block), "Buy ");
+    editor.undo(false);
+    assert_eq!(text_of(editor, block), "Buy /text");
+}
+
 /// Each kind of the menu goes to the core and comes back as itself.
 #[test]
 fn each_kind_of_the_menu_has_its_own_name() {
@@ -386,6 +400,7 @@ fn the_rows_of_swift_stay_correct_through_random_actions() {
             let at = random.below(editor.row_count());
             let row = editor.row(at).unwrap();
             let change = match row.kind {
+                _ if random.below(10) == 0 => editor.undo(random.below(2) == 0),
                 RowKind::Table | RowKind::Divider => match random.below(3) {
                     0 => editor.duplicate(row.id),
                     1 => editor.remove(row.id),
