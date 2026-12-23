@@ -88,8 +88,9 @@ struct Tab {
     load: u64,
     /// The load of the note. To drop it cancels the load.
     _loading: Option<Task<()>>,
-    /// The listeners for edits of the title in the editor view, and for its links to pages.
-    _editor_events: Option<[Subscription; 2]>,
+    /// The listeners for edits of the title in the editor view, for its links to pages, and for
+    /// "/database".
+    _editor_events: Option<[Subscription; 3]>,
     /// The time of the last change of the note, for the bar. Each edit sets it to now. `None`
     /// while the database has not answered.
     edited: Option<SystemTime>,
@@ -99,7 +100,7 @@ struct Tab {
     database: Option<Entity<DatabaseView>>,
     /// What the tab shows while the database is not there.
     wait: database::Wait,
-    /// The listener for the rows that the database opens, or for "/database" in a note.
+    /// The listener for the rows and the backlinks that the database opens.
     _database_events: Option<Subscription>,
     /// The listener for the pages that the fields of a row open.
     _row_events: Option<Subscription>,

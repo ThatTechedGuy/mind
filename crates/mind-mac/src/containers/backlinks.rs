@@ -1,5 +1,5 @@
-//! What: This file is responsible for the backlinks of an open note. It keeps the notes that link
-//! to it, and whether their list is open.
+//! What: This file is responsible for the backlinks of an open note or database. It keeps the
+//! notes that link to it, and whether their list is open.
 //! Why: another note, another window, or an undo can add or remove a link at any time, and the list
 //! must then change. But the notes of the hidden tabs must not ask the database at each save.
 //! How: a view that listens to the library. After a save, a rename, or a move to the Trash, its list

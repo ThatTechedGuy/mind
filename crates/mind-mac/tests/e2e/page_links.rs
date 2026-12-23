@@ -1,6 +1,5 @@
 //! What: This file is responsible for testing the links between pages. The tests make links with
-//! "[[", open them, read the backlinks, rename pages, and move a linked page to the Trash. One test
-//! does the same with a database and its rows, which are also pages.
+//! "[[", open them, read the backlinks, rename pages, and move a linked page to the Trash.
 //! Why: a link must always go to its page, show its title of now, and tell the user when the page is
 //! in the Trash. A rename must reach the open notes and the closed notes, also after a write that
 //! failed.
@@ -14,12 +13,11 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, ElementInputHandler, TestAppContext, Window,
     test::{TestInput, TestWindowExt as _},
 };
-use mind_core::{Database, FieldKind, PageId, PagesService};
+use mind_core::{Database, PageId, PagesService};
 use mind_editor::{link::page_address, page_links};
 use rusqlite::Connection;
 
 use crate::{
-    databases::{Sample, click_cell, click_on_hover, open_database},
     links::click_text,
     page_tree::{name, wait_for_rows},
     rename_popover::open_popover,
@@ -47,12 +45,12 @@ fn pages(database: &Path, pages: &[(&str, &str)]) -> (PagesService, Vec<PageId>)
 }
 
 /// Opens the page of row `row` in the sidebar, and waits for its text.
-fn open(row: u32, title: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
+pub fn open(row: u32, title: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
     click(("page-row", row), window, cx);
     wait_for_title(title, window, cx);
 }
 
-fn wait_for_title(title: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
+pub fn wait_for_title(title: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
     wait_until(window, cx, |window| {
         label(window, "page-title").as_deref() == Some(title)
             && window.try_find(("block", 0u32)).is_some()
@@ -60,20 +58,20 @@ fn wait_for_title(title: &str, window: AnyWindowHandle, cx: &mut TestAppContext)
 }
 
 /// Renames the first page of the sidebar from its menu, which leaves the open note as it is.
-fn rename(title: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
+pub fn rename(title: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
     open_popover(window, cx);
     keys(&["cmd-a", &format!("'{title}"), "enter"], window, cx);
 }
 
 /// Waits until the menu of "[[" shows exactly `items`.
-fn wait_for_menu(items: &[&str], window: AnyWindowHandle, cx: &mut TestAppContext) {
+pub fn wait_for_menu(items: &[&str], window: AnyWindowHandle, cx: &mut TestAppContext) {
     wait_until(window, cx, |window| {
         let shown = (0u32..).map_while(|item| label(window, ("link-item", item)));
         shown.eq(items.iter().copied())
     });
 }
 
-fn wait_for_text(block: u32, text: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
+pub fn wait_for_text(block: u32, text: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
     wait_until(window, cx, |window| {
         label(window, ("block", block)).as_deref() == Some(text)
     });
@@ -495,78 +493,4 @@ fn a_quit_after_a_rename_that_failed_saves_the_last_title(cx: &mut TestAppContex
     rename("Way", window, cx);
     cx.quit();
     wait_for_saved(&service, ids[1], &["Way!"]);
-}
-
-#[gpui_kit::test]
-fn a_database_and_its_rows_work_as_pages(cx: &mut TestAppContext) {
-    let folder = TempFolder::new();
-    let rows: [&[&str]; 2] = [&["Dune", "Sand"], &["Emma", "Tea"]];
-    let sample = Sample::new(&folder, &[FieldKind::Text], &rows);
-    let note = block_on(sample.pages.add("Note", vec![String::new()])).unwrap();
-    cx.executor().allow_parking();
-    let (window, _) = open_app(folder.paths(), cx);
-    wait_for_rows(&[("Books", 0), ("Note", 0)], window, cx);
-
-    // Quick find has the database and the row, also with a typing error.
-    for (typed, title) in [("boosk", "Books"), ("dnue", "Dune")] {
-        keys(&["cmd-p", "cmd-a", &format!("'{typed}")], window, cx);
-        wait_until(window, cx, |window| {
-            label(window, ("search-item", 1u32)).as_deref() == Some(title)
-        });
-    }
-    keys(&["escape"], window, cx);
-
-    // "[[" links to both.
-    open(1, "Note", window, cx);
-    click(("block", 0u32), window, cx);
-    for (typed, title) in [("'[[books", "Books"), ("' [[dune", "Dune")] {
-        keys(&[typed], window, cx);
-        wait_for_menu(&[title], window, cx);
-        keys(&["enter"], window, cx);
-    }
-    wait_for_text(0, "Books Dune", window, cx);
-    cx.executor().advance_clock(Duration::from_millis(300));
-    wait_for_saved(&sample.pages, note, &["Books Dune"]);
-
-    // A new title in a cell, its Undo, and a new title of the database change the links.
-    open_database(window, cx);
-    click_cell(0, 0, window, cx);
-    for (typed, text) in [
-        (&["'Dust", "enter"][..], "Books Dust"),
-        (&["cmd-z"][..], "Books Dune"),
-    ] {
-        keys(typed, window, cx);
-        cx.executor().advance_clock(Duration::from_secs(1));
-        cx.run_until_parked();
-        wait_for_saved(&sample.pages, note, &[text]);
-    }
-    rename("Shelf", window, cx);
-    cx.executor().advance_clock(Duration::from_secs(1));
-    cx.run_until_parked();
-    wait_for_saved(&sample.pages, note, &["Shelf Dune"]);
-
-    // The database and the page of the row show the note that links to them.
-    let backlink = |part: &'static str, cx: &mut TestAppContext| {
-        wait_until(window, cx, |window| {
-            let part = window.within(part);
-            let backlinks = part.try_find("backlinks");
-            backlinks.is_some_and(|it| it.label() == Some("1 backlink"))
-        });
-    };
-    backlink("database", cx);
-    click_on_hover("database-cell-0-0", "database-open-0-0", window, cx);
-    wait_until(window, cx, |window| window.try_find("side-peek").is_some());
-    backlink("side-peek", cx);
-    keys(&["escape", "escape"], window, cx);
-    wait_until(window, cx, |window| window.try_find("side-peek").is_none());
-    click("backlinks", window, cx);
-    wait_until(window, cx, |window| {
-        label(window, ("backlink", 0u32)).as_deref() == Some("Note")
-    });
-    click(("backlink", 0u32), window, cx);
-    wait_for_title("Note", window, cx);
-
-    // A click on the link opens the database.
-    click_text(0, window, cx);
-    wait_until(window, cx, |window| window.try_find("database").is_some());
 }

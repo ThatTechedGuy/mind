@@ -1,5 +1,5 @@
-//! What: This file is responsible for the view of an open database. The view has the title, the names of
-//! the views of the database, and the rows of the view that the user picked.
+//! What: This file is responsible for the view of an open database. The view has the title, the
+//! backlinks, the names of the views of the database, and the rows of the view that the user picked.
 //! Why: a database is a page, thus a tab and the side peek show it in the place of the editor. A
 //! database can have 10,000 rows, and the window must still draw at 120 fps.
 //! How: the content is an `OpenDatabase`, which all the views of the database share, and the titles of

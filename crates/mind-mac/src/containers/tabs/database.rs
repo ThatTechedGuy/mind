@@ -5,8 +5,8 @@
 //! How: `load` calls `load_database` for a page that is a database. The database thread reads the
 //! content, and the library gives the `OpenDatabase` that all the views share. The load has a number, as
 //! the load of a note has. When the answer takes long, the tab says so, and after an error it has a button
-//! that tries again. A row is a note, and `show_fields` puts its fields under its title. A row opens
-//! where its database is: in the tab, or in the side peek.
+//! that tries again. A row is a note, and `show_fields` puts its fields under its title. A row, a
+//! link, or a backlink opens its page where it is: in the tab, or in the side peek.
 
 use gpui_kit::component::button::Button;
 
@@ -229,9 +229,9 @@ impl TabsView {
         });
     }
 
-    /// Opens a row of the database of the load `load`. In the side peek, it takes the place of the
-    /// database.
-    fn open_row(
+    /// Opens a page from the page of the load `load`: a row, a link, or a backlink. In the side peek, it
+    /// takes the place of that page.
+    pub(super) fn open_row(
         &mut self,
         load: u64,
         event: DatabaseViewEvent,

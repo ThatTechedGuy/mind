@@ -9,6 +9,7 @@
 //! forward uses them also.
 
 use super::*;
+use crate::containers::database::DatabaseViewEvent;
 
 impl TabsView {
     /// Shows `page` in the active tab. When a tab already shows it, that tab becomes active, and
@@ -112,8 +113,9 @@ impl TabsView {
                         let links = cx.subscribe_in(
                             &editor,
                             window,
-                            |this, _, OpenPage(page), window, cx| {
-                                this.open(page.clone(), window, cx);
+                            move |this, _, OpenPage(page), window, cx| {
+                                let open = DatabaseViewEvent::Open(page.clone());
+                                this.open_row(load, open, window, cx);
                             },
                         );
                         let databases = cx.subscribe_in(
@@ -126,10 +128,9 @@ impl TabsView {
                         let Some(tab) = this.loading_tab(load) else {
                             return;
                         };
-                        tab._database_events = Some(databases);
                         tab.page = Some(page);
                         tab.editor = Some(editor.clone());
-                        tab._editor_events = Some([title_edits, links]);
+                        tab._editor_events = Some([title_edits, links, databases]);
                         tab.edited = edited;
                         tab._note_edits = Some(note_edits);
                         let database = open_database.or_else(|| {
