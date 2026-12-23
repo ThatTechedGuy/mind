@@ -243,3 +243,63 @@ fn sorts_the_pages_by_title(cx: &mut TestAppContext) {
         ]
     );
 }
+
+#[gpui_kit::test]
+fn command_p_finds_titles_and_text_with_a_typing_error(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let paths = folder.paths();
+    let service = PagesService::new(&Database::open(&paths.database).unwrap());
+    block_on(service.add("Meeting notes", vec!["Agenda for Monday".into()])).unwrap();
+    block_on(service.add("Groceries", vec!["Milk and quarterly eggs".into()])).unwrap();
+    drop(service);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(paths, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 1u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("block", 0u32)).is_some()
+    });
+
+    // ⌘P works from the text of a page. A second ⌘P keeps the typed text.
+    click(("block", 0u32), window, cx);
+    press("cmd-p", window, cx);
+    type_text("quartrely", window, cx);
+    press("cmd-p", window, cx);
+    wait_until(window, cx, |window| {
+        let row = window.try_find(("search-item", 1u32));
+        // The row shows the line that matches.
+        row.is_some_and(|row| {
+            row.label() == Some("Groceries") && row.description() == Some("Milk and quarterly eggs")
+        }) && label(window, ("search-item", 2u32)).is_none()
+    });
+
+    // A text that no page has. Three letters are too few for a near match.
+    press("cmd-a", window, cx);
+    type_text("zzz", window, cx);
+    wait_until(window, cx, |window| {
+        label(window, "search-message").as_deref() == Some("No results")
+            && label(window, ("search-item", 1u32)).is_none()
+    });
+
+    // A near title has no line. Enter opens it in the tab that is active.
+    // After Esc, the text has the focus again.
+    press("escape", window, cx);
+    type_text("New ", window, cx);
+    wait_until(window, cx, |window| {
+        label(window, ("block", 0u32)).is_some_and(|text| text.contains("New "))
+    });
+    press("cmd-p", window, cx);
+    type_text("groecries", window, cx);
+    wait_until(window, cx, |window| {
+        let row = window.try_find(("search-item", 1u32));
+        row.is_some_and(|row| row.label() == Some("Groceries") && row.description().is_none())
+    });
+    press("enter", window, cx);
+    wait_until(window, cx, |window| {
+        label(window, "page-title").as_deref() == Some("Groceries")
+            && window.try_find("search-window").is_none()
+            && window.try_find(("tab", 1u32)).is_none()
+    });
+}

@@ -44,6 +44,8 @@ impl Render for MainWindow {
             .on_action(cx.listener(Self::close_side_peek))
             .on_action(cx.listener(Self::new_tab))
             .on_action(cx.listener(Self::reopen_closed_tab))
+            .on_action(cx.listener(Self::find_page))
+            .on_action(cx.listener(Self::find_in_page))
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
             .on_action(|_: &Minimize, window, _| window.minimize_window())

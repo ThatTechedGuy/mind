@@ -9,6 +9,7 @@
 
 pub mod artifact_bar;
 pub mod artifact_frame;
+pub mod backlinks;
 pub mod block_handle;
 pub mod block_marker;
 pub mod breadcrumb;
@@ -22,12 +23,14 @@ pub mod database_cell;
 pub mod database_settings;
 pub mod database_table;
 pub mod drop_line;
+pub mod find_bar;
 pub mod format_toolbar;
 pub mod icon_picker;
 pub mod image_frame;
 pub mod library_table;
 pub mod library_toolbar;
 pub mod link_field;
+pub mod link_menu;
 pub mod note_icon;
 pub mod option_row;
 pub mod page_bar;

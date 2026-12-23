@@ -11,7 +11,8 @@ use gpui_kit::{Axis, DragMoveEvent, Window, component::resizable::HandleEdge, pr
 use super::{MainWindow, ResizeSidebar};
 use crate::{
     app::commands::{
-        CloseSettings, CloseSidePeek, NewTab, OpenSettings, RenameNote, ReopenClosedTab,
+        CloseSettings, CloseSidePeek, FindInPage, FindPage, NewTab, OpenSettings, RenameNote,
+        ReopenClosedTab,
     },
     components::resize_edge::dragged_size,
     containers::{
@@ -33,17 +34,21 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         let library = self.library.clone();
+        // After Esc, the user types on where the caret was. When that text does not show, such as
+        // after `+`, the window takes the focus back: see `_focus_lost`.
+        let focus = window.focused(cx);
         let search = cx.new(|cx| SearchWindow::new(library, hint, window, cx));
-        let events = cx.subscribe_in(&search, window, |this, _, event, window, cx| {
+        let events = cx.subscribe_in(&search, window, move |this, _, event, window, cx| {
+            let mut closed = None;
             match event.clone() {
                 SearchEvent::Open(page) => {
                     this.tabs.update(cx, |view, cx| view.open(page, window, cx));
                 }
                 SearchEvent::CreatePage => this.create_page_in_tab(window, cx),
-                SearchEvent::Close => {}
+                SearchEvent::Close => closed = focus.clone(),
             }
             this.search = None;
-            window.focus(&this.focus, cx);
+            window.focus(closed.as_ref().unwrap_or(&this.focus), cx);
             cx.notify();
         });
         self.search = Some((search, events));
@@ -154,6 +159,27 @@ impl MainWindow {
     ) {
         self.tabs
             .update(cx, |tabs, cx| tabs.reopen_closed_tab(window, cx));
+    }
+
+    pub(super) fn find_page(&mut self, _: &FindPage, window: &mut Window, cx: &mut Context<Self>) {
+        // The settings draw over the search window. A second ⌘P keeps the typed text.
+        self.settings = None;
+        if self.search.is_none() {
+            self.open_search("Search…", window, cx);
+        }
+    }
+
+    pub(super) fn find_in_page(
+        &mut self,
+        _: &FindInPage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The page is behind the settings and the search window.
+        if self.settings.is_none() && self.search.is_none() {
+            self.tabs
+                .update(cx, |tabs, cx| tabs.find_in_page(window, cx));
+        }
     }
 
     pub(super) fn close_side_peek(

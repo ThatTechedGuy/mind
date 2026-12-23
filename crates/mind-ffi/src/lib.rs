@@ -362,6 +362,7 @@ impl Store {
                     .date
                     .map(|filter| DateChoice::from(filter).range(SystemTime::now())),
                 favourites_only: query.favourites_only,
+                titles_only: false,
             },
             next: Mutex::new(Some(None)),
         }

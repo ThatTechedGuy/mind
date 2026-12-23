@@ -5,8 +5,9 @@
 //! How: `load` calls `load_database` for a page that is a database. The database thread reads the
 //! content, and the library gives the `OpenDatabase` that all the views share. The load has a number, as
 //! the load of a note has. When the answer takes long, the tab says so, and after an error it has a button
-//! that tries again. A row is a note, and `show_fields` puts its fields under its title. A row opens
-//! where its database is: in the tab, or in the side peek.
+//! that tries again. A row is a note, and `show_fields` puts its fields under its title. `open_row`
+//! opens a row, a link, or a backlink in the side peek when the event asks for it, or when it comes from
+//! the side peek. Else it opens in the tab.
 
 use gpui_kit::component::button::Button;
 
@@ -45,9 +46,9 @@ impl TabsView {
     ) -> Tab {
         self.loads += 1;
         let (id, load) = (page.id(), self.loads);
-        let library = self.library.read(cx);
         // The page counts as opened now, and a rename in another place can have changed its title.
-        let opened = library.open(id);
+        let opened = self.library.update(cx, |library, cx| library.open(id, cx));
+        let library = self.library.read(cx);
         let content = library.load_database(id);
         let edited = library.edited(id);
         // The open database stays for this view when another view closes before the answer, thus an
@@ -229,9 +230,9 @@ impl TabsView {
         });
     }
 
-    /// Opens a row of the database of the load `load`. In the side peek, it takes the place of the
-    /// database.
-    fn open_row(
+    /// Opens a page from the page of the load `load`: a row, a link, or a backlink. In the side peek, it
+    /// takes the place of that page.
+    pub(super) fn open_row(
         &mut self,
         load: u64,
         event: DatabaseViewEvent,

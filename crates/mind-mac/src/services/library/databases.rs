@@ -131,8 +131,10 @@ impl Library {
             let Some(page) = self.tree.page_mut(id) else {
                 continue;
             };
-            old.push((id, page.title().to_owned()));
+            let before = page.title().to_owned();
             page.set_title(&title);
+            self.update_links_soon(id, before.clone(), &title, cx);
+            old.push((id, before));
             cx.emit(LibraryEvent::Renamed(id, title));
         }
         cx.notify();

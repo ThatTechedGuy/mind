@@ -31,7 +31,7 @@ use super::{
     table_row::TableRowProps,
     tabs::{TabsProps, tab_strip},
     text_layout::{BlockLayout, PlaceCell},
-    text_runs::{InlineCode, Over, over_highlight, styled_text},
+    text_runs::{InlineCode, Over, TextMarks, over_highlights, styled_text},
     *,
 };
 use crate::{
@@ -84,6 +84,8 @@ pub(super) struct BlockProps {
     pub selected: bool,
     /// The marked text or the selected text in this block.
     pub over: Option<Over>,
+    /// The matches of ⌘F and the links that do not work.
+    pub marks: TextMarks,
     /// The offset of the caret when it is in this block and shows, and true when it is at the
     /// end of the upper line of a soft wrap.
     pub caret: Option<(usize, bool)>,
@@ -403,8 +405,8 @@ impl Render for BlockView {
         let style = KindStyle::of(kind);
         let checked = kind == BlockKind::Todo { checked: true };
         let border = BORDER.to_pixels(window.rem_size());
-        let over = over_highlight(&props.over, palette.text_selection, border);
         let dark = theme.is_dark();
+        let over = over_highlights(&props.over, &props.marks, palette, dark, border);
         // A code block has the colours of its language, with the selection over them, in
         // parts of lines.
         let (styled, layout, code) = match props.code.as_ref().map(|code| code.0.clone()) {
@@ -458,6 +460,7 @@ impl Render for BlockView {
             .styles
             .as_ref()
             .and_then(|styles| styles.0.said.clone());
+        let said = props.marks.describe(said);
         let (text, selected) = (props.text.clone(), props.selected);
         // A callout draws its marker, the icon, and its text in its box.
         let marker = self.marker(palette);

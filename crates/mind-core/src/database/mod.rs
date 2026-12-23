@@ -14,7 +14,11 @@ use futures_channel::oneshot;
 use rusqlite::{Connection, functions::FunctionFlags};
 use uuid::Uuid;
 
-use crate::{Error, Result, reading::reading};
+use crate::{
+    Error, Result,
+    pages::{linked_pages, search_words},
+    reading::reading,
+};
 
 /// A job for the database thread. It gets the one connection to the database.
 type Job = Box<dyn FnOnce(&mut Connection) + Send>;
@@ -121,6 +125,14 @@ fn add_functions(db: &Connection) -> Result<()> {
     // rows. Each call gives a different id, thus the function is not marked deterministic.
     db.create_scalar_function("uuid_v7", 0, FunctionFlags::SQLITE_UTF8, |_| {
         Ok(Uuid::now_v7())
+    })?;
+    // The triggers of the `link` and `search_word` tables use these two, which give JSON lists.
+    let pure = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
+    db.create_scalar_function("linked_pages", 1, pure, |context| {
+        Ok(linked_pages(context.get_raw(0).as_blob()?))
+    })?;
+    db.create_scalar_function("search_words", 1, pure, |context| {
+        Ok(search_words(context.get_raw(0).as_str()?))
     })?;
     Ok(())
 }

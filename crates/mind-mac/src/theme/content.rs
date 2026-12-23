@@ -27,6 +27,12 @@ pub fn code_fill(dark: bool) -> Rgba {
     highlight_fill(Colour::Gray, dark).expect("gray has a fill")
 }
 
+/// The fill behind each text that ⌘F found, in a light theme, or a dark theme for `dark`. It is
+/// stronger than the yellow highlight, thus a match in highlighted text also shows.
+pub fn found_fill(dark: bool) -> Rgba {
+    rgba(255, 200, 0, if dark { 0.4 } else { 0.35 })
+}
+
 /// The colour of text with the text colour `colour`, or `None` for the default: then the text
 /// keeps the colour of its block.
 pub fn text_colour(colour: Colour) -> Option<Rgba> {

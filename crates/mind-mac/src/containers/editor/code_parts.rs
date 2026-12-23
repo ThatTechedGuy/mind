@@ -37,8 +37,9 @@ struct CodePartProps {
     text: SharedString,
     /// The coloured pieces of the text, with offsets from the start of the part.
     tokens: Vec<(Range<usize>, TokenKind)>,
-    /// The selection or the marked text in the part, with offsets from its start.
-    over: Option<(Range<usize>, HighlightStyle)>,
+    /// The selection, the marked text, and the matches of ⌘F in the part, with offsets from its
+    /// start.
+    over: Vec<(Range<usize>, HighlightStyle)>,
     /// True for the colours of a dark page.
     dark: bool,
 }
@@ -50,7 +51,7 @@ impl CodePartProps {
         text: &str,
         range: Range<usize>,
         tokens: &[Token],
-        over: Option<&(Range<usize>, HighlightStyle)>,
+        over: &[(Range<usize>, HighlightStyle)],
         dark: bool,
     ) -> Self {
         let clip = |piece: &Range<usize>| {
@@ -65,7 +66,12 @@ impl CodePartProps {
             .take_while(|token| token.range.start < range.end)
             .filter_map(|token| Some((clip(&token.range)?, token.kind)))
             .collect();
-        let over = over.and_then(|(piece, style)| Some((clip(piece)?, *style)));
+        let first = over.partition_point(|(piece, _)| piece.end <= range.start);
+        let over = over[first..]
+            .iter()
+            .take_while(|(piece, _)| piece.start < range.end)
+            .filter_map(|(piece, style)| Some((clip(piece)?, *style)))
+            .collect();
         Self {
             text: SharedString::from(text[range].to_owned()),
             tokens,
@@ -215,7 +221,7 @@ pub(super) fn code_parts(
     parts: &mut Vec<Entity<CodePart>>,
     text: &str,
     tokens: &[Token],
-    over: Option<(Range<usize>, HighlightStyle)>,
+    over: Vec<(Range<usize>, HighlightStyle)>,
     dark: bool,
     (window, line, above): (Size<Pixels>, Pixels, Pixels),
     cx: &mut App,
@@ -233,7 +239,7 @@ pub(super) fn code_parts(
     let mut block_top = Pixels::ZERO;
     for (index, range) in ranges.into_iter().enumerate() {
         let (start, lines) = (range.start, text[range.clone()].matches('\n').count() + 1);
-        let props = CodePartProps::new(text, range, tokens, over.as_ref(), dark);
+        let props = CodePartProps::new(text, range, tokens, &over, dark);
         // True when the part keeps its props, and when it drew its text before. Its place in
         // the last frame.
         let (same, drawn, last) = match parts.get(index) {

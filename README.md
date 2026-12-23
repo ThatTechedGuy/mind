@@ -36,7 +36,9 @@ in a moment, it works with no internet, and your notes never leave your Mac.
 - Make a note with one click, and give it a title and an emoji or icon.
 - Open notes in tabs, or open a second note in a side peek next to the first.
 - Pin the notes that you use most to Favourites.
-- Find any note in the search window, with filters and a preview.
+- Find any note with ⌘P, by its title or its text, also with a typing error.
+- Find text in the open note with ⌘F.
+- Link notes with `[[`, and see which notes link to the open one.
 - See all your notes in the Library, sorted and filtered as you like.
 - Rename, duplicate, or move a note to the Trash from its menu.
 - Keep notes with the same fields in a database, as a table or as a board, each view with its own
@@ -51,7 +53,6 @@ in a moment, it works with no internet, and your notes never leave your Mac.
 Mind is in early development. Next on the list:
 
 - A full block editor: headings, lists, to-dos, tables, code, images, and `/` commands.
-- Links between notes, and the list of notes that link to a note.
 - Sync between your Mac and your iPhone, with no account and no server that can read your
   notes.
 - AI assistants, such as Claude Code and Amp, that read and change your notes safely. You can
