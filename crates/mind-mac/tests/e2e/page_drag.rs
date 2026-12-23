@@ -216,7 +216,8 @@ fn a_drag_moves_a_page_to_the_line_or_into_the_fill(
     cx.run_until_parked();
 
     // Only B is in the Trash, as an older build left it, thus the pages inside it show at the top
-    // level. D and A have the same key there, as two pages with different parents can have. A drop between them lands there, also after a restart.
+    // level. D and A have the same key there, as two pages with different parents can have. A drop
+    // between them lands there, also after a restart.
     let same_key = "UPDATE page SET tree_key = '00000001' WHERE title IN ('D', 'A')";
     let db = rusqlite::Connection::open(&paths.database).unwrap();
     db.execute(same_key, []).unwrap();

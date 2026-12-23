@@ -9,9 +9,9 @@
 //! show one note. The side peek can show the note of a tab also. Two editor views of one note edit
 //! the same text. The database loads a note on its own thread, thus the window does not wait for the
 //! disk. The view tells the main window which note is active, and the main window tells the sidebar.
-//! The view listens to the library: a rename shows in the tab, the bar, the title, and the side peek, and
-//! a note that went to the Trash closes its tab and its side peek, also when another window did
-//! it. `path` keeps the path of each note on the screen. A tab can also show the Library screen in
+//! The view listens to the library: a rename shows in the tab, the bar, the title, and the side
+//! peek, and a note that went to the Trash closes its tab and its side peek, also when another window
+//! did it. `path` keeps the path of each note on the screen. A tab can also show the Library screen in
 //! place of a note. The menu of a tab closes groups of tabs, or moves the note of the tab to the
 //! side peek.
 

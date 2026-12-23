@@ -119,6 +119,7 @@ impl PageTree {
     /// thus only the list of its parent changes.
     pub fn insert(&mut self, page: Page) {
         let id = page.id;
+        debug_assert!(self.page(id).is_none(), "the page is in the tree already");
         // A new page has the newest id, thus it goes at the end, also when two new pages come
         // back in the other order.
         let index = self.pages.partition_point(|other| other.id < id);
