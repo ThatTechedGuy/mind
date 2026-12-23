@@ -11,7 +11,7 @@
 //! rows of the batch are read in full.
 
 mod text;
-mod titles;
+pub(super) mod titles;
 
 use std::{cmp::Ordering, result, thread};
 

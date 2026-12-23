@@ -14,11 +14,12 @@
 //! `tree` keeps the rows that the sidebars show and moves a note in the tree or in the favourites,
 //! `undo` takes back the last move or the last move to the Trash, `links` gives the links to a
 //! renamed note its new title, and `databases` keeps the open databases and puts their rows in the
-//! tree.
+//! tree. `versions` restores an old version of a page, and `trash` restores and deletes the pages in the
+//! Trash.
 //!
-//! At the start, the library removes the files that no block uses, such as the picture of a
-//! removed block. It also keeps the pictures, which all the views share, and the maker of the
-//! web views of the artifacts.
+//! At the start, the library removes the pages that are in the Trash for 30 days, and the files that no
+//! block uses, such as the picture of a removed block. It also keeps the pictures, which all the views
+//! share, and the maker of the web views of the artifacts.
 //!
 //! `notes` keeps the open notes. When the app quits, each note saves its changes, and the app waits
 //! for all the writes.
@@ -26,8 +27,10 @@
 mod databases;
 mod links;
 mod notes;
+mod trash;
 mod tree;
 mod undo;
+mod versions;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -37,8 +40,9 @@ use std::{
 
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 use mind_core::{
-    AssetsService, Database, DatabasesService, FavouriteRows, Page, PageBatch, PageCopy,
-    PageCursor, PageId, PageQuery, PageStats, PageTree, PagesService, PeopleService, TreeRow,
+    AssetsService, Database, DatabasesService, FavouriteRows, HistoryService, Page, PageBatch,
+    PageCopy, PageCursor, PageId, PageQuery, PageStats, PageTree, PagesService, PeopleService,
+    TreeRow,
 };
 use mind_editor::Rename;
 
@@ -68,6 +72,8 @@ pub enum LibraryEvent {
     Trashed(HashSet<PageId>),
     /// The notes came back from the Trash.
     Restored,
+    /// Pages in the Trash are gone for ever.
+    Deleted,
     /// A note moved to a new place in the tree, in one step that Undo takes back.
     Moved,
     /// A favourite moved to a new place in the favourites, in one step that Undo takes back.
@@ -82,6 +88,8 @@ pub struct Library {
     pages_service: PagesService,
     /// The databases of the user, whose rows are pages.
     databases_service: DatabasesService,
+    /// The old versions of the pages.
+    history_service: HistoryService,
     /// The people of the database.
     people_service: PeopleService,
     /// The notes that are not in the Trash, and the favourites. It is empty until the database
@@ -123,19 +131,10 @@ impl Library {
     /// Makes the library and starts to load the notes from `db`. The editors make the web views
     /// of the artifacts with `web_views`.
     pub fn new(db: &Database, web_views: MakeWebView, cx: &mut Context<Self>) -> Self {
-        let assets = AssetsService::new(db);
-        // The database does its jobs in order, thus this removal runs before each edit, and no
-        // undo history can need a file that it removes.
-        let removed = assets.remove_unused();
-        cx.spawn(async move |_, cx| {
-            if let Err(error) = removed.await {
-                cx.update(|cx| alert::show(PICTURES_NOT_REMOVED, &error, cx));
-            }
-        })
-        .detach();
         let mut library = Self {
             pages_service: PagesService::new(db),
             databases_service: DatabasesService::new(db),
+            history_service: HistoryService::new(db),
             people_service: PeopleService::new(db),
             tree: PageTree::default(),
             rows: Vec::new(),
@@ -150,9 +149,20 @@ impl Library {
             renames: Vec::new(),
             links_timer: Task::ready(()),
             open_databases: HashMap::new(),
-            pictures: cx.new(|_| Pictures::new(assets)),
+            pictures: cx.new(|_| Pictures::new(AssetsService::new(db))),
             web_views,
         };
+        // The pages go before the files that only they use.
+        library.remove_expired(cx);
+        // The database does its jobs in order, thus this removal runs before each edit, and no
+        // undo history can need a file that it removes.
+        let removed = AssetsService::new(db).remove_unused();
+        cx.spawn(async move |_, cx| {
+            if let Err(error) = removed.await {
+                cx.update(|cx| alert::show(PICTURES_NOT_REMOVED, &error, cx));
+            }
+        })
+        .detach();
         library.reload(cx);
         // Mind can have stopped between a rename and the change of its links.
         library.update_links(cx);
@@ -377,6 +387,11 @@ impl Library {
     pub fn rename(&mut self, id: PageId, title: &str, cx: &mut Context<Self>) {
         let saved = self.write().rename(id, title);
         self.save(saved, "Mind could not save the title", cx);
+        self.show_title(id, title, cx);
+    }
+
+    /// Shows the new title of the note `id`, which the database has or gets, in all the views.
+    fn show_title(&mut self, id: PageId, title: &str, cx: &mut Context<Self>) {
         if let Some(page) = self.tree.page_mut(id) {
             let old = page.title().to_owned();
             page.set_title(title);

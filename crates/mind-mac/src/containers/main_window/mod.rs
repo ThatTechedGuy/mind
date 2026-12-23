@@ -3,9 +3,9 @@
 //! Why: the commands that apply to the whole window, such as the settings, need one owner, and
 //! the sidebar and the tabs need one view that joins them.
 //! How: `MainWindow::open` opens a window with this view. The view handles those commands,
-//! draws its two parts in a row, and the settings over them. When the sidebar tells it to open
-//! a note, it tells the tabs, or opens a new window with the same library. When the tabs add a
-//! tab, or the user clicks "Search" in the sidebar, the view opens the search window over the
+//! draws its two parts in a row, and a panel over them, such as the settings. When the sidebar tells
+//! it to open a note, it tells the tabs, or opens a new window with the same library. When the tabs
+//! add a tab, or the user clicks "Search" in the sidebar, the view opens the search window over the
 //! app, and shows the page that the user picks in the active tab.
 //!
 //! The view also owns the width of the sidebar and whether it shows. A button next to the
@@ -21,7 +21,7 @@ mod render;
 use std::time::Duration;
 
 use gpui_kit::{
-    AnyWindowHandle, App, Bounds, Entity, FocusHandle, Rems, Result, Subscription, Task,
+    AnyView, AnyWindowHandle, App, Bounds, Entity, FocusHandle, Rems, Result, Subscription, Task,
     TitlebarOptions, Window, WindowBounds, WindowOptions, point, prelude::*,
 };
 use mind_core::{Page, PeopleService};
@@ -30,7 +30,6 @@ use crate::{
     app::Paths,
     containers::{
         search_window::SearchWindow,
-        settings::Settings,
         sidebar::{Sidebar, SidebarEvent},
         tabs::{TabsEvent, TabsView},
     },
@@ -50,6 +49,17 @@ const UNDO_TIME: Duration = Duration::from_secs(8);
 /// The value that a drag of the edge of the sidebar carries.
 struct ResizeSidebar;
 
+/// The open panel: the settings, the history of a page, the Trash, or the list of the shortcuts.
+struct Panel {
+    view: AnyView,
+    /// The keyboard focus around the panel.
+    focus: FocusHandle,
+    /// The part that had the focus before the panel.
+    before: Option<FocusHandle>,
+    /// The listener that keeps the focus in the panel.
+    _focus_out: Subscription,
+}
+
 /// The root view of the main window.
 pub struct MainWindow {
     /// The files of the app, for a new window.
@@ -65,8 +75,8 @@ pub struct MainWindow {
     /// Whether the sidebar shows.
     sidebar_open: bool,
     tabs: Entity<TabsView>,
-    /// The settings while they are open. When they are closed, they do not exist.
-    settings: Option<Entity<Settings>>,
+    /// The panel over the window, while one is open.
+    panel: Option<Panel>,
     /// The search window of a new tab while it is open, and the listener for its events.
     search: Option<(Entity<SearchWindow>, Subscription)>,
     /// The text of the Undo bar after a move or a move to the Trash in this window, and the timer
@@ -105,9 +115,10 @@ impl MainWindow {
         window.focus(&focus, cx);
         // A command goes to the focused element and up to its parents. When the focused element
         // goes away, such as a switch in a settings tab that closes, nothing has focus and no
-        // command reaches this view. Thus the view takes the focus back.
+        // command reaches this view. Thus the open panel or the view takes the focus back.
         let focus_lost = cx.on_focus_lost(window, |this, window, cx| {
-            window.focus(&this.focus, cx);
+            let panel = this.panel.as_ref().map(|panel| &panel.focus);
+            window.focus(panel.unwrap_or(&this.focus), cx);
         });
         let sidebar = cx.new(|cx| Sidebar::new(library.clone(), cx));
         let tabs = cx.new(|cx| TabsView::new(library.clone(), SIDEBAR_WIDTH, window, cx));
@@ -130,7 +141,7 @@ impl MainWindow {
                     this.tabs
                         .update(cx, |view, cx| view.open_library(window, cx));
                 }
-                SidebarEvent::OpenInNewWindow(page) => this.open_in_new_window(page, cx),
+                SidebarEvent::OpenInNewWindow(page) => this.open_window(Some(page), cx),
             }
         });
         let tabs_events =
@@ -140,7 +151,7 @@ impl MainWindow {
                         .update(cx, |sidebar, cx| sidebar.select(*id, cx));
                 }
                 TabsEvent::NewTab => this.open_search("Open in new tab…", window, cx),
-                TabsEvent::OpenInNewWindow(page) => this.open_in_new_window(page.clone(), cx),
+                TabsEvent::OpenInNewWindow(page) => this.open_window(Some(page.clone()), cx),
             });
         let library_events =
             cx.subscribe_in(&library, window, |this, _, event, window, cx| match event {
@@ -155,7 +166,14 @@ impl MainWindow {
                 LibraryEvent::FavouriteMoved => {
                     this.show_undo("Moved the favourite".to_owned(), window, cx);
                 }
-                LibraryEvent::Renamed(..) | LibraryEvent::Restored | LibraryEvent::NoteSaved => {}
+                // The step of the bar can be gone: its pages left the Trash from the Trash screen.
+                LibraryEvent::Restored | LibraryEvent::Deleted => {
+                    if !this.library.read(cx).can_undo() {
+                        this.undo = None;
+                        cx.notify();
+                    }
+                }
+                LibraryEvent::Renamed(..) | LibraryEvent::NoteSaved => {}
             });
         if let Some(note) = page {
             tabs.update(cx, |view, cx| view.open(note, window, cx));
@@ -168,7 +186,7 @@ impl MainWindow {
             sidebar_width: SIDEBAR_WIDTH,
             sidebar_open: true,
             tabs,
-            settings: None,
+            panel: None,
             search: None,
             undo: None,
             _library_events: library_events,
@@ -215,12 +233,12 @@ impl MainWindow {
         &self.tabs
     }
 
-    /// Opens a new window with the same library that shows `page`.
-    fn open_in_new_window(&self, page: Page, cx: &mut Context<Self>) {
+    /// Opens a new window with the same library. It shows `page`, or an empty tab.
+    fn open_window(&self, page: Option<Page>, cx: &mut Context<Self>) {
         let (paths, library) = (self.paths.clone(), self.library.clone());
         // The new window opens after this update, because GPUI updates one window at a time.
         cx.defer(move |cx| {
-            let window = Self::open(paths, library, Some(page), cx);
+            let window = Self::open(paths, library, page, cx);
             cx.spawn(async move |cx| {
                 if let Err(error) = window.await {
                     cx.update(|cx| {

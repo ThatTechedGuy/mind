@@ -11,7 +11,7 @@
 //! `storage/tree.rs`, and the Trash is in `storage/trash.rs`. `insert_page`, `copy_page`, and
 //! `write_title` are also for the databases, whose rows are pages.
 
-use std::time::SystemTime;
+use std::{sync::Arc, time::SystemTime};
 
 use mind_editor::Document;
 use rusqlite::{Connection, TransactionBehavior};
@@ -27,7 +27,7 @@ use super::{
     },
 };
 use crate::{
-    Database, Page, PageCopy, PageId, PagePlace, PageStats, Result, databases::copy_fields,
+    Database, Page, PageCopy, PageId, PagePlace, PageStats, Result, databases::copy_fields, history,
 };
 
 /// The pages API. A clone is cheap and uses the same database thread.
@@ -68,9 +68,12 @@ impl PagesService {
     /// links to the page keep the old title until `update_links`, thus an app can rename at each
     /// key.
     pub fn rename(&self, id: PageId, title: &str) -> impl Future<Output = Result<()>> + use<> {
-        let title = title.to_owned();
+        let (title, author) = (title.to_owned(), self.db.author());
         self.db.call(move |db: &mut Connection| {
-            write_title(db, id, &title)?;
+            // `Immediate`, because the job reads before it writes: see `save_blocks`.
+            let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            write_title(&transaction, id, &title, author.as_deref())?;
+            transaction.commit()?;
             Ok(())
         })
     }
@@ -137,6 +140,7 @@ impl PagesService {
     /// When the keys leave no room for the copy, the pages after it get new keys. Then `moved` has
     /// their new places, for `PageTree::set_places`.
     pub fn duplicate(&self, id: PageId) -> impl Future<Output = Result<PageCopy>> + use<> {
+        let author = self.db.author();
         self.db.call(move |db: &mut Connection| {
             let copy = PageId(Uuid::now_v7());
             // `Immediate`, because the job reads before it writes: see `save_blocks`.
@@ -155,6 +159,9 @@ impl PagesService {
             };
             let page = copy_page(&transaction, id, &title, place)?;
             let (rows, values) = copy_fields(&transaction, id, page.id)?;
+            for page in rows.iter().chain([&page]) {
+                history::made(&transaction, page.id, author.as_deref())?;
+            }
             transaction.commit()?;
             Ok(PageCopy {
                 page,
@@ -169,8 +176,10 @@ impl PagesService {
     /// of the top level for `None`, in one transaction, and returns it. Its id is the newest,
     /// thus it comes last in `list`.
     pub fn create(&self, parent: Option<PageId>) -> impl Future<Output = Result<Page>> + use<> {
-        self.db
-            .call(move |db: &mut Connection| insert(db, String::new(), &[String::new()], parent))
+        let author = self.db.author();
+        self.db.call(move |db: &mut Connection| {
+            insert(db, String::new(), &[String::new()], parent, author)
+        })
     }
 
     /// Adds a page with this title and one paragraph for each string at the end of the top level,
@@ -181,12 +190,12 @@ impl PagesService {
         title: &str,
         mut paragraphs: Vec<String>,
     ) -> impl Future<Output = Result<PageId>> + use<> {
-        let title = title.to_owned();
+        let (title, author) = (title.to_owned(), self.db.author());
         if paragraphs.is_empty() {
             paragraphs.push(String::new());
         }
         self.db
-            .call(move |db: &mut Connection| Ok(insert(db, title, &paragraphs, None)?.id))
+            .call(move |db: &mut Connection| Ok(insert(db, title, &paragraphs, None, author)?.id))
     }
 
     /// Returns the text of the first `count` blocks of the page, for a preview.
@@ -207,8 +216,15 @@ impl PagesService {
     }
 }
 
-/// Gives the page `id` the title `title`. The links to it keep the old title until `update_links`.
-pub(crate) fn write_title(db: &Connection, id: PageId, title: &str) -> rusqlite::Result<()> {
+/// Gives the page `id` the title `title`, as a change of `author`. The links to it keep the old title
+/// until `update_links`. The caller has the transaction.
+pub(crate) fn write_title(
+    db: &Connection,
+    id: PageId,
+    title: &str,
+    author: Option<&str>,
+) -> rusqlite::Result<()> {
+    history::before_change(db, id, author, now())?;
     // The right sides are the values from before the update, also `title`.
     db.prepare_cached(
         "UPDATE page SET title = ?2, edited_at = ?3, \
@@ -225,6 +241,7 @@ fn insert(
     title: String,
     paragraphs: &[String],
     parent: Option<PageId>,
+    author: Option<Arc<str>>,
 ) -> Result<Page> {
     // `Immediate`, because the job reads before it writes: see `save_blocks`.
     let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -236,6 +253,7 @@ fn insert(
         parent,
         false,
     )?;
+    history::made(&transaction, page.id, author.as_deref())?;
     transaction.commit()?;
     Ok(page)
 }

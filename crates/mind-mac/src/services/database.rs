@@ -178,8 +178,10 @@ impl OpenDatabase {
             back.trash = step.restore.clone();
             let database = cx.entity();
             self.library.update(cx, |library, cx| {
-                library.restore(step.restore, cx, move |pages, cx| {
-                    database.update(cx, |database, _| database.keep_restore(redo, pages));
+                library.restore(step.restore, cx, move |restored, pages, cx| {
+                    if !restored {
+                        database.update(cx, |database, _| database.keep_restore(redo, pages));
+                    }
                 });
             });
         }

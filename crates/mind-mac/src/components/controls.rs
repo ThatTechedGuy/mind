@@ -1,8 +1,8 @@
 //! What: This file is responsible for the small controls that many views share. They are: the
 //! pointer states of a control, a button with only an icon, a button of a bar, the icon of a menu
-//! item, the "Move to trash" item, a checkbox, a row that does one thing, the frame of a floating
-//! panel, the panel of a modal, the box of a text field, the header of a section, a part that
-//! shows on hover, and the focus ring.
+//! item, the "Page history" and "Move to trash" items, a checkbox, a row that does one thing, the
+//! frame of a floating panel, the panel of a modal, the box of a text field, the header of a
+//! section, a part that shows on hover, and the focus ring.
 //! Why: each view drew these parts itself, and the copies went out of step: the bar of the
 //! selected Library rows had a grey "Move to trash", while the menus had a red one. One copy
 //! of each part keeps all the views the same.
@@ -137,6 +137,16 @@ pub fn menu_icon(name: IconName, palette: &Palette) -> Icon {
     Icon::new(name)
         .size(ICON_SIZE)
         .text_color(palette.content_secondary)
+}
+
+/// The "Page history" item of a menu.
+pub fn history_item(
+    palette: &Palette,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> PopupMenuItem {
+    PopupMenuItem::new("Page history")
+        .icon(menu_icon(IconName::Clock, palette))
+        .on_click(on_click)
 }
 
 /// The "Move to trash" item of a menu. It is red, as each command that deletes.

@@ -36,6 +36,7 @@ pub mod option_row;
 pub mod page_bar;
 pub mod page_filters;
 pub mod page_row;
+pub mod panel_row;
 pub mod paper_fonts;
 pub mod popup_side;
 pub mod profile_form;
@@ -52,6 +53,7 @@ pub mod table_cell;
 pub mod table_controls;
 pub mod theme_cards;
 pub mod undo_toast;
+pub mod wait_message;
 
 use std::rc::Rc;
 

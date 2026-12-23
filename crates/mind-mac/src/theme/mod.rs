@@ -153,6 +153,11 @@ impl Theme {
         kit.accent = palette.bg_hover.into();
         kit.accent_foreground = palette.content_primary.into();
         kit.danger = RED.into();
+        // The main button of a panel, such as "Restore". A custom variant is only a tint of its colour.
+        kit.button_primary = palette.accent.into();
+        kit.button_primary_foreground = palette.on_accent.into();
+        kit.button_primary_hover = palette.accent_hover.into();
+        kit.button_primary_active = palette.accent_pressed.into();
         // The lines between the groups of a menu, and the grey of disabled menu items.
         kit.border = palette.divider.into();
         kit.muted_foreground = palette.content_secondary.into();

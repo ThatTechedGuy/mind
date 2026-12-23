@@ -199,7 +199,7 @@ const TITLE_MAX_LINES: usize = 20;
 const TITLE_GAP: Rems = SPACE_M;
 
 /// The key context of the GPUI Kit text inputs. With it, the view gets the same editing keys.
-const INPUT_CONTEXT: &str = "Input";
+pub const INPUT_CONTEXT: &str = "Input";
 
 /// The event of a change of the title text: the new title.
 #[derive(Debug, Clone)]
@@ -223,8 +223,8 @@ pub struct EditorView {
     page: PageId,
     /// The notes of the app, for the links to them.
     library: Entity<Library>,
-    /// The notes that link to this one, under the title.
-    backlinks: Entity<Backlinks>,
+    /// The notes that link to this one, under the title. `None` in a preview.
+    backlinks: Option<Entity<Backlinks>>,
     /// The selected text, when the user clicked in the text. Its head is the caret, where
     /// typed text goes.
     selection: Option<Selection>,
@@ -397,7 +397,7 @@ impl EditorView {
             note,
             page,
             library,
-            backlinks,
+            backlinks: Some(backlinks),
             selection: None,
             marked: None,
             typed_style: None,

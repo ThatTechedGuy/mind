@@ -20,5 +20,6 @@ pub use model::{
     Marks, Op, Picture, Rename, Span, Spans, Table, link,
 };
 pub use rules::{
-    artifact, block_keys, find, fold, format, outline, page_links, pictures, shortcut, table, tabs,
+    artifact, block_keys, find, fold, format, outline, page_links, pictures, replace::replace,
+    shortcut, table, tabs,
 };

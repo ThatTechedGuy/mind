@@ -218,6 +218,7 @@ impl LibraryScreen {
             }
             LibraryEvent::Restored => this.find(cx),
             LibraryEvent::Renamed(..)
+            | LibraryEvent::Deleted
             | LibraryEvent::Moved
             | LibraryEvent::FavouriteMoved
             | LibraryEvent::NoteSaved => {}

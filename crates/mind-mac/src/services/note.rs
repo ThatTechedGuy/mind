@@ -19,7 +19,7 @@ use std::{collections::HashSet, time::Duration};
 
 use gpui_kit::{Context, EntityId, EventEmitter, Task};
 use mind_core::{PageId, PagesService};
-use mind_editor::{BlockId, Document, History, Op, Rename, page_links};
+use mind_editor::{BlockId, Document, History, Op, Rename, page_links, replace};
 
 use crate::services::alert;
 
@@ -30,7 +30,7 @@ const SAVE_DELAY: Duration = Duration::from_millis(300);
 const RETRY_DELAY: Duration = Duration::from_secs(5);
 
 /// The message of the alert when a save fails.
-const SAVE_FAILED: &str = "Mind could not save the note";
+pub(super) const SAVE_FAILED: &str = "Mind could not save the note";
 
 /// The event of a change of the text.
 #[derive(Debug, Clone)]
@@ -56,23 +56,29 @@ pub struct Note {
     document: Document,
     /// The blocks that changed, came, or went since the last save.
     unsaved: HashSet<BlockId>,
+    /// The blocks in the saves that the database did not answer yet, and the number of these saves.
+    sent: HashSet<BlockId>,
+    saves: usize,
     /// The undo history. All the views of the note share it, as they share the text.
     history: History,
     /// The timer of the next save, while changes wait.
     save_timer: Option<Task<()>>,
     /// The tries after a save that failed, until the database has all the text.
     retry: Option<Task<()>>,
-    /// The pages service that saves the text.
-    pages_service: PagesService,
+    /// The pages service that saves the text. `None` for a preview, which must never be saved.
+    pages_service: Option<PagesService>,
 }
 
 impl Note {
-    /// Makes the open note `id` with its text from the database.
-    pub fn new(id: PageId, document: Document, pages_service: PagesService) -> Self {
+    /// Makes the open note `id` with its text from the database. With no `pages_service`, the note only
+    /// shows an old text, and nothing can save it over the text of now.
+    pub fn new(id: PageId, document: Document, pages_service: Option<PagesService>) -> Self {
         Self {
             id,
             document,
             unsaved: HashSet::new(),
+            sent: HashSet::new(),
+            saves: 0,
             history: History::default(),
             save_timer: None,
             retry: None,
@@ -124,6 +130,15 @@ impl Note {
         done
     }
 
+    /// Gives the note the text of `document`, such as an old version, in one undo group. `by` made the
+    /// change.
+    pub fn replace(&mut self, document: &Document, by: EntityId, cx: &mut Context<Self>) {
+        self.end_action(cx);
+        for op in replace(&self.document, document) {
+            self.edit(op, by, cx);
+        }
+    }
+
     /// Gives the links to the page of `rename` the new title. The database does the same with its
     /// own text, thus this saves nothing, and the note keeps the time of its last change.
     pub fn rename_links(&mut self, rename: Rename, cx: &mut Context<Self>) {
@@ -155,22 +170,43 @@ impl Note {
 
     /// Sends the changes to the database thread, and returns the result of the save with the
     /// blocks that it saves. The database has the job when this returns, thus the save does not
-    /// need the future. `None` when no change waits.
+    /// need the future. The caller calls `answered` after the answer. `None` when no change waits.
     pub fn save(
         &mut self,
     ) -> Option<(
         impl Future<Output = mind_core::Result<()>> + use<>,
         Vec<BlockId>,
     )> {
+        let pages_service = self.pages_service.as_ref()?;
         if self.unsaved.is_empty() {
             return None;
         }
         self.save_timer = None;
         let ids: Vec<_> = self.unsaved.drain().collect();
-        let saved = self
-            .pages_service
-            .save_changes(self.id, &self.document, ids.clone());
+        let saved = pages_service.save_changes(self.id, &self.document, ids.clone());
+        self.sent.extend(&ids);
+        self.saves += 1;
         Some((saved, ids))
+    }
+
+    /// As `save`, but also with the blocks of the saves that have no answer yet, because these can still
+    /// fail. `None` when the database has all the text.
+    pub(super) fn save_all(
+        &mut self,
+    ) -> Option<(
+        impl Future<Output = mind_core::Result<()>> + use<>,
+        Vec<BlockId>,
+    )> {
+        self.unsaved.extend(self.sent.drain());
+        self.save()
+    }
+
+    /// Notes that a save of `save` or `save_all` has its answer.
+    pub(super) fn answered(&mut self) {
+        self.saves -= 1;
+        if self.saves == 0 {
+            self.sent.clear();
+        }
     }
 
     /// Saves the changes now, such as when a view closes. When the save fails, an alert tells the
@@ -182,16 +218,23 @@ impl Note {
         // A strong handle: the last view can close before the answer.
         let note = cx.entity();
         cx.spawn(async move |_, cx| match saved.await {
-            Ok(()) => note.update(cx, |_, cx| cx.emit(Saved)),
+            Ok(()) => note.update(cx, |note, cx| {
+                note.answered();
+                cx.emit(Saved);
+            }),
             Err(error) => {
                 cx.update(|cx| alert::show(SAVE_FAILED, &error, cx));
-                note.update(cx, |note, cx| {
-                    note.unsaved.extend(ids);
-                    note.save_again(cx);
-                });
+                note.update(cx, |note, cx| note.save_failed(ids, cx));
             }
         })
         .detach();
+    }
+
+    /// Keeps the blocks `ids` of a save that the database refused, and tries to save them again.
+    pub(super) fn save_failed(&mut self, ids: Vec<BlockId>, cx: &mut Context<Self>) {
+        self.answered();
+        self.unsaved.extend(ids);
+        self.save_again(cx);
     }
 
     /// Tries to save the changes each `RETRY_DELAY`, until no change waits. The user saw the alert
@@ -216,10 +259,14 @@ impl Note {
                 let Some((saved, ids)) = save else {
                     return;
                 };
-                if let Err(error) = saved.await {
-                    eprintln!("mind: {SAVE_FAILED}: {error}");
-                    note.update(cx, |note, _| note.unsaved.extend(ids));
-                }
+                let saved = saved.await;
+                note.update(cx, |note, _| {
+                    note.answered();
+                    if let Err(error) = saved {
+                        eprintln!("mind: {SAVE_FAILED}: {error}");
+                        note.unsaved.extend(ids);
+                    }
+                });
             }
         }));
     }

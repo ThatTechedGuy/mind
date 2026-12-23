@@ -36,7 +36,7 @@ struct Word {
 }
 
 /// The match of one search text with the titles.
-pub(super) struct TitleSearch {
+pub(in crate::pages::storage) struct TitleSearch {
     text: String,
     words: Vec<Word>,
     matcher: Matcher,
