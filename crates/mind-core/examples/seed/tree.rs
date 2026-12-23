@@ -12,7 +12,7 @@ use std::{error::Error, fs, path::Path};
 use futures_executor::block_on;
 use mind_core::{PageId, PagesService};
 
-use super::paragraph;
+use super::long_note::paragraph;
 
 /// The number of pages in the tree.
 const PAGES: usize = 50_000;
@@ -47,7 +47,12 @@ pub fn add(pages: &PagesService, path: &Path) -> Result<(), Box<dyn Error>> {
     block_on(pages.set_favourites(favourites.collect(), true))?;
 
     let preferences = path.with_file_name("preferences");
-    if !preferences.exists() {
+    if preferences.exists() {
+        println!(
+            "Kept {}, thus the pages of the tree are closed.",
+            preferences.display()
+        );
+    } else {
         let parents = ids.len().div_ceil(BRANCHES);
         let open: Vec<String> = ids[..parents]
             .iter()
