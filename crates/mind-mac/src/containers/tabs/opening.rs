@@ -73,6 +73,8 @@ impl TabsView {
                             this.edited(load, cx);
                         });
                         let library = this.library.read(cx);
+                        // A rename since the read is in the library, and not in the answer.
+                        let page = library.page(id).cloned().unwrap_or(page);
                         let media = (library.pictures().clone(), library.web_views().clone());
                         let editor = cx.new(|cx| {
                             EditorView::new(page.title(), note, media, background, window, cx)
@@ -93,7 +95,11 @@ impl TabsView {
                         cx.notify();
                     });
                 }
-                Err(error) => eprintln!("mind: the note did not open: {error}"),
+                Err(error) => {
+                    let _ = this.update(cx, |_, cx| {
+                        alert::show("Mind could not open the note", &error, cx);
+                    });
+                }
             }
             drop(open_note);
         });

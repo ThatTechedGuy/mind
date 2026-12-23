@@ -50,6 +50,7 @@ use crate::{
         library_screen::{LibraryScreen, LibraryScreenEvent},
     },
     services::{
+        alert,
         library::{Library, LibraryEvent},
         note::Edited,
     },

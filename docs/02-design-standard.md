@@ -83,7 +83,7 @@ These colours apply to text, highlights, and tags. Highlights use the translucen
 
 Rules:
 - Line height is 1.5 for body text and 1.3 for headings.
-- Sidebar rows use 14 px medium. Sidebar section labels use 12 px.
+- Sidebar rows use 14 px regular. Sidebar section labels use 12 px.
 - iPhone text inputs use 16 px.
 - Titles, headings, and body text have no letter spacing.
 - Space above a heading block: Heading 1 32 px, Heading 2 22 px, Heading 3 and 4 16 px. Space below: Heading 1 4 px, others 1 px.
@@ -108,7 +108,7 @@ The base unit is 1 px. The steps are 0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 
 ### 3.3 Components
 | Component | Value |
 |---|---|
-| Sidebar row | 30 px high, 8 px side padding, 6 px radius, 14 px medium text. |
+| Sidebar row | 30 px high, 8 px side padding, 6 px radius, 14 px regular text. |
 | Page tree | The rows of the sidebar under "Private". Each level has an indent of 8 px, for 8 levels at most. While the pointer is on a row, the chevron of the toggle takes the place of the icon of a page with pages inside, and the `…` and `+` buttons show at the right end, 2 px apart. A drag of a row makes the row pale (0.4) and shows the drop. In the top or bottom quarter of a row, a 3 px `accent` line shows between the rows, from the indent of the new place to the end of the row. In the middle of a row, the row has the fill of selected text, and the page goes inside it. Near the top or bottom edge, 48 px, the list scrolls. |
 | Favourites | The rows of the sidebar under "Favourites", above "Private". They have the look of the page tree, and the two sections scroll as one list with their headers. A page opens and closes in each section on its own. A drag of a favourite shows the 3 px `accent` line between two favourites, and a drop changes only their order. A row does not drop in the other section, and a page inside a favourite does not move there. |
 | Back and forward | Two small ghost buttons with the icons `arrow-left` and `arrow-right`, 4 px apart, at the left end of the bar above the page. They show on each tab, also on the Library and on an empty tab. An arrow with no place to go to is disabled. The path starts 8 px after them. They go away only when the bar has no room for them and the `…` button. They have no keyboard shortcut. |

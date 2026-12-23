@@ -87,8 +87,9 @@ impl Library {
         let Some(places) = self.tree.places_after_drop(id, spot) else {
             return;
         };
-        let old = self.set_places(places, cx);
-        self.last_step = Some(UndoStep::Move(old));
+        let next = self.tree.next(id);
+        let places = self.set_places(places, cx);
+        self.last_step = Some(UndoStep::Move { id, next, places });
         cx.emit(LibraryEvent::Moved);
         self.reveal(id, Section::Private, cx);
     }
@@ -118,7 +119,7 @@ impl Library {
         places: Vec<FavouritePlace>,
         cx: &mut Context<Self>,
     ) -> Vec<FavouritePlace> {
-        let saved = self.pages_service.set_favourite_places(places.clone());
+        let saved = self.write().set_favourite_places(places.clone());
         self.save(saved, "Mind could not move the favourite", cx);
         self.tree.set_favourite_places(places)
     }
@@ -130,7 +131,7 @@ impl Library {
         places: Vec<PagePlace>,
         cx: &mut Context<Self>,
     ) -> Vec<PagePlace> {
-        let saved = self.pages_service.set_places(places.clone());
+        let saved = self.write().set_places(places.clone());
         self.save(saved, "Mind could not move the note", cx);
         self.tree.set_places(places)
     }

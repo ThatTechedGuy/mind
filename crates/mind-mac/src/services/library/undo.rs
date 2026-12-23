@@ -17,8 +17,13 @@ use crate::services::alert;
 pub(super) enum UndoStep {
     /// The notes went to the Trash. The database keeps their places.
     Trash(Vec<PageId>),
-    /// The notes moved. These are their old places.
-    Move(Vec<PagePlace>),
+    /// The note `id` moved. `places` has its old place, and the old places of the notes that made
+    /// room for it. `next` was the note after it, or `None` when it was the last one.
+    Move {
+        id: PageId,
+        next: Option<PageId>,
+        places: Vec<PagePlace>,
+    },
     /// A favourite moved. These are the old places of the favourites that changed.
     MoveFavourite(Vec<FavouritePlace>),
 }
@@ -28,7 +33,19 @@ impl Library {
     pub fn undo(&mut self, cx: &mut Context<Self>) {
         match self.last_step.take() {
             Some(UndoStep::Trash(ids)) => self.restore_trashed(ids, cx),
-            Some(UndoStep::Move(places)) => {
+            Some(UndoStep::Move {
+                id,
+                next,
+                mut places,
+            }) => {
+                self.tree.set_places(places.clone());
+                // A copy of a note since the move can have given the notes around the old place
+                // new keys. Then the old key is not in front of `next`.
+                places.extend(
+                    next.and_then(|next| self.tree.places_before(id, next))
+                        .into_iter()
+                        .flatten(),
+                );
                 self.set_places(places, cx);
                 self.tree_changed(cx);
             }
@@ -43,8 +60,8 @@ impl Library {
     /// Takes the notes `ids` out of the Trash again. They come back to their places in the tree, with
     /// their icon and favourite.
     fn restore_trashed(&mut self, ids: Vec<PageId>, cx: &mut Context<Self>) {
-        let restored = self.pages_service.restore(ids);
-        cx.spawn(async move |this, cx| match restored.await {
+        let restored = self.write().restore(ids.clone());
+        self.when_answered(cx, async move |this, cx| match restored.await {
             Ok(pages) => {
                 let _ = this.update(cx, |library, cx| {
                     library.tree.restore(pages);
@@ -52,10 +69,18 @@ impl Library {
                     library.tree_changed(cx);
                 });
             }
-            Err(error) => cx.update(|cx| {
-                alert::show("Mind could not take the note out of the Trash", &error, cx);
-            }),
-        })
-        .detach();
+            Err(error) => {
+                cx.update(|cx| {
+                    alert::show("Mind could not take the note out of the Trash", &error, cx);
+                });
+                // Undo is the only way back from the Trash, thus the Undo bar shows again.
+                let _ = this.update(cx, |library, cx| {
+                    if library.last_step.is_none() {
+                        cx.emit(LibraryEvent::Trashed(ids.iter().copied().collect()));
+                        library.last_step = Some(UndoStep::Trash(ids));
+                    }
+                });
+            }
+        });
     }
 }

@@ -7,27 +7,31 @@
 //! change the notes only through it, thus no change can skip the events. A view asks it for a
 //! change. It tells the pages service, changes the tree, and sends a `LibraryEvent`. The sidebars
 //! observe the library, and the tabs listen for the events. The database writes on its own
-//! thread, thus no window waits for the disk. When a write fails, an alert tells the user, and
-//! the tree loads again from the database. `tree` keeps the rows that the sidebars show and moves a
-//! note in the tree or in the favourites, and `undo` takes back the last move or the last move to
-//! the Trash.
+//! thread, thus no window waits for the disk. The library uses the answers in the order of the
+//! calls, thus its tree gets the changes in the order that the database did them. When a write
+//! fails, an alert tells the user, and the tree loads again from the database. A change that came
+//! during that load is not in it. Thus the library counts the writes, and then loads one more time.
+//! `tree` keeps the rows that the sidebars show and moves a note in the tree or in the favourites,
+//! and `undo` takes back the last move or the last move to the Trash.
 //!
 //! At the start, the library removes the files that no block uses, such as the picture of a
 //! removed block. It also keeps the pictures, which all the views share, and the maker of the
 //! web views of the artifacts.
 //!
 //! The library also keeps the open notes. Each note has one `Note` while a view shows it, thus
-//! all the views of a note edit the same text. When the app quits, each note saves its changes.
+//! all the views of a note edit the same text. When the app quits, each note saves its changes, and
+//! the app waits for all the writes.
 
 mod tree;
 mod undo;
 
 use std::{
     collections::{HashMap, HashSet},
+    mem,
     time::SystemTime,
 };
 
-use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, WeakEntity};
+use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 use mind_core::{
     AssetsService, Database, FavouriteRows, Page, PageBatch, PageCursor, PageId, PagePlace,
     PageQuery, PageStats, PageTree, PagesService, PeopleService, TreeRow,
@@ -73,6 +77,10 @@ pub struct Library {
     favourite_rows: FavouriteRows,
     /// The last step on the tree, for Undo.
     last_step: Option<UndoStep>,
+    /// The number of writes that the database got from here: see `write`.
+    writes: u64,
+    /// The work that waits for the last answer of the database: see `when_answered`.
+    answers: Task<()>,
     /// The notes that a view shows. A note goes away when its last view closes.
     open_notes: HashMap<PageId, WeakEntity<Note>>,
     /// The pictures of the notes, which all the views share.
@@ -95,13 +103,15 @@ impl Library {
             }
         })
         .detach();
-        let library = Self {
+        let mut library = Self {
             pages_service: PagesService::new(db),
             people_service: PeopleService::new(db),
             tree: PageTree::default(),
             rows: Vec::new(),
             favourite_rows: FavouriteRows::default(),
             last_step: None,
+            writes: 0,
+            answers: Task::ready(()),
             open_notes: HashMap::new(),
             pictures: cx.new(|_| Pictures::new(assets)),
             web_views,
@@ -127,18 +137,56 @@ impl Library {
             }
         })
         .detach();
+        // It also waits for the writes that are on the way, such as the last text of a tab that just
+        // closed. The end of the app ends the database thread, and then a write that waits is lost.
+        // The library is gone when the last window closed, thus this listener has its own handle.
+        let pages_service = library.pages_service.clone();
+        App::on_app_quit(cx, move |_| {
+            let written = pages_service.written();
+            async move {
+                let _ = written.await;
+            }
+        })
+        .detach();
         library
+    }
+
+    /// The pages service, for a write. It counts the write, thus an answer of the database can tell
+    /// whether a newer change is on the screen.
+    fn write(&mut self) -> &PagesService {
+        self.writes += 1;
+        &self.pages_service
+    }
+
+    /// Runs `work`, which waits for an answer of the database and changes the tree. The works run in
+    /// the order of their calls, as the jobs of the database, thus the tree gets the changes in the
+    /// order that the database did them. GPUI alone can run a new work before an older one.
+    fn when_answered(
+        &mut self,
+        cx: &mut Context<Self>,
+        work: impl AsyncFnOnce(WeakEntity<Self>, &mut AsyncApp) + 'static,
+    ) {
+        let before = mem::replace(&mut self.answers, Task::ready(()));
+        self.answers = cx.spawn(async move |this, cx| {
+            before.await;
+            work(this, cx).await;
+        });
     }
 
     /// Loads the notes from the database and shows them in place of the tree now. The database
     /// thread reads them and builds the tree, thus the window shows at once, and the rows come
     /// when the tree is ready. A note with a new title also gets it in its tabs.
-    fn reload(&self, cx: &mut Context<Self>) {
-        let tree = self.pages_service.tree();
-        cx.spawn(async move |this, cx| match tree.await {
+    fn reload(&mut self, cx: &mut Context<Self>) {
+        let (tree, writes) = (self.pages_service.tree(), self.writes);
+        self.when_answered(cx, async move |this, cx| match tree.await {
             Ok(tree) => {
                 // `update` fails only when the library is gone. Then there is nothing to show.
                 let _ = this.update(cx, |library, cx| {
+                    // This tree does not have the writes after its read, and would take their
+                    // changes from the screen.
+                    if library.writes != writes {
+                        return library.reload(cx);
+                    }
                     for page in tree.pages() {
                         if library
                             .page(page.id())
@@ -151,25 +199,23 @@ impl Library {
                 });
             }
             Err(error) => cx.update(|cx| alert::show("Mind could not load your notes", &error, cx)),
-        })
-        .detach();
+        });
     }
 
     /// Waits for a write that the views already show. When it fails, the user sees an alert
     /// with `message`, and the tree loads again from the database, thus it shows what is saved.
     fn save(
-        &self,
+        &mut self,
         saved: impl Future<Output = mind_core::Result<()>> + 'static,
         message: &'static str,
         cx: &mut Context<Self>,
     ) {
-        cx.spawn(async move |this, cx| {
+        self.when_answered(cx, async move |this, cx| {
             if let Err(error) = saved.await {
                 cx.update(|cx| alert::show(message, &error, cx));
                 let _ = this.update(cx, |library, cx| library.reload(cx));
             }
-        })
-        .detach();
+        });
     }
 
     /// Returns one batch of the notes that match `query`, for the search window and the
@@ -271,9 +317,9 @@ impl Library {
         cx: &mut Context<Self>,
         then: impl FnOnce(Page, &mut App) + 'static,
     ) {
-        let page = self.pages_service.create(parent);
+        let page = self.write().create(parent);
         let page = async move { Ok((page.await?, Vec::new())) };
-        Self::add_when_made(page, section, cx, then);
+        self.add_when_made(page, section, cx, then);
     }
 
     /// Makes a copy of the note `id` next to it, without the notes inside it. When the database
@@ -286,37 +332,44 @@ impl Library {
         cx: &mut Context<Self>,
         then: impl FnOnce(Page, &mut App) + 'static,
     ) {
-        let page = self.pages_service.duplicate(id);
-        Self::add_when_made(page, section, cx, then);
+        let page = self.write().duplicate(id);
+        self.add_when_made(page, section, cx, then);
     }
 
     /// Waits for the database to make a page, then adds it to the tree, opens the pages above it in
     /// `section`, and gives it to `then`. The places are the new places of the pages after it, when
     /// they moved to make room.
     fn add_when_made(
+        &mut self,
         made: impl Future<Output = mind_core::Result<(Page, Vec<PagePlace>)>> + 'static,
         section: Section,
         cx: &mut Context<Self>,
         then: impl FnOnce(Page, &mut App) + 'static,
     ) {
-        cx.spawn(async move |this, cx| match made.await {
+        let writes = self.writes;
+        self.when_answered(cx, async move |this, cx| match made.await {
             Ok((page, moved)) => {
                 let _ = this.update(cx, |library, cx| {
-                    library.tree.set_places(moved);
+                    // The user can have moved one of these pages since. Only the database knows
+                    // its place then.
+                    if library.writes == writes {
+                        library.tree.set_places(moved);
+                    } else if !moved.is_empty() {
+                        library.reload(cx);
+                    }
                     library.tree.insert(page.clone());
                     library.reveal(page.id(), section, cx);
                 });
                 cx.update(|cx| then(page, cx));
             }
             Err(error) => cx.update(|cx| alert::show("Mind could not make the note", &error, cx)),
-        })
-        .detach();
+        });
     }
 
     /// Gives the note `id` a new title, and tells all the views. The database does the writes in
     /// the order that they come, thus the last title stays.
     pub fn rename(&mut self, id: PageId, title: &str, cx: &mut Context<Self>) {
-        let saved = self.pages_service.rename(id, title);
+        let saved = self.write().rename(id, title);
         self.save(saved, "Mind could not save the title", cx);
         if let Some(page) = self.tree.page_mut(id) {
             page.set_title(title);
@@ -329,8 +382,8 @@ impl Library {
     /// database gives each new favourite its place, thus the sidebars show the change when it
     /// answers.
     pub fn set_favourites(&mut self, ids: Vec<PageId>, favourite: bool, cx: &mut Context<Self>) {
-        let changed = self.pages_service.set_favourites(ids, favourite);
-        cx.spawn(async move |this, cx| match changed.await {
+        let changed = self.write().set_favourites(ids, favourite);
+        self.when_answered(cx, async move |this, cx| match changed.await {
             Ok(changed) => {
                 let _ = this.update(cx, |library, cx| {
                     library.tree.set_favourites(changed);
@@ -340,14 +393,13 @@ impl Library {
             Err(error) => {
                 cx.update(|cx| alert::show("Mind could not save the favourite", &error, cx));
             }
-        })
-        .detach();
+        });
     }
 
     /// Gives the note `id` a new icon, or removes its icon with `None`. Only the sidebar shows
     /// the icon, and it draws from this tree.
     pub fn set_icon(&mut self, id: PageId, icon: Option<String>, cx: &mut Context<Self>) {
-        let saved = self.pages_service.set_icon(id, icon.as_deref());
+        let saved = self.write().set_icon(id, icon.as_deref());
         self.save(saved, "Mind could not save the icon", cx);
         if let Some(page) = self.tree.page_mut(id) {
             page.set_icon(icon);
@@ -359,8 +411,8 @@ impl Library {
     /// database has done it, the notes go out of the tree, the views close their tabs, and `undo`
     /// can take the step back.
     pub fn trash(&mut self, ids: Vec<PageId>, cx: &mut Context<Self>) {
-        let trashed = self.pages_service.trash(ids);
-        cx.spawn(async move |this, cx| match trashed.await {
+        let trashed = self.write().trash(ids);
+        self.when_answered(cx, async move |this, cx| match trashed.await {
             // The notes were already in the Trash, such as after a second click before the first
             // answer. Undo must still take back the step that moved them.
             Ok(gone) if gone.is_empty() => {}
@@ -377,8 +429,7 @@ impl Library {
             Err(error) => cx.update(|cx| {
                 alert::show("Mind could not move the note to the Trash", &error, cx);
             }),
-        })
-        .detach();
+        });
     }
 }
 

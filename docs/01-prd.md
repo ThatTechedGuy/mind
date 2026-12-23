@@ -59,6 +59,7 @@ A database is a list of pages that have the same fields, like a spreadsheet wher
 - Quick find (`⌘P`) searches page titles and all text, and finds near matches.
 - Pin your favourite pages to the sidebar.
 - Back and forward.
+- The page path at the top of the page.
 - Find text in a page (`⌘F`). Mac only.
 - A list of all keyboard shortcuts. Mac only.
 - Open a page in a new window. Mac only.
@@ -168,7 +169,6 @@ A database is a list of pages that have the same fields, like a spreadsheet wher
 **Links**
 - A map of the pages near a page
 - A map of all pages and their links
-- The page path at the top of the page
 
 **Databases**
 - Gallery view
