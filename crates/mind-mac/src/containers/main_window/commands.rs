@@ -140,8 +140,12 @@ impl MainWindow {
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        // The focus trap in `render` keeps Tab in the panel. This is for the focus that code moves, such as
+        // for a note that opens now.
         let focus_out = cx.on_focus_out(&focus, window, |this, _, window, cx| {
-            this.keep_focus_in_panel(window, cx);
+            if let Some(panel) = &this.panel {
+                window.focus(&panel.focus, cx);
+            }
         });
         self.panel = Some(Panel {
             view: cx.new(|cx| make(window, cx)).into(),
@@ -150,27 +154,6 @@ impl MainWindow {
             _focus_out: focus_out,
         });
         cx.notify();
-    }
-
-    /// Goes on with Tab or ⇧Tab until the focus is in the open panel again, thus the user cannot type in
-    /// the note under it.
-    fn keep_focus_in_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Panel { focus, .. }) = &self.panel else {
-            return;
-        };
-        let mut seen = Vec::new();
-        while !focus.contains_focused(window, cx) {
-            let at = window.focused(cx);
-            // No part of the panel takes Tab.
-            if seen.contains(&at) {
-                return window.focus(focus, cx);
-            }
-            seen.push(at);
-            match window.modifiers().shift {
-                true => window.focus_prev(cx),
-                false => window.focus_next(cx),
-            }
-        }
     }
 
     pub(super) fn open_settings(

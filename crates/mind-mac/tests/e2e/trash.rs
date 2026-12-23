@@ -289,8 +289,10 @@ fn the_trash_keeps_the_keys_when_its_row_goes_away(cx: &mut TestAppContext) {
     cx.update_window(second, |_, window, _| window.activate_window())
         .unwrap();
     cx.run_until_parked();
-    for _ in 0..20 {
-        keys(&["tab", "'x"], second, cx);
+    for key in ["shift-tab", "tab"] {
+        for _ in 0..20 {
+            keys(&[key, "'x"], second, cx);
+        }
     }
     keys(&["escape"], second, cx);
     wait_until(second, cx, |window| {

@@ -11,7 +11,7 @@ use gpui_kit::{
     Axis, Window,
     assets::IconName,
     component::{
-        Sizable as _,
+        FocusTrapElement as _, Sizable as _,
         button::{Button, ButtonVariants as _},
         resizable::HandleEdge,
     },
@@ -112,7 +112,7 @@ impl Render for MainWindow {
                 div()
                     .absolute()
                     .inset_0()
-                    .track_focus(&panel.focus)
+                    .focus_trap("panel", &panel.focus)
                     .child(panel.view.clone())
             }))
             .children(self.undo.as_ref().map(|(message, _)| {
