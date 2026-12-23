@@ -230,12 +230,13 @@ fn the_app_waits_for_the_last_text_before_it_stops(cx: &mut TestAppContext) {
     })
     .unwrap();
 
-    // The window closes, thus the note sends its text. The database is busy for a short time.
+    // The window closes, thus the note sends its text. The database is busy for longer than the 200 ms
+    // that GPUI waits.
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
     let busy = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(50));
+        thread::sleep(Duration::from_millis(400));
         other.execute_batch("COMMIT").unwrap();
     });
     cx.quit();

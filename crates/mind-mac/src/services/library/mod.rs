@@ -31,7 +31,7 @@ mod undo;
 use std::{
     collections::{HashMap, HashSet},
     mem,
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
@@ -50,6 +50,10 @@ use crate::services::{
 
 /// The message of the alert when the files that no block uses stay in the database.
 const PICTURES_NOT_REMOVED: &str = "Mind could not remove the pictures that no note uses";
+
+/// The longest that the app waits for the database before it stops. SQLite also waits this long for a
+/// file that another program keeps busy.
+const QUIT_LIMIT: Duration = Duration::from_secs(5);
 
 /// A change that the views must show.
 #[derive(Debug, Clone)]
@@ -132,12 +136,17 @@ impl Library {
         };
         library.reload(cx);
         // Before the app stops, it saves the text that waits, and waits for all the writes on the
-        // way: the end of the app ends the database thread. GPUI waits 200 ms at most. The strong
-        // handle keeps the library after the last window closed, for the notes that the database
-        // refused before.
+        // way: the end of the app ends the database thread. It waits here, because GPUI waits 200 ms
+        // at most, and another program can keep the file busy for longer. The strong handle keeps the
+        // library after the last window closed, for the notes that the database refused before.
         let this = cx.entity();
         App::on_app_quit(cx, move |cx| {
-            this.update(cx, |library, cx| library.save_notes(cx))
+            let saved = this.update(cx, |library, cx| library.save_notes(cx));
+            let executor = cx.foreground_executor();
+            if executor.block_with_timeout(QUIT_LIMIT, saved).is_err() {
+                eprintln!("mind: the database was busy, thus the last changes were not saved");
+            }
+            async {}
         })
         .detach();
         library

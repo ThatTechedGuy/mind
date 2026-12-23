@@ -6,7 +6,7 @@
 //! How: a second connection holds the write lock of the file, thus the answers of the database wait. Two
 //! clicks in one update have no frame between them. The tests read the screen and then the file.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, InputEvent as _, MouseDownEvent, MouseUpEvent, ScrollDelta,
@@ -449,13 +449,7 @@ fn an_undo_of_a_new_row_holds_when_the_app_stops(cx: &mut TestAppContext) {
     });
     cx.quit();
     let file = busy.join().unwrap();
-    let in_trash = || -> i64 {
-        let count = "SELECT count(*) FROM page WHERE trashed_at IS NOT NULL";
-        file.query_row(count, (), |row| row.get(0)).unwrap()
-    };
-    let start = Instant::now();
-    while in_trash() == 0 {
-        assert!(start.elapsed() < Duration::from_secs(5), "the row is back");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    let count = "SELECT count(*) FROM page WHERE trashed_at IS NOT NULL";
+    let in_trash: i64 = file.query_row(count, (), |row| row.get(0)).unwrap();
+    assert_eq!(in_trash, 1, "the row is back");
 }
