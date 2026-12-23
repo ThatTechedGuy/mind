@@ -26,9 +26,7 @@ use mind_editor::{Block, Document};
 use crate::{
     app::commands::ClosePanel,
     components::{
-        controls::{accent, modal_panel},
-        panel_row::PanelRow,
-        scroll_fades::scroll_fades,
+        controls::modal_panel, panel_row::PanelRow, scroll_fades::scroll_fades,
         wait_message::WaitMessage,
     },
     containers::{
@@ -305,7 +303,7 @@ impl Render for PageHistory {
                         .child(
                             div().p(SPACE).child(
                                 Button::new("version-restore")
-                                    .custom(accent(cx))
+                                    .primary()
                                     .w_full()
                                     .label("Restore")
                                     .disabled(!old)

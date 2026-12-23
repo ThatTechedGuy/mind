@@ -288,7 +288,7 @@ pub const PANEL_ROW_HEIGHT: Rems = dp(48.);
 pub const HISTORY_LIST_WIDTH: Rems = dp(260.);
 
 /// The most of the width of the history of a page that the list of the versions takes.
-pub const HISTORY_LIST_SHARE: f32 = 0.42;
+pub const HISTORY_LIST_SHARE: f32 = 0.47;
 
 /// The part of the width of the search window that the preview of a page takes.
 pub const SEARCH_PREVIEW_SHARE: f32 = 0.45;

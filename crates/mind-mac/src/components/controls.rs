@@ -1,8 +1,8 @@
 //! What: This file is responsible for the small controls that many views share. They are: the
 //! pointer states of a control, a button with only an icon, a button of a bar, the icon of a menu
-//! item, the "Page history" and "Move to trash" items, a checkbox, a row that does one thing, the frame of a floating
-//! panel, the panel of a modal, the box of a text field, the header of a section, a part that
-//! shows on hover, and the focus ring.
+//! item, the "Page history" and "Move to trash" items, a checkbox, a row that does one thing, the
+//! frame of a floating panel, the panel of a modal, the box of a text field, the header of a
+//! section, a part that shows on hover, and the focus ring.
 //! Why: each view drew these parts itself, and the copies went out of step: the bar of the
 //! selected Library rows had a grey "Move to trash", while the menus had a red one. One copy
 //! of each part keeps all the views the same.
@@ -122,17 +122,6 @@ pub fn bar_button(id: &'static str, icon: IconName, label: &'static str, cx: &Ap
 /// hover, with the fills of the other buttons. Use it with `Button::custom`.
 pub fn destructive(cx: &App) -> ButtonCustomVariant {
     control_variant(cx).foreground(RED.into())
-}
-
-/// The style of the main button of a panel, such as "Restore": white text on the accent colour. Use it
-/// with `Button::custom`.
-pub fn accent(cx: &App) -> ButtonCustomVariant {
-    let palette = Theme::global(cx).palette();
-    ButtonCustomVariant::new(cx)
-        .color(palette.accent.into())
-        .foreground(palette.on_accent.into())
-        .hover(palette.accent_hover.into())
-        .active(palette.accent_pressed.into())
 }
 
 /// A clear button with the hover and pressed fills of the theme.
