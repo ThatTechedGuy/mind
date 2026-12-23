@@ -113,11 +113,6 @@ impl FieldKind {
         matches!(self, Self::Choice | Self::Choices)
     }
 
-    /// Whether the user types the value as text in the cell.
-    pub fn is_typed(self) -> bool {
-        matches!(self, Self::Title | Self::Text | Self::Number | Self::Link)
-    }
-
     /// Whether a view can group its rows by the field: each row must have at most one value.
     pub fn groups(self) -> bool {
         match self {

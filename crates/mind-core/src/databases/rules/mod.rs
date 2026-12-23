@@ -23,5 +23,4 @@ pub(super) use edit::new_title_field;
 pub use history::{DatabaseHistory, DatabaseStep};
 pub use paste::Paste;
 pub use query::RowGroup;
-pub use text::read_date;
 pub(super) use views::new_view;

@@ -214,7 +214,7 @@ impl ValueEditor {
         &mut self,
         _: &Entity<InputState>,
         event: &InputEvent,
-        window: &mut Window,
+        _: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match event {
@@ -226,7 +226,7 @@ impl ValueEditor {
             // The input of the name of a choice takes the focus, and then the edit goes on.
             InputEvent::Blur if !self.done && !self.edits_choice() => {
                 self.save(cx);
-                self.leave(window, cx);
+                self.end(ValueEditorEvent::Left, cx);
             }
             InputEvent::Blur | InputEvent::Focus | InputEvent::PressEnter { .. } => {}
         }
@@ -257,8 +257,9 @@ impl ValueEditor {
             return true;
         };
         let text = self.input.read(cx).value().to_string();
-        // A text that did not change does not need a new save, and a day keeps its value.
-        if text == self.text(field, cx) {
+        // A text that did not change does not need a new save, and a day keeps its value. The value of a
+        // filter can have the type that the field had before: a save gives it the new type.
+        if matches!(self.of, ValueOf::Row(_)) && text == self.text(field, cx) {
             return true;
         }
         let tree = self.library.read(cx).tree();
@@ -277,17 +278,14 @@ impl ValueEditor {
 
     /// Ends the edit. The keyboard goes back to the values, `step` rows and columns further.
     fn finish(&mut self, (rows, columns): (isize, isize), cx: &mut Context<Self>) {
-        if !self.done {
-            self.done = true;
-            cx.emit(ValueEditorEvent::Done(rows, columns));
-        }
+        self.end(ValueEditorEvent::Done(rows, columns), cx);
     }
 
-    /// Ends the edit after a click in another place, which has the keyboard now.
-    fn leave(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    /// Ends the edit one time, and tells it with `event`.
+    fn end(&mut self, event: ValueEditorEvent, cx: &mut Context<Self>) {
         if !self.done {
             self.done = true;
-            cx.emit(ValueEditorEvent::Left);
+            cx.emit(event);
         }
     }
 

@@ -6,8 +6,10 @@
 //! How: the tests click the names of the columns and the items of the menus as the user does. They
 //! read the names and the cells on the screen, and open the app again to read what the file keeps.
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
-use mind_core::FieldKind;
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, TestAppContext, point, px, test::TestWindowExt as _,
+};
+use mind_core::{FieldKind, View};
 
 use crate::{
     databases::{Sample, cells, click_cell, labels, open_database, pick, saved, shown},
@@ -35,6 +37,11 @@ fn field_menu(column: u32, item: usize, window: AnyWindowHandle, cx: &mut TestAp
 fn titles(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<String> {
     let rows = shown(window, cx);
     rows.into_iter().map(|mut row| row.remove(0)).collect()
+}
+
+/// The names of the groups on the screen.
+fn groups(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<String> {
+    labels("database-group", window, cx)
 }
 
 #[gpui_kit::test]
@@ -103,7 +110,7 @@ fn each_view_keeps_its_filter_sort_and_group(cx: &mut TestAppContext) {
         &["Ulysses", "", "3"],
         &["Hamlet", "Read", "8"],
     ];
-    let _sample = Sample::new(&folder, &kinds, &rows);
+    let sample = Sample::new(&folder, &kinds, &rows);
     cx.executor().allow_parking();
     let (window, _) = open_app(folder.paths(), cx);
     open_database(window, cx);
@@ -150,8 +157,7 @@ fn each_view_keeps_its_filter_sort_and_group(cx: &mut TestAppContext) {
     assert_eq!(labels("tab-name", window, cx), ["Table", "By status"]);
     // The rows with no choice are first, then the choices in their order.
     assert_eq!(titles(window, cx), ["Ulysses", "Dune", "Hamlet", "Emma"]);
-    let groups = |cx: &mut TestAppContext| labels("database-group", window, cx);
-    assert_eq!(groups(cx), ["", "Read", "Next"]);
+    assert_eq!(groups(window, cx), ["", "Read", "Next"]);
 
     // A new row in a group gets its value, thus it stays there. Its title is open.
     click(("database-group-add", 2u32), window, cx);
@@ -163,18 +169,22 @@ fn each_view_keeps_its_filter_sort_and_group(cx: &mut TestAppContext) {
     let check = |window: AnyWindowHandle, cx: &mut TestAppContext| {
         assert_eq!(titles(window, cx), ["Dune", "Hamlet"]);
         click(("tab-name", 1u32), window, cx);
-        assert_eq!(groups_of(window, cx), ["", "Read", "Next"]);
+        assert_eq!(groups(window, cx), ["", "Read", "Next"]);
     };
     click(("tab-name", 0u32), window, cx);
     check(window, cx);
-    wait_until(window, cx, |_| true);
+    wait_until(window, cx, |_| {
+        let content = sample.content();
+        let group = |view: &View| view.settings.group.is_some();
+        content.views().iter().map(group).eq([false, true])
+    });
     let (window, _) = open_app(folder.paths(), cx);
     open_database(window, cx);
     check(window, cx);
 
     // × takes a setting away, and a view goes with its menu. The last view stays.
     click("group-remove", window, cx);
-    assert_eq!(groups_of(window, cx), Vec::<String>::new());
+    assert_eq!(groups(window, cx), Vec::<String>::new());
     cx.update_window(window, |_, window, cx| {
         window.right_click(("tab-name", 1u32), cx);
     })
@@ -191,15 +201,72 @@ fn each_view_keeps_its_filter_sort_and_group(cx: &mut TestAppContext) {
     assert_eq!(titles(window, cx).len(), 5);
 }
 
-/// The names of the groups on the screen.
-fn groups_of(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<String> {
-    (0u32..60)
-        .filter_map(|line| {
-            cx.update_window(window, |_, window, cx| {
-                window.render_frame(cx);
-                label(window, ("database-group", line))
-            })
-            .unwrap()
+/// A table with groups and no rows has no group, thus it needs its own line to add the first row.
+#[gpui_kit::test]
+fn a_table_with_groups_and_no_rows_adds_a_row(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let _sample = Sample::new(&folder, &[FieldKind::Choice], &[]);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    open_database(window, cx);
+    field_menu(1, GROUP, window, cx);
+    click("database-add-row", window, cx);
+    wait_until(window, cx, |window| cells(window).len() == 1);
+    keys(&["'Dune", "enter"], window, cx);
+    assert_eq!(shown(window, cx), [["Dune", ""]]);
+    assert_eq!(groups(window, cx), [""]);
+}
+
+/// The value of a filter does not fit after a change of the type of its field, thus all the rows show.
+/// Enter on the same text gives it the new type.
+#[gpui_kit::test]
+fn enter_repairs_a_filter_after_a_change_of_type(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let rows: [&[&str]; 2] = [&["Dune", "8"], &["Emma", "7"]];
+    let _sample = Sample::new(&folder, &[FieldKind::Number], &rows);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    open_database(window, cx);
+    field_menu(1, FILTER, window, cx);
+    keys(&["'7", "enter"], window, cx);
+    assert_eq!(titles(window, cx), ["Emma"]);
+    field_menu(1, CHANGE_TYPE, window, cx);
+    pick(1, window, cx);
+    assert_eq!(titles(window, cx), ["Dune", "Emma"]);
+    click(("filter-value", 0u32), window, cx);
+    keys(&["enter"], window, cx);
+    assert_eq!(titles(window, cx), ["Emma"]);
+}
+
+/// A drag of the edge of a column sets its width in one step of Undo, and the view keeps it.
+#[gpui_kit::test]
+fn a_drag_sets_the_width_of_a_column(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let sample = Sample::new(&folder, &[FieldKind::Text], &[&["Dune", "Read"]]);
+    let field = sample.content().fields()[1].id;
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    open_database(window, cx);
+    let bounds = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.find(("database-column", 1u32)).bounds()
         })
-        .collect()
+        .unwrap()
+    };
+    let old = bounds(cx);
+    cx.update_window(window, |_, window, cx| {
+        let edge = point(old.right() - px(1.), old.center().y);
+        window.drag(edge, edge + point(px(60.), px(0.)), cx);
+    })
+    .unwrap();
+    let new = bounds(cx);
+    assert_eq!(new.left(), old.left());
+    assert!((new.size.width - old.size.width - px(60.)).abs() <= px(2.));
+    let width = |sample: &Sample| sample.content().views()[0].settings.width(field);
+    wait_until(window, cx, |_| width(&sample).is_some());
+    click_cell(0, 0, window, cx);
+    keys(&["cmd-z"], window, cx);
+    assert_eq!(bounds(cx), old);
+    wait_until(window, cx, |_| width(&sample).is_none());
 }

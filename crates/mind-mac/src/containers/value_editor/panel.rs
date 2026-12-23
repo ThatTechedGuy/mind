@@ -19,7 +19,7 @@ use crate::{
     components::{
         OnPick,
         colour_menu::fill_row,
-        controls::{field_box, floating_panel, icon_button},
+        controls::{ShowOnHover as _, field_box, floating_panel, icon_button},
         database_cell::choice_chip,
         option_row::{OPTION_GROUP, option_row},
         popup_side::PopupSide,
@@ -160,8 +160,7 @@ impl ValueEditor {
                 ICON_BUTTON,
                 palette,
             )
-            .opacity(0.)
-            .group_hover(OPTION_GROUP, |style| style.opacity(1.))
+            .show_on_hover(OPTION_GROUP)
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.edit_choice(id, window, cx);

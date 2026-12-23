@@ -9,7 +9,7 @@
 //! when the user leaves that input.
 
 use gpui_kit::{ScrollStrategy, UniformListScrollHandle};
-use mind_core::{ChoiceId, PickOption};
+use mind_core::{ChoiceId, DatabaseContent, PickOption};
 use mind_editor::Colour;
 
 use super::*;
@@ -149,7 +149,7 @@ impl ValueEditor {
             return false;
         }
         let old = self.value(cx);
-        let value = self.database.read(cx).content().without_last(old);
+        let value = DatabaseContent::without_last(old);
         if value.as_ref() != old {
             self.set(value, Vec::new(), cx);
         }
@@ -168,11 +168,11 @@ impl ValueEditor {
             return;
         };
         let input = cx.new(|cx| InputState::new(window, cx));
-        let events = cx.subscribe_in(&input, window, |this, _, event, window, cx| {
+        let events = cx.subscribe_in(&input, window, |this, _, event, _, cx| {
             // The user clicked outside of the editor.
             if matches!(event, InputEvent::Blur) && this.edits_choice() {
                 this.save_choice(None, cx);
-                this.leave(window, cx);
+                this.end(ValueEditorEvent::Left, cx);
             }
         });
         input.update(cx, |input, cx| {

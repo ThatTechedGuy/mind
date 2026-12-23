@@ -22,7 +22,7 @@ use crate::{
 const DATE_FORMS: [&str; 4] = ["%b %d, %Y", "%B %d, %Y", "%d %b %Y", "%d %B %Y"];
 
 /// The day in `text`, such as "2026-12-23" or "Dec 23, 2026", or `None` when it has none.
-pub fn read_date(text: &str) -> Option<Date> {
+pub(super) fn read_date(text: &str) -> Option<Date> {
     let text = text.trim();
     text.parse().ok().or_else(|| {
         DATE_FORMS

@@ -8,10 +8,7 @@
 
 use std::rc::Rc;
 
-use gpui_kit::{
-    assets::IconName,
-    component::menu::{PopupMenu, PopupMenuItem},
-};
+use gpui_kit::{assets::IconName, component::menu::PopupMenuItem};
 use mind_core::{Direction, FieldKind, Filter, FilterTest};
 
 use super::{cells::group_of, editing::AskFor, *};
@@ -24,7 +21,7 @@ use crate::{
         tab_strip::TabStrip,
     },
     containers::value_editor::ValueOf,
-    theme::{CONTROL_HEIGHT, SPACE, SPACE_2XS},
+    theme::{BORDER, CONTROL_HEIGHT, SPACE, SPACE_2XS},
 };
 
 impl DatabaseView {
@@ -53,21 +50,21 @@ impl DatabaseView {
                 .position(|view| view.id == shown)
                 .unwrap_or(0),
             rename,
-            on_pick: self.on_view(cx, move |this, index, _, cx| {
+            on_pick: Self::on_view(cx, move |this, index, _, cx| {
                 this.pick_view(picks[index], cx)
             }),
-            on_rename: self.on_view(cx, move |this, index, window, cx| {
+            on_rename: Self::on_view(cx, move |this, index, window, cx| {
                 this.ask(AskFor::ViewName(renames[index]), window, cx);
             }),
-            on_menu: self.on_view(cx, move |this, index, window, cx| {
+            on_menu: Self::on_view(cx, move |this, index, window, cx| {
                 this.open_view_menu(menus[index], window, cx);
             }),
             on_escape: {
-                let end = self.on_view(cx, |this, _, window, cx| this.end_ask(false, window, cx));
+                let end = Self::on_view(cx, |this, _, window, cx| this.end_ask(false, window, cx));
                 Rc::new(move |window, cx| end(0, window, cx))
             },
             on_add: {
-                let add = self.on_view(cx, |this, _, window, cx| {
+                let add = Self::on_view(cx, |this, _, window, cx| {
                     this.open_new_view_menu(window, cx)
                 });
                 Rc::new(move |window, cx| add(0, window, cx))
@@ -88,12 +85,14 @@ impl DatabaseView {
         div()
             .flex_none()
             .flex()
-            .items_center()
-            .gap(SPACE)
             .child(strip)
+            // The line under the names goes on under the buttons.
             .child(
                 div()
                     .flex_none()
+                    .pl(SPACE)
+                    .border_b(BORDER)
+                    .border_color(palette.divider)
                     .flex()
                     .items_center()
                     .gap(SPACE_2XS)
@@ -126,7 +125,6 @@ impl DatabaseView {
 
     /// A callback with an index that runs `run` on this view.
     fn on_view(
-        &self,
         cx: &Context<Self>,
         run: impl Fn(&mut Self, usize, &mut Window, &mut Context<Self>) + 'static,
     ) -> crate::components::OnPick<usize> {
@@ -358,11 +356,7 @@ impl DatabaseView {
                 .checked(checked(id))
             })
             .collect();
-        self.open_menu(
-            move |menu, _| items.into_iter().fold(menu.label(title), PopupMenu::item),
-            window,
-            cx,
-        );
+        self.open_items(Some(title), vec![items], window, cx);
     }
 
     /// Opens the menu that adds a filter.
@@ -447,10 +441,6 @@ impl DatabaseView {
                     })
             })
             .collect();
-        self.open_menu(
-            move |menu, _| items.into_iter().fold(menu, PopupMenu::item),
-            window,
-            cx,
-        );
+        self.open_items(None, vec![items], window, cx);
     }
 }

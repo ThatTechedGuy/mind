@@ -16,7 +16,7 @@ use mind_core::{Change, FieldKind};
 
 use super::{
     cells::cell_of,
-    grid::INPUT_CONTEXT,
+    grid::{INPUT_CONTEXT, while_focused},
     rows::{linked_pages, web_address},
     *,
 };
@@ -218,20 +218,6 @@ impl RowFields {
         let line = div().flex().gap(SPACE).min_w_0().overflow_hidden();
         (!links.is_empty()).then(|| line.children(links).into_any_element())
     }
-
-    /// The listener of the action `A` that runs `run` only while the fields have the focus. The editor of
-    /// a value sends the keys that it does not use up to the fields.
-    fn in_fields<A: 'static>(
-        cx: &mut Context<Self>,
-        run: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-    ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
-        cx.listener(
-            move |this, _: &A, window, cx| match this.focus.is_focused(window) {
-                true => run(this, window, cx),
-                false => cx.propagate(),
-            },
-        )
-    }
 }
 
 // Lets the tabs open the pages that the fields link to.
@@ -248,6 +234,7 @@ impl Render for RowFields {
                 field_line(field.name.into(), field.kind, value, palette)
             })
             .collect();
+        let focus = &self.focus;
         div()
             .id("row-fields")
             .w_full()
@@ -262,31 +249,35 @@ impl Render for RowFields {
             .track_focus(&self.focus)
             // A press on the fields must not start a selection of blocks.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_action(Self::in_fields::<MoveUp>(cx, |this, _, cx| {
+            .on_action(while_focused::<MoveUp, _>(focus, cx, |this, _, cx| {
                 this.step(-1, cx)
             }))
-            .on_action(Self::in_fields::<MoveDown>(cx, |this, _, cx| {
+            .on_action(while_focused::<MoveDown, _>(focus, cx, |this, _, cx| {
                 this.step(1, cx)
             }))
-            .on_action(Self::in_fields::<OutdentInline>(cx, |this, _, cx| {
-                this.step(-1, cx)
-            }))
-            .on_action(Self::in_fields::<IndentInline>(cx, |this, _, cx| {
-                this.step(1, cx)
-            }))
-            .on_action(Self::in_fields::<Enter>(cx, |this, window, cx| {
+            .on_action(while_focused::<OutdentInline, _>(
+                focus,
+                cx,
+                |this, _, cx| this.step(-1, cx),
+            ))
+            .on_action(while_focused::<IndentInline, _>(
+                focus,
+                cx,
+                |this, _, cx| this.step(1, cx),
+            ))
+            .on_action(while_focused::<Enter, _>(focus, cx, |this, window, cx| {
                 if let Some(id) = this.active(cx) {
                     this.edit(id, window, cx);
                 }
             }))
-            .on_action(Self::in_fields::<Backspace>(cx, |this, _, cx| {
+            .on_action(while_focused::<Backspace, _>(focus, cx, |this, _, cx| {
                 this.clear(cx)
             }))
-            .on_action(Self::in_fields::<Undo>(cx, |this, _, cx| {
+            .on_action(while_focused::<Undo, _>(focus, cx, |this, _, cx| {
                 this.database
                     .update(cx, |database, cx| database.undo(false, cx));
             }))
-            .on_action(Self::in_fields::<Redo>(cx, |this, _, cx| {
+            .on_action(while_focused::<Redo, _>(focus, cx, |this, _, cx| {
                 this.database
                     .update(cx, |database, cx| database.undo(true, cx));
             }))

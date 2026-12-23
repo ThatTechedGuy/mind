@@ -100,7 +100,7 @@ impl DatabasesService {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, env, fs, path::PathBuf};
+    use std::{collections::HashMap, env, fs, path::PathBuf, time::UNIX_EPOCH};
 
     use futures_executor::block_on;
     use uuid::Uuid;
@@ -171,7 +171,7 @@ mod tests {
             let kinds = FieldKind::SIMPLE;
             let changes = match sample.below(12) {
                 0 => content.add_field(kinds[sample.below(7)]).1,
-                1 => content.edit_field(field.id, |field| field.name = format!("Field {step}")),
+                1 => content.rename_field(field.id, &format!("Field {step}")),
                 2 if content.fields().len() > 4 => content.remove_field(field.id),
                 3 => {
                     let before = content.fields()[sample.below(content.fields().len())].id;
@@ -231,6 +231,34 @@ mod tests {
         assert_eq!(in_order(content), in_order(first.clone()));
         let saved = block_on(databases.load(id)).unwrap();
         assert_eq!(in_order(saved), in_order(first));
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// A value of a row edits the row, also when it comes with a new choice. A new type of a field edits
+    /// only the database, or all its rows fill the lists of recent pages.
+    #[test]
+    fn a_value_edits_its_row_and_a_new_type_edits_only_the_database() {
+        let (folder, pages, databases) = open();
+        let id = block_on(databases.create(None)).unwrap().id();
+        let row = block_on(databases.add_row(id, "Row", Vec::new())).unwrap();
+        let mut content = block_on(databases.load(id)).unwrap();
+        let file = rusqlite::Connection::open(folder.join("mind.db")).unwrap();
+        // Saves the changes, and tells whether the row and the database have a new time.
+        let edits = |content: &mut DatabaseContent, changes: Vec<Change>| {
+            file.execute("UPDATE page SET edited_at = 0", ()).unwrap();
+            content.apply(changes.clone());
+            block_on(databases.save(id, changes, Vec::new())).unwrap();
+            [row.id(), id].map(|page| block_on(pages.edited(page)).unwrap() > UNIX_EPOCH)
+        };
+        let (field, changes) = content.add_field(FieldKind::Choice);
+        assert_eq!(edits(&mut content, changes), [false, true]);
+        let (choice, mut changes) = content.add_choice(field, "New");
+        let value = Value::Choices(vec![choice]);
+        changes.push(Change::Value(row.id(), field, Some(value)));
+        assert_eq!(edits(&mut content, changes), [true, true]);
+        let tree = block_on(pages.tree()).unwrap();
+        let changes = content.change_kind(&tree, field, FieldKind::Text).changes;
+        assert_eq!(edits(&mut content, changes), [false, true]);
         fs::remove_dir_all(folder).unwrap();
     }
 

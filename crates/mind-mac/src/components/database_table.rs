@@ -10,7 +10,7 @@ use gpui_kit::{AnyElement, Div, ElementId, Rems, Stateful, assets::IconName, div
 use mind_core::{Direction, FieldKind};
 
 use crate::{
-    components::controls::{ControlStates as _, icon_button},
+    components::controls::{ControlStates as _, focus_ring, icon_button},
     theme::{
         BORDER, ICON_BUTTON, ICON_SIZE, Palette, SPACE, SPACE_XS, TABLE_ROW_HEIGHT, TEXT_SMALL,
         WEIGHT_MEDIUM,
@@ -45,7 +45,8 @@ pub fn table_line(id: impl Into<ElementId>, palette: &Palette) -> Stateful<Div> 
 }
 
 /// The name of a column, `width` wide, with the icon of its kind, and an arrow when the view sorts by
-/// it. The caller adds the click that opens the menu of the field, and the edge that sets the width.
+/// it. The caller adds the click that opens the menu of the field, and the edge that sets the width
+/// and draws the line after the column.
 pub fn column_header(
     id: impl Into<ElementId>,
     name: AnyElement,
@@ -65,8 +66,6 @@ pub fn column_header(
         .flex()
         .items_center()
         .gap(SPACE_XS)
-        .border_r(BORDER)
-        .border_color(palette.divider)
         .text_color(palette.content_secondary)
         .control_states(palette)
         .child(icon(kind_icon(kind)))
@@ -111,15 +110,8 @@ pub fn table_cell(
         .when(state == CellState::Selected, |cell| {
             cell.bg(palette.text_selection)
         })
-        // The ring is over the lines of the cell and takes no room, thus the text does not move.
         .when(state == CellState::Active, |cell| {
-            cell.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .border_2()
-                    .border_color(palette.focus_ring),
-            )
+            cell.child(focus_ring(palette))
         })
 }
 

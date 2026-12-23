@@ -16,7 +16,7 @@ use super::{
 use crate::{Page, PageId, PageTree, pages::rules::order_keys::order_key};
 
 /// The titles and the texts of the rows. Many rows have the same one, and some have none.
-pub(super) const WORDS: [&str; 7] = [
+const WORDS: [&str; 7] = [
     "",
     "Note 2",
     "note 10",
@@ -34,7 +34,7 @@ pub(super) struct Sample {
     seed: u64,
 }
 
-pub(super) fn page(title: &str, parent: Option<PageId>, index: usize) -> Page {
+fn page(title: &str, parent: Option<PageId>, index: usize) -> Page {
     Page {
         id: PageId(Uuid::now_v7()),
         title: title.to_owned(),

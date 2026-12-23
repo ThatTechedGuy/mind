@@ -10,35 +10,34 @@ use std::cmp::Ordering;
 /// Compares two texts as a person reads them: with no difference between capital and small
 /// letters, and each run of digits as one number, thus "Note 2" comes before "Note 10".
 pub(crate) fn reading(a: &str, b: &str) -> Ordering {
-    let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
+    let (mut a, mut b) = (a, b);
     loop {
-        let (x, y) = match (a.peek().copied(), b.peek().copied()) {
+        let (x, y) = match (a.chars().next(), b.chars().next()) {
             (None, None) => return Ordering::Equal,
             (None, Some(_)) => return Ordering::Less,
             (Some(_), None) => return Ordering::Greater,
             (Some(x), Some(y)) => (x, y),
         };
         let order = if x.is_ascii_digit() && y.is_ascii_digit() {
-            // The longer number, without its leading zeros, is the larger one. Numbers of the
-            // same length compare as text.
-            let number = |chars: &mut std::iter::Peekable<std::str::Chars>| {
-                let mut digits = String::new();
-                while let Some(digit) = chars.next_if(char::is_ascii_digit) {
-                    digits.push(digit);
-                }
-                digits.trim_start_matches('0').to_owned()
-            };
+            // The longer number is the larger one. Numbers of the same length compare as text.
             let (x, y) = (number(&mut a), number(&mut b));
-            x.len().cmp(&y.len()).then(x.cmp(&y))
+            x.len().cmp(&y.len()).then(x.cmp(y))
         } else {
-            a.next();
-            b.next();
+            (a, b) = (&a[x.len_utf8()..], &b[y.len_utf8()..]);
             x.to_lowercase().cmp(y.to_lowercase())
         };
         if order != Ordering::Equal {
             return order;
         }
     }
+}
+
+/// Takes the digits at the start of `text`, and gives them without the leading zeros.
+fn number<'a>(text: &mut &'a str) -> &'a str {
+    let rest = text.trim_start_matches(|letter: char| letter.is_ascii_digit());
+    let digits = &text[..text.len() - rest.len()];
+    *text = rest;
+    digits.trim_start_matches('0')
 }
 
 #[cfg(test)]

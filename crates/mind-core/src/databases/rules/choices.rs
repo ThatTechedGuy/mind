@@ -42,7 +42,11 @@ impl PickOption {
 impl DatabaseContent {
     /// Adds a choice with the name `name` at the end of the choices of the field `field`. Returns its
     /// id also.
-    pub fn add_choice(&self, field: FieldId, name: &str) -> (ChoiceId, Vec<Change>) {
+    pub(in crate::databases) fn add_choice(
+        &self,
+        field: FieldId,
+        name: &str,
+    ) -> (ChoiceId, Vec<Change>) {
         let choices = self.choices(field);
         let mut last = choices
             .last()
@@ -146,7 +150,7 @@ impl DatabaseContent {
     }
 
     /// The value `old` with no last choice or page, as Backspace in the empty text of a list does.
-    pub fn without_last(&self, old: Option<&Value>) -> Option<Value> {
+    pub fn without_last(old: Option<&Value>) -> Option<Value> {
         match old? {
             Value::Choices(ids) => Value::Choices(ids[..ids.len() - 1].to_vec()),
             Value::Pages(ids) => Value::Pages(ids[..ids.len() - 1].to_vec()),
@@ -163,7 +167,7 @@ mod tests {
     use mind_editor::Colour;
 
     use super::PickOption;
-    use crate::{Change, FieldKind, Value, databases::fixtures::Sample};
+    use crate::{Change, DatabaseContent, FieldKind, Value, databases::fixtures::Sample};
 
     /// The list gives the choices that have the text, and a new one only for a new name. A pick adds,
     /// takes out, or replaces.
@@ -205,8 +209,11 @@ mod tests {
         );
         assert_eq!(pick(Some(&first), &second, false), Some(both.clone()));
         assert_eq!(pick(Some(&both), &second, false), Some(first.clone()));
-        assert_eq!(content.without_last(Some(&both)), Some(first.clone()));
-        assert_eq!(content.without_last(Some(&first)), None);
+        assert_eq!(
+            DatabaseContent::without_last(Some(&both)),
+            Some(first.clone())
+        );
+        assert_eq!(DatabaseContent::without_last(Some(&first)), None);
 
         let (value, changes) =
             content.pick(many.id, None, &PickOption::New("Fast".to_owned()), false);

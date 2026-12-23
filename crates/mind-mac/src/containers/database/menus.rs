@@ -2,7 +2,7 @@
 //! the types of field, and the menu of a view.
 //! Why: the user adds, renames, hides, moves, and removes fields and views, and changes the type of a
 //! field, from the part of the screen that shows it.
-//! How: `open_menu` opens a GPUI Kit menu at the pointer, and the view keeps it while it is open. A pick
+//! How: `open_items` opens a GPUI Kit menu at the pointer, and the view keeps it while it is open. A pick
 //! that needs one more choice, such as a new type, opens the next menu in the same place. `mind-core`
 //! gives the changes of each command, thus each command has Undo and the iPhone app gets the same
 //! rules. When a new type removes values, Mind tells how many.
@@ -49,18 +49,28 @@ pub(super) enum KindFor {
 }
 
 impl DatabaseView {
-    /// Opens the menu that `items` fills at the pointer. The menu gets the keyboard, and gives it back to
-    /// the cells when it closes.
-    pub(super) fn open_menu(
+    /// Opens a menu at the pointer, with `title` at its top and the items of `groups`. A line is between
+    /// two groups. The menu gets the keyboard, and gives it back to the cells when it closes.
+    pub(super) fn open_items(
         &mut self,
-        items: impl FnOnce(PopupMenu, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+        title: Option<&'static str>,
+        groups: Vec<Vec<PopupMenuItem>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let side = PopupSide::at_pointer(Align::Left, window);
         let menu = PopupMenu::build(window, cx, move |menu, _, cx| {
-            let width = Theme::global(cx).to_px(MENU_WIDTH);
-            side.fit(items(menu.min_w(width), cx))
+            let mut menu = menu.min_w(Theme::global(cx).to_px(MENU_WIDTH));
+            if let Some(title) = title {
+                menu = menu.label(title);
+            }
+            for (index, items) in groups.into_iter().enumerate() {
+                if index > 0 {
+                    menu = menu.separator();
+                }
+                menu = items.into_iter().fold(menu, PopupMenu::item);
+            }
+            side.fit(menu)
         });
         let dismiss = cx.subscribe_in(&menu, window, |this, menu, _: &DismissEvent, window, cx| {
             // A pick can open the next menu before this event of the old one comes.
@@ -81,28 +91,6 @@ impl DatabaseView {
             _dismiss: dismiss,
         });
         cx.notify();
-    }
-
-    /// Opens a menu with the items of `groups`, with a line between two groups.
-    pub(super) fn open_items(
-        &mut self,
-        groups: Vec<Vec<PopupMenuItem>>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_menu(
-            move |mut menu, _| {
-                for (index, items) in groups.into_iter().enumerate() {
-                    if index > 0 {
-                        menu = menu.separator();
-                    }
-                    menu = items.into_iter().fold(menu, PopupMenu::item);
-                }
-                menu
-            },
-            window,
-            cx,
-        );
     }
 
     /// The open menu, over the other parts of the window.
@@ -240,7 +228,7 @@ impl DatabaseView {
         if !third.is_empty() {
             groups.push(third);
         }
-        self.open_items(groups, window, cx);
+        self.open_items(None, groups, window, cx);
     }
 
     /// Moves the field `id` one place to the side in the view, past the next field that shows.
@@ -282,7 +270,7 @@ impl DatabaseView {
             KindFor::NewField => None,
             KindFor::Field(id) => content.field(id).map(|field| field.kind),
         };
-        let items: Vec<PopupMenuItem> = FieldKind::SIMPLE
+        let mut items: Vec<PopupMenuItem> = FieldKind::SIMPLE
             .into_iter()
             .map(|kind| {
                 Self::item(
@@ -299,18 +287,9 @@ impl DatabaseView {
             IconName::ArrowUpRight,
             move |this, window, cx| this.open_target_menu(what, window, cx),
             cx,
-        )
-        .checked(now.is_some_and(|kind| kind.target().is_some()));
-        self.open_menu(
-            move |menu, _| {
-                items
-                    .into_iter()
-                    .fold(menu.label("Type"), PopupMenu::item)
-                    .item(relation)
-            },
-            window,
-            cx,
         );
+        items.push(relation.checked(now.is_some_and(|kind| kind.target().is_some())));
+        self.open_items(Some("Type"), vec![items], window, cx);
     }
 
     /// Opens the menu of the databases, for a field that links to the rows of one of them.
@@ -337,15 +316,7 @@ impl DatabaseView {
                 )
             })
             .collect();
-        self.open_menu(
-            move |menu, _| {
-                items
-                    .into_iter()
-                    .fold(menu.label("Link to the rows of"), PopupMenu::item)
-            },
-            window,
-            cx,
-        );
+        self.open_items(Some("Link to the rows of"), vec![items], window, cx);
     }
 
     /// Adds a field of the type `kind`, or gives a field that type. Tells the user when values went,
@@ -359,16 +330,10 @@ impl DatabaseView {
     ) {
         match what {
             KindFor::NewField => {
-                let mut added = None;
-                self.change(cx, |content| {
-                    let (id, changes) = content.add_field(kind);
-                    added = Some(id);
-                    changes
-                });
+                let (id, changes) = self.database.read(cx).content().add_field(kind);
+                self.change(cx, |_| changes);
                 // The name of the type is the first name, and the user can type a better one now.
-                if let Some(id) = added {
-                    self.ask(AskFor::FieldName(id), window, cx);
-                }
+                self.ask(AskFor::FieldName(id), window, cx);
             }
             KindFor::Field(id) => {
                 let edit = {
@@ -418,7 +383,7 @@ impl DatabaseView {
             true => vec![rename],
             false => vec![rename, delete],
         };
-        self.open_items(vec![items], window, cx);
+        self.open_items(None, vec![items], window, cx);
     }
 
     /// Opens the menu of the layouts, which adds a view and shows it.
@@ -432,27 +397,13 @@ impl DatabaseView {
                 layout.name(),
                 icon,
                 move |this, _, cx| {
-                    let mut added = None;
-                    this.change(cx, |content| {
-                        let (id, changes) = content.add_view(layout);
-                        added = Some(id);
-                        changes
-                    });
-                    if let Some(id) = added {
-                        this.pick_view(id, cx);
-                    }
+                    let (id, changes) = this.database.read(cx).content().add_view(layout);
+                    this.change(cx, |_| changes);
+                    this.pick_view(id, cx);
                 },
                 cx,
             )
         });
-        self.open_menu(
-            move |menu, _| {
-                items
-                    .into_iter()
-                    .fold(menu.label("New view"), PopupMenu::item)
-            },
-            window,
-            cx,
-        );
+        self.open_items(Some("New view"), vec![items.into()], window, cx);
     }
 }

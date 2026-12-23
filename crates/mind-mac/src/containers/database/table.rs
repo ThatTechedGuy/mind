@@ -64,11 +64,7 @@ impl DatabaseView {
     }
 
     /// The table.
-    pub(super) fn table(
-        &mut self,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    pub(super) fn table(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let columns = self.columns(cx);
         let width = columns
             .iter()
@@ -222,10 +218,8 @@ impl DatabaseView {
                 Line::NoMatch => no_match_line("database-no-match", Theme::global(cx).palette())
                     .test_support()
                     .into_any_element(),
-                Line::Add(group) => add_row_line("database-add-row", Theme::global(cx).palette())
-                    .on_click(
-                        cx.listener(move |this, _, window, cx| this.add_row(group, window, cx)),
-                    )
+                Line::Add => add_row_line("database-add-row", Theme::global(cx).palette())
+                    .on_click(cx.listener(|this, _, window, cx| this.add_row(0, window, cx)))
                     .test_support()
                     .into_any_element(),
             })

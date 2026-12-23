@@ -73,7 +73,9 @@ impl DatabaseContent {
                             Some(Value::Text(title)) => title.replace(['\n', '\r'], " "),
                             _ => String::new(),
                         };
-                        paste.titles.push((row, title));
+                        if tree.page(row).is_none_or(|page| page.title() != title) {
+                            paste.titles.push((row, title));
+                        }
                     }
                     Ok(value) if value.as_ref() == self.value(row, field.id) => {}
                     Ok(value) => values.push(Change::Value(row, field.id, value)),

@@ -22,14 +22,15 @@ pub(in crate::databases) fn save(
     write(db, id, changes)?;
     // A field that goes, or gets another type, changes the values of all the rows. Then only the
     // database is new, or the rows fill the lists of recent pages.
-    let fields = |change: &Change| matches!(change, Change::Field(..) | Change::Choice(..));
+    let fields = |change: &Change| matches!(change, Change::Field(..));
     let edited: HashSet<PageId> = match changes.iter().any(fields) {
         true => HashSet::from([id]),
         false => changes
             .iter()
             .filter_map(|change| match change {
                 Change::Value(row, ..) => Some(*row),
-                Change::Field(..) | Change::Choice(..) | Change::View(..) => None,
+                Change::Choice(..) => Some(id),
+                Change::Field(..) | Change::View(..) => None,
             })
             .collect(),
     };

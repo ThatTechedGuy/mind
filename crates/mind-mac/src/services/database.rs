@@ -156,6 +156,10 @@ impl OpenDatabase {
             return DatabaseStep::default();
         }
         self.writes += 1;
+        // The library tells the views about new titles. A view sorts its rows for each of the two.
+        if !changes.is_empty() {
+            cx.notify();
+        }
         let saved = self
             .service
             .save(self.content.id(), changes.clone(), titles.clone());
@@ -166,7 +170,6 @@ impl OpenDatabase {
                 .update(cx, |library, cx| library.set_titles(titles, cx)),
             ..DatabaseStep::default()
         };
-        cx.notify();
         // A strong handle: the last view can close before the answer.
         let database = cx.entity();
         cx.spawn(async move |_, cx| {

@@ -18,7 +18,7 @@ pub(crate) fn order_key(index: usize) -> String {
 
 /// The longest order key that a save keeps. A longer key renumbers the blocks of its page, or
 /// moves the keys of the next pages of the tree.
-pub(crate) const LONGEST_KEY: usize = 16;
+pub(in crate::pages) const LONGEST_KEY: usize = 16;
 
 /// An order key between `before` and `after`, which sorts after `before` and before `after`,
 /// for the first of `count` blocks that go between them one after the other. `None` is no
@@ -67,7 +67,11 @@ pub(crate) fn key_between(before: &str, after: Option<&str>, count: usize) -> St
 
 /// `key_between`, or `None` when no key of at most `LONGEST_KEY` digits fits, such as between two
 /// equal keys. `key_between` needs `before` < `after`, and this function does not.
-pub(crate) fn short_key_between(before: &str, after: Option<&str>, count: usize) -> Option<String> {
+pub(in crate::pages) fn short_key_between(
+    before: &str,
+    after: Option<&str>,
+    count: usize,
+) -> Option<String> {
     match after {
         // `spread` finds no key here also, but only after it tries each length. A drop between
         // 5,000 pages with equal keys asks 5,000 times.

@@ -5,7 +5,9 @@
 //! How: `mind-core` gives the value and its text. A choice or a page that is gone has no name, thus it
 //! does not show, and Undo brings it back.
 
-use mind_core::{Cell, DatabaseContent, Field, FieldKind, PageId, PageTree, Value};
+use gpui_kit::SharedString;
+use mind_core::{Cell, ChoiceId, DatabaseContent, Field, FieldKind, PageId, PageTree, Value};
+use mind_editor::Colour;
 
 use crate::components::{database_cell::CellContent, shown_title};
 
@@ -26,20 +28,28 @@ pub(super) fn cell_of(
         Cell::Number(_) | Cell::Date(_) => {
             Some(CellContent::Text(content.text(tree, row, field).into()))
         }
-        Cell::Choices(ids) => Some(CellContent::Chips(
-            ids.iter()
-                .filter_map(|&id| content.choice(id))
-                .map(|choice| (choice.name.clone().into(), choice.colour))
-                .collect(),
-        )),
+        Cell::Choices(ids) => {
+            let chips = chips(content, ids);
+            (!chips.is_empty()).then_some(CellContent::Chips(chips))
+        }
         Cell::Checked => Some(CellContent::Check(true)),
-        Cell::Pages(ids) => Some(CellContent::Pages(
-            ids.iter()
+        Cell::Pages(ids) => {
+            let titles: Vec<_> = ids
+                .iter()
                 .filter_map(|&id| tree.page(id))
                 .map(|page| shown_title(page.title()).to_owned().into())
-                .collect(),
-        )),
+                .collect();
+            (!titles.is_empty()).then_some(CellContent::Pages(titles))
+        }
     }
+}
+
+/// The names and the colours of the choices `ids` that are still there.
+fn chips(content: &DatabaseContent, ids: &[ChoiceId]) -> Vec<(SharedString, Colour)> {
+    ids.iter()
+        .filter_map(|&id| content.choice(id))
+        .map(|choice| (choice.name.clone().into(), choice.colour))
+        .collect()
 }
 
 /// What the header of the group with the value `value` draws. `field` gives the groups.
@@ -53,12 +63,7 @@ pub(super) fn group_of(
         None if field.kind == FieldKind::Checkbox => CellContent::Check(false),
         None => CellContent::Text(format!("No {}", field.name).into()),
         Some(Value::Checked) => CellContent::Check(true),
-        Some(Value::Choices(ids)) => CellContent::Chips(
-            ids.iter()
-                .filter_map(|&id| content.choice(id))
-                .map(|choice| (choice.name.clone().into(), choice.colour))
-                .collect(),
-        ),
+        Some(Value::Choices(ids)) => CellContent::Chips(chips(content, ids)),
         Some(value @ (Value::Text(_) | Value::Number(_) | Value::Date(_) | Value::Pages(_))) => {
             CellContent::Text(content.value_text(tree, value).into())
         }

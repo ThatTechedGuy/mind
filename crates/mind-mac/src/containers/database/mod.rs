@@ -72,8 +72,9 @@ enum Line {
     Group(usize),
     /// A row.
     Row(PageId),
-    /// The line that adds a row at the end of the group at this index.
-    Add(usize),
+    /// The line that adds a row, at the end of a table with no groups. A group has the button in its
+    /// header.
+    Add,
     /// The line that tells that the filters hide all the rows.
     NoMatch,
 }
@@ -228,13 +229,12 @@ impl DatabaseView {
         for (index, group) in self.groups.iter().enumerate() {
             if grouped {
                 self.lines.push(Line::Group(index));
-            } else {
-                self.lines.reserve(group.rows.len() + 1);
             }
             self.lines.extend(group.rows.iter().copied().map(Line::Row));
-            if !grouped {
-                self.lines.push(Line::Add(index));
-            }
+        }
+        // With no rows, there is no group and thus no header with the button.
+        if !grouped || self.groups.is_empty() {
+            self.lines.push(Line::Add);
         }
         cx.notify();
     }
@@ -293,7 +293,7 @@ impl Render for DatabaseView {
             .update(cx, |input, _| input.set_editor_style(palette.input_style()));
         let layout = self.view(self.database.read(cx).content()).layout;
         let rows: AnyElement = match layout {
-            Layout::Table => self.table(window, cx).into_any_element(),
+            Layout::Table => self.table(cx).into_any_element(),
             Layout::Board => self.board(window, cx).into_any_element(),
         };
         div()

@@ -63,14 +63,10 @@ impl DatabaseContent {
         (field.id, vec![Change::Field(field.id, Some(field))])
     }
 
-    /// Changes the field `id` with `edit`, such as its name. Use `change_kind` for its kind.
-    pub fn edit_field(&self, id: FieldId, edit: impl FnOnce(&mut Field)) -> Vec<Change> {
-        edited(self.field(id), edit, |field| Change::Field(id, Some(field)))
-    }
-
     /// Gives the field `id` the name `name`. An empty name keeps the old one.
     pub fn rename_field(&self, id: FieldId, name: &str) -> Vec<Change> {
-        self.edit_field(id, |field| rename(&mut field.name, name))
+        let edit = |field: &mut Field| rename(&mut field.name, name);
+        edited(self.field(id), edit, |field| Change::Field(id, Some(field)))
     }
 
     /// Removes the field `id` with its choices and its values. The title stays: a row always has one.
@@ -235,8 +231,10 @@ pub(super) fn edited<T: Clone + PartialEq>(
 mod tests {
     use crate::{
         Change, FieldKind, Value,
-        databases::fixtures::{Sample, in_order},
-        read_date,
+        databases::{
+            fixtures::{Sample, in_order},
+            rules::text::read_date,
+        },
     };
 
     /// Each kind changes to each other kind, with random values. A value stays when its text fits the
@@ -365,7 +363,7 @@ mod tests {
             .content
             .paste(&sample.tree, (&rows, &fields), (1, 1), &text);
         assert_eq!((same.misfits, same.size), (0, (30, 9)));
-        assert_eq!(same.changes, []);
+        assert_eq!((same.changes, same.titles), (vec![], vec![]));
 
         let number = sample.field(FieldKind::Number);
         let choice = sample.field(FieldKind::Choice);

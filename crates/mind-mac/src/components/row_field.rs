@@ -8,7 +8,10 @@ use gpui_kit::{AnyElement, Div, ElementId, SharedString, Stateful, div, prelude:
 use mind_core::FieldKind;
 
 use crate::{
-    components::{controls::ControlStates as _, database_table::kind_icon},
+    components::{
+        controls::{ControlStates as _, focus_ring},
+        database_table::kind_icon,
+    },
     theme::{FIELD_NAME_WIDTH, ICON_SIZE, Palette, RADIUS_SMALL, SPACE, TABLE_ROW_HEIGHT},
 };
 
@@ -64,16 +67,8 @@ pub fn field_value(
             this.text_color(palette.content_tertiary).child("Empty")
         })
         .children(value)
-        // The ring takes no room, thus the value does not move.
         .when(active, |this| {
-            this.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded(RADIUS_SMALL)
-                    .border_2()
-                    .border_color(palette.focus_ring),
-            )
+            this.child(focus_ring(palette).rounded(RADIUS_SMALL))
         })
 }
 

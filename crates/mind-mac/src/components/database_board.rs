@@ -13,6 +13,7 @@ use gpui_kit::{
 use crate::{
     components::{
         UNTITLED,
+        controls::focus_ring,
         database_cell::{CellContent, cell_content},
     },
     theme::{
@@ -90,16 +91,8 @@ pub fn board_card(
                 .text_size(TEXT_SMALL)
                 .child(cell_content(value, palette, dark))
         }))
-        // The ring takes no room, thus the card does not move.
         .when(selected, |card| {
-            card.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded(RADIUS_LARGE)
-                    .border_2()
-                    .border_color(palette.focus_ring),
-            )
+            card.child(focus_ring(palette).rounded(RADIUS_LARGE))
         })
 }
 

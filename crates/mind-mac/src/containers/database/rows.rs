@@ -141,7 +141,7 @@ impl DatabaseView {
                 Self::item(title, IconName::FileText, open, cx)
             })
             .collect();
-        self.open_items(vec![items], window, cx);
+        self.open_items(None, vec![items], window, cx);
     }
 
     /// Opens the menu of the row `row`, after a right click on its cell of `field`. When the row is one
@@ -182,6 +182,6 @@ impl DatabaseView {
                     .update(cx, |database, cx| database.trash_rows(rows, cx));
             });
         });
-        self.open_items(vec![vec![open, peek], vec![trash]], window, cx);
+        self.open_items(None, vec![vec![open, peek], vec![trash]], window, cx);
     }
 }

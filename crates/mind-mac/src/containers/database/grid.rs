@@ -7,10 +7,11 @@
 //! keeps the row and the field of its two ends, thus it stays on the same cells after a sort. A frame
 //! finds their places one time in `selected`. `mind-core` reads and writes the text of the cells, with a
 //! tab between two cells, thus a copy goes into a spreadsheet and back. A key that comes from an input
-//! in a cell stays in that input: see `in_grid`.
+//! in a cell stays in that input: see `while_focused`.
 
 use std::ops::RangeInclusive;
 
+use super::*;
 use gpui_kit::{
     ClipboardItem, Div, KeyDownEvent, PromptLevel, ScrollStrategy, Stateful,
     base::{
@@ -22,9 +23,6 @@ use gpui_kit::{
     },
     point, px,
 };
-use mind_core::{Change, FieldKind};
-
-use super::*;
 
 /// The key context of the GPUI Kit text inputs. With it, the grid gets the same editing keys.
 pub(super) const INPUT_CONTEXT: &str = "Input";
@@ -63,7 +61,7 @@ impl DatabaseView {
             .iter()
             .filter_map(|line| match line {
                 Line::Row(row) => Some(*row),
-                Line::Group(_) | Line::Add(_) | Line::NoMatch => None,
+                Line::Group(_) | Line::Add | Line::NoMatch => None,
             })
             .collect()
     }
@@ -107,7 +105,7 @@ impl DatabaseView {
         let fields = self.fields(cx);
         let rows = |line: &Line| match line {
             Line::Row(row) => Some(*row),
-            Line::Group(_) | Line::Add(_) | Line::NoMatch => None,
+            Line::Group(_) | Line::Add | Line::NoMatch => None,
         };
         let cell = match self.selected(&fields) {
             Some(SelectedCells {
@@ -210,26 +208,18 @@ impl DatabaseView {
         let Some(cells) = self.selected(&fields) else {
             return;
         };
-        let rows = self.rows_in(cells.lines);
-        let content = self.database.read(cx).content();
-        let library = self.library.read(cx);
-        let (mut changes, mut titles) = (Vec::new(), Vec::new());
-        for field in &fields[cells.columns] {
-            for &row in &rows {
-                if field.kind == FieldKind::Title {
-                    if library
-                        .page(row)
-                        .is_some_and(|page| !page.title().is_empty())
-                    {
-                        titles.push((row, String::new()));
-                    }
-                } else if content.value(row, field.id).is_some() {
-                    changes.push(Change::Value(row, field.id, None));
-                }
-            }
-        }
-        self.database
-            .update(cx, |database, cx| database.change(changes, titles, cx));
+        let (rows, fields) = (self.rows_in(cells.lines), &fields[cells.columns]);
+        let size = (rows.len(), fields.len());
+        // An empty text clears each type of value.
+        let empty = self.database.read(cx).content().paste(
+            self.library.read(cx).tree(),
+            (&rows, fields),
+            size,
+            "",
+        );
+        self.database.update(cx, |database, cx| {
+            database.change(empty.changes, empty.titles, cx);
+        });
     }
 
     /// Puts the text of the clipboard into the cells from the first selected one, and selects the cells
@@ -300,40 +290,51 @@ impl DatabaseView {
             step(0, -1, true),
             step(0, 1, true),
         );
+        let focus = &self.focus;
         grid.key_context(INPUT_CONTEXT)
             .track_focus(&self.focus)
-            .on_action(Self::in_grid::<MoveUp>(cx, up))
-            .on_action(Self::in_grid::<MoveDown>(cx, down))
-            .on_action(Self::in_grid::<MoveLeft>(cx, left))
-            .on_action(Self::in_grid::<MoveRight>(cx, right))
-            .on_action(Self::in_grid::<OutdentInline>(cx, left))
-            .on_action(Self::in_grid::<IndentInline>(cx, right))
-            .on_action(Self::in_grid::<SelectUp>(cx, more_up))
-            .on_action(Self::in_grid::<SelectDown>(cx, more_down))
-            .on_action(Self::in_grid::<SelectLeft>(cx, more_left))
-            .on_action(Self::in_grid::<SelectRight>(cx, more_right))
-            .on_action(Self::in_grid::<SelectAll>(cx, |this, _, cx| {
+            .on_action(while_focused::<MoveUp, _>(focus, cx, up))
+            .on_action(while_focused::<MoveDown, _>(focus, cx, down))
+            .on_action(while_focused::<MoveLeft, _>(focus, cx, left))
+            .on_action(while_focused::<MoveRight, _>(focus, cx, right))
+            .on_action(while_focused::<OutdentInline, _>(focus, cx, left))
+            .on_action(while_focused::<IndentInline, _>(focus, cx, right))
+            .on_action(while_focused::<SelectUp, _>(focus, cx, more_up))
+            .on_action(while_focused::<SelectDown, _>(focus, cx, more_down))
+            .on_action(while_focused::<SelectLeft, _>(focus, cx, more_left))
+            .on_action(while_focused::<SelectRight, _>(focus, cx, more_right))
+            .on_action(while_focused::<SelectAll, _>(focus, cx, |this, _, cx| {
                 this.select_all(cx)
             }))
-            .on_action(Self::in_grid::<Copy>(cx, |this, _, cx| {
+            .on_action(while_focused::<Copy, _>(focus, cx, |this, _, cx| {
                 this.copy(false, cx)
             }))
-            .on_action(Self::in_grid::<Cut>(cx, |this, _, cx| this.copy(true, cx)))
-            .on_action(Self::in_grid::<Paste>(cx, Self::paste))
-            .on_action(Self::in_grid::<Backspace>(cx, |this, _, cx| this.clear(cx)))
-            .on_action(Self::in_grid::<Delete>(cx, |this, _, cx| this.clear(cx)))
-            .on_action(Self::in_grid::<Undo>(cx, |this, _, cx| {
+            .on_action(while_focused::<Cut, _>(focus, cx, |this, _, cx| {
+                this.copy(true, cx)
+            }))
+            .on_action(while_focused::<Paste, _>(focus, cx, Self::paste))
+            .on_action(while_focused::<Backspace, _>(focus, cx, |this, _, cx| {
+                this.clear(cx)
+            }))
+            .on_action(while_focused::<Delete, _>(focus, cx, |this, _, cx| {
+                this.clear(cx)
+            }))
+            .on_action(while_focused::<Undo, _>(focus, cx, |this, _, cx| {
                 this.undo(false, cx)
             }))
-            .on_action(Self::in_grid::<Redo>(cx, |this, _, cx| this.undo(true, cx)))
-            .on_action(Self::in_grid::<Enter>(cx, |this, window, cx| {
-                match this.selection {
+            .on_action(while_focused::<Redo, _>(focus, cx, |this, _, cx| {
+                this.undo(true, cx)
+            }))
+            .on_action(while_focused::<Enter, _>(
+                focus,
+                cx,
+                |this, window, cx| match this.selection {
                     Some((_, (row, _))) if this.is_board(cx) => this.open_row(row, cx),
                     Some((_, cell)) => this.open_cell(cell, None, window, cx),
                     None => {}
-                }
-            }))
-            .on_action(Self::in_grid::<Escape>(cx, |this, _, cx| {
+                },
+            ))
+            .on_action(while_focused::<Escape, _>(focus, cx, |this, _, cx| {
                 // With no selected cell, Esc goes on to the window, such as to close the side peek.
                 match this.selection.take() {
                     Some(_) => cx.notify(),
@@ -359,27 +360,26 @@ impl DatabaseView {
                 }
             }))
     }
+}
 
-    /// The listener of the action `A` that runs `run` only while the cells have the focus. An input in
-    /// a cell sends the keys that it does not use up to the grid, and they are not for the cells.
-    fn in_grid<A: 'static>(
-        cx: &mut Context<Self>,
-        run: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-    ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
-        cx.listener(
-            move |this, _: &A, window, cx| match this.focus.is_focused(window) {
-                true => run(this, window, cx),
-                false => cx.propagate(),
-            },
-        )
-    }
+/// The listener of the action `A` that runs `run` only while `focus` has the keyboard. An input in a
+/// cell or in a field sends the keys that it does not use up to its view, and they are not for the view.
+pub(super) fn while_focused<A: 'static, V: 'static>(
+    focus: &FocusHandle,
+    cx: &mut Context<V>,
+    run: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+) -> impl Fn(&A, &mut Window, &mut App) + 'static {
+    let focus = focus.clone();
+    cx.listener(
+        move |this, _: &A, window, cx| match focus.is_focused(window) {
+            true => run(this, window, cx),
+            false => cx.propagate(),
+        },
+    )
 }
 
 /// Tells the user `message`, with `detail` under it, such as the number of values that a change removed.
 pub(super) fn tell(message: &str, detail: &str, window: &mut Window, cx: &mut App) {
-    let answer = window.prompt(PromptLevel::Info, message, Some(detail), &["OK"], cx);
-    cx.spawn(async move |_| {
-        let _ = answer.await;
-    })
-    .detach();
+    // The one answer changes nothing, thus nobody waits for it.
+    drop(window.prompt(PromptLevel::Info, message, Some(detail), &["OK"], cx));
 }
