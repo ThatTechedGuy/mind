@@ -23,7 +23,7 @@ pub struct Match {
 /// artifact is not text, thus only its code is searched, while it shows.
 pub fn find(document: &Document, text: &str) -> Vec<Match> {
     let mut found = Vec::new();
-    let letters: Vec<char> = text.chars().flat_map(char::to_lowercase).collect();
+    let letters: Vec<char> = text.chars().map(small).collect();
     if letters.is_empty() {
         return found;
     }
@@ -63,16 +63,22 @@ fn next(text: &str, find: &[char], from: usize) -> Option<Range<usize>> {
         let start = from + at;
         let mut rest = find;
         for (offset, letter) in text[start..].char_indices() {
-            // One capital letter can have two small letters, such as "İ".
-            for small in letter.to_lowercase() {
-                rest = rest.strip_prefix(&[small])?;
-            }
+            rest = rest.strip_prefix(&[small(letter)])?;
             if rest.is_empty() {
                 return Some(start..start + offset + letter.len_utf8());
             }
         }
         None
     })
+}
+
+/// The small letter of `letter`. "İ" gives "i" with no second dot, and the "ς" at the end of a word
+/// gives "σ", because the user types them so.
+fn small(letter: char) -> char {
+    match letter.to_lowercase().next() {
+        Some('ς') => 'σ',
+        small => small.unwrap_or(letter),
+    }
 }
 
 #[cfg(test)]
@@ -89,7 +95,7 @@ mod tests {
         });
         let document = Document::new(vec![
             text("Banana ANA ana"),
-            text("ÉTÉ été İx 👍🏽été"),
+            text("ÉTÉ été İx 👍🏽été ΟΔΟΣ οδος"),
             text("ana").with_kind(BlockKind::Divider, 0),
             text("<ana>").with_kind(page, 0),
             text("ana").with_kind(BlockKind::Toggle { open: false }, 0),
@@ -109,6 +115,8 @@ mod tests {
         );
         assert_eq!(places("Été").len(), 3);
         assert_eq!(places("x 👍"), [(1, "x 👍".to_owned())]);
+        assert_eq!(places("ix"), [(1, "İx".to_owned())]);
+        assert_eq!(places("οδοσ").len(), 2);
         assert_eq!(places("ana x"), []);
         assert_eq!(places(""), []);
     }

@@ -39,8 +39,9 @@ impl PagesService {
 
     /// Gives the links to each page that has a new title the text of that title, in one
     /// transaction. A link whose text the user changed stays. The text of an open note is also in
-    /// the memory of the app, which does the same with `mind_editor::page_links::rename`.
-    pub fn update_links(&self) -> impl Future<Output = Result<()>> + use<> {
+    /// the memory of the app, which does the same with `mind_editor::page_links::rename`. Returns the
+    /// renames, because a note that opened after a failed job still has the old title.
+    pub fn update_links(&self) -> impl Future<Output = Result<Vec<Rename>>> + use<> {
         self.db.call(|db: &mut Connection| {
             // `Immediate`, because the job reads before it writes: see `save_blocks`.
             let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -86,7 +87,7 @@ impl PagesService {
                 [],
             )?;
             transaction.commit()?;
-            Ok(())
+            Ok(renames)
         })
     }
 }

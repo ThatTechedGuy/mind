@@ -216,10 +216,7 @@ impl EditorView {
         let parent = library.page(self.page).map(Page::id);
         let (view, library) = (cx.weak_entity(), self.library.downgrade());
         let made = move |page: Page, cx: &mut App| {
-            let titled = library.update(cx, |library, cx| {
-                library.rename(page.id(), &title, cx);
-                library.page(page.id()).cloned()
-            });
+            let _ = library.update(cx, |library, cx| library.rename(page.id(), &title, cx));
             let _ = view.update(cx, |view, cx| {
                 // The user can have typed on, or removed the text. The link takes only the place of
                 // the same text.
@@ -228,7 +225,7 @@ impl EditorView {
                     let now = document.blocks()[block].text().get(typed.range.clone());
                     now == Some(text.as_str())
                 });
-                if let (Some(block), Ok(Some(page))) = (same, titled) {
+                if let Some(block) = same {
                     view.insert_link(block, typed.range, &page, cx);
                 }
             });

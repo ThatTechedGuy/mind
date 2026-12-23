@@ -284,7 +284,12 @@ fn command_p_finds_titles_and_text_with_a_typing_error(cx: &mut TestAppContext) 
     });
 
     // A near title has no line. Enter opens it in the tab that is active.
+    // After Esc, the text has the focus again.
     press("escape", window, cx);
+    type_text("New ", window, cx);
+    wait_until(window, cx, |window| {
+        label(window, ("block", 0u32)).is_some_and(|text| text.contains("New "))
+    });
     press("cmd-p", window, cx);
     type_text("groecries", window, cx);
     wait_until(window, cx, |window| {

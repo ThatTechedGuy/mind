@@ -225,12 +225,6 @@ impl PagesService {
             .call(move |db: &mut Connection| Ok(insert(db, title, &paragraphs, None)?.id))
     }
 
-    /// Returns when the database has done all the calls before this one. An app waits for it before
-    /// it stops.
-    pub fn written(&self) -> impl Future<Output = Result<()>> + use<> {
-        self.db.call(|_| Ok(()))
-    }
-
     /// Returns the text of the first `count` blocks of the page, for a preview.
     pub fn preview(
         &self,

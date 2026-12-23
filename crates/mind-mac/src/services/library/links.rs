@@ -6,7 +6,8 @@
 //! the open notes change their links in the memory, and one job changes the database. Both have the
 //! same rules, thus they have the same text. The load of a note does not wait for the timer, thus
 //! a note never opens with an old title. The database also keeps the old title until the job, thus
-//! the next start does a job that did not run.
+//! the next rename and the next start also do a job that failed. The database gives the renames that
+//! it did, thus a note that opened after a failed job then also gets the new title.
 
 use std::{mem, time::Duration};
 
@@ -34,24 +35,34 @@ impl Library {
 
     /// Changes the links to the renamed notes now, in the open notes and in the database.
     pub(super) fn update_links(&mut self, cx: &mut Context<Self>) {
-        for (id, titles) in mem::take(&mut self.renamed) {
-            let (from, to) = titles;
+        for (id, (from, to)) in mem::take(&mut self.renamed) {
             // A title that the database refused is the old one again.
             let to = self.page(id).map_or(to, |page| page.title().to_owned());
             let page = id.into();
-            for note in self.open_notes.values().filter_map(WeakEntity::upgrade) {
-                let (from, to) = (from.clone(), to.clone());
-                note.update(cx, |note, cx| {
-                    note.rename_links(Rename { page, from, to }, cx)
-                });
-            }
+            self.rename_links(&Rename { page, from, to }, cx);
         }
         let updated = self.pages_service.update_links();
-        self.when_answered(cx, async move |_, cx| {
-            if let Err(error) = updated.await {
-                cx.update(|cx| alert::show(LINKS_NOT_UPDATED, &error, cx));
+        self.when_answered(cx, async move |this, cx| match updated.await {
+            Ok(renames) => {
+                let _ = this.update(cx, |library, cx| {
+                    for rename in renames {
+                        // A rename since then does its own change.
+                        let page = library.page(rename.page.into());
+                        if page.is_none_or(|page| page.title() == rename.to) {
+                            library.rename_links(&rename, cx);
+                        }
+                    }
+                });
             }
+            Err(error) => cx.update(|cx| alert::show(LINKS_NOT_UPDATED, &error, cx)),
         });
+    }
+
+    /// Changes the links to the page of `rename` in the open notes.
+    fn rename_links(&self, rename: &Rename, cx: &mut Context<Self>) {
+        for note in self.open_notes.values().filter_map(WeakEntity::upgrade) {
+            note.update(cx, |note, cx| note.rename_links(rename.clone(), cx));
+        }
     }
 
     /// Returns the notes that link to the note `id`, the last changed first.

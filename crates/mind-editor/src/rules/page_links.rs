@@ -84,8 +84,11 @@ pub fn rename(document: &Document, rename: &Rename) -> Vec<Op> {
         }
         // The last link comes first, thus the offsets of the others stay correct.
         for (range, style) in links_to(block, rename.page).into_iter().rev() {
-            if &block.text()[range.clone()] == from {
-                ops.extend(replace(block, range, to, style));
+            // Two links with nothing between them are one link here, with the title two times.
+            let text = &block.text()[range.clone()];
+            let times = text.len() / from.len();
+            if text == from.repeat(times) {
+                ops.extend(replace(block, range, &to.repeat(times), style));
             }
         }
     }
@@ -93,31 +96,31 @@ pub fn rename(document: &Document, rename: &Rename) -> Vec<Op> {
 }
 
 /// Takes back the last action of the user in `history`, or with `redo`, does the last undone one
-/// again. Returns the ops, and the number of them up to the last op of the user, which is where the
-/// caret goes. `document` is the document before them. `None` when there is no such action.
-pub fn undo(document: &Document, history: &mut History, redo: bool) -> Option<(Vec<Op>, usize)> {
-    let mut ops = match redo {
+/// again. Returns the ops for it, and then the ops that give the links the new titles again. The
+/// caret goes to the last of the first ones. `document` is the document before them. `None` when
+/// there is no such action.
+pub fn undo(document: &Document, history: &mut History, redo: bool) -> Option<(Vec<Op>, Vec<Op>)> {
+    let (ops, renames) = match redo {
         true => history.redo(),
         false => history.undo(),
     }?;
-    let users = ops.len();
-    let renames = history.take_floating();
+    let mut again = Vec::new();
     if renames.is_empty() {
-        return Some((ops, users));
+        return Some((ops, again));
     }
     let mut after = document.clone();
     for op in &ops {
         after.apply(op);
     }
     for done in renames {
-        let again = rename(&after, &done);
-        for op in &again {
+        let ops = rename(&after, &done);
+        for op in &ops {
             after.apply(op);
         }
-        ops.extend(again.iter().cloned());
-        history.put_floating(done, again);
+        again.extend(ops.iter().cloned());
+        history.put_rename(done, ops);
     }
-    Some((ops, users))
+    Some((ops, again))
 }
 
 /// The links of `block` to `page`: the bytes of each, and the style of its first character.
@@ -243,6 +246,13 @@ mod tests {
             ["a [Untitled] b [Pl]s[an]", "Trip", "Plan"]
         );
         assert_eq!(shown(&document, other)[1], "[Trip]");
+        // Two links with nothing between them both change.
+        for at in [0, 4] {
+            let ops = insert(&document, 1, at..4, other, "Trip");
+            apply(&mut document, &ops);
+        }
+        step(&mut document, other, "Trip", "Way");
+        assert_eq!(shown(&document, other)[1], "[WayWay]");
     }
 
     #[test]
@@ -307,8 +317,8 @@ mod tests {
                     }
                     2 | 3 => {
                         let redo = below(3) == 0;
-                        if let Some((ops, _)) = undo(&page, &mut history, redo) {
-                            apply(&mut page, &ops);
+                        if let Some((ops, again)) = undo(&page, &mut history, redo) {
+                            apply(&mut page, &[ops, again].concat());
                         }
                         continue;
                     }
@@ -333,16 +343,16 @@ mod tests {
                 now += Duration::from_millis(below(1500) as u64);
                 history.close(now);
             }
-            while let Some((ops, _)) = undo(&page, &mut history, true) {
-                apply(&mut page, &ops);
+            while let Some((ops, again)) = undo(&page, &mut history, true) {
+                apply(&mut page, &[ops, again].concat());
             }
             let last = page.clone();
-            while let Some((ops, _)) = undo(&page, &mut history, false) {
-                apply(&mut page, &ops);
+            while let Some((ops, again)) = undo(&page, &mut history, false) {
+                apply(&mut page, &[ops, again].concat());
             }
             assert_eq!(page, first, "seed {seed}: undo");
-            while let Some((ops, _)) = undo(&page, &mut history, true) {
-                apply(&mut page, &ops);
+            while let Some((ops, again)) = undo(&page, &mut history, true) {
+                apply(&mut page, &[ops, again].concat());
             }
             assert_eq!(page, last, "seed {seed}: redo");
         }

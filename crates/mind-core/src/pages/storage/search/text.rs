@@ -2,11 +2,10 @@
 //! tells if a page has the words, and gives the line that has them.
 //! Why: a common word is in most of the blocks, and a search must still answer in a few
 //! milliseconds. Thus it must not read the page of each block that matches.
-//! How: the full-text index gives the rowids of the blocks with each word, in their order. When
-//! few blocks have the rarest word, one join gives their pages, and no other page can match in its
-//! text. The search examines the pages in the order of the answer. A binary search finds the blocks
-//! of a page in the rowids of the other words. When even the rarest word is common, the pages with
-//! it come soon, thus the search stops early. The words with one typing error come from the table
+//! How: the full-text index gives the rowids of the blocks with each word, in their order. When few
+//! blocks have a word, one join gives their pages. The search examines the pages in the order of the
+//! answer. For a common word, a binary search finds the blocks of a page in its rowids. When even the
+//! rarest word is common, the pages with it come soon, thus the search stops early. The words with one typing error come from the table
 //! `search_word`: an error is in one half of the word, thus the other half finds the word.
 
 use std::{collections::HashMap, iter, ops::Range};
@@ -19,8 +18,8 @@ use crate::{
     pages::rules::words::{is_near, letters, words},
 };
 
-/// The most blocks of a word for the join with their pages. The pages of 20,000 blocks take about
-/// 10 ms.
+/// The most blocks of the rarest word for the join with their pages, which takes about 10 ms. Each
+/// other word can have a quarter of them, because the rarest word already removes most of the pages.
 const FEW_BLOCKS: usize = 20_000;
 
 /// The characters that a line shows before its first match, and its most characters. A row of the
@@ -37,8 +36,8 @@ pub(super) struct TextSearch<'a> {
     blocks: Vec<Vec<i64>>,
     /// The index of the word that the fewest blocks have.
     rarest: usize,
-    /// The first block of each page that has the rarest word, when there are few blocks.
-    pages: Option<HashMap<PageId, i64>>,
+    /// For each word, the first block of each page that has it, when there are few blocks.
+    pages: Vec<Option<HashMap<PageId, i64>>>,
 }
 
 impl<'a> TextSearch<'a> {
@@ -52,15 +51,24 @@ impl<'a> TextSearch<'a> {
             .collect::<Result<_>>()?;
         let rarest = (0..blocks.len()).min_by_key(|&index| blocks[index].len());
         let rarest = rarest.unwrap_or(0);
-        let mut pages = None;
-        if let Some(few) = blocks.get(rarest).filter(|few| few.len() <= FEW_BLOCKS) {
-            let mut page = db.prepare_cached("SELECT page_id FROM block WHERE rowid = ?1")?;
+        let mut page = db.prepare_cached("SELECT page_id FROM block WHERE rowid = ?1")?;
+        let mut pages = Vec::new();
+        for (index, blocks) in blocks.iter().enumerate() {
+            let most = if index == rarest {
+                FEW_BLOCKS
+            } else {
+                FEW_BLOCKS / 4
+            };
+            if blocks.len() > most {
+                pages.push(None);
+                continue;
+            }
             let mut first = HashMap::new();
-            for &rowid in few {
+            for &rowid in blocks {
                 let id = page.query_row([rowid], |row| row.get(0).map(PageId))?;
                 first.entry(id).or_insert(rowid);
             }
-            pages = Some(first);
+            pages.push(Some(first));
         }
         Ok(Self {
             db,
@@ -85,12 +93,8 @@ impl<'a> TextSearch<'a> {
 
     /// The rowid of a block of page `id` that has word `index`.
     fn block(&self, index: usize, id: PageId) -> Result<Option<i64>> {
-        if let Some(pages) = self.pages.as_ref().filter(|_| index == self.rarest) {
+        if let Some(pages) = &self.pages[index] {
             return Ok(pages.get(&id).copied());
-        }
-        let blocks = &self.blocks[index];
-        if blocks.is_empty() {
-            return Ok(None);
         }
         // The index of the order keys has the rowids, thus this does not read the blocks.
         let mut query = self
@@ -99,7 +103,7 @@ impl<'a> TextSearch<'a> {
         let mut rows = query.query([id.0])?;
         while let Some(row) = rows.next()? {
             let rowid = row.get(0)?;
-            if blocks.binary_search(&rowid).is_ok() {
+            if self.blocks[index].binary_search(&rowid).is_ok() {
                 return Ok(Some(rowid));
             }
         }
@@ -150,7 +154,8 @@ fn blocks_with(db: &Connection, word: &str, near: bool) -> Result<Vec<i64>> {
     Ok(rowids)
 }
 
-/// The words of the database that are one typing error away from `word`.
+/// The words of the database that are one typing error away from `word`, or that differ from it only
+/// by accents, as the full-text index knows them.
 fn near_words(db: &Connection, word: &str) -> Result<Vec<String>> {
     let typed: Vec<char> = letters(word).collect();
     // A word of four letters with one letter missing has three.
@@ -167,15 +172,16 @@ fn near_words(db: &Connection, word: &str) -> Result<Vec<String>> {
     let mut near = Vec::new();
     let mut letters = Vec::new();
     for (column, half) in halves {
-        let sql = format!("SELECT word FROM search_word WHERE {column} >= ?1 AND {column} < ?2");
+        let sql =
+            format!("SELECT word, shown FROM search_word WHERE {column} >= ?1 AND {column} < ?2");
         let mut query = db.prepare_cached(&sql)?;
         let mut rows = query.query([&half, &format!("{half}{}", char::MAX)])?;
         while let Some(row) = rows.next()? {
             let word = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
             letters.clear();
             letters.extend(word.chars());
-            if is_near(&typed, &letters) {
-                near.push(word.to_owned());
+            if letters == typed || is_near(&typed, &letters) {
+                near.push(row.get(1)?);
             }
         }
     }

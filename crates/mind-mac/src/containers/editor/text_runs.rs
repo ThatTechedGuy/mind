@@ -16,7 +16,7 @@ use std::ops::Range;
 
 use gpui_kit::{
     FontStyle, HighlightStyle, Pixels, Rgba, SharedString, StrikethroughStyle, StyledText,
-    UnderlineStyle, combine_highlights,
+    UnderlineStyle,
 };
 use mind_editor::{
     Colour, InlineStyle, Mark, Spans,
@@ -83,9 +83,36 @@ pub(super) fn over_highlights(
     let with = |ranges: &[Range<usize>], style| -> Vec<_> {
         ranges.iter().map(|range| (range.clone(), style)).collect()
     };
-    let marks: Vec<_> =
-        combine_highlights(with(&marks.gone, gone), with(&marks.found, found)).collect();
-    combine_highlights(marks, over_highlight(over, palette.text_selection, border)).collect()
+    let marks = overlay(&with(&marks.gone, gone), &with(&marks.found, found));
+    let over = over_highlight(over, palette.text_selection, border);
+    overlay(&marks, over.as_slice())
+}
+
+/// `base` with `top` over it. Both are in order with no overlap, and so is the result. Where both have
+/// a value, such as a fill, `top` wins. `combine_highlights` of GPUI does not promise that: the fill of
+/// a match of ⌘F could hide the selection.
+pub(super) fn overlay(
+    base: &[(Range<usize>, HighlightStyle)],
+    top: &[(Range<usize>, HighlightStyle)],
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let ranges = base.iter().chain(top).map(|(range, _)| range);
+    let mut cuts: Vec<usize> = ranges.flat_map(|range| [range.start, range.end]).collect();
+    cuts.sort_unstable();
+    cuts.dedup();
+    let style = |list: &[(Range<usize>, HighlightStyle)], at: usize| {
+        let next = list.partition_point(|(range, _)| range.end <= at);
+        let (range, style) = list.get(next)?;
+        (range.start <= at).then_some(*style)
+    };
+    cuts.windows(2)
+        .filter_map(|cut| {
+            let style = match (style(base, cut[0]), style(top, cut[0])) {
+                (Some(base), Some(top)) => base.highlight(top),
+                (base, top) => top.or(base)?,
+            };
+            Some((cut[0]..cut[1], style))
+        })
+        .collect()
 }
 
 /// The highlight of `over`: an underline of `border` for the marked text, or `selection`,
@@ -179,7 +206,7 @@ pub(super) fn styled_text(
             highlights.push((range, highlight));
         }
     }
-    let styled = styled.with_highlights(combine_highlights(highlights, over));
+    let styled = styled.with_highlights(overlay(&highlights, &over));
     match fonts.is_empty() {
         true => styled,
         false => styled.with_font_family_overrides(fonts),
@@ -260,4 +287,37 @@ pub(super) fn describe(text: &str, spans: &Spans) -> Option<SharedString> {
         })
         .collect();
     Some(parts.join("; ").into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each character has the fill of the selection, or else of a match, or else of its style.
+    #[test]
+    fn the_selection_is_above_the_matches_and_the_fills() {
+        let fill = |colour: Colour| HighlightStyle {
+            background_color: highlight_fill(colour, false).map(Into::into),
+            ..HighlightStyle::default()
+        };
+        let (base, top) = (fill(Colour::Gray), fill(Colour::Blue));
+        for count in 1..14 {
+            let pieces: Vec<_> = (0..count).map(|n| (n * 3..n * 3 + 2, base)).collect();
+            for start in 0..count * 3 {
+                let selected = [(start..count * 3 + 1, top)];
+                let shown = overlay(&pieces, &selected);
+                for at in 0..count * 3 + 1 {
+                    let want = match at {
+                        _ if at >= start => top.background_color,
+                        _ if at % 3 < 2 => base.background_color,
+                        _ => None,
+                    };
+                    let mut found = shown.iter().filter(|(range, _)| range.contains(&at));
+                    let fill = found.next().and_then(|(_, style)| style.background_color);
+                    assert_eq!(fill, want, "{count} pieces, from {start}, at {at}");
+                    assert!(found.next().is_none());
+                }
+            }
+        }
+    }
 }

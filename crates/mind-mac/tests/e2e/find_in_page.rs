@@ -130,10 +130,20 @@ fn command_f_goes_through_the_matches_and_opens_hidden_blocks(cx: &mut TestAppCo
     keys(&["cmd-left", "cmd-f", "shift-enter"], window, cx);
     assert_eq!(count(window, cx).as_deref(), Some("4 of 5"));
 
+    // Typing does not open a toggle, because a part of a word can be in many of them. Enter does.
+    click(("block-marker", 1u32), window, cx);
+    assert_eq!(text(2, window, cx), None);
+    keys(&["cmd-f", "'inside"], window, cx);
+    assert_eq!(count(window, cx).as_deref(), Some("1 of 1"));
+    assert_eq!(text(2, window, cx), None);
+    keys(&["enter"], window, cx);
+    assert_eq!(count(window, cx).as_deref(), Some("1 of 1"));
+    assert_eq!(text(2, window, cx).as_deref(), Some("A ROSE inside"));
+
     // A text that is not there. Enter does nothing, and Esc gives the focus back to the text.
     keys(&["cmd-f", "'xyz", "enter"], window, cx);
     assert_eq!(count(window, cx).as_deref(), Some("No results"));
     keys(&["escape", "'s"], window, cx);
     assert_eq!(count(window, cx), None);
-    assert_eq!(read(("cell", 10u32), window, cx).as_deref(), Some("cell s"));
+    assert_eq!(text(2, window, cx).as_deref(), Some("A ROSE s"));
 }

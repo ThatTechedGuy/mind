@@ -196,7 +196,8 @@ const STEPS: &[&str] = &[
     // `search_word` has each word of four letters or more that a block had, in small letters with
     // no accents. The search reads it to find the words that are one typing error away. Such a
     // word starts or ends as the typed word does, thus `reversed` has the letters in the opposite
-    // order, and each of the two reads only a small part of the table.
+    // order, and each of the two reads only a small part of the table. `shown` is the word with its
+    // accents: the full-text index keeps letters such as "ø" and "ß", and finds only that.
     // shortcut: a word stays when the last block with it goes, and then finds no block; make the
     // table again from `block` if it gets much larger than the words in use.
     "
@@ -220,20 +221,22 @@ const STEPS: &[&str] = &[
     END;
 
     CREATE TABLE search_word (
-        word     TEXT PRIMARY KEY NOT NULL,
-        reversed TEXT NOT NULL
+        word     TEXT NOT NULL,
+        shown    TEXT NOT NULL,
+        reversed TEXT NOT NULL,
+        PRIMARY KEY (word, shown)
     ) STRICT, WITHOUT ROWID;
-    INSERT INTO search_word (word, reversed)
-        SELECT DISTINCT words.value ->> 0, words.value ->> 1
+    INSERT INTO search_word (word, reversed, shown)
+        SELECT DISTINCT words.value ->> 0, words.value ->> 1, words.value ->> 2
         FROM block, json_each(search_words(block.text)) AS words;
     CREATE INDEX search_word_reversed ON search_word (reversed);
     CREATE TRIGGER search_word_insert AFTER INSERT ON block WHEN new.text <> '' BEGIN
-        INSERT OR IGNORE INTO search_word (word, reversed)
-            SELECT value ->> 0, value ->> 1 FROM json_each(search_words(new.text));
+        INSERT OR IGNORE INTO search_word (word, reversed, shown)
+            SELECT value ->> 0, value ->> 1, value ->> 2 FROM json_each(search_words(new.text));
     END;
     CREATE TRIGGER search_word_update AFTER UPDATE OF text ON block BEGIN
-        INSERT OR IGNORE INTO search_word (word, reversed)
-            SELECT value ->> 0, value ->> 1 FROM json_each(search_words(new.text));
+        INSERT OR IGNORE INTO search_word (word, reversed, shown)
+            SELECT value ->> 0, value ->> 1, value ->> 2 FROM json_each(search_words(new.text));
     END;
     ",
 ];

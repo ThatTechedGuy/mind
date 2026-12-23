@@ -160,11 +160,10 @@ impl TitleSearch {
 
 /// The fuzzy match of `word`.
 fn pattern(word: &str) -> Pattern {
-    // Smart case: small letters match both cases, a capital letter matches only itself.
-    // Smart normalization: "e" matches "é".
+    // Smart normalization: "e" matches "é", and "é" matches only itself.
     Pattern::new(
         word,
-        CaseMatching::Smart,
+        CaseMatching::Ignore,
         Normalization::Smart,
         AtomKind::Fuzzy,
     )

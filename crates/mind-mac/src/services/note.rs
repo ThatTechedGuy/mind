@@ -113,13 +113,13 @@ impl Note {
     /// change of the note, not of the view `by`.
     pub fn undo(&mut self, redo: bool, by: EntityId, cx: &mut Context<Self>) -> Vec<(Op, usize)> {
         let undone = page_links::undo(&self.document, &mut self.history, redo);
-        let (ops, users) = undone.unwrap_or_default();
-        let mut done = Vec::with_capacity(users);
-        for (index, op) in ops.into_iter().enumerate() {
-            match index < users {
-                true => done.push((op.clone(), self.apply(op, by, cx))),
-                false => _ = self.apply(op, cx.entity_id(), cx),
-            }
+        let (ops, renames) = undone.unwrap_or_default();
+        let done = ops
+            .into_iter()
+            .map(|op| (op.clone(), self.apply(op, by, cx)))
+            .collect();
+        for op in renames {
+            self.apply(op, cx.entity_id(), cx);
         }
         done
     }

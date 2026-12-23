@@ -46,7 +46,8 @@ use crate::{
         tab_bar::{OnTabCommand, TabBar, TabCommand, TabItem, tab_menu},
     },
     containers::{
-        editor::{EditorView, OpenPage, TitleEdited},
+        backlinks::OpenPage,
+        editor::{EditorView, TitleEdited},
         library_screen::{LibraryScreen, LibraryScreenEvent},
     },
     services::{

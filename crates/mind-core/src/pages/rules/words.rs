@@ -20,7 +20,8 @@ const LONGEST: usize = 32;
 
 /// `letter` as the search compares it: small, with no accent.
 pub(in crate::pages) fn letter(letter: char) -> char {
-    to_lower_case(normalize(letter))
+    // `normalize` knows only some of the capital letters with an accent, thus this makes it small first.
+    normalize(to_lower_case(letter))
 }
 
 /// The letters of `word` as the search compares them.
@@ -39,21 +40,28 @@ pub(in crate::pages) fn words(text: &str) -> impl Iterator<Item = Range<usize>> 
     })
 }
 
-/// The words of `text` that a typed word can be near to, each one time, with the word that has the
-/// same letters in the opposite order. They are JSON, for the triggers of the database.
+/// The words of `text` that a typed word can be near to, each one time. Each has three texts: its
+/// letters as the search compares them, the same letters in the opposite order, and the word in small
+/// letters, which the full-text index knows. They are JSON, for the triggers of the database.
 pub(crate) fn search_words(text: &str) -> String {
-    let words: BTreeSet<String> = words(text)
+    let words: BTreeSet<(String, String)> = words(text)
         // A letter has one byte or more, thus this skips most of the short words at once.
         .filter(|word| word.len() >= SHORTEST)
-        .map(|word| letters(&text[word]).collect())
-        .filter(|word: &String| (SHORTEST..=LONGEST).contains(&word.chars().count()))
+        .map(|word| {
+            let word = &text[word];
+            (letters(word).collect(), word.to_lowercase())
+        })
+        .filter(|(word, _): &(String, _)| (SHORTEST..=LONGEST).contains(&word.chars().count()))
         .collect();
     // A word has only letters and digits, thus it needs no escapes.
-    let pairs: Vec<String> = words
+    let rows: Vec<String> = words
         .iter()
-        .map(|word| format!(r#"["{word}","{}"]"#, word.chars().rev().collect::<String>()))
+        .map(|(word, shown)| {
+            let reversed: String = word.chars().rev().collect();
+            format!(r#"["{word}","{reversed}","{shown}"]"#)
+        })
         .collect();
-    format!("[{}]", pairs.join(","))
+    format!("[{}]", rows.join(","))
 }
 
 /// True when `word` is `typed` with one typing error. Both have the letters of `letters`. False
@@ -90,6 +98,7 @@ mod tests {
             ("emeting", "meeting", true),
             ("mlk", "milk", true),
             ("resume", "Résumés", true),
+            ("čapke", "Čapek", true),
             // Two errors, the same word, and a word of three letters.
             ("mteenig", "meeting", false),
             ("meting", "meetings", false),
@@ -115,8 +124,8 @@ mod tests {
         let found: Vec<_> = words(text).map(|word| &text[word]).collect();
         assert_eq!(found, ["Café", "crème", "2026", "x"]);
         assert_eq!(
-            search_words("Café the café 2026"),
-            r#"[["2026","6202"],["cafe","efac"]]"#
+            search_words("Café the café 2026 Cafe"),
+            r#"[["2026","6202","2026"],["cafe","efac","cafe"],["cafe","efac","café"]]"#
         );
     }
 }

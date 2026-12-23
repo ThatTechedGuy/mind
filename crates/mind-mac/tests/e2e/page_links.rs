@@ -9,7 +9,10 @@
 use std::{path::Path, thread, time::Duration};
 
 use futures_executor::block_on;
-use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, ElementInputHandler, TestAppContext, Window,
+    test::{TestInput, TestWindowExt as _},
+};
 use mind_core::{Database, PageId, PagesService};
 use mind_editor::{link::page_address, page_links};
 use rusqlite::Connection;
@@ -17,7 +20,7 @@ use rusqlite::Connection;
 use crate::{
     links::click_text,
     page_tree::{name, wait_for_rows},
-    row_menu::{MOVE_TO_TRASH, OPEN_IN_SIDE_PEEK, menu_item},
+    row_menu::{MOVE_TO_TRASH, OPEN_IN_SIDE_PEEK, RENAME, menu_item},
     styles::styles,
     support::{TempFolder, click, keys, label, open_app, wait_for_saved, wait_until},
 };
@@ -51,6 +54,15 @@ fn wait_for_title(title: &str, window: AnyWindowHandle, cx: &mut TestAppContext)
         label(window, "page-title").as_deref() == Some(title)
             && window.try_find(("block", 0u32)).is_some()
     });
+}
+
+/// Renames the first page of the sidebar from its menu, which leaves the open note as it is.
+fn rename(title: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
+    menu_item(0, RENAME, window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find("rename-title").is_some() && window.try_find("popup-menu").is_none()
+    });
+    keys(&["cmd-a", &format!("'{title}"), "enter"], window, cx);
 }
 
 /// Waits until the menu of "[[" shows exactly `items`.
@@ -278,6 +290,52 @@ fn a_rename_changes_the_links_in_open_and_closed_notes(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+fn a_rename_keeps_the_text_that_the_user_composes(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let long = "Plan for the summer";
+    pages(
+        &folder.paths().database,
+        &[(long, ""), ("Trip", "See @ now")],
+    );
+    cx.executor().allow_parking();
+    let (window, main) = open_app(folder.paths(), cx);
+    wait_for_rows(&[(long, 0), ("Trip", 0)], window, cx);
+    open(1, "Trip", window, cx);
+    let input = |window: &mut Window, cx: &mut App, run: fn(&mut TestInput, &mut App)| {
+        let editor = main.read(cx).tabs().read(cx).active_editor();
+        let editor = editor.expect("the note is open").clone();
+        let bounds = window.find("editor").bounds();
+        let mut input = TestInput::new(ElementInputHandler::new(bounds, editor), window);
+        run(&mut input, cx);
+    };
+    // The links get a longer title and then a shorter one, between the "´" and the "é".
+    for (title, text) in [
+        (
+            "The plan for the long summer",
+            "See The plan for the long summer nowé",
+        ),
+        ("X", "See X nowéé"),
+    ] {
+        rename(title, window, cx);
+        click(("block", 0u32), window, cx);
+        keys(&["cmd-right"], window, cx);
+        cx.update_window(window, |_, window, cx| {
+            input(window, cx, |input, cx| {
+                input.compose_text(None, "´", Some(1..1), cx)
+            });
+        })
+        .unwrap();
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            input(window, cx, |input, cx| input.commit_text("é", cx));
+        })
+        .unwrap();
+        wait_for_text(0, text, window, cx);
+    }
+}
+
+#[gpui_kit::test]
 fn a_link_to_a_page_in_the_trash_looks_different_and_tells_the_user(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let list = [("Plan", ""), ("Trip", "@")];
@@ -332,19 +390,37 @@ fn a_write_that_fails_tells_the_user_and_the_next_start_does_it(cx: &mut TestApp
     wait_for_rows(&[("Goal", 0), ("Trip", 0)], window, cx);
     wait_for_saved(&service, ids[1], &["Plan"]);
 
+    // A note that opens now has the old title. The next rename also does the work that failed, in
+    // the open note and in the database.
+    open(1, "Trip", window, cx);
+    wait_for_text(0, "Plan", window, cx);
+    other.execute_batch("DROP TRIGGER no_text;").unwrap();
+    rename("Way", window, cx);
+    cx.executor().advance_clock(Duration::from_secs(1));
+    wait_for_text(0, "Way", window, cx);
+    wait_for_saved(&service, ids[1], &["Way"]);
+
     // A new page that fails keeps the typed text.
-    open(0, "Goal", window, cx);
+    open(0, "Way", window, cx);
     click(("block", 0u32), window, cx);
     keys(&["'[[Rome"], window, cx);
     wait_for_menu(&["New page “Rome”"], window, cx);
     keys(&["enter"], window, cx);
     close_alert("Mind could not make the note", cx);
     wait_for_text(0, "[[Rome", window, cx);
+    other.execute_batch("DROP TRIGGER no_page;").unwrap();
 
-    // The next start of Mind changes the links.
+    // The next start of Mind changes the links of a rename that failed.
     other
-        .execute_batch("DROP TRIGGER no_text; DROP TRIGGER no_page;")
+        .execute_batch(
+            "CREATE TRIGGER no_text BEFORE UPDATE OF text ON block WHEN old.text = 'Way' \
+             BEGIN SELECT RAISE(ABORT, 'disk is full'); END;",
+        )
         .unwrap();
+    rename("Goal", window, cx);
+    cx.executor().advance_clock(Duration::from_secs(1));
+    close_alert("Mind could not change the links to the page", cx);
+    other.execute_batch("DROP TRIGGER no_text;").unwrap();
     let (window, _) = open_app(folder.paths(), cx);
     wait_for_rows(&[("Goal", 0), ("Trip", 0)], window, cx);
     wait_for_saved(&service, ids[1], &["Goal"]);

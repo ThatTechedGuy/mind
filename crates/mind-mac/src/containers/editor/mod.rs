@@ -167,7 +167,7 @@ use text_layout::{caret_at, caret_top, edge_line_caret};
 use crate::{
     app::commands::{BLOCK_SELECTION_CONTEXT, FULL_VIEW_CONTEXT, MoveBlocksDown, MoveBlocksUp},
     components::{UNTITLED, scroll_fades::scroll_fades},
-    containers::backlinks::Backlinks,
+    containers::backlinks::{Backlinks, OpenPage},
     services::{
         library::Library,
         note::{Edited, Note},
@@ -204,10 +204,6 @@ const INPUT_CONTEXT: &str = "Input";
 /// The event of a change of the title text: the new title.
 #[derive(Debug, Clone)]
 pub struct TitleEdited(pub String);
-
-/// The event of a click on a link to a page, or on a backlink: the page to open.
-#[derive(Debug, Clone)]
-pub struct OpenPage(pub Page);
 
 /// The view of one open note. The tabs view makes a new one for each note that opens.
 pub struct EditorView {
@@ -366,21 +362,7 @@ impl EditorView {
                 cx.notify();
             }
         });
-        // The event comes after the change, thus the view that made a change already changed
-        // its own list. The other views change their lists and keep their carets at their
-        // places in the text.
-        let note_edits = cx.subscribe(&note, |this, _, edit: &Edited, cx| {
-            this.find_edited();
-            if edit.by != cx.entity_id() {
-                // The indexes of the selected blocks can be wrong after the change.
-                this.block_selection = None;
-                this.show_edit(&edit.op, edit.block, cx);
-                let document = this.note.read(cx).document();
-                let after = |s: Selection| s.after(&edit.op, edit.block, document);
-                this.selection = this.selection.map(after);
-                cx.notify();
-            }
-        });
+        let note_edits = cx.subscribe(&note, |this, _, edit, cx| this.note_edited(edit, cx));
         // The text goes to the database at once when the view closes.
         cx.on_release(|this, cx| this.note.update(cx, |note, cx| note.save_now(cx)))
             .detach();

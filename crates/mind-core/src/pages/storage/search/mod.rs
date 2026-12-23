@@ -12,7 +12,7 @@
 mod text;
 mod titles;
 
-use std::cmp::Reverse;
+use std::{cmp::Reverse, result, thread};
 
 use rusqlite::{Connection, ToSql, types::Value};
 
@@ -173,6 +173,24 @@ fn select(
     rows(db, &sql, &values, read_row)
 }
 
+/// The score of the title of each of `pages` for `text`, as `TitleSearch::score` gives it. Four
+/// threads share the work, because the titles of 50,000 pages and a text of five words take 30 ms on
+/// one thread.
+fn scores(pages: &[Candidate], text: &str) -> Vec<result::Result<u32, u64>> {
+    let score = |pages: &[Candidate]| -> Vec<_> {
+        let mut titles = TitleSearch::new(text);
+        pages.iter().map(|page| titles.score(&page.title)).collect()
+    };
+    thread::scope(|scope| {
+        let parts = pages.chunks(pages.len() / 4 + 1);
+        let parts: Vec<_> = parts.map(|part| scope.spawn(move || score(part))).collect();
+        let scores = parts.into_iter().map(|part| part.join());
+        scores
+            .flat_map(|scores| scores.expect("a score does not panic"))
+            .collect()
+    })
+}
+
 /// Returns the pages that pass the filters and match `text`, in the order of `query`, from match
 /// `start` to match `end`.
 fn matched(
@@ -203,8 +221,8 @@ fn matched(
     let mut found: Vec<(usize, Option<u32>)> = Vec::new();
     if best_first {
         let mut rest = Vec::new();
-        for (index, page) in pages.iter().enumerate() {
-            match titles.score(&page.title) {
+        for (index, score) in scores(&pages, text).into_iter().enumerate() {
+            match score {
                 Ok(score) => found.push((index, Some(score))),
                 Err(words) => rest.push((index, words)),
             }
@@ -291,6 +309,7 @@ mod tests {
             ("The mail", vec!["Quiet place"]),
             ("Then and now", vec!["Résumé of the year", "x"]),
             ("Meeting notes", vec!["Budget review with Ana"]),
+            ("Trips", vec!["København in May", "Čapek"]),
             (
                 "Garden",
                 vec!["", "First\nWe plant tomatoes, then budget for soil"],
@@ -340,6 +359,13 @@ mod tests {
         // The exact word comes before a longer near word, also when that page is newer.
         assert_eq!(find("mil", true), ["The [mil]", "The [m]a[il]"]);
         assert_eq!(find("budget", true), Vec::<String>::new());
+        // Capital letters find small ones, and a letter that the full-text index keeps.
+        assert_eq!(find("Meeting Notes", true), ["[Meeting] [notes]"]);
+        assert_eq!(find("GARDEN", true), ["[Garden]"]);
+        for typed in ["københanv", "kobenhavn", "København"] {
+            assert_eq!(find(typed, false), ["Trips: [København] in May"], "{typed}");
+        }
+        assert_eq!(find("čapke", false), ["Trips: [Čapek]"]);
         // Three letters are too few for an error.
         assert_eq!(find("yaer", false).len(), 1);
         assert_eq!(find("mxt", false), Vec::<String>::new());

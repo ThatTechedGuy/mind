@@ -251,6 +251,32 @@ impl EditorView {
         }
     }
 
+    /// Follows a change of the note. The event comes after the change, thus the view that made it
+    /// already changed its own list. The other views change their lists, and keep their carets and
+    /// the text that an input method still composes at their places in the text.
+    pub(super) fn note_edited(&mut self, edit: &Edited, cx: &mut Context<Self>) {
+        self.find_edited();
+        if edit.by == cx.entity_id() {
+            return;
+        }
+        // The indexes of the selected blocks can be wrong after the change.
+        self.block_selection = None;
+        self.show_edit(&edit.op, edit.block, cx);
+        let document = self.note.read(cx).document();
+        let after = |selection: Selection| selection.after(&edit.op, edit.block, document);
+        let marked = self.marked.take().zip(self.caret());
+        self.marked = marked.and_then(|(marked, caret)| {
+            let moved = after(Selection {
+                anchor: Caret::new(caret.block, marked.start),
+                head: Caret::new(caret.block, marked.end),
+            });
+            let same_block = moved.anchor.block == moved.head.block;
+            same_block.then_some(moved.anchor.offset..moved.head.offset)
+        });
+        self.selection = self.selection.map(after);
+        cx.notify();
+    }
+
     /// Changes the list for `op`, which changed block `block`: a block that changed gets a
     /// new height, and the rows that come or go, such as after a split or a click on a toggle,
     /// add or remove items. `rows` gives the item of a block. An op that is not typing can

@@ -14,12 +14,15 @@ use mind_core::{Page, PageId};
 
 use crate::{
     components,
-    containers::editor::OpenPage,
     services::{
         alert,
         library::{Library, LibraryEvent},
     },
 };
+
+/// The event of a click on a link to a page, or on a backlink: the page to open.
+#[derive(Debug, Clone)]
+pub struct OpenPage(pub Page);
 
 /// The backlinks of one note.
 pub struct Backlinks {

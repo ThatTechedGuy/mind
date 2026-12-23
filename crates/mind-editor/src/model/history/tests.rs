@@ -75,7 +75,7 @@ fn typed_text_is_one_op() {
     assert_eq!(document.blocks()[0].text(), "ahelb");
     assert_eq!(history.done.len(), 1);
     assert_eq!(history.done[0].ops.len(), 2, "{:?}", history.done[0].ops);
-    let undo = history.undo().unwrap();
+    let (undo, _) = history.undo().unwrap();
     undo.iter().for_each(|op| _ = document.apply(op));
     assert_eq!(document.blocks()[0].text(), "ab");
 }
@@ -279,12 +279,12 @@ fn undo_of_all_gives_the_first_document() {
             history.close(now);
         }
         let last = document.clone();
-        while let Some(ops) = history.undo() {
+        while let Some((ops, _)) = history.undo() {
             ops.iter().for_each(|op| _ = document.apply(op));
             assert!(spans_fit(&document), "seed {seed}: undo");
         }
         assert_eq!(document, first, "seed {seed}: undo");
-        while let Some(ops) = history.redo() {
+        while let Some((ops, _)) = history.redo() {
             ops.iter().for_each(|op| _ = document.apply(op));
             assert!(spans_fit(&document), "seed {seed}: redo");
         }

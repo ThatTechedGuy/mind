@@ -62,9 +62,6 @@ pub struct History {
     undone: Vec<Undone>,
     /// The ops of the action that did not end yet.
     open: Vec<Op>,
-    /// The renames that the last undo or redo took back, in their order, until the caller does them
-    /// again.
-    floating: Vec<Rename>,
 }
 
 impl History {
@@ -118,32 +115,32 @@ impl History {
         for undone in &mut self.undone {
             undone.renames += 1;
         }
-        self.put_floating(rename, ops);
+        self.put_rename(rename, ops);
     }
 
     /// Takes back the last action of the user, and returns the ops that undo it, in their order.
-    /// `None` when no action is left. The renames after the action are also taken back:
-    /// `take_floating` gives them.
-    pub(crate) fn undo(&mut self) -> Option<Vec<Op>> {
+    /// `None` when no action is left. The ops also take back the renames after the action. The caller
+    /// must do each of these renames again, and give it back to `put_rename`.
+    pub(crate) fn undo(&mut self) -> Option<(Vec<Op>, Vec<Rename>)> {
         self.close_for_undo();
         let last = self.done.iter().rposition(|group| group.rename.is_none())?;
-        let renames = self.done.len() - last - 1;
-        let mut inverse = self.take_renames(renames);
+        let count = self.done.len() - last - 1;
+        let (mut inverse, renames) = self.take_renames(count);
         let group = self.done.pop()?;
         inverse.extend(group.ops.iter().rev().map(Op::inverse));
         self.undone.push(Undone {
             ops: group.ops,
-            renames,
+            renames: count,
         });
-        Some(inverse)
+        Some((inverse, renames))
     }
 
     /// Does the last undone action again, and returns its ops, in their order. `None` when no undo
-    /// is left to take back. As with `undo`, `take_floating` gives the renames to do again.
-    pub(crate) fn redo(&mut self) -> Option<Vec<Op>> {
+    /// is left to take back. As with `undo`, the caller must do the renames again.
+    pub(crate) fn redo(&mut self) -> Option<(Vec<Op>, Vec<Rename>)> {
         self.close_for_undo();
         let Undone { ops, renames } = self.undone.pop()?;
-        let mut all = self.take_renames(renames);
+        let (mut all, renames) = self.take_renames(renames);
         all.extend(ops.iter().cloned());
         // Typing after a redo starts a new group.
         self.done.push(Group {
@@ -151,30 +148,22 @@ impl History {
             typing: None,
             rename: None,
         });
-        Some(all)
+        Some((all, renames))
     }
 
-    /// Takes back the last `count` groups, which are renames, and returns the ops that undo them.
-    fn take_renames(&mut self, count: usize) -> Vec<Op> {
+    /// Takes back the last `count` groups, which are renames, and returns the ops that undo them, and
+    /// the renames in their order.
+    fn take_renames(&mut self, count: usize) -> (Vec<Op>, Vec<Rename>) {
         let groups = self.done.split_off(self.done.len() - count);
         let undo = groups.iter().rev();
         let undo = undo.flat_map(|group| group.ops.iter().rev().map(Op::inverse));
         let undo = undo.collect();
-        self.floating = groups
-            .into_iter()
-            .filter_map(|group| group.rename)
-            .collect();
-        undo
-    }
-
-    /// The renames that the last undo or redo took back, in their order. The caller must do each
-    /// one again, and give it back to `put_floating`.
-    pub(crate) fn take_floating(&mut self) -> Vec<Rename> {
-        std::mem::take(&mut self.floating)
+        let renames = groups.into_iter().filter_map(|group| group.rename);
+        (undo, renames.collect())
     }
 
     /// Adds `ops`, which `rename` made again after an undo or a redo.
-    pub(crate) fn put_floating(&mut self, rename: Rename, ops: Vec<Op>) {
+    pub(crate) fn put_rename(&mut self, rename: Rename, ops: Vec<Op>) {
         self.done.push(Group {
             ops,
             typing: None,
