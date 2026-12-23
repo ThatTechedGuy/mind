@@ -271,7 +271,13 @@ fn random_action(editor: &Editor, random: &mut Random, at: u32, row: &Row) -> Ch
     };
     let end = letter_start(random.below(length + 1));
     let start = letter_start(random.below(end + 1));
-    match random.below(20) {
+    // Typing goes only into a block with text.
+    let first = if matches!(row.kind, RowKind::Image { .. } | RowKind::Tabs { .. }) {
+        9
+    } else {
+        0
+    };
+    match first + random.below(20 - first) {
         0..=3 => type_at(
             editor,
             id,
@@ -346,11 +352,7 @@ fn the_rows_of_swift_stay_correct_through_random_actions() {
             let at = random.below(editor.row_count());
             let row = editor.row(at).unwrap();
             let change = match row.kind {
-                // Typing goes only into a block with text.
-                RowKind::Table
-                | RowKind::Divider
-                | RowKind::Image { .. }
-                | RowKind::Tabs { .. } => match random.below(3) {
+                RowKind::Table | RowKind::Divider => match random.below(3) {
                     0 => editor.duplicate(row.id),
                     1 => editor.remove(row.id),
                     _ => editor.undo(random.below(2) == 0),

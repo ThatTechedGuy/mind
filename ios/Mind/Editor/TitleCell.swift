@@ -24,6 +24,8 @@ final class TitleCell: UITableViewCell, UITextViewDelegate {
         title.textContainerInset = .zero
         title.textContainer.lineFragmentPadding = 0
         title.returnKeyType = .next
+        // A guess of iOS is not text of the title.
+        title.inlinePredictionType = .no
         title.delegate = self
         title.accessibilityLabel = "Title"
         title.accessibilityIdentifier = "title"
@@ -87,6 +89,13 @@ final class TitleCell: UITableViewCell, UITextViewDelegate {
     }
 
     func textViewDidChange(_ textView: UITextView) {
+        // An input method can put a line break in its text, and a title has one line.
+        if textView.markedTextRange == nil, textView.text.contains(where: \.isNewline) {
+            let caret = textView.selectedRange
+            textView.text = textView.text.split(whereSeparator: \.isNewline).joined(separator: " ")
+            // UIKit limits the range to the new text.
+            textView.selectedRange = caret
+        }
         placeholder.isHidden = !textView.text.isEmpty
         note?.title = textView.text
         let height = textView.sizeThatFits(CGSize(width: textView.bounds.width, height: .infinity))

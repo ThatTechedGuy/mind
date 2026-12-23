@@ -22,6 +22,9 @@ final class OpenNote {
         }
     }
 
+    /// The number of saves. The page menu counts the words again after a save.
+    private(set) var saves = 0
+
     /// The editor on the screen, which shows a change of the page menu.
     @ObservationIgnored weak var view: EditorController?
     @ObservationIgnored private unowned let app: AppModel
@@ -79,6 +82,7 @@ final class OpenNote {
         do {
             try await editor.save()
             failed = false
+            saves += 1
             app.saved(self)
             if newTitle { app.titleSaved(of: self) }
         } catch {

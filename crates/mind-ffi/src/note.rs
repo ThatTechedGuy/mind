@@ -36,7 +36,7 @@ impl From<&Page> for Note {
 #[data]
 #[derive(Debug, Clone, PartialEq)]
 pub struct NoteStats {
-    /// The time of the last change, such as "5m ago".
+    /// The date and the time of the last change.
     pub edited: String,
     /// The count of the words of the text.
     pub words: u64,

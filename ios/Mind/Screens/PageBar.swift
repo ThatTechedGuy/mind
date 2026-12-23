@@ -44,7 +44,9 @@ struct PageBar: View {
                             }
                         }
                     } label: {
-                        Text("…").frame(minWidth: 28, minHeight: Metrics.touch)
+                        Text("…")
+                            .frame(minWidth: 28, minHeight: Metrics.touch)
+                            .contentShape(.rect)
                     }
                     .accessibilityLabel("Pages above this page")
                     Text("/").foregroundStyle(Color(Palette.tertiary)).accessibilityHidden(true)
@@ -78,24 +80,23 @@ private struct NoteMenu: View {
             }
             NoteCommands(app: app, note: note)
             Button("Change icon", systemImage: "face.smiling") { editsIcon = true }
-            if let stats {
-                Section {
-                    Text("Edited \(stats.edited)")
-                    Text("\(stats.words) words, \(stats.characters) characters")
-                }
+            Section {
+                Text(stats.map { "Edited \($0.edited)" } ?? "Edited")
+                Text(stats.map { "\($0.words) words, \($0.characters) characters" } ?? "Words")
             }
+            // The menu opened. SwiftUI keeps the entries of a menu that opened before, and a new
+            // identity makes them appear again.
+            .onAppear(perform: loadStats)
+            .id(app.note?.saves)
         } label: {
             IconFace(icon: "ellipsis")
         }
         .accessibilityLabel("Page menu")
-        .task { loadStats() }
-        .onTapGesture(perform: loadStats)
         .modifier(IconAlert(app: app, note: note, shows: $editsIcon))
     }
 
     private func loadStats() {
         app.run("Mind could not count the words") {
-            await app.note?.save()
             stats = try await app.store.stats(id: note.id)
         }
     }
@@ -142,8 +143,8 @@ private struct IconAlert: ViewModifier {
             TextField("Emoji", text: $text)
             Button("Save") {
                 // One emoji can have many code points, and it is one `Character`.
-                let icon = text.trimmingCharacters(in: .whitespaces).first
-                app.setIcon(note.id, icon.map(String.init))
+                guard let icon = text.trimmingCharacters(in: .whitespaces).first else { return }
+                app.setIcon(note.id, String(icon))
             }
             if note.icon != nil {
                 Button("Remove", role: .destructive) { app.setIcon(note.id, nil) }

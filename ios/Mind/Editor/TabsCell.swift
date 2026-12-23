@@ -42,7 +42,7 @@ final class TabsCell: RowCell {
         let add = UIButton(
             type: .system,
             primaryAction: UIAction(image: UIImage(systemName: "plus")) { [weak self] _ in
-                self?.change { $0.addTab(block: row.id) }
+                self?.host?.act { $0.addTab(block: row.id) }
             })
         add.tintColor = Palette.secondary
         add.accessibilityLabel = "New tab"
@@ -63,7 +63,7 @@ final class TabsCell: RowCell {
         let button = UIButton(
             configuration: look,
             primaryAction: UIAction { [weak self] _ in
-                self?.change { $0.pickTab(block: block, tab: tab) }
+                self?.host?.act { $0.pickTab(block: block, tab: tab) }
             })
         button.accessibilityTraits = active ? [.button, .selected] : .button
         if active {
@@ -82,19 +82,15 @@ final class TabsCell: RowCell {
         button.menu = UIMenu(children: [
             UIAction(title: "Rename", image: UIImage(systemName: "pencil")) { [weak self] _ in
                 self?.host?.askName(title: "Name of the tab", value: title) { name in
-                    self?.change { $0.renameTab(block: block, tab: tab, name: name) }
+                    self?.host?.act { $0.renameTab(block: block, tab: tab, name: name) }
                 }
             },
             UIAction(
                 title: "Delete", image: UIImage(systemName: "trash"), attributes: .destructive
             ) { [weak self] _ in
-                self?.change { $0.removeTab(block: block, tab: tab) }
+                self?.host?.act { $0.removeTab(block: block, tab: tab) }
             },
         ])
         return button
-    }
-
-    private func change(_ action: (Editor) -> Change) {
-        host?.act(action)
     }
 }

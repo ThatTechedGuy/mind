@@ -1,5 +1,5 @@
 //! What: This file is responsible for the small controls that many screens use: an icon button, a
-//! message for an empty list, and the Undo bar.
+//! text button, a message for an empty list, and the Undo bar.
 //! Why: each of them has the same size, the same colours, and a name for VoiceOver on each screen.
 //! How: they draw from their arguments and call back. They do not know the screen that uses them.
 
@@ -18,6 +18,26 @@ struct IconButton: View {
     var body: some View {
         Button(action: action) { IconFace(icon: icon) }
             .accessibilityLabel(label)
+    }
+}
+
+/// A button with only a text. The frame is in the label, thus the space around the letters takes the
+/// touch also.
+struct TextButton: View {
+    let text: String
+    let role: ButtonRole?
+    let action: () -> Void
+
+    init(_ text: String, role: ButtonRole? = nil, action: @escaping () -> Void) {
+        (self.text, self.role, self.action) = (text, role, action)
+    }
+
+    var body: some View {
+        Button(role: role, action: action) {
+            Text(text)
+                .frame(minWidth: Metrics.touch, minHeight: Metrics.touch)
+                .contentShape(.rect)
+        }
     }
 }
 
@@ -58,9 +78,8 @@ struct UndoBar: View {
     var body: some View {
         HStack(spacing: 16) {
             Text(text).foregroundStyle(Color(Palette.primary))
-            Button("Undo", action: undo)
+            TextButton("Undo", action: undo)
                 .fontWeight(.semibold)
-                .frame(minHeight: Metrics.touch)
                 .accessibilityIdentifier("undo-step")
         }
         .uiFont(.body)

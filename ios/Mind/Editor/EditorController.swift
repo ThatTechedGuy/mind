@@ -124,7 +124,6 @@ final class EditorController: UIViewController {
             caret = CaretPlace(block: focused.block, row: UInt32(path.row), offset: offset)
         }
         let editsTitle = titleCell?.isEdited == true
-        for case let cell as RowCell in table.visibleCells { cell.forget() }
         table.reloadData()
         if let caret { place(caret) }
         if editsTitle {
@@ -283,11 +282,11 @@ final class EditorController: UIViewController {
 
     /// Scrolls the caret onto the screen.
     func reveal(_ view: BlockTextView) {
-        (view.rowCell as? TableRowCell)?.reveal(view)
         guard let position = view.selectedTextRange?.end else { return }
-        var caret = table.convert(view.caretRect(for: position), from: view)
+        var caret = view.caretRect(for: position)
         guard !caret.isNull, !caret.isInfinite else { return }
-        caret = caret.insetBy(dx: 0, dy: -16)
+        (view.rowCell as? TableRowCell)?.reveal(caret, of: view)
+        caret = table.convert(caret, from: view).insetBy(dx: 0, dy: -16)
         // The table must not scroll sideways.
         (caret.origin.x, caret.size.width) = (0, 1)
         table.scrollRectToVisible(caret, animated: false)

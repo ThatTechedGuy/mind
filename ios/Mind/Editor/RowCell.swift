@@ -79,7 +79,13 @@ class RowCell: UITableViewCell {
         } + host.actions(on: row.id)
     }
 
-    /// Forgets the row, thus the next `show` draws it again, such as after a new text size.
+    /// A used cell draws again, also for the same row, because the text size can be new.
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        forget()
+    }
+
+    /// Forgets the row, thus the next `show` draws it again.
     final func forget() {
         unselect()
         row = nil

@@ -25,9 +25,8 @@ struct SearchScreen: View {
                     .submitLabel(.go)
                     .autocorrectionDisabled()
                     .onSubmit(openFirst)
-                Button("Cancel") { dismiss() }
+                TextButton("Cancel") { dismiss() }
                     .uiFont(.body)
-                    .frame(minHeight: Metrics.touch)
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)

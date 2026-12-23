@@ -6,10 +6,10 @@
 //! changes the tree loads the tree again before it returns, thus the sidebar always shows what the
 //! database has.
 
-use std::{sync::Mutex, time::SystemTime};
+use std::sync::Mutex;
 
 use boltffi::*;
-use mind_core::{AssetsService, PageId, PagesService, PeopleService, time_ago};
+use mind_core::{AssetsService, PageId, PagesService, PeopleService, date_time};
 use mind_editor::AssetId;
 use uuid::Uuid;
 
@@ -56,7 +56,7 @@ impl Store {
     pub async fn stats(&self, id: Uuid) -> Result<NoteStats, MindError> {
         let stats = self.pages.stats(id.into()).await?;
         Ok(NoteStats {
-            edited: time_ago(stats.edited(), SystemTime::now()),
+            edited: date_time(stats.edited()),
             words: stats.words() as u64,
             characters: stats.characters() as u64,
         })

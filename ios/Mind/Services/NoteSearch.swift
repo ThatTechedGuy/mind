@@ -36,13 +36,13 @@ final class NoteSearch {
         guard let search else { return }
         loading = true
         var rows = rows
+        // A note that moved up in the order can come two times.
+        var shown = Set(rows.map(\.note.id))
         do {
             repeat {
                 let batch = try await search.nextBatch()
                 guard self.search === search else { return }
-                // A note that moved up in the order can come two times.
-                let shown = Set(rows.map(\.note.id))
-                rows += batch.filter { !shown.contains($0.note.id) }
+                rows += batch.filter { shown.insert($0.note.id).inserted }
                 if batch.isEmpty { break }
             } while rows.count < length
             self.rows = rows

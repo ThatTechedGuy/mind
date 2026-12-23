@@ -67,11 +67,13 @@ final class TableRowCell: RowCell, UIScrollViewDelegate {
         if scroll.contentOffset.x != offset { scroll.contentOffset.x = offset }
     }
 
-    /// Scrolls sideways to the cell of `text`.
-    func reveal(_ text: BlockTextView) {
+    /// Scrolls sideways to the cell of `text`, or to its caret when the cell is wider than the page.
+    func reveal(_ caret: CGRect, of text: BlockTextView) {
         guard let cell = text.superview else { return }
         layoutIfNeeded()
-        scroll.scrollRectToVisible(cell.frame, animated: false)
+        let wide = cell.frame.width > scroll.bounds.width
+        let place = scroll.convert(caret, from: text).insetBy(dx: -Metrics.cellPadding, dy: 0)
+        scroll.scrollRectToVisible(wide ? place : cell.frame, animated: false)
         host?.scrolled(table: table, to: scroll.contentOffset.x)
     }
 

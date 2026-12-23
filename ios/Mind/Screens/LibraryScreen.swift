@@ -27,9 +27,8 @@ struct LibraryScreen: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 filters
-                Button(selects ? "Done" : "Select") { setSelects(!selects) }
+                TextButton(selects ? "Done" : "Select") { setSelects(!selects) }
                     .uiFont(.body)
-                    .frame(minWidth: Metrics.touch, minHeight: Metrics.touch)
             }
             .padding(.horizontal, 16)
             NoteList(
@@ -80,12 +79,12 @@ struct LibraryScreen: View {
 
     private var commands: some View {
         HStack {
-            Button("Add to favourites") {
+            TextButton("Add to favourites") {
                 app.setFavourite(Array(selected), true)
                 setSelects(false)
             }
             Spacer()
-            Button("Move to Trash", role: .destructive) {
+            TextButton("Move to Trash", role: .destructive) {
                 app.trash(Array(selected))
                 setSelects(false)
             }
@@ -93,7 +92,6 @@ struct LibraryScreen: View {
         .uiFont(.body)
         .disabled(selected.isEmpty)
         .padding(.horizontal, 16)
-        .frame(minHeight: Metrics.touch)
     }
 
     private func setSelects(_ new: Bool) {
