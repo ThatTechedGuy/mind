@@ -357,6 +357,9 @@ impl EditorView {
                 cx.notify();
             }
         });
+        // The text goes to the database at once when the view closes.
+        cx.on_release(|this, cx| this.note.update(cx, |note, cx| note.save_now(cx)))
+            .detach();
         // A picture that loaded draws its row again.
         let picture_loads = cx.observe(&pictures, |_, _, cx| cx.notify());
         // One item for the title, and one for each block that shows.

@@ -6,9 +6,13 @@
 //! How: one GPUI entity for each open note, which the library shares with all the views of the
 //! note. A view gives it an `Op`, and it tells all the views the op and the block that it
 //! changed. The first change after a save starts a timer of 300 ms. Then one transaction saves
-//! all the blocks that changed, came, or went in that time. When the last view closes, or the app quits, the changes that wait
-//! go to the database at once. The note also keeps the undo history, thus ⌘Z in any view of the
-//! note undoes the last change to it.
+//! all the blocks that changed, came, or went in that time. When a view closes, or the app quits,
+//! the changes that wait go to the database at once. The note also keeps the undo history, thus ⌘Z
+//! in any view of the note undoes the last change to it.
+//!
+//! A save holds the note until the database answers. When a save fails, the note tries again each
+//! 5 s, and stays in the memory until the database has all its text. Thus the text of a closed note
+//! is not lost: the note opens again with it.
 
 use std::{collections::HashSet, time::Duration};
 
@@ -20,6 +24,9 @@ use crate::services::alert;
 
 /// The time from the first change to its save. Changes in this time go in the same save.
 const SAVE_DELAY: Duration = Duration::from_millis(300);
+
+/// The time from a save that failed to the next try.
+const RETRY_DELAY: Duration = Duration::from_secs(5);
 
 /// The message of the alert when a save fails.
 const SAVE_FAILED: &str = "Mind could not save the note";
@@ -47,36 +54,22 @@ pub struct Note {
     history: History,
     /// The timer of the next save, while changes wait.
     save_timer: Option<Task<()>>,
+    /// The tries after a save that failed, until the database has all the text.
+    retry: Option<Task<()>>,
     /// The pages service that saves the text.
     pages_service: PagesService,
 }
 
 impl Note {
     /// Makes the open note `id` with its text from the database.
-    pub fn new(
-        id: PageId,
-        document: Document,
-        pages_service: PagesService,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        // When the last view closes, the timer stops with the note. Thus the changes go now.
-        cx.on_release(|note, cx| {
-            if let Some((saved, _)) = note.save() {
-                cx.spawn(async move |cx| {
-                    if let Err(error) = saved.await {
-                        cx.update(|cx| alert::show(SAVE_FAILED, &error, cx));
-                    }
-                })
-                .detach();
-            }
-        })
-        .detach();
+    pub fn new(id: PageId, document: Document, pages_service: PagesService) -> Self {
         Self {
             id,
             document,
             unsaved: HashSet::new(),
             history: History::default(),
             save_timer: None,
+            retry: None,
             pages_service,
         }
     }
@@ -159,20 +152,54 @@ impl Note {
         Some((saved, ids))
     }
 
-    /// Saves the changes now. When the save fails, an alert tells the user, and the blocks wait
-    /// for the next save, thus a change after the error, such as on a disk with space again,
-    /// saves them also. The text stays on the screen, thus the user can copy it.
-    fn save_now(&mut self, cx: &mut Context<Self>) {
+    /// Saves the changes now, such as when a view closes. When the save fails, an alert tells the
+    /// user, and the note tries again.
+    pub fn save_now(&mut self, cx: &mut Context<Self>) {
         let Some((saved, ids)) = self.save() else {
             return;
         };
-        cx.spawn(async move |note, cx| {
+        // A strong handle: the last view can close before the answer.
+        let note = cx.entity();
+        cx.spawn(async move |_, cx| {
             if let Err(error) = saved.await {
                 cx.update(|cx| alert::show(SAVE_FAILED, &error, cx));
-                let _ = note.update(cx, |note, _| note.unsaved.extend(ids));
+                note.update(cx, |note, cx| {
+                    note.unsaved.extend(ids);
+                    note.save_again(cx);
+                });
             }
         })
         .detach();
+    }
+
+    /// Tries to save the changes each `RETRY_DELAY`, until no change waits. The user saw the alert
+    /// of the first save, thus the next failures go only to the error output.
+    fn save_again(&mut self, cx: &mut Context<Self>) {
+        if self.retry.is_some() {
+            return;
+        }
+        // A strong handle: the note must stay while the database does not have its text. The note
+        // keeps the task, thus the two hold each other until the last try drops the task.
+        let note = cx.entity();
+        self.retry = Some(cx.spawn(async move |_, cx| {
+            loop {
+                cx.background_executor().timer(RETRY_DELAY).await;
+                let save = note.update(cx, |note, _| {
+                    let save = note.save();
+                    if save.is_none() {
+                        note.retry = None;
+                    }
+                    save
+                });
+                let Some((saved, ids)) = save else {
+                    return;
+                };
+                if let Err(error) = saved.await {
+                    eprintln!("mind: {SAVE_FAILED}: {error}");
+                    note.update(cx, |note, _| note.unsaved.extend(ids));
+                }
+            }
+        }));
     }
 }
 

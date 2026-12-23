@@ -19,8 +19,9 @@
 //! web views of the artifacts.
 //!
 //! The library also keeps the open notes. Each note has one `Note` while a view shows it, thus
-//! all the views of a note edit the same text. When the app quits, each note saves its changes, and
-//! the app waits for all the writes.
+//! all the views of a note edit the same text. A `Note` with text that the database does not have
+//! also stays after its last view closed. When the app quits, each note saves its changes, and the
+//! app waits for all the writes.
 
 mod tree;
 mod undo;
@@ -81,7 +82,7 @@ pub struct Library {
     writes: u64,
     /// The work that waits for the last answer of the database: see `when_answered`.
     answers: Task<()>,
-    /// The notes that a view shows. A note goes away when its last view closes.
+    /// The notes that a view shows, and the closed notes with text that is not saved yet.
     open_notes: HashMap<PageId, WeakEntity<Note>>,
     /// The pictures of the notes, which all the views share.
     pictures: Entity<Pictures>,
@@ -117,35 +118,13 @@ impl Library {
             web_views,
         };
         library.reload(cx);
-        // The app waits for the saves before it stops.
-        cx.on_app_quit(|library, cx| {
-            let saves: Vec<_> = library
-                .open_notes
-                .values()
-                .filter_map(WeakEntity::upgrade)
-                .filter_map(|note| {
-                    note.update(cx, |note, _| note.save())
-                        .map(|(saved, _)| saved)
-                })
-                .collect();
-            async move {
-                for saved in saves {
-                    if let Err(error) = saved.await {
-                        eprintln!("mind: the note was not saved: {error}");
-                    }
-                }
-            }
-        })
-        .detach();
-        // It also waits for the writes that are on the way, such as the last text of a tab that just
-        // closed. The end of the app ends the database thread, and then a write that waits is lost.
-        // The library is gone when the last window closed, thus this listener has its own handle.
-        let pages_service = library.pages_service.clone();
-        App::on_app_quit(cx, move |_| {
-            let written = pages_service.written();
-            async move {
-                let _ = written.await;
-            }
+        // Before the app stops, it saves the text that waits, and waits for all the writes on the
+        // way: the end of the app ends the database thread. GPUI waits 200 ms at most. The strong
+        // handle keeps the library after the last window closed, for the notes that the database
+        // refused before.
+        let this = cx.entity();
+        App::on_app_quit(cx, move |cx| {
+            this.update(cx, |library, cx| library.save_notes(cx))
         })
         .detach();
         library
@@ -156,6 +135,25 @@ impl Library {
     fn write(&mut self) -> &PagesService {
         self.writes += 1;
         &self.pages_service
+    }
+
+    /// Saves the text of all the open notes, and waits for all the writes before it also.
+    fn save_notes(&self, cx: &mut App) -> impl Future<Output = ()> + use<> {
+        let saves: Vec<_> = self
+            .open_notes
+            .values()
+            .filter_map(WeakEntity::upgrade)
+            .filter_map(|note| note.update(cx, |note, _| note.save()))
+            .collect();
+        let written = self.pages_service.written();
+        async move {
+            for (saved, _) in saves {
+                if let Err(error) = saved.await {
+                    eprintln!("mind: the note was not saved: {error}");
+                }
+            }
+            let _ = written.await;
+        }
     }
 
     /// Runs `work`, which waits for an answer of the database and changes the tree. The works run in
@@ -245,7 +243,7 @@ impl Library {
         self.pages_service.open(id)
     }
 
-    /// Returns the open note `id`, for a view. When no view shows the note, it is made from
+    /// Returns the open note `id`, for a view. When the note is not open, it is made from
     /// `document`, which the database gave. Else `document` is older than the open note, and
     /// the open note stays.
     pub fn note(&mut self, id: PageId, document: Document, cx: &mut Context<Self>) -> Entity<Note> {
@@ -255,12 +253,12 @@ impl Library {
         // Forget the notes that closed.
         self.open_notes.retain(|_, note| note.upgrade().is_some());
         let pages_service = self.pages_service.clone();
-        let note = cx.new(|cx| Note::new(id, document, pages_service, cx));
+        let note = cx.new(|_| Note::new(id, document, pages_service));
         self.open_notes.insert(id, note.downgrade());
         note
     }
 
-    /// Returns the note `id` when a view shows it.
+    /// Returns the note `id` when a view shows it, or when it has text that is not saved yet.
     pub fn open_note(&self, id: PageId) -> Option<Entity<Note>> {
         self.open_notes.get(&id).and_then(WeakEntity::upgrade)
     }

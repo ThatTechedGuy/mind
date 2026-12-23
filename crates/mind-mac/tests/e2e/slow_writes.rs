@@ -18,7 +18,7 @@ use crate::{
     page_drag::{Part, drag},
     page_tree::{click_in_row, name, wait_for_rows},
     row_menu::{DUPLICATE, MOVE_TO_TRASH, menu_item},
-    support::{TempFolder, click, label, open_app, wait_until},
+    support::{TempFolder, click, label, open_app, text_key, wait_for_saved, wait_until},
 };
 
 /// Makes the pages `titles` at the top level, all with one order key, thus a copy between two of
@@ -245,4 +245,69 @@ fn the_app_waits_for_the_last_text_before_it_stops(cx: &mut TestAppContext) {
         .unwrap();
     assert_eq!(text, "Last words");
     busy.join().unwrap();
+}
+
+#[gpui_kit::test]
+fn text_that_was_not_saved_at_the_close_of_its_note_stays(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let database = folder.paths().database;
+    let (ids, other) = pages(&database, &["A", "B"]);
+    let service = PagesService::new(&Database::open(&database).unwrap());
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    wait_for_rows(&[("A", 0), ("B", 0)], window, cx);
+    let refuse = "CREATE TRIGGER no_text BEFORE UPDATE OF text ON block \
+                  BEGIN SELECT RAISE(ABORT, 'disk is full'); END;";
+    let accept = "DROP TRIGGER no_text";
+    let open = |row: u32, title: &str, text: &str, cx: &mut TestAppContext| {
+        click(("page-row", row), window, cx);
+        wait_until(window, cx, |window| {
+            label(window, "page-title").as_deref() == Some(title)
+                && label(window, ("block", 0u32)).as_deref() == Some(text)
+        });
+    };
+    let type_text = |text: &str, cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.click(("block", 0u32), cx);
+            window.press(text_key("cmd-right"), cx);
+            window.input(text, cx);
+        })
+        .unwrap();
+    };
+
+    // The save at the close of the note fails. The note opens again with its text, and a later save
+    // writes it, also when the note is closed.
+    open(0, "A", "", cx);
+    type_text("One", cx);
+    other.execute_batch(refuse).unwrap();
+    open(1, "B", "", cx);
+    close_alert("Mind could not save the note", cx);
+    open(0, "A", "One", cx);
+    open(1, "B", "", cx);
+    other.execute_batch(accept).unwrap();
+    cx.executor().advance_clock(Duration::from_secs(60));
+    cx.run_until_parked();
+    wait_for_saved(&service, ids[0], &["One"]);
+
+    // The save is on its way when the note closes, and then fails.
+    open(0, "A", "One", cx);
+    type_text(" two", cx);
+    other.execute_batch(refuse).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    cx.executor().advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    click(("page-row", 1u32), window, cx);
+    cx.run_until_parked();
+    other.execute_batch("COMMIT").unwrap();
+    close_alert("Mind could not save the note", cx);
+    open(0, "A", "One two", cx);
+    open(1, "B", "", cx);
+
+    // The end of the app also saves the text of a closed note.
+    other.execute_batch(accept).unwrap();
+    cx.update_window(window, |_, window, _| window.remove_window())
+        .unwrap();
+    cx.run_until_parked();
+    cx.quit();
+    wait_for_saved(&service, ids[0], &["One two"]);
 }
