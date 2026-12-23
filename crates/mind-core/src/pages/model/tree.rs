@@ -97,7 +97,7 @@ impl PageTree {
 
     /// The page after the page `id` in the list of its parent, or `None` for the last one. The
     /// list is in the order of the places, thus a binary search finds the page.
-    pub(crate) fn next(&self, id: PageId) -> Option<PageId> {
+    pub fn next(&self, id: PageId) -> Option<PageId> {
         let place = self.page(id)?.place();
         let siblings = self.children(self.parent(id));
         let after = siblings

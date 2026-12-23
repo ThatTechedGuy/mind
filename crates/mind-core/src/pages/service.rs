@@ -12,7 +12,7 @@
 use std::time::SystemTime;
 
 use mind_editor::Document;
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use uuid::Uuid;
 
 use super::{
@@ -136,7 +136,8 @@ impl PagesService {
     ) -> impl Future<Output = Result<(Page, Vec<PagePlace>)>> + use<> {
         self.db.call(move |db: &mut Connection| {
             let copy = PageId(Uuid::now_v7());
-            let transaction = db.transaction()?;
+            // `Immediate`, because the job reads before it writes: see `save_blocks`.
+            let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (title, icon): (String, Option<String>) = transaction
                 .prepare_cached("SELECT title, icon FROM page WHERE id = ?1")?
                 .query_row([id.0], |row| Ok((row.get(0)?, row.get(1)?)))?;
@@ -217,6 +218,12 @@ impl PagesService {
             .call(move |db: &mut Connection| Ok(insert(db, title, &paragraphs, None)?.id))
     }
 
+    /// Returns when the database has done all the calls before this one. An app waits for it before
+    /// it stops.
+    pub fn written(&self) -> impl Future<Output = Result<()>> + use<> {
+        self.db.call(|_| Ok(()))
+    }
+
     /// Returns the text of the first `count` blocks of the page, for a preview.
     pub fn preview(
         &self,
@@ -244,7 +251,8 @@ fn insert(
     parent: Option<PageId>,
 ) -> Result<Page> {
     let id = PageId(Uuid::now_v7());
-    let transaction = db.transaction()?;
+    // `Immediate`, because the job reads before it writes: see `save_blocks`.
+    let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let tree_key = last_tree_key(&transaction, parent)?;
     transaction
         .prepare_cached(

@@ -12,12 +12,12 @@
 
 use std::iter;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use uuid::Uuid;
 
 use super::page_row::{COLUMNS, read};
 use crate::{
-    Favourite, FavouritePlace, Page, PageId, PagePlace, PageTree, PagesService, Result,
+    Error, Favourite, FavouritePlace, Page, PageId, PagePlace, PageTree, PagesService, Result,
     pages::{
         model::time,
         rules::order_keys::{key_between, keys_after, short_key_between},
@@ -125,6 +125,19 @@ pub(in crate::pages) fn write_places(
     Ok(())
 }
 
+/// Whether the page `id` is inside itself: its parents lead back to it.
+fn inside_itself(db: &Connection, id: PageId) -> rusqlite::Result<bool> {
+    // `UNION` keeps each page one time, thus the walk also ends in a loop.
+    db.prepare_cached(
+        "WITH RECURSIVE above (id) AS ( \
+             SELECT parent_id FROM page WHERE id = ?1 \
+             UNION \
+             SELECT page.parent_id FROM above CROSS JOIN page ON page.id = above.id) \
+         SELECT ?1 IN (SELECT id FROM above WHERE id IS NOT NULL)",
+    )?
+    .query_row([id.0], |row| row.get(0))
+}
+
 /// The key after `last`, or the first key when there is none.
 fn key_after(last: Option<String>) -> String {
     key_between(&last.unwrap_or_default(), None, 1)
@@ -141,10 +154,19 @@ impl PagesService {
     /// Writes the places that `PageTree::places_after_drop` or `PageTree::set_places` gave, in one
     /// transaction. A move does not change the text of a page, thus the page keeps the time of its
     /// last change.
+    ///
+    /// It refuses places that put a page inside itself, and then writes nothing. The tree of the
+    /// caller refuses such a drop also, but when an earlier write failed, that tree is not the tree
+    /// of the database.
     pub fn set_places(&self, places: Vec<PagePlace>) -> impl Future<Output = Result<()>> + use<> {
         self.db.call(move |db: &mut Connection| {
             let transaction = db.transaction()?;
             write_places(&transaction, &places)?;
+            for place in &places {
+                if inside_itself(&transaction, place.id)? {
+                    return Err(Error::InsideItself);
+                }
+            }
             transaction.commit()?;
             Ok(())
         })
@@ -184,7 +206,8 @@ impl PagesService {
         let now = now();
         self.db.call(move |db: &mut Connection| {
             let mut changed = Vec::new();
-            let transaction = db.transaction()?;
+            // `Immediate`, because the job reads before it writes: see `save_blocks`.
+            let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             if favourite {
                 let mut last: Option<String> = transaction
                     .prepare_cached(
@@ -215,5 +238,34 @@ impl PagesService {
             transaction.commit()?;
             Ok(changed)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{env, fs};
+
+    use futures_executor::block_on;
+    use uuid::Uuid;
+
+    use crate::{Database, DropSpot, Error, PagesService};
+
+    /// B is inside A. The first move takes B out, and it does not get to the database, as on a full
+    /// disk. The second move puts A into B, which only the tree of the app allows.
+    #[test]
+    fn a_move_after_a_failed_move_cannot_make_a_loop() {
+        let folder = env::temp_dir().join(format!("mind-loop-{}", Uuid::now_v7()));
+        let pages = PagesService::new(&Database::open(folder.join("mind.db")).unwrap());
+        let a = block_on(pages.create(None)).unwrap().id();
+        let b = block_on(pages.create(Some(a))).unwrap().id();
+        let saved = block_on(pages.tree()).unwrap();
+        let mut tree = saved.clone();
+        tree.set_places(tree.places_after_drop(b, DropSpot::End).unwrap());
+        let into_b = DropSpot::Inside(tree.rows(&Default::default())[1]);
+        let places = tree.places_after_drop(a, into_b).unwrap();
+        let answer = block_on(pages.set_places(places));
+        assert!(matches!(answer, Err(Error::InsideItself)));
+        assert_eq!(block_on(pages.tree()).unwrap(), saved);
+        fs::remove_dir_all(folder).unwrap();
     }
 }

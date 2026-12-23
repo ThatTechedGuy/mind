@@ -1,0 +1,248 @@
+//! What: This file is responsible for testing what the user sees when the database is slow or refuses
+//! a write.
+//! Why: the sidebar shows a change before the database has it, and the user goes on while a write
+//! waits. The sidebar and the database must then still have the same tree, and no text, title, or
+//! page can go away.
+//! How: a second connection holds the write lock of the database, thus the writes of the app wait. A
+//! trigger refuses a write, as a full disk does. Each test does steps in the app during that time,
+//! then lets the writes go on, and reads the rows.
+
+use std::{path::Path, thread, time::Duration};
+
+use futures_executor::block_on;
+use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
+use mind_core::{Database, PageId, PagesService};
+use rusqlite::Connection;
+
+use crate::{
+    page_drag::{Part, drag},
+    page_tree::{click_in_row, name, wait_for_rows},
+    row_menu::{DUPLICATE, MOVE_TO_TRASH, menu_item},
+    support::{TempFolder, click, label, open_app, wait_until},
+};
+
+/// Makes the pages `titles` at the top level, all with one order key, thus a copy between two of
+/// them gives new keys to the pages after it. Returns their ids and a second connection.
+fn pages(database: &Path, titles: &[&str]) -> (Vec<PageId>, Connection) {
+    let service = PagesService::new(&Database::open(database).unwrap());
+    let ids = titles
+        .iter()
+        .map(|title| block_on(service.add(title, Vec::new())).unwrap())
+        .collect();
+    let other = Connection::open(database).unwrap();
+    other
+        .execute("UPDATE page SET tree_key = '00000001'", [])
+        .unwrap();
+    (ids, other)
+}
+
+/// Waits until `sql` gives 1, and lets no work of the app run.
+fn wait_for_database(other: &Connection, sql: &str) {
+    for _ in 0..1000 {
+        if other
+            .query_row(sql, [], |row| row.get::<_, i64>(0))
+            .unwrap()
+            == 1
+        {
+            return;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the database does not have: {sql}");
+}
+
+/// Waits until the app shows an alert, and closes it.
+fn close_alert(message: &str, cx: &mut TestAppContext) {
+    for _ in 0..1000 {
+        cx.run_until_parked();
+        if cx.has_pending_prompt() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(cx.pending_prompt().unwrap().0, message);
+    cx.simulate_prompt_answer("OK");
+}
+
+#[gpui_kit::test]
+fn a_move_that_fails_keeps_a_newer_title(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let (_, other) = pages(&folder.paths().database, &["A", "B"]);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    wait_for_rows(&[("A", 0), ("B", 0)], window, cx);
+    other
+        .execute_batch(
+            "CREATE TRIGGER no_moves BEFORE UPDATE OF tree_key ON page \
+             BEGIN SELECT RAISE(ABORT, 'disk is full'); END;",
+        )
+        .unwrap();
+
+    // The move fails, and the app reads the tree again after the title "One", which waits.
+    drag(1, 0, Part::Top, window, cx);
+    thread::sleep(Duration::from_millis(100));
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    name(1, "One", window, cx);
+    close_alert("Mind could not move the note", cx);
+    // The title "Two" comes after that read.
+    name(1, "Two", window, cx);
+    other.execute_batch("COMMIT").unwrap();
+    wait_for_rows(&[("Two", 0), ("B", 0)], window, cx);
+}
+
+#[gpui_kit::test]
+fn a_page_made_just_before_its_parent_goes_to_the_trash_goes_with_it(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let (_, other) = pages(&folder.paths().database, &["A", "B"]);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    wait_for_rows(&[("A", 0), ("B", 0)], window, cx);
+
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    click_in_row("page-row-add", 0, window, cx);
+    cx.run_until_parked();
+    menu_item(0, MOVE_TO_TRASH, window, cx);
+    other.execute_batch("COMMIT").unwrap();
+    // The two answers are ready before the app looks at one of them.
+    wait_for_database(
+        &other,
+        "SELECT count(*) = 2 FROM page WHERE trashed_at IS NOT NULL",
+    );
+    thread::sleep(Duration::from_millis(100));
+    wait_for_rows(&[("B", 0)], window, cx);
+    click("undo", window, cx);
+    wait_for_rows(&[("A", 0), ("Untitled", 1), ("B", 0)], window, cx);
+}
+
+#[gpui_kit::test]
+fn a_copy_does_not_take_back_a_newer_move(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let (_, other) = pages(&folder.paths().database, &["A", "B", "C"]);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    wait_for_rows(&[("A", 0), ("B", 0), ("C", 0)], window, cx);
+
+    // The copy of A gives B a new key, and B goes into C before the copy is there.
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    menu_item(0, DUPLICATE, window, cx);
+    drag(1, 2, Part::Middle, window, cx);
+    wait_for_rows(&[("A", 0), ("C", 0), ("B", 1)], window, cx);
+    other.execute_batch("COMMIT").unwrap();
+    let rows = [("A", 0), ("A (1)", 0), ("C", 0), ("B", 1)];
+    wait_for_rows(&rows, window, cx);
+}
+
+#[gpui_kit::test]
+fn undo_of_a_move_puts_the_page_in_front_of_its_next_page_also_after_copies(
+    cx: &mut TestAppContext,
+) {
+    let folder = TempFolder::new();
+    pages(&folder.paths().database, &["A", "B", "C", "D"]);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    wait_for_rows(&[("A", 0), ("B", 0), ("C", 0), ("D", 0)], window, cx);
+    drag(1, 3, Part::Bottom, window, cx);
+    wait_for_rows(&[("A", 0), ("C", 0), ("D", 0), ("B", 0)], window, cx);
+    let copies = [("A", 0), ("A (1)", 0), ("C", 0), ("D", 0), ("B", 0)];
+    menu_item(0, DUPLICATE, window, cx);
+    wait_for_rows(&copies, window, cx);
+    click("undo", window, cx);
+    let back = [("A", 0), ("A (1)", 0), ("B", 0), ("C", 0), ("D", 0)];
+    wait_for_rows(&back, window, cx);
+}
+
+#[gpui_kit::test]
+fn undo_stays_when_a_page_cannot_come_back_from_the_trash(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let (_, other) = pages(&folder.paths().database, &["A", "B"]);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    wait_for_rows(&[("A", 0), ("B", 0)], window, cx);
+    menu_item(0, MOVE_TO_TRASH, window, cx);
+    wait_for_rows(&[("B", 0)], window, cx);
+    other
+        .execute_batch(
+            "CREATE TRIGGER no_restore BEFORE UPDATE OF trashed_at ON page \
+             BEGIN SELECT RAISE(ABORT, 'disk is full'); END;",
+        )
+        .unwrap();
+    click("undo", window, cx);
+    close_alert("Mind could not take the note out of the Trash", cx);
+    other.execute_batch("DROP TRIGGER no_restore").unwrap();
+    wait_until(window, cx, |window| window.try_find("undo").is_some());
+    click("undo", window, cx);
+    wait_for_rows(&[("A", 0), ("B", 0)], window, cx);
+}
+
+/// Waits until the tab, the bar, and the title input show `title`.
+fn wait_for_title(title: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
+    wait_until(window, cx, |window| {
+        label(window, "page-title").as_deref() == Some(title)
+            && label(window, "header-title").as_deref() == Some(title)
+            && label(window, ("tab", 0u32)).as_deref() == Some(title)
+    });
+}
+
+#[gpui_kit::test]
+fn a_note_that_still_loads_gets_its_new_title(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let (_, other) = pages(&folder.paths().database, &["Old"]);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    wait_for_rows(&[("Old", 0)], window, cx);
+
+    // The load keeps the time of the open first, thus it waits for the lock.
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    click(("page-row", 0u32), window, cx);
+    name(0, "New", window, cx);
+    other.execute_batch("COMMIT").unwrap();
+    wait_for_title("New", window, cx);
+}
+
+#[gpui_kit::test]
+fn a_note_that_does_not_open_shows_an_alert(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let (_, other) = pages(&folder.paths().database, &["A"]);
+    // No version of Mind has this kind of block.
+    other.execute("UPDATE block SET kind = 250", []).unwrap();
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    wait_for_rows(&[("A", 0)], window, cx);
+    click(("page-row", 0u32), window, cx);
+    close_alert("Mind could not open the note", cx);
+}
+
+#[gpui_kit::test]
+fn the_app_waits_for_the_last_text_before_it_stops(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let database = folder.paths().database;
+    let (_, other) = pages(&database, &["A"]);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    wait_for_rows(&[("A", 0)], window, cx);
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("block", 0u32)).is_some()
+    });
+    cx.update_window(window, |_, window, cx| {
+        window.click(("block", 0u32), cx);
+        window.input("Last words", cx);
+    })
+    .unwrap();
+
+    // The window closes, thus the note sends its text. The database is busy for a short time.
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    cx.update_window(window, |_, window, _| window.remove_window())
+        .unwrap();
+    let busy = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(50));
+        other.execute_batch("COMMIT").unwrap();
+    });
+    cx.quit();
+    let text: String = Connection::open(&database)
+        .unwrap()
+        .query_row("SELECT text FROM block", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(text, "Last words");
+    busy.join().unwrap();
+}

@@ -44,6 +44,7 @@ mod shortcuts;
 mod side_peek;
 mod sidebar;
 mod slash_menu;
+mod slow_writes;
 mod small_window;
 mod style_keys;
 mod styles;

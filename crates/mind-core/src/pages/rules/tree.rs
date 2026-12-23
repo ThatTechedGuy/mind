@@ -143,6 +143,26 @@ impl PageTree {
     /// `set_places` puts them in this tree, and `PagesService::set_places` in the database.
     pub fn places_after_drop(&self, page: PageId, spot: DropSpot) -> Option<Vec<PagePlace>> {
         let (parent, before) = self.drop_place(page, spot)?;
+        self.places_at(page, parent, before)
+    }
+
+    /// The places to write to put `page` in front of `next`, inside the same parent, or `None` when
+    /// it is there or when their parents are different.
+    pub fn places_before(&self, page: PageId, next: PageId) -> Option<Vec<PagePlace>> {
+        self.page(next)?;
+        let parent = self.parent(page);
+        let moves = self.parent(next) == parent && self.next(page) != Some(next);
+        moves.then(|| self.places_at(page, parent, Some(next)))?
+    }
+
+    /// The places to write to put `page` inside `parent`, in front of `before`, or at the end for
+    /// `None`.
+    fn places_at(
+        &self,
+        page: PageId,
+        parent: Option<PageId>,
+        before: Option<PageId>,
+    ) -> Option<Vec<PagePlace>> {
         // The pages before and after the drop. The page itself can be one of them now.
         let siblings = self.children(parent);
         let at = match before {

@@ -45,6 +45,10 @@ pub enum Error {
     #[error("the file is not a PNG, JPEG, GIF, or WebP picture")]
     NotAPicture,
 
+    /// A move would put a page inside itself.
+    #[error("a page cannot go inside itself")]
+    InsideItself,
+
     /// The database thread stopped, thus it cannot do the job.
     #[error("the store thread stopped")]
     DatabaseStopped,
