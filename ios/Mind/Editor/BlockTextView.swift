@@ -33,6 +33,8 @@ final class BlockTextView: UITextView, UITextViewDelegate {
         smartQuotesType = .no
         // A guess of iOS is not text of the note.
         inlinePredictionType = .no
+        // Writing Tools changes many places at once, and the links between them would go.
+        writingToolsBehavior = .none
         delegate = self
         accessibilityIdentifier = "block"
         setContentCompressionResistancePriority(.required, for: .vertical)
