@@ -176,7 +176,6 @@ final class BlockTextView: UITextView, UITextViewDelegate {
 
     func textViewDidEndEditing(_ textView: UITextView) {
         isUserInteractionEnabled = false
-        selectedRange = NSRange(location: 0, length: 0)
         host?.ended(self)
     }
 }

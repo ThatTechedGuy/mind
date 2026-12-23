@@ -13,7 +13,7 @@ import UIKit
 final class TextCell: RowCell {
     private lazy var text = BlockTextView(host: host)
     private let box = UIView()
-    private let marker = MarkerButton(type: .system)
+    private let marker = MarkerButton(type: .custom)
     private let bar = UIView()
     private let language = UIButton(type: .system)
     private var markerWidth: NSLayoutConstraint!
@@ -81,7 +81,7 @@ final class TextCell: RowCell {
         divider ? drawDivider(look) : line?.removeFromSuperlayer()
     }
 
-    override var spoken: [Any]? {
+    override var spoken: [UIView] {
         [marker, language, artifactBar, text].filter { view in
             !view.isHidden && (view !== marker || marker.isAccessibilityElement)
         }
@@ -109,7 +109,7 @@ final class TextCell: RowCell {
         case .todo(let checked):
             icon = checked ? "checkmark.square.fill" : "square"
             tint = checked ? Palette.accent : Palette.secondary
-            size = 18
+            size = 16
             marker.accessibilityValue = checked ? "Done" : "Not done"
         case .toggle(let open), .heading(_, .some(let open)):
             icon = open ? "chevron.down" : "chevron.right"
@@ -131,16 +131,20 @@ final class TextCell: RowCell {
                 marker.accessibilityLabel = "Toggle"
             }
         }
-        UIView.performWithoutAnimation {
-            let font = UIFont.systemFont(ofSize: Metrics.scaled(size))
-            marker.setImage(
-                icon.flatMap {
-                    UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(font: font))
-                }, for: .normal)
-            marker.setTitle(title, for: .normal)
-            marker.titleLabel?.font = font
-            marker.tintColor = tint
-            marker.layoutIfNeeded()
+        let font = UIFont.systemFont(ofSize: Metrics.scaled(size))
+        let image = icon.flatMap {
+            UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(font: font))
+        }
+        marker.setImage(image?.withRenderingMode(.alwaysTemplate), for: .normal)
+        marker.setTitle(title, for: .normal)
+        marker.setTitleColor(tint, for: .normal)
+        marker.titleLabel?.font = font
+        marker.tintColor = tint
+        // The space of a checkbox is between it and the text.
+        if case .todo = row.kind {
+            marker.contentHorizontalAlignment = .leading
+        } else {
+            marker.contentHorizontalAlignment = .center
         }
         bar.isHidden = row.kind != .quote
         // A long number, such as "1000.", needs more room.
@@ -238,10 +242,11 @@ final class TextCell: RowCell {
     }
 }
 
-/// A checkbox or a chevron. It is as small as the text, but a finger can hit it.
+/// A checkbox or a chevron. It is as small as the text, but a finger can also hit the margin beside
+/// it. It does not take a tap on the first letter of the text.
 private final class MarkerButton: UIButton {
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        bounds.insetBy(dx: -10, dy: -10).contains(point)
+        bounds.inset(by: UIEdgeInsets(top: -4, left: -20, bottom: -4, right: 0)).contains(point)
     }
 }
 

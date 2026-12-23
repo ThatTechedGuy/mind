@@ -9,8 +9,8 @@ import UIKit
 
 class SizedCell: RowCell {
     let frameView = UIView()
-    private let handle = UIView()
-    private var drag: (start: CGFloat, size: CGFloat)?
+    fileprivate let handle = ResizeHandle()
+    private var startSize: CGFloat?
 
     /// Whether the handle is at the right edge and changes the width. Else it changes the height.
     var dragsWidth: Bool { true }
@@ -22,13 +22,16 @@ class SizedCell: RowCell {
     /// Adds the handle to the edge of `frameView`.
     func addHandle(_ name: String) {
         let grip = UIView()
-        grip.backgroundColor = Palette.secondary
-        grip.layer.cornerRadius = 2
+        // Dark with a light edge, thus it shows on each picture.
+        grip.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+        grip.layer.borderColor = UIColor.white.withAlphaComponent(0.8).cgColor
+        grip.layer.borderWidth = 1
+        grip.layer.cornerRadius = 3
         grip.translatesAutoresizingMaskIntoConstraints = false
         handle.translatesAutoresizingMaskIntoConstraints = false
         handle.addSubview(grip)
         body.addSubview(handle)
-        let (long, short): (CGFloat, CGFloat) = (36, 4)
+        let (long, short): (CGFloat, CGFloat) = (40, 6)
         NSLayoutConstraint.activate([
             handle.widthAnchor.constraint(equalToConstant: dragsWidth ? 28 : 64),
             handle.heightAnchor.constraint(equalToConstant: dragsWidth ? 64 : 28),
@@ -47,7 +50,10 @@ class SizedCell: RowCell {
         handle.isAccessibilityElement = true
         handle.accessibilityLabel = name
         handle.accessibilityTraits = .adjustable
-        handle.accessibilityIdentifier = "resize"
+        handle.adjust = { [weak self] part in
+            guard let self else { return }
+            save(size: size * (1 + part))
+        }
     }
 
     @objc private func pan(_ gesture: UIPanGestureRecognizer) {
@@ -55,23 +61,35 @@ class SizedCell: RowCell {
         let distance = dragsWidth ? moved.x : moved.y
         switch gesture.state {
         case .began:
-            drag = (0, size)
+            startSize = size
         case .changed:
-            guard let drag else { return }
-            resize(to: drag.size + distance)
+            guard let startSize else { return }
+            resize(to: startSize + distance)
             host?.heightChanged()
         case .ended:
-            guard let drag, let host, let row else { return }
-            self.drag = nil
-            // The core keeps the size for the default text size of the Mac, which has 1 point.
-            host.show(host.editor.setSize(block: row.id, size: Float(drag.size + distance)))
+            guard let startSize else { return }
+            self.startSize = nil
+            save(size: startSize + distance)
         default:
             // A cancelled drag gives the old size back.
-            if let drag { resize(to: drag.size) }
-            drag = nil
+            if let startSize { resize(to: startSize) }
+            startSize = nil
             host?.heightChanged()
         }
     }
+
+    private func save(size: CGFloat) {
+        guard let host, let row else { return }
+        host.show(host.editor.setSize(block: row.id, size: Float(size)))
+    }
+}
+
+/// The handle of a size. With VoiceOver, a swipe up or down changes the size by a tenth.
+fileprivate final class ResizeHandle: UIView {
+    var adjust: ((CGFloat) -> Void)?
+
+    override func accessibilityIncrement() { adjust?(0.1) }
+    override func accessibilityDecrement() { adjust?(-0.1) }
 }
 
 final class ImageCell: SizedCell {
@@ -96,6 +114,11 @@ final class ImageCell: SizedCell {
         frameView.translatesAutoresizingMaskIntoConstraints = false
         body.addSubview(frameView)
         frameView.fill(with: picture)
+        // The width of the block sets the size, and not the pixels of the picture.
+        for axis in [NSLayoutConstraint.Axis.horizontal, .vertical] {
+            picture.setContentCompressionResistancePriority(.defaultLow, for: axis)
+            picture.setContentHuggingPriority(.init(1), for: axis)
+        }
         picture.isAccessibilityElement = true
         picture.accessibilityTraits = .image
         picture.accessibilityLabel = "Image"
@@ -138,12 +161,12 @@ final class ImageCell: SizedCell {
                 equalTo: frameView.widthAnchor, multiplier: CGFloat(height))
         ratio?.isActive = true
         frameView.isHidden = asset == nil
-        for view in body.subviews where view.accessibilityIdentifier == "resize" {
-            view.isHidden = asset == nil
-        }
+        handle.isHidden = asset == nil
         width.constant = CGFloat(shown)
         load(asset)
     }
+
+    override var spoken: [UIView] { add.isHidden ? [picture, handle] : [add] }
 
     private func load(_ asset: UUID?) {
         loading?.cancel()
@@ -203,6 +226,8 @@ final class ArtifactCell: SizedCell {
         if old?.id != row.id { dropPage() }
         showPage()
     }
+
+    override var spoken: [UIView] { [bar, frameView, handle] }
 
     /// Makes the web view when the row comes on the screen.
     func showPage() {

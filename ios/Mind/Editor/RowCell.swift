@@ -71,21 +71,38 @@ class RowCell: UITableViewCell {
         let old = self.row
         self.row = row
         fill.isHidden = !row.selected
-        // The selection is also a state for VoiceOver.
-        body.accessibilityTraits = row.selected ? .selected : []
         leading.constant = Metrics.pageSide + indent(row)
         let padding = self.padding(row)
         (top.constant, bottom.constant) = (padding.top, padding.bottom)
         update(row, from: old)
         accessibilityElements = spoken
+        for view in spoken {
+            if row.selected {
+                view.accessibilityTraits.insert(.selected)
+            } else if old?.selected == true {
+                view.accessibilityTraits.subtract(.selected)
+            }
+        }
     }
 
     /// Forgets the row, thus the next `show` draws it again, such as after a new text size.
     final func forget() { row = nil }
 
+    override func systemLayoutSizeFitting(
+        _ size: CGSize, withHorizontalFittingPriority horizontal: UILayoutPriority,
+        verticalFittingPriority vertical: UILayoutPriority
+    ) -> CGSize {
+        // A text view tells its height for the width that it has now. In a used cell, that is the
+        // width of the text of an older row.
+        bounds.size.width = size.width
+        layoutIfNeeded()
+        return super.systemLayoutSizeFitting(
+            size, withHorizontalFittingPriority: horizontal, verticalFittingPriority: vertical)
+    }
+
     /// Whether the row needs another height than the list gave it.
     final func needsHeight() -> Bool {
-        let fitting = contentView.systemLayoutSizeFitting(
+        let fitting = systemLayoutSizeFitting(
             CGSize(width: contentView.bounds.width, height: 0),
             withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
         return abs(fitting.height - contentView.bounds.height) > 0.5
@@ -94,9 +111,9 @@ class RowCell: UITableViewCell {
     /// Draws `row`. `old` is the row that the cell showed.
     func update(_ row: Row, from old: Row?) {}
 
-    /// The parts that VoiceOver reads, in their order. With `nil`, iOS finds them itself, but it keeps
-    /// the old ones when the kind of the row changes.
-    var spoken: [Any]? { nil }
+    /// The parts that VoiceOver reads, in their order. iOS can find them itself, but then it does not
+    /// see a part that shows later.
+    var spoken: [UIView] { [body] }
 
     /// The space around the body of `row`.
     func padding(_ row: Row) -> (top: CGFloat, bottom: CGFloat) {

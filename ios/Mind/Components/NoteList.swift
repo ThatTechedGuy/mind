@@ -70,6 +70,7 @@ struct NoteList: View {
             Spacer(minLength: 8)
             if row.note.favourite {
                 Image(systemName: "star.fill")
+                    .uiFont(.small)
                     .foregroundStyle(Color(Palette.tertiary))
                     .accessibilityLabel("Favourite")
             }

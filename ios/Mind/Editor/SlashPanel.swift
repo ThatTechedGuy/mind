@@ -9,6 +9,7 @@ import SwiftUI
 
 final class SlashPanel: UIView {
     private let model = Model()
+    private lazy var height = heightAnchor.constraint(equalToConstant: 0)
 
     @Observable
     fileprivate final class Model {
@@ -24,13 +25,16 @@ final class SlashPanel: UIView {
         layer.shadowOffset = CGSize(width: 0, height: 4)
         fill(with: UIHostingConfiguration { SlashList(model: model, pick: pick) }
             .margins(.all, 0).makeContentView())
-        accessibilityIdentifier = "slash-menu"
+        height.isActive = true
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
 
     func show(_ kinds: [KindChoice]) {
-        if model.kinds != kinds { model.kinds = kinds }
+        guard model.kinds != kinds else { return }
+        model.kinds = kinds
+        let row = max(Metrics.touch, Metrics.scaled(24))
+        height.constant = min(CGFloat(kinds.count) * row, Metrics.slashHeight)
     }
 }
 

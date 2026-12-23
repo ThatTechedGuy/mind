@@ -102,7 +102,6 @@ final class EditorController: UIViewController, RowHost {
             slashPanel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
             slashPanel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
             slashPanel.bottomAnchor.constraint(equalTo: keyboard, constant: -8),
-            slashPanel.heightAnchor.constraint(equalToConstant: Metrics.slashHeight),
             selectionBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             selectionBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             selectionBar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
@@ -150,7 +149,8 @@ final class EditorController: UIViewController, RowHost {
             if moved || resized { heightChanged() }
         }
         if edits, let caret = change.caret { place(caret) }
-        if let focused, table.indexPath(for: focused) == nil { focused.resignFirstResponder() }
+        // The block of the keyboard can go away, or become a kind with no text, such as an image.
+        if let focused, textView(of: focused.block) !== focused { focused.resignFirstResponder() }
         note.changed()
         updateBars()
     }

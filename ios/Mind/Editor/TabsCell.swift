@@ -30,6 +30,8 @@ final class TabsCell: RowCell {
         ])
     }
 
+    override var spoken: [UIView] { names.arrangedSubviews }
+
     override func update(_ row: Row, from old: Row?) {
         guard case .tabs(let titles, let active) = row.kind else { return }
         names.arrangedSubviews.forEach { $0.removeFromSuperview() }

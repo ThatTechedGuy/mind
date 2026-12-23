@@ -57,7 +57,7 @@ final class TableRowCell: RowCell, UIScrollViewDelegate {
         syncScroll()
     }
 
-    override var spoken: [Any]? { cells.map(\.text) }
+    override var spoken: [UIView] { cells.map(\.text) }
 
     func syncScroll() {
         layoutIfNeeded()

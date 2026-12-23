@@ -22,6 +22,8 @@ struct LibraryScreen: View {
                 Text("Library")
                     .uiFont(.heading, weight: .bold)
                     .foregroundStyle(Color(Palette.primary))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 filters
