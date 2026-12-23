@@ -5,12 +5,12 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
 
 | Slice | Status | Branch | PR | Last step done | Next step |
 |---|---|---|---|---|---|
-| 7 Find and link | Not started | `slice7` | | | Start after the plan merges |
+| 7 Find and link | Running | `slice7` | | Thread `T-01a2a42b-171c-7477-996a-7f4ea335ef20` started | Wait for its reply |
 | 8 Safe and open | Waits for 7 | `slice8` | | | |
-| 9 Databases | Not started | `slice9` | | | Start after the plan merges |
+| 9 Databases | Running | `slice9` | | Thread `T-01a2a42b-386a-7492-8812-4ffe1c4a7da0` started | Wait for its reply |
 | 10 AI assistants | Waits for 7, 8, 9 | `slice10` | | | |
 | 11 Sync | Waits for 10 | `slice11` | | | |
-| 12a iPhone base | Not started | `slice12a` | | | Start after the plan merges |
+| 12a iPhone base | Running | `slice12a` | | Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` started | Wait for its reply |
 | 12b iPhone features | Waits for 11, 12a | `slice12b` | | | |
 
 ## State of the run
