@@ -101,7 +101,10 @@ impl EditorView {
         let item = self.shown.borrow().item(caret.block);
         self.list.remeasure_items(item..item + 1);
         if !mark {
+            // The name of a page after "[[" can have a "/".
+            let slash = slash && self.link_menu.is_none();
             self.typed_in_slash(slash, caret.block, range.start, cx);
+            self.typed_in_link(cx);
         }
         cx.notify();
         if space {
@@ -246,6 +249,32 @@ impl EditorView {
             let caret = Caret::end_of(op, *block, self.note.read(cx).document());
             self.move_to(caret, false, false, cx);
         }
+    }
+
+    /// Follows a change of the note. The event comes after the change, thus the view that made it
+    /// already changed its own list. The other views change their lists, and keep their carets and
+    /// the text that an input method still composes at their places in the text.
+    pub(super) fn note_edited(&mut self, edit: &Edited, cx: &mut Context<Self>) {
+        self.find_edited();
+        if edit.by == cx.entity_id() {
+            return;
+        }
+        // The indexes of the selected blocks can be wrong after the change.
+        self.block_selection = None;
+        self.show_edit(&edit.op, edit.block, cx);
+        let document = self.note.read(cx).document();
+        let after = |selection: Selection| selection.after(&edit.op, edit.block, document);
+        let marked = self.marked.take().zip(self.caret());
+        self.marked = marked.and_then(|(marked, caret)| {
+            let moved = after(Selection {
+                anchor: Caret::new(caret.block, marked.start),
+                head: Caret::new(caret.block, marked.end),
+            });
+            let same_block = moved.anchor.block == moved.head.block;
+            same_block.then_some(moved.anchor.offset..moved.head.offset)
+        });
+        self.selection = self.selection.map(after);
+        cx.notify();
     }
 
     /// Changes the list for `op`, which changed block `block`: a block that changed gets a

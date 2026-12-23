@@ -1,5 +1,5 @@
 //! What: This file is responsible for the search window. It opens over the app when the user adds a
-//! tab with `+`, or clicks "Search" in the sidebar. It has a search field, the Sort and Date
+//! tab with `+`, clicks "Search" in the sidebar, or presses ⌘P. It has a search field, the Sort and Date
 //! filters, a "New page" row, the recent pages, and a preview of the selected page on the right.
 //! Why: as in the Notion app, a new tab starts with a quick way to open a page, or to make one,
 //! in that tab, and the sidebar has the same way to find a page for the current tab.
@@ -26,7 +26,7 @@ use mind_core::{DateChoice, Page, PageId, PageQuery, Recency};
 use crate::{
     components::{
         controls::modal_panel,
-        page_filters::title_text,
+        page_filters::{matched_text, title_text},
         scroll_fades::scroll_fades,
         search_parts::{
             SearchField, SearchFilters, SearchItem, SearchPreview, group_header, search_item,
@@ -383,19 +383,22 @@ impl SearchWindow {
                     && !self.list.is_loading()
                     && (self.list.failed() || !self.query.text.trim().is_empty()),
                 |list| {
+                    let message = match self.list.failed() {
+                        true => LOAD_FAILED,
+                        false => "No results",
+                    };
                     list.child(
                         div()
+                            .id("search-message")
                             .absolute()
                             .w_full()
                             .top(SPACE_2XL)
                             .flex()
                             .justify_center()
                             .text_color(Theme::global(cx).palette().content_tertiary)
-                            .child(if self.list.failed() {
-                                LOAD_FAILED
-                            } else {
-                                "No results"
-                            }),
+                            .child(message)
+                            .test_support()
+                            .aria_label(message),
                     )
                 },
             )
@@ -407,11 +410,13 @@ impl SearchWindow {
         let view = cx.entity().downgrade();
         range
             .map(|index| {
+                let mut found = None;
                 let (icon, title, label): (IconName, AnyElement, String) = match self.items[index] {
                     Item::Header(name) => return group_header(name, palette),
                     Item::Row(row) => {
                         let row = &self.list.rows[row];
                         let label = shown_title(row.page().title()).to_owned();
+                        found = row.line();
                         (IconName::FileText, title_text(row, palette), label)
                     }
                     Item::NewPage => (
@@ -426,7 +431,9 @@ impl SearchWindow {
                         index,
                         icon,
                         title,
+                        line: found.map(|line| matched_text(&line.text, &line.highlights, palette)),
                         label,
+                        description: found.map(|line| line.text.clone()),
                         selected: index == self.selected,
                         on_hover: Rc::new(move |_, cx| {
                             let _ = hover.update(cx, |this, cx| {

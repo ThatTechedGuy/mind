@@ -75,6 +75,33 @@ final class EditorTests: MindTest {
         XCTAssert(safari.wait(for: .runningForeground, timeout: 20))
     }
 
+    /// A tap on a link to a page puts the caret in its text, and an edit keeps the link.
+    func testPageLink() {
+        makeNote("Trips")
+        type("\nTickets")
+        block("Tickets").doubleTap()
+        let address = "mind://page/\(UUID().uuidString.lowercased())"
+        let alert = app.alerts["Link"]
+        app.buttons["Link"].tap()
+        XCTAssert(alert.waitForExistence(timeout: 5))
+        type(address)
+        alert.buttons["Save"].tap()
+        XCTAssert(alert.waitForNonExistence(timeout: 5))
+        app.buttons["Hide the keyboard"].tap()
+        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        block("Tickets").coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: 20, dy: 12)).tap()
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        type("x")
+        Thread.sleep(forTimeInterval: 1)
+        restart()
+        openNote("Trips")
+        blocks.firstMatch.doubleTap()
+        app.buttons["Link"].tap()
+        XCTAssert(alert.waitForExistence(timeout: 5))
+        XCTAssertEqual(alert.textFields.firstMatch.value as? String, address)
+    }
+
     /// The rows stay in their order and do not cover each other when the text gets longer than the
     /// screen. All the letters come, also with fast typing.
     func testLongNote() {

@@ -8,7 +8,8 @@
 //! changed. The first change after a save starts a timer of 300 ms. Then one transaction saves
 //! all the blocks that changed, came, or went in that time. When a view closes, or the app quits,
 //! the changes that wait go to the database at once. The note also keeps the undo history, thus ⌘Z
-//! in any view of the note undoes the last change to it.
+//! in any view of the note undoes the last change to it. A rename of a page changes the links to it
+//! here also, but it is no change of the user: ⌘Z does not take it back.
 //!
 //! A save holds the note until the database answers. When a save fails, the note tries again each
 //! 5 s, and stays in the memory until the database has all its text. Thus the text of a closed note
@@ -18,7 +19,7 @@ use std::{collections::HashSet, time::Duration};
 
 use gpui_kit::{Context, EntityId, EventEmitter, Task};
 use mind_core::{PageId, PagesService};
-use mind_editor::{BlockId, Document, History, Op};
+use mind_editor::{BlockId, Document, History, Op, Rename, page_links};
 
 use crate::services::alert;
 
@@ -38,9 +39,14 @@ pub struct Edited {
     pub op: Op,
     /// The index of the block that the op changed, after the op.
     pub block: usize,
-    /// The view that made the change. It moved its own caret.
+    /// The view that made the change. It moved its own caret. It is the note for a new title in
+    /// the links.
     pub by: EntityId,
 }
+
+/// The event of a save: the database has the changes, such as a new link.
+#[derive(Debug, Clone)]
+pub struct Saved;
 
 /// An open note.
 pub struct Note {
@@ -98,21 +104,36 @@ impl Note {
     /// Ends the current user action now, thus the next op starts a new undo group. A typed
     /// shortcut uses it: ⌘Z then takes back the shortcut, and the typed prefix stays.
     pub fn end_action(&mut self, cx: &Context<Self>) {
-        self.history.close(cx.background_executor().now());
+        self.history.end_typing(cx.background_executor().now());
     }
 
     /// Undoes the last undo group, or with `redo`, does the last undone group again. Returns
-    /// each op that it did, with the index of the block that the op changed.
+    /// each op that it did, with the index of the block that the op changed. The links to a renamed
+    /// page keep the new title: the ops for them come after the others, and the views get them as a
+    /// change of the note, not of the view `by`.
     pub fn undo(&mut self, redo: bool, by: EntityId, cx: &mut Context<Self>) -> Vec<(Op, usize)> {
-        let ops = if redo {
-            self.history.redo()
-        } else {
-            self.history.undo()
-        };
-        ops.unwrap_or_default()
+        let undone = page_links::undo(&self.document, &mut self.history, redo);
+        let (ops, renames) = undone.unwrap_or_default();
+        let done = ops
             .into_iter()
             .map(|op| (op.clone(), self.apply(op, by, cx)))
-            .collect()
+            .collect();
+        for op in renames {
+            self.apply(op, cx.entity_id(), cx);
+        }
+        done
+    }
+
+    /// Gives the links to the page of `rename` the new title. The database does the same with its
+    /// own text, thus this saves nothing, and the note keeps the time of its last change.
+    pub fn rename_links(&mut self, rename: Rename, cx: &mut Context<Self>) {
+        let ops = page_links::rename(&self.document, &rename);
+        let by = cx.entity_id();
+        for op in ops.iter().cloned() {
+            let block = self.document.apply(&op);
+            cx.emit(Edited { op, block, by });
+        }
+        self.history.push_rename(rename, ops);
     }
 
     /// Does `op`, tells the views, and saves the change within 300 ms. Returns the index of the
@@ -160,8 +181,9 @@ impl Note {
         };
         // A strong handle: the last view can close before the answer.
         let note = cx.entity();
-        cx.spawn(async move |_, cx| {
-            if let Err(error) = saved.await {
+        cx.spawn(async move |_, cx| match saved.await {
+            Ok(()) => note.update(cx, |_, cx| cx.emit(Saved)),
+            Err(error) => {
                 cx.update(|cx| alert::show(SAVE_FAILED, &error, cx));
                 note.update(cx, |note, cx| {
                     note.unsaved.extend(ids);
@@ -203,5 +225,6 @@ impl Note {
     }
 }
 
-// Lets the views listen for `Edited`.
+// Lets the views listen for `Edited`, and the library for `Saved`.
 impl EventEmitter<Edited> for Note {}
+impl EventEmitter<Saved> for Note {}

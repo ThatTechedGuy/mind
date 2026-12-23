@@ -15,6 +15,9 @@ impl Render for EditorView {
         self.measure_typed();
         // The menu opens at the "/" in the layout of the last frame.
         let slash_menu = self.slash_menu(window, cx);
+        let link_menu = self.link_menu(window, cx);
+        // It finds the matches again after an edit, thus it comes before the rows.
+        let find_bar = self.find_bar(cx);
         let format_toolbar = self.format_toolbar(window, cx);
         let link_field = self.link_field(window, cx);
         let full_view = self.full_view(window, cx);
@@ -101,12 +104,15 @@ impl Render for EditorView {
                 let list = self.list.clone();
                 let estimates_for = self.estimates_for.clone();
                 let reveal = self.reveal.clone();
+                let (scroll_to, layouts) = (self.scroll_to.clone(), self.layouts.clone());
                 let caret_place = self.caret_place.clone();
                 let pages = self.artifacts.pages.clone();
                 canvas(
                     move |_, window, _| {
                         Self::keep_estimates(&list, &estimates_for, window);
+                        let moved = reveal.get().is_some();
                         Self::reveal_measured(&list, &reveal, caret_place.get(), window);
+                        Self::scroll_to_match(&list, &scroll_to, &layouts, moved, window);
                         // A page whose row left the screen drops its web view.
                         pages.sweep();
                     },
@@ -125,7 +131,9 @@ impl Render for EditorView {
             .children(full_view)
             .children(drop_line)
             .children(table_drop)
+            .children(find_bar)
             .children(slash_menu)
+            .children(link_menu)
             .children(format_toolbar)
             .children(link_field)
             .children(self.block_menu_view(cx))

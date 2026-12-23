@@ -9,6 +9,7 @@
 //! forward uses them also.
 
 use super::*;
+use crate::containers::database::DatabaseViewEvent;
 
 impl TabsView {
     /// Shows `page` in the active tab. When a tab already shows it, that tab becomes active, and
@@ -52,8 +53,8 @@ impl TabsView {
         }
         self.loads += 1;
         let (id, load) = (page.id(), self.loads);
+        let note = self.library.update(cx, |library, cx| library.open(id, cx));
         let library = self.library.read(cx);
-        let note = library.open(id);
         let edited = library.edited(id);
         // Another view can show the note, with text that is not saved yet. The load keeps the note
         // open, thus that text stays when the other view closes before the database answers.
@@ -90,21 +91,33 @@ impl TabsView {
                         let note = this
                             .library
                             .update(cx, |library, cx| library.note(id, document, cx));
-                        let note_edits = cx.subscribe(&note, move |this, _, _: &Edited, cx| {
-                            this.edited(load, cx);
+                        let note_edits = cx.subscribe(&note, move |this, note, edit, cx| {
+                            // A new title in a link is no edit of the note.
+                            let Edited { by, .. } = edit;
+                            if *by != note.entity_id() {
+                                this.edited(load, cx);
+                            }
                         });
                         let library = this.library.read(cx);
                         // A rename since the read is in the library, and not in the answer.
                         let page = library.page(id).cloned().unwrap_or(page);
-                        let media = (library.pictures().clone(), library.web_views().clone());
+                        let library = this.library.clone();
                         let editor = cx.new(|cx| {
-                            EditorView::new(page.title(), note, media, background, window, cx)
+                            EditorView::new(&page, note, library, background, window, cx)
                         });
                         let title_edits =
                             cx.subscribe(&editor, move |this, _, TitleEdited(title), cx| {
                                 this.library
                                     .update(cx, |library, cx| library.rename(id, title, cx));
                             });
+                        let links = cx.subscribe_in(
+                            &editor,
+                            window,
+                            move |this, _, OpenPage(page), window, cx| {
+                                let open = DatabaseViewEvent::Open(page.clone());
+                                this.open_row(load, open, window, cx);
+                            },
+                        );
                         let databases = cx.subscribe_in(
                             &editor,
                             window,
@@ -115,10 +128,9 @@ impl TabsView {
                         let Some(tab) = this.loading_tab(load) else {
                             return;
                         };
-                        tab._database_events = Some(databases);
                         tab.page = Some(page);
                         tab.editor = Some(editor.clone());
-                        tab._title_edits = Some(title_edits);
+                        tab._editor_events = Some([title_edits, links, databases]);
                         tab.edited = edited;
                         tab._note_edits = Some(note_edits);
                         let database = open_database.or_else(|| {

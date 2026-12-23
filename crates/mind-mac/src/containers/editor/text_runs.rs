@@ -3,14 +3,14 @@
 //! tests.
 //! Why: the item of a block draws its text in one GPUI `StyledText`, which takes one list of
 //! ranges with no overlap. The spans, the selection, and the marked text each give ranges.
-//! How: the start and the end of each span and of the selection or the marked text cut the
-//! text into pieces. Each piece gets the look of its span, and the selection or the marked text
-//! goes over it. Code also gets the code font, and the colours of the language that its text
+//! How: the start and the end of each span cut the text into pieces, and each piece gets the look
+//! of its span. The matches of ⌘F, the links to pages in the Trash, and the selection or the marked
+//! text go over the pieces. Code also gets the code font, and the colours of the language that its text
 //! looks like: its tokens cut it into more pieces. Code with no clear language keeps the red of
 //! code. The text takes the size, the font, and the colour
 //! of its block from the element around it, thus a span changes only what it styles. A block
-//! with no styles keeps the path of plain text. `over_highlight` gives the look of the marked
-//! text or the selected text, which code also gets.
+//! with no styles keeps the path of plain text. `over_highlights` gives the look
+//! of all that goes over the styles, which code also gets.
 
 use std::ops::Range;
 
@@ -25,8 +25,8 @@ use mind_editor::{
 };
 
 use crate::theme::{
-    CODE_FONT, CODE_TEXT, LINK_TEXT, WEIGHT_BOLD, code_fill, highlight_fill, text_colour,
-    token_colour,
+    CODE_FONT, CODE_TEXT, LINK_TEXT, Palette, WEIGHT_BOLD, code_fill, found_fill, highlight_fill,
+    text_colour, token_colour,
 };
 
 /// The text over the styles of a block: the marked text of macOS, or the selected text.
@@ -38,9 +38,86 @@ pub(super) enum Over {
     Selected(Range<usize>),
 }
 
+/// The parts of the text of a block that the state of the app marks, below the selection.
+#[derive(Default, PartialEq)]
+pub(super) struct TextMarks {
+    /// The byte ranges that ⌘F found.
+    pub found: Vec<Range<usize>>,
+    /// The byte ranges of the links to pages that are in the Trash or were deleted.
+    pub gone: Vec<Range<usize>>,
+}
+
+impl TextMarks {
+    /// `said`, the styles of the text in words, with the links that do not work.
+    pub fn describe(&self, said: Option<SharedString>) -> Option<SharedString> {
+        match said {
+            Some(said) if !self.gone.is_empty() => {
+                Some(format!("{said}; linked page in the Trash").into())
+            }
+            said => said,
+        }
+    }
+}
+
+/// The highlights over the styles of a block, in order with no overlap: `marks`, and `over` on top
+/// of them.
+pub(super) fn over_highlights(
+    over: &Option<Over>,
+    marks: &TextMarks,
+    palette: &Palette,
+    dark: bool,
+    border: Pixels,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let found = HighlightStyle {
+        background_color: Some(found_fill(dark).into()),
+        ..HighlightStyle::default()
+    };
+    let gone = HighlightStyle {
+        color: Some(palette.content_tertiary.into()),
+        strikethrough: Some(StrikethroughStyle {
+            thickness: border,
+            ..StrikethroughStyle::default()
+        }),
+        ..HighlightStyle::default()
+    };
+    let with = |ranges: &[Range<usize>], style| -> Vec<_> {
+        ranges.iter().map(|range| (range.clone(), style)).collect()
+    };
+    let marks = overlay(&with(&marks.gone, gone), &with(&marks.found, found));
+    let over = over_highlight(over, palette.text_selection, border);
+    overlay(&marks, over.as_slice())
+}
+
+/// `base` with `top` over it. Both are in order with no overlap, and so is the result. Where both have
+/// a value, such as a fill, `top` wins. `combine_highlights` of GPUI does not promise that: the fill of
+/// a match of ⌘F could hide the selection.
+fn overlay(
+    base: &[(Range<usize>, HighlightStyle)],
+    top: &[(Range<usize>, HighlightStyle)],
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let ranges = base.iter().chain(top).map(|(range, _)| range);
+    let mut cuts: Vec<usize> = ranges.flat_map(|range| [range.start, range.end]).collect();
+    cuts.sort_unstable();
+    cuts.dedup();
+    let style = |list: &[(Range<usize>, HighlightStyle)], at: usize| {
+        let next = list.partition_point(|(range, _)| range.end <= at);
+        let (range, style) = list.get(next)?;
+        (range.start <= at).then_some(*style)
+    };
+    cuts.windows(2)
+        .filter_map(|cut| {
+            let style = match (style(base, cut[0]), style(top, cut[0])) {
+                (Some(base), Some(top)) => base.highlight(top),
+                (base, top) => top.or(base)?,
+            };
+            Some((cut[0]..cut[1], style))
+        })
+        .collect()
+}
+
 /// The highlight of `over`: an underline of `border` for the marked text, or `selection`,
 /// the colour of the selection, for the selected text. An empty selection has none.
-pub(super) fn over_highlight(
+fn over_highlight(
     over: &Option<Over>,
     selection: Rgba,
     border: Pixels,
@@ -75,14 +152,14 @@ pub(super) struct InlineCode {
     unknown: Vec<Range<usize>>,
 }
 
-/// The text of a block with the look of `spans` and `code`, its inline code, and `over` on top
-/// of them: the selection or the marked text. `dark` gives the fills of a dark theme, and
+/// The text of a block with the look of `spans` and `code`, its inline code, and `over` from
+/// `over_highlights` on top of them. `dark` gives the fills of a dark theme, and
 /// `border` is the thickness of the lines.
 pub(super) fn styled_text(
     text: SharedString,
     spans: &Spans,
     code: &InlineCode,
-    over: Option<(Range<usize>, HighlightStyle)>,
+    over: Vec<(Range<usize>, HighlightStyle)>,
     dark: bool,
     border: Pixels,
 ) -> StyledText {
@@ -94,7 +171,6 @@ pub(super) fn styled_text(
     let mut cuts: Vec<usize> = spans
         .iter()
         .flat_map(|span| [span.range.start, span.range.end])
-        .chain(over.iter().flat_map(|(range, _)| [range.start, range.end]))
         .chain(
             tokens
                 .iter()
@@ -122,13 +198,7 @@ pub(super) fn styled_text(
                 .map(|token| token_colour(token.kind, dark))
                 .or(red.then_some(CODE_TEXT))
         });
-        let mut highlight = look(&style, code.flatten(), dark, border);
-        if let Some((over, top)) = &over
-            && over.start <= range.start
-            && range.end <= over.end
-        {
-            highlight = highlight.highlight(*top);
-        }
+        let highlight = look(&style, code.flatten(), dark, border);
         if code.is_some() {
             fonts.push((range.clone(), SharedString::from(CODE_FONT)));
         }
@@ -136,7 +206,7 @@ pub(super) fn styled_text(
             highlights.push((range, highlight));
         }
     }
-    let styled = styled.with_highlights(highlights);
+    let styled = styled.with_highlights(overlay(&highlights, &over));
     match fonts.is_empty() {
         true => styled,
         false => styled.with_font_family_overrides(fonts),
@@ -217,4 +287,37 @@ pub(super) fn describe(text: &str, spans: &Spans) -> Option<SharedString> {
         })
         .collect();
     Some(parts.join("; ").into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each character has the fill of the selection, or else of a match, or else of its style.
+    #[test]
+    fn the_selection_is_above_the_matches_and_the_fills() {
+        let fill = |colour: Colour| HighlightStyle {
+            background_color: highlight_fill(colour, false).map(Into::into),
+            ..HighlightStyle::default()
+        };
+        let (base, top) = (fill(Colour::Gray), fill(Colour::Blue));
+        for count in 1..14 {
+            let pieces: Vec<_> = (0..count).map(|n| (n * 3..n * 3 + 2, base)).collect();
+            for start in 0..count * 3 {
+                let selected = [(start..count * 3 + 1, top)];
+                let shown = overlay(&pieces, &selected);
+                for at in 0..count * 3 + 1 {
+                    let want = match at {
+                        _ if at >= start => top.background_color,
+                        _ if at % 3 < 2 => base.background_color,
+                        _ => None,
+                    };
+                    let mut found = shown.iter().filter(|(range, _)| range.contains(&at));
+                    let fill = found.next().and_then(|(_, style)| style.background_color);
+                    assert_eq!(fill, want, "{count} pieces, from {start}, at {at}");
+                    assert!(found.next().is_none());
+                }
+            }
+        }
+    }
 }

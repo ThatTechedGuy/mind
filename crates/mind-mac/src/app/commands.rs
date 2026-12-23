@@ -69,6 +69,10 @@ gpui_kit::actions!(
         EditLink,
         /// Closes the full view of an HTML artifact.
         CloseFullView,
+        /// Opens the search window, which finds a page by its title or its text.
+        FindPage,
+        /// Opens the find bar, which finds text in the open page.
+        FindInPage,
     ]
 );
 
@@ -123,6 +127,10 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("cmd-shift-s", ToggleStrikethrough, None),
         KeyBinding::new("cmd-e", ToggleCode, None),
         KeyBinding::new("cmd-k", EditLink, None),
+        // The build sequence of the owner names these two. They come after the bindings of the text
+        // inputs, thus ⌘F wins over the search of a text input.
+        KeyBinding::new("cmd-p", FindPage, None),
+        KeyBinding::new("cmd-f", FindInPage, None),
     ]);
     cx.set_menus(menus());
 }
@@ -186,6 +194,9 @@ fn menus() -> Vec<Menu> {
                 MenuItem::os_action("Copy", Copy, OsAction::Copy),
                 MenuItem::os_action("Paste", Paste, OsAction::Paste),
                 MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+                MenuItem::separator(),
+                MenuItem::action("Find Page…", FindPage),
+                MenuItem::action("Find in Page…", FindInPage),
             ],
         ),
         menu(

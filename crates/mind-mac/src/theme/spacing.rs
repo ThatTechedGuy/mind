@@ -284,6 +284,10 @@ pub const SEARCH_FIELD_HEIGHT: Rems = dp(52.);
 /// The part of the width of the search window that the preview of a page takes.
 pub const SEARCH_PREVIEW_SHARE: f32 = 0.45;
 
+/// The most of the width of a row of the search window that a title takes, when the row also shows
+/// the line that matches.
+pub const SEARCH_TITLE_SHARE: f32 = 0.45;
+
 /// The width of each time column of the Library table.
 pub const TABLE_DATE_WIDTH: Rems = dp(140.);
 
@@ -378,6 +382,16 @@ pub const LINK_FIELD_WIDTH: Rems = dp(320.);
 
 /// The height of the link field: a 28 px input in 2 px padding, with its border.
 pub const LINK_FIELD_HEIGHT: Rems = dp(32.);
+
+/// The width of the find bar at the top right of a page.
+pub const FIND_BAR_WIDTH: Rems = dp(320.);
+
+/// The room at the top of a page that the find bar takes: 8 px above a bar of 34 px. A match
+/// scrolls to a place below it.
+pub const FIND_BAR_ROOM: Rems = dp(8. + 34.);
+
+/// The most rows that the backlinks of a page show. A longer list scrolls.
+pub const BACKLINKS_ROWS: usize = 8;
 
 /// The width of the picture in a theme card, inside its border.
 pub const THEME_PICTURE_WIDTH: Rems = dp(156.);

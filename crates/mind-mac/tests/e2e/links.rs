@@ -46,7 +46,7 @@ fn enter_address(address: &str, window: AnyWindowHandle, cx: &mut TestAppContext
 }
 
 /// Clicks the first character of block `block`.
-fn click_text(block: u32, window: AnyWindowHandle, cx: &mut TestAppContext) {
+pub fn click_text(block: u32, window: AnyWindowHandle, cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
         let row = window.find(("block", block)).bounds();

@@ -29,7 +29,7 @@ use boltffi::*;
 use mind_core::{Page, PageId, PagesService};
 use mind_editor::{
     BlockId, BlockSelection, Caret, Document, History, InlineStyle, Op, Selection, fold, outline,
-    utf16,
+    page_links, utf16,
 };
 use uuid::Uuid;
 
@@ -171,12 +171,13 @@ impl Editor {
     /// Undoes the last action, or with `redo`, does the last undone action again.
     pub fn undo(&self, redo: bool) -> Change {
         self.change(|state| {
-            let ops = match redo {
-                true => state.history.redo(),
-                false => state.history.undo(),
-            }?;
+            let (ops, renames) = page_links::undo(&state.document, &mut state.history, redo)?;
             state.slash = None;
-            state.apply_to_end(ops)
+            let caret = state.apply_to_end(ops);
+            for op in &renames {
+                state.apply(op);
+            }
+            caret
         })
     }
 
@@ -209,7 +210,9 @@ impl Editor {
         };
         let blocks = match blocks {
             Some(blocks) => blocks.await,
-            None => self.pages.written().await,
+            // The database does its jobs in their order, thus this short read waits for the saves
+            // before it.
+            None => self.pages.edited(self.id).await.map(drop),
         };
         let mut state = lock(&self.state);
         state.saving -= 1;

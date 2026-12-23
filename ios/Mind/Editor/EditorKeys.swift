@@ -67,7 +67,7 @@ extension EditorController {
     }
 
     func openLink(_ address: String) {
-        guard opensLink(address: address), let url = URL(string: address) else { return }
+        guard let url = URL(string: address) else { return }
         UIApplication.shared.open(url)
     }
 

@@ -5,7 +5,7 @@
 //! How: components and functions with props. Each click and each pointer move calls a callback
 //! of the window. A filter that is set shows its value in blue, as in Notion.
 
-use crate::theme::{SEARCH_FIELD_HEIGHT, SEARCH_PREVIEW_SHARE};
+use crate::theme::{SEARCH_FIELD_HEIGHT, SEARCH_PREVIEW_SHARE, SEARCH_TITLE_SHARE};
 use std::rc::Rc;
 
 use gpui_kit::{
@@ -143,8 +143,12 @@ pub struct SearchItem {
     pub icon: IconName,
     /// The title, with the letters of the search in bold.
     pub title: AnyElement,
+    /// The line of the page that matches, for a match in the text, with its words in bold.
+    pub line: Option<AnyElement>,
     /// The label that the tests read.
     pub label: String,
+    /// The text of `line`, for VoiceOver and the tests.
+    pub description: Option<String>,
     /// `true` for the selected item.
     pub selected: bool,
     /// Selects the item. A move of the pointer calls it.
@@ -177,10 +181,31 @@ pub fn search_item(item: SearchItem, palette: &Palette) -> AnyElement {
                 .text_color(palette.content_secondary)
                 .child(item.icon),
         )
-        .child(div().flex_1().min_w_0().truncate().child(item.title))
+        .map(|this| match item.line {
+            None => this.child(div().flex_1().min_w_0().truncate().child(item.title)),
+            // All the rows of the list have one height, thus the line is next to the title.
+            Some(line) => this
+                .child(
+                    div()
+                        .flex_none()
+                        .max_w(relative(SEARCH_TITLE_SHARE))
+                        .truncate()
+                        .child(item.title),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(TEXT_SMALL)
+                        .text_color(palette.content_tertiary)
+                        .child(line),
+                ),
+        })
         .test_support()
         // The tests read the title of a row from its label.
         .aria_label(item.label)
+        .when_some(item.description, |this, line| this.aria_description(line))
         .into_any_element()
 }
 

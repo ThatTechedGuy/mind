@@ -6,6 +6,7 @@
 //! `drag_scroll` and `value_content` are not views: the views that scroll during a drag, or that show a
 //! value of a database, use them.
 
+pub mod backlinks;
 pub mod database;
 mod drag_scroll;
 pub mod editor;

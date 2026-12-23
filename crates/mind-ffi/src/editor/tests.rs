@@ -165,6 +165,40 @@ fn a_corrected_word_keeps_its_style() {
     assert_eq!(styles[0].style.marks, [TextMark::Bold]);
 }
 
+/// A link to a page keeps its address and its text through edits next to it, a save, and Undo. The
+/// database knows the link, thus a rename on the Mac finds it.
+#[test]
+fn a_link_to_a_page_stays() {
+    let notes = Notes::new();
+    let editor = &notes.editor;
+    let target = block_on(notes.store.create(None)).unwrap().id;
+    let address = mind_editor::link::page_address(target);
+    let block = editor.row(0).unwrap().id;
+    type_at(editor, block, 0, "See Alps now");
+    editor.set_link(block, 4, 8, address.clone());
+    editor.typed(block, "🙂See Alps now".to_owned(), 2);
+    editor.typed(block, "🙂See Alps now!".to_owned(), 15);
+    let linked = |rows: Vec<Row>| {
+        let text = rows.into_iter().next().unwrap().text;
+        let styles = text.styles.into_iter();
+        let links: Vec<_> = styles
+            .filter_map(|run| Some((run.start, run.end, run.style.link?)))
+            .collect();
+        (text.text, links)
+    };
+    let link = vec![(6, 10, address)];
+    assert_eq!(
+        linked(notes.saved()),
+        ("🙂See Alps now!".to_owned(), link.clone())
+    );
+    let from = block_on(notes.store.pages.backlinks(target.into())).unwrap();
+    assert_eq!(from.len(), 1);
+
+    editor.toggle_mark(block, 0, 15, TextMark::Bold);
+    editor.undo(false);
+    assert_eq!(linked(notes.saved()), ("🙂See Alps now!".to_owned(), link));
+}
+
 /// A block other than code has no line breaks. The view gets a caret, because its text changes.
 #[test]
 fn a_dictated_line_break_goes_and_the_caret_stays_after_the_text() {

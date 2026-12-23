@@ -1,0 +1,86 @@
+//! What: This file is responsible for the open notes in the library. It loads a note, keeps the notes
+//! that a view shows, and saves them all when the app quits.
+//! Why: two views can show the same note, and they must edit one text. No text can be lost when the
+//! app stops.
+//! How: each note has one `Note` while a view shows it. A `Note` with text that the database does not
+//! have also stays after its last view closed. A note that opens gets the renames that the links in the
+//! database do not have yet: see `links`.
+
+use gpui_kit::{App, AppContext as _, Context, Entity, WeakEntity};
+use mind_core::{Page, PageId};
+use mind_editor::Document;
+
+use super::{Library, LibraryEvent, links::LINKS_NOT_UPDATED};
+use crate::services::note::{Note, Saved};
+
+impl Library {
+    /// Loads the note `id` with its text, for a tab. The note counts as opened now. Its links to a
+    /// renamed note already have the new title.
+    pub fn open(
+        &mut self,
+        id: PageId,
+        cx: &mut Context<Self>,
+    ) -> impl Future<Output = mind_core::Result<(Page, Document)>> + use<> {
+        if !self.renamed.is_empty() {
+            self.update_links(cx);
+        }
+        self.pages_service.open(id)
+    }
+
+    /// Returns the open note `id`, for a view. When the note is not open, it is made from
+    /// `document`, which the database gave. Else `document` is older than the open note, and
+    /// the open note stays.
+    pub fn note(&mut self, id: PageId, document: Document, cx: &mut Context<Self>) -> Entity<Note> {
+        if let Some(note) = self.open_note(id) {
+            return note;
+        }
+        // Forget the notes that closed.
+        self.open_notes.retain(|_, note| note.upgrade().is_some());
+        let pages_service = self.pages_service.clone();
+        let note = cx.new(|cx| {
+            let mut note = Note::new(id, document, pages_service);
+            // The database can still have an old title, after a job that failed.
+            for rename in &self.renames {
+                note.rename_links(rename.clone(), cx);
+            }
+            note
+        });
+        cx.subscribe(&note, |_, _, _: &Saved, cx| {
+            cx.emit(LibraryEvent::NoteSaved)
+        })
+        .detach();
+        self.open_notes.insert(id, note.downgrade());
+        note
+    }
+
+    /// Returns the note `id` when a view shows it, or when it has text that is not saved yet.
+    pub fn open_note(&self, id: PageId) -> Option<Entity<Note>> {
+        self.open_notes.get(&id).and_then(WeakEntity::upgrade)
+    }
+
+    /// Saves the text of all the open notes, and waits for all the writes before it also.
+    pub(super) fn save_notes(&mut self, cx: &mut App) -> impl Future<Output = ()> + use<> {
+        // shortcut: when the database refuses a title and the app quits before the answer, the links
+        // keep the refused title; let this job read the titles first if a user finds such a link.
+        self.update_open_links(cx);
+        let saves: Vec<_> = self
+            .open_notes
+            .values()
+            .filter_map(WeakEntity::upgrade)
+            .filter_map(|note| note.update(cx, |note, _| note.save()))
+            .collect();
+        // The links get the new title after the saves, which can have the old one.
+        let links = self.pages_service.update_links(self.renames.clone());
+        async move {
+            for (saved, _) in saves {
+                if let Err(error) = saved.await {
+                    eprintln!("mind: the note was not saved: {error}");
+                }
+            }
+            // The database does its jobs in order, thus all the writes are done after this one.
+            if let Err(error) = links.await {
+                eprintln!("mind: {}: {error}", LINKS_NOT_UPDATED);
+            }
+        }
+    }
+}

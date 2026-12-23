@@ -17,6 +17,8 @@ mod rules;
 pub use cursor::{BlockSelection, Caret, Selection, utf16};
 pub use model::{
     Artifact, AssetId, Block, BlockId, BlockKind, Colour, Document, History, InlineStyle, Mark,
-    Marks, Op, Picture, Span, Spans, Table, link,
+    Marks, Op, Picture, Rename, Span, Spans, Table, link,
 };
-pub use rules::{artifact, block_keys, fold, format, outline, pictures, shortcut, table, tabs};
+pub use rules::{
+    artifact, block_keys, find, fold, format, outline, page_links, pictures, shortcut, table, tabs,
+};

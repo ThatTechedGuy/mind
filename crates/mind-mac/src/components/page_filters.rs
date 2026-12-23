@@ -7,6 +7,8 @@
 //! calls the callback that the container gives, with the choice. A click on the selected choice
 //! of a filter gives `None`, which clears that filter.
 
+use std::ops::Range;
+
 use gpui_kit::{
     AnyElement, App, HighlightStyle, SharedString, StyledText,
     component::menu::{PopupMenu, PopupMenuItem},
@@ -120,12 +122,17 @@ pub fn title_text(row: &PageRow, palette: &Palette) -> AnyElement {
             .child(super::UNTITLED)
             .into_any_element();
     }
+    matched_text(title, row.highlights(), palette)
+}
+
+/// `text` with the parts `matches`, which match the search text, in bold.
+pub fn matched_text(text: &str, matches: &[Range<usize>], palette: &Palette) -> AnyElement {
     let bold = HighlightStyle {
         font_weight: Some(WEIGHT_BOLD),
         color: Some(palette.content_primary.into()),
         ..HighlightStyle::default()
     };
-    StyledText::new(SharedString::from(title.to_owned()))
-        .with_highlights(row.highlights().iter().map(|range| (range.clone(), bold)))
+    StyledText::new(SharedString::from(text.to_owned()))
+        .with_highlights(matches.iter().map(|range| (range.clone(), bold)))
         .into_any_element()
 }

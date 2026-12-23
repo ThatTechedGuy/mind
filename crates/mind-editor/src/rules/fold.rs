@@ -1,6 +1,7 @@
 //! What: This file is responsible for the blocks that show. A closed toggle or toggle heading
 //! hides its children. A tabs block hides its tabs and the blocks of each tab that is not
-//! active. The file also has the place of a new block that Enter makes in a toggle.
+//! active. The file also has the ops that show a hidden block, and the place of a new block that
+//! Enter makes in a toggle.
 //! Why: the page stays one flat list, and the kind of a block holds its open state and its
 //! active tab. Thus the Mac app and the iPhone app must find the same blocks that show, and
 //! Enter must put a new block at the same place, outside the hidden blocks.
@@ -8,13 +9,14 @@
 //! part of them that shows, from `Document::shown_children`: past all of them for a closed
 //! toggle, or to the blocks of the active tab. A stack keeps the end of each active tab that
 //! the walk is in, and at that end the walk jumps past the other tabs. Thus each block costs
-//! one step, and a hidden block costs none. `enter` gives the ops of Enter in a toggle.
+//! one step, and a hidden block costs none. `reveal` opens each toggle and each tab around a block.
+//! `enter` gives the ops of Enter in a toggle.
 //! In an open toggle, the new block is its first child. In a closed toggle, the new block is
 //! the next toggle after the hidden blocks: a split, and then a move of the new block. These
 //! are ops of today, thus undo and the save need no change. A toggle heading obeys the same
 //! rules, but after a closed toggle heading the new block is a paragraph, as after a heading.
 
-use crate::{BlockId, BlockKind, Caret, Document, Op};
+use crate::{BlockId, BlockKind, Caret, Document, Op, rules::tabs};
 
 /// The indexes of the blocks that show, in the order of the page. A block does not show when a
 /// block before it, of which it is a child, hides it. `Document::shown_block` gives the same
@@ -47,6 +49,35 @@ pub fn shown(document: &Document) -> Vec<usize> {
         };
     }
     shown
+}
+
+/// The ops that show block `index`: they open each closed toggle that hides it, and pick each tab
+/// that it is in. A tab shows when it is the active tab. No ops when the block shows.
+pub fn reveal(document: &Document, index: usize) -> Vec<Op> {
+    let blocks = document.blocks();
+    let mut ops = Vec::new();
+    // As `Document::shown_block`, the walk goes back over the parents of the block.
+    let mut parents_under = blocks[index].depth();
+    for (at, block) in blocks[..index].iter().enumerate().rev() {
+        if parents_under == 0 {
+            break;
+        }
+        if block.depth() >= parents_under {
+            continue;
+        }
+        parents_under = block.depth();
+        if block.kind().open() == Some(false) {
+            ops.push(Op::SetKinds {
+                block: block.id(),
+                from: vec![block.kind()],
+                to: vec![block.kind().with_open(true)],
+            });
+        } else if block.kind().active_tab().is_some() {
+            let number = document.tabs(at).iter().rposition(|&tab| tab <= index);
+            ops.extend(number.and_then(|number| tabs::pick(document, at, number)));
+        }
+    }
+    ops
 }
 
 /// The ops of Enter at `caret` in a toggle or a toggle heading with text after the start, and
@@ -94,7 +125,7 @@ pub fn enter(document: &Document, caret: Caret) -> Option<(Vec<Op>, Caret)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{enter, shown};
+    use super::{enter, reveal, shown};
     use crate::{Block, BlockId, BlockKind, BlockSelection, Caret, Document, outline};
 
     /// A document of blocks with these texts, kinds, and depths.
@@ -132,6 +163,29 @@ mod tests {
         assert_eq!(page.text_block_before(4), Some(1));
         assert_eq!(page.text_block_before(7), Some(5));
         assert_eq!(Caret::document_end(&page), Caret::new(5, 1));
+    }
+
+    #[test]
+    fn reveal_opens_each_toggle_and_tab_around_a_block() {
+        let mut page = document(&[
+            ("t", CLOSED, 0),
+            ("tabs", BlockKind::Tabs { active: 0 }, 1),
+            ("one", BlockKind::Tab, 2),
+            ("a", TEXT, 3),
+            ("two", BlockKind::Tab, 2),
+            ("h", BlockKind::ToggleHeading1 { open: false }, 3),
+            ("b", TEXT, 4),
+            ("c", CLOSED, 0),
+            ("d", TEXT, 1),
+        ]);
+        for op in reveal(&page, 6) {
+            page.apply(&op);
+        }
+        // The toggle "c" is not around "b", thus it stays closed.
+        assert_eq!(shown(&page), [0, 1, 5, 6, 7]);
+        assert_eq!(reveal(&page, 6), []);
+        // The name of the active tab shows, and the name of the other tab does not.
+        assert_eq!((reveal(&page, 4).len(), reveal(&page, 2).len()), (0, 1));
     }
 
     #[test]

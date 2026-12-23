@@ -6,6 +6,9 @@
 //! version. `migrate` runs the scripts after the number in the file, in one transaction, and
 //! then writes the new number.
 
+#[cfg(test)]
+mod tests;
+
 use rusqlite::{Connection, TransactionBehavior};
 
 use crate::{Error, Result};
@@ -235,6 +238,63 @@ const STEPS: &[&str] = &[
     ) STRICT, WITHOUT ROWID;
     CREATE INDEX field_value_page ON field_value (page_id);
     ",
+    // Version 12: the links between the pages, and the words of the text (Slice 7).
+    //
+    // `link` has a row for each page that a block links to. The styles of the block hold the
+    // links, and the triggers keep the table the same as them, whatever writes the block.
+    // `page_id` has no `REFERENCES`, because a link can point to a page that is deleted. An older
+    // version of Mind made no links to pages, thus the table starts empty.
+    //
+    // `links_title` is the title that the links to the page show, while it is not the title of the
+    // page. A rename writes the title at each key and the links later, and the column keeps that work
+    // for the next start when Mind stops between the two. It is NULL when the links are correct.
+    //
+    // `search_word` has each word of four letters or more that a block had, in small letters with
+    // no accents. The search reads it to find the words that are one typing error away. Such a
+    // word starts or ends as the typed word does, thus `reversed` has the letters in the opposite
+    // order, and each of the two reads only a small part of the table. `shown` is the word with its
+    // accents: the full-text index keeps letters such as "ø" and "ß", and finds only that.
+    // shortcut: a word stays when the last block with it goes, and then finds no block; make the
+    // table again from `block` if it gets much larger than the words in use.
+    "
+    CREATE TABLE link (
+        block_id BLOB NOT NULL REFERENCES block (id) ON DELETE CASCADE,
+        page_id  BLOB NOT NULL,
+        PRIMARY KEY (block_id, page_id)
+    ) STRICT, WITHOUT ROWID;
+    CREATE INDEX link_page ON link (page_id);
+    ALTER TABLE page ADD COLUMN links_title TEXT;
+    CREATE INDEX page_links_title ON page (id) WHERE links_title IS NOT NULL;
+    CREATE TRIGGER link_insert AFTER INSERT ON block WHEN new.styles <> x'' BEGIN
+        INSERT INTO link (block_id, page_id)
+            SELECT new.id, unhex(value) FROM json_each(linked_pages(new.styles));
+    END;
+    CREATE TRIGGER link_update AFTER UPDATE OF styles ON block
+        WHEN new.styles <> old.styles BEGIN
+        DELETE FROM link WHERE block_id = new.id;
+        INSERT INTO link (block_id, page_id)
+            SELECT new.id, unhex(value) FROM json_each(linked_pages(new.styles));
+    END;
+
+    CREATE TABLE search_word (
+        word     TEXT NOT NULL,
+        shown    TEXT NOT NULL,
+        reversed TEXT NOT NULL,
+        PRIMARY KEY (word, shown)
+    ) STRICT, WITHOUT ROWID;
+    INSERT INTO search_word (word, reversed, shown)
+        SELECT DISTINCT words.value ->> 0, words.value ->> 1, words.value ->> 2
+        FROM block, json_each(search_words(block.text)) AS words;
+    CREATE INDEX search_word_reversed ON search_word (reversed);
+    CREATE TRIGGER search_word_insert AFTER INSERT ON block WHEN new.text <> '' BEGIN
+        INSERT OR IGNORE INTO search_word (word, reversed, shown)
+            SELECT value ->> 0, value ->> 1, value ->> 2 FROM json_each(search_words(new.text));
+    END;
+    CREATE TRIGGER search_word_update AFTER UPDATE OF text ON block BEGIN
+        INSERT OR IGNORE INTO search_word (word, reversed, shown)
+            SELECT value ->> 0, value ->> 1, value ->> 2 FROM json_each(search_words(new.text));
+    END;
+    ",
 ];
 
 /// The schema version that this build writes.
@@ -261,223 +321,4 @@ pub(super) fn migrate(db: &mut Connection) -> Result<()> {
     transaction.pragma_update(None, "user_version", VERSION)?;
     transaction.commit()?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use std::{env, fs, path::PathBuf};
-
-    use futures_executor::block_on;
-    use mind_editor::BlockKind;
-    use rusqlite::Connection;
-    use uuid::Uuid;
-
-    use super::{STEPS, VERSION};
-    use crate::{
-        Database, DatabasesService, PageId, PageQuery, PageTree, PagesService, PeopleService,
-        database::add_functions,
-    };
-
-    /// Makes a file of the schema `version` in a new folder, as an older Mind left it. Returns
-    /// the folder, the path of the file, and a connection that adds the rows.
-    fn old_file(version: usize) -> (PathBuf, PathBuf, Connection) {
-        let folder = env::temp_dir().join(format!("mind-migration-{}", Uuid::now_v7()));
-        let path = folder.join("mind.db");
-        fs::create_dir_all(&folder).unwrap();
-        let db = Connection::open(&path).unwrap();
-        add_functions(&db).unwrap();
-        for script in &STEPS[..version] {
-            db.execute_batch(script).unwrap();
-        }
-        db.pragma_update(None, "user_version", version as u32)
-            .unwrap();
-        (folder, path, db)
-    }
-
-    /// Opens a file of schema version 3, as Mind 0.3 left it: pages with no time of the last
-    /// change, no author, and no search index. Version 4 must fill all three.
-    #[test]
-    fn a_version_3_database_opens_with_its_pages_searchable() {
-        let (folder, path, db) = old_file(3);
-        let tent = Uuid::now_v7();
-        db.execute(
-            "INSERT INTO page (id, title) VALUES (?1, 'Trip'), (?2, 'Groceries')",
-            (tent, Uuid::now_v7()),
-        )
-        .unwrap();
-        db.execute(
-            "INSERT INTO block (id, page_id, order_key, text) \
-                 VALUES (?1, ?2, '00000001', 'Pack the tent and two lamps')",
-            (Uuid::now_v7(), tent),
-        )
-        .unwrap();
-        drop(db);
-
-        let db = Database::open(&path).unwrap();
-        let pages = PagesService::new(&db);
-        // The full-text index has the text of the old blocks.
-        let found = block_on(pages.find(
-            PageQuery {
-                text: "lamp".into(),
-                ..PageQuery::default()
-            },
-            None,
-        ))
-        .unwrap();
-        let titles: Vec<&str> = found.rows.iter().map(|row| row.page().title()).collect();
-        assert_eq!(titles, ["Trip"]);
-        // The time of the last change is the time that the page was made. A UUIDv7 holds whole
-        // milliseconds, thus the two times are equal.
-        let trip = found.rows[0].page();
-        assert_eq!(
-            block_on(pages.stats(trip.id())).unwrap().edited(),
-            trip.created()
-        );
-        // The person who uses this Mac made both pages.
-        block_on(PeopleService::new(&db).me()).unwrap();
-        let mine: i64 = Connection::open(&path)
-            .unwrap()
-            .query_row(
-                "SELECT count(*) FROM page \
-                 WHERE created_by = (SELECT id FROM person WHERE me = 1)",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(mine, 2);
-
-        // An old block opens as a plain paragraph with no indent, and no values of a kind.
-        let (_, document) = block_on(pages.open(PageId::from(tent))).unwrap();
-        let block = &document.blocks()[0];
-        assert_eq!((block.kind(), block.depth()), (BlockKind::Paragraph, 0));
-        assert!(block.spans().is_empty());
-        let data: Vec<u8> = Connection::open(&path)
-            .unwrap()
-            .query_row("SELECT data FROM block", [], |row| row.get(0))
-            .unwrap();
-        assert!(data.is_empty());
-        // An old block has no file.
-        let asset: Option<Vec<u8>> = Connection::open(&path)
-            .unwrap()
-            .query_row("SELECT asset FROM block", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(asset, None);
-
-        drop((pages, db));
-        let _ = fs::remove_dir_all(folder);
-    }
-
-    /// Opens a file of schema version 7, as Mind 0.3.0 left it, and reads the tree and the
-    /// favourites. A page comes back from the Trash to its place in both. A new page and a new
-    /// favourite go after all the others, also after the pages in the Trash.
-    #[test]
-    fn a_version_7_database_opens_as_a_tree_with_its_favourites_in_order() {
-        let (folder, path, db) = old_file(7);
-        // The ids go up from A to F, but the rows go in in another order. The favourites are in
-        // the order E, D, A, B: D is in the Trash, and A and B have the same time.
-        let ids: Vec<PageId> = (0..6).map(|_| PageId(Uuid::now_v7())).collect();
-        let rows = [
-            (4, "E", Some(10), None),
-            (1, "B", Some(30), None),
-            (5, "F", None, Some(50)),
-            (0, "A", Some(30), None),
-            (3, "D", Some(20), Some(40)),
-            (2, "C", None, None),
-        ];
-        for (index, title, favourite, trashed) in rows {
-            let id = ids[index].0;
-            db.execute(
-                "INSERT INTO page (id, title, favourite_at, trashed_at, edited_at, icon) \
-                 VALUES (?1, ?2, ?3, ?4, 5, '🚀')",
-                (id, title, favourite, trashed),
-            )
-            .unwrap();
-            for (key, text) in [("00000001", "First"), ("00000002", "Second")] {
-                db.execute(
-                    "INSERT INTO block (id, page_id, order_key, text, kind) \
-                     VALUES (?1, ?2, ?3, ?4, 1)",
-                    (Uuid::now_v7(), id, key, format!("{text} of {title}")),
-                )
-                .unwrap();
-            }
-        }
-        drop(db);
-
-        let pages = PagesService::new(&Database::open(&path).unwrap());
-        let tree = || block_on(pages.tree()).unwrap();
-        let titles = |tree: &PageTree, ids: &[PageId]| -> String {
-            let title = |id: &PageId| tree.page(*id).unwrap().title().to_owned();
-            ids.iter().map(title).collect()
-        };
-        let shown = || {
-            let tree = tree();
-            let top = titles(&tree, tree.children(None));
-            (top, titles(&tree, tree.favourites()))
-        };
-        assert_eq!(shown(), ("ABCE".into(), "EAB".into()));
-        assert!(tree().pages().iter().all(|page| page.icon() == Some("🚀")));
-        for (id, title) in ids.iter().zip(["A", "B", "C", "D", "E", "F"]) {
-            let lines = [format!("First of {title}"), format!("Second of {title}")];
-            assert_eq!(block_on(pages.preview(*id, 5)).unwrap(), lines);
-        }
-
-        // F is still in the Trash, thus the key of the new page must be after its key.
-        let new = block_on(pages.create(None)).unwrap().id();
-        block_on(pages.rename(new, "G")).unwrap();
-        block_on(pages.set_favourites(vec![new, ids[2]], true)).unwrap();
-        block_on(pages.restore(vec![ids[3], ids[5]])).unwrap();
-        assert_eq!(shown(), ("ABCDEFG".into(), "EDABGC".into()));
-
-        // The file is of the newest version, and each `REFERENCES` is correct.
-        let db = Connection::open(&path).unwrap();
-        let version: u32 = db
-            .pragma_query_value(None, "user_version", |row| row.get(0))
-            .unwrap();
-        assert_eq!(version, VERSION);
-        assert!(
-            !db.prepare("PRAGMA foreign_key_check")
-                .unwrap()
-                .exists([])
-                .unwrap()
-        );
-        drop((pages, db));
-        let _ = fs::remove_dir_all(folder);
-    }
-
-    /// Opens a file of schema version 10, as Mind 0.4 left it. The pages keep their tree, their
-    /// text, and their favourites, no page is a database, and a new database works in the file.
-    #[test]
-    fn a_version_10_database_opens_with_its_tree_and_takes_a_database() {
-        let (folder, path, db) = old_file(10);
-        let (plans, trip) = (PageId(Uuid::now_v7()), PageId(Uuid::now_v7()));
-        db.execute(
-            "INSERT INTO page (id, title, parent_id, tree_key, edited_at, favourite_at, \
-             favourite_key) \
-             VALUES (?1, 'Plans', NULL, '00000001', 5, 6, '00000001'), \
-             (?2, 'Trip', ?1, '00000001', 5, NULL, NULL)",
-            (plans.0, trip.0),
-        )
-        .unwrap();
-        db.execute(
-            "INSERT INTO block (id, page_id, order_key, text) VALUES (?1, ?2, '00000001', 'Tent')",
-            (Uuid::now_v7(), trip.0),
-        )
-        .unwrap();
-        drop(db);
-
-        let db = Database::open(&path).unwrap();
-        let pages = PagesService::new(&db);
-        let tree = block_on(pages.tree()).unwrap();
-        assert_eq!(tree.children(None), [plans]);
-        assert_eq!(tree.children(Some(plans)), [trip]);
-        assert_eq!(tree.favourites(), [plans]);
-        assert!(!tree.pages().iter().any(|page| page.is_database()));
-        assert_eq!(block_on(pages.preview(trip, 5)).unwrap(), ["Tent"]);
-        let database = block_on(DatabasesService::new(&db).create(Some(plans))).unwrap();
-        assert!(database.is_database());
-        let tree = block_on(pages.tree()).unwrap();
-        assert_eq!(tree.children(Some(plans)), [trip, database.id()]);
-        drop((pages, db));
-        let _ = fs::remove_dir_all(folder);
-    }
 }

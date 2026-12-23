@@ -67,23 +67,25 @@ final class BlockTextView: UITextView, UITextViewDelegate {
         UInt32(selectedRange.location)..<UInt32(NSMaxRange(selectedRange))
     }
 
-    /// The link at `point`, or `nil`.
+    /// The link at `point` that the app opens, or `nil`.
     func link(at point: CGPoint) -> String? {
         guard let position = characterRange(at: point) else { return nil }
         let offset = self.offset(from: beginningOfDocument, to: position.start)
         guard offset < textStorage.length else { return nil }
         // A tap in the space after the last letter of a line is not on the link.
         guard firstRect(for: position).insetBy(dx: -4, dy: -4).contains(point) else { return nil }
-        return textStorage.attribute(.mindLink, at: offset, effectiveRange: nil) as? String
+        let link = textStorage.attribute(.mindLink, at: offset, effectiveRange: nil) as? String
+        // shortcut: a tap on a link to a page puts the caret there, until part 12b opens the page.
+        return link.flatMap { opensLink(address: $0) ? $0 : nil }
     }
 
-    /// The links in the text, with their addresses.
+    /// The links in the text that the app opens, with their addresses.
     var links: [(text: String, address: String)] {
         var links: [(String, String)] = []
         textStorage.enumerateAttribute(
             .mindLink, in: NSRange(location: 0, length: textStorage.length)
         ) { address, range, _ in
-            guard let address = address as? String else { return }
+            guard let address = address as? String, opensLink(address: address) else { return }
             links.append((textStorage.attributedSubstring(from: range).string, address))
         }
         return links

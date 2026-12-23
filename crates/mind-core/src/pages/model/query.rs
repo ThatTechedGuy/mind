@@ -20,7 +20,8 @@ use crate::{Page, PageId};
 pub struct PageQuery {
     /// The search text. Empty means all the pages. Otherwise, a page matches when its title
     /// has the letters of the text in their order ("mtg" finds "Meeting notes"), or when
-    /// its text has words that start with each word of the text.
+    /// its text has words that start with each word of the text. A word with one typing error
+    /// also matches: "meetnig" finds "meeting".
     pub text: String,
     /// The order of the rows.
     pub order: PageOrder,
@@ -28,6 +29,8 @@ pub struct PageQuery {
     pub date: Option<DateRange>,
     /// Only the favourites.
     pub favourites_only: bool,
+    /// Match the search text only with the titles, such as for a link to a page.
+    pub titles_only: bool,
 }
 
 impl PageQuery {
@@ -127,6 +130,16 @@ pub struct PageRow {
     pub(crate) edited_ms: i64,
     pub(crate) opened_ms: Option<i64>,
     pub(crate) highlights: Vec<Range<usize>>,
+    pub(crate) line: Option<FoundLine>,
+}
+
+/// The line of the text of a page that matches the search text.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FoundLine {
+    /// The text of the line. A long line is cut around the match, with "…" at a cut start.
+    pub text: String,
+    /// The words that match, as byte ranges of `text`.
+    pub highlights: Vec<Range<usize>>,
 }
 
 impl PageRow {
@@ -171,6 +184,11 @@ impl PageRow {
     pub fn highlights(&self) -> &[Range<usize>] {
         &self.highlights
     }
+
+    /// The line of the text that matches, when the page did not match in its title alone.
+    pub fn line(&self) -> Option<&FoundLine> {
+        self.line.as_ref()
+    }
 }
 
 /// A time from the database: milliseconds since 1970.
@@ -205,6 +223,7 @@ mod tests {
             edited_ms: 0,
             opened_ms: None,
             highlights: Vec::new(),
+            line: None,
         }
     }
 
