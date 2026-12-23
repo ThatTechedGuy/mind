@@ -5,12 +5,12 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
 
 | Slice | Status | Branch | PR | Last step done | Next step |
 |---|---|---|---|---|---|
-| 7 Find and link | Running | `slice7` | #166, draft | Code done. Waits for the screen lock for its pictures, then a last review. Thread `T-01a2a42b-171c-7477-996a-7f4ea335ef20` | Merge when ready, then start 8 |
-| 8 Safe and open | Waits for 7 | `slice8` | | | |
+| 7 Find and link | Merged | `slice7` | #166 | Merged as `91a5e1b`. Schema version 12. The full suite passes on main: 217 tests | Done |
+| 8 Safe and open | Running | `slice8` | | Thread `T-01a2a516-1839-7766-b7ad-54b59a03d769` started | Wait for its reply. Its schema is version 13 |
 | 9 Databases | Merged | `slice9` | #168 | Merged as `9d9efb8`. Schema version 11. The full suite passes on main: 194 tests | Done |
 | 10 AI assistants | Waits for 7, 8, 9 | `slice10` | | | |
 | 11 Sync | Waits for 10 | `slice11` | | | |
-| 12a iPhone base | Running | `slice12a` | #167, draft | Built, with tests in CI; fixing findings. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Wait for its reply |
+| 12a iPhone base | Running | `slice12a` | #167, draft | Built; merges main with slices 7 and 9. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Wait for its reply |
 | 12b iPhone features | Waits for 11, 12a | `slice12b` | | | |
 
 ## State of the run
@@ -24,8 +24,10 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
   but only when its date shows that it is the correct one. Write the choice and the wait here.
   Not used.
 - Baseline on `939c63f`: all the tests pass, 91 e2e tests in 3.8 s.
-- Slice 7 must merge main, move its schema script to version 12, and keep the longer wait at quit of
-  Slice 9. Slice 12a must merge main also. Both threads know this.
+- Slice 7 speed with 50,000 pages, median: usual searches took 54 to 148 ms before and take 15 to 44 ms
+  now. Ten words take 58 to 89 ms. The first save of a page of 10,000 blocks went from 220 ms to 360 to
+  580 ms on the database thread. The migration takes 2.6 to 3.5 s, one time. Not measured after the merge
+  with Slice 9.
 - Slice 9 speed with 10,000 rows, median: sort by text 5.2 ms, filter with sort and groups 8.0 ms, table
   frame 1.5 ms, board frame 0.7 ms.
 
