@@ -311,4 +311,14 @@ fn the_smallest_window_at_the_largest_zoom_shows_the_rows(cx: &mut TestAppContex
     keys(&["down"], window, cx);
     shown(window, cx);
     click_cell(2, 0, window, cx);
+
+    // The box of a filter is wider than the page. Its × goes on a second line, and still works.
+    scroll(1000., cx);
+    click("database-filter", window, cx);
+    pick(1, window, cx);
+    keys(&["'Book 7", "enter"], window, cx);
+    assert_eq!(shown(window, cx), [["Book 7"]]);
+    scroll(-150., cx);
+    click(("filter-remove", 0u32), window, cx);
+    assert!(shown(window, cx).len() > 1);
 }

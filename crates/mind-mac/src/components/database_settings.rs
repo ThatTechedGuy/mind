@@ -9,7 +9,8 @@ use gpui_kit::{Div, ElementId, Stateful, div, prelude::*};
 use crate::{
     components::controls::ControlStates as _,
     theme::{
-        BORDER, CONTROL_HEIGHT, FILTER_VALUE_MIN_WIDTH, Palette, RADIUS_SMALL, SPACE, SPACE_XS,
+        BORDER, CONTROL_HEIGHT, FILTER_VALUE_MIN_WIDTH, Palette, RADIUS_SMALL, SETTING_PART_HEIGHT,
+        SPACE, SPACE_XS,
     },
 };
 
@@ -17,10 +18,12 @@ use crate::{
 pub fn setting_box(id: impl Into<ElementId>, palette: &Palette) -> Stateful<Div> {
     div()
         .id(id)
-        .h(CONTROL_HEIGHT)
+        .min_h(CONTROL_HEIGHT)
         .max_w_full()
         .pr(SPACE_XS)
         .flex()
+        // In a narrow window, the value and the × go on a second line.
+        .flex_wrap()
         .items_center()
         .rounded(RADIUS_SMALL)
         .border(BORDER)
@@ -32,8 +35,10 @@ pub fn setting_box(id: impl Into<ElementId>, palette: &Palette) -> Stateful<Div>
 pub fn setting_part(id: impl Into<ElementId>, palette: &Palette) -> Stateful<Div> {
     div()
         .id(id)
-        .h_full()
+        .h(SETTING_PART_HEIGHT)
         .flex_none()
+        .max_w_full()
+        .overflow_hidden()
         .px(SPACE)
         .flex()
         .items_center()
@@ -47,9 +52,9 @@ pub fn setting_part(id: impl Into<ElementId>, palette: &Palette) -> Stateful<Div
 pub fn setting_value(id: impl Into<ElementId>, palette: &Palette) -> Stateful<Div> {
     div()
         .id(id)
-        .h_full()
+        .h(SETTING_PART_HEIGHT)
+        .flex_1()
         .min_w(FILTER_VALUE_MIN_WIDTH)
-        .flex_shrink_1()
         .overflow_hidden()
         .px(SPACE)
         .flex()

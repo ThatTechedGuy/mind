@@ -318,6 +318,9 @@ pub const DATABASE_ROWS_MIN_HEIGHT: Rems = dp(200.);
 /// The least width of the names of the views. With less room, the buttons go under the names.
 pub const VIEW_NAMES_MIN_WIDTH: Rems = dp(160.);
 
+/// The height of a part of a setting of a view. The box around it is as high as a control.
+pub const SETTING_PART_HEIGHT: Rems = dp(26.);
+
 /// The narrowest that the value of a filter gets, thus its input has room for some text.
 pub const FILTER_VALUE_MIN_WIDTH: Rems = dp(120.);
 
