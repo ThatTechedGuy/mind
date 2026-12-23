@@ -7,7 +7,7 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
 |---|---|---|---|---|---|
 | 7 Find and link | Running | `slice7` | #166, draft | Code done. Waits for the screen lock for its pictures, then a last review. Thread `T-01a2a42b-171c-7477-996a-7f4ea335ef20` | Merge when ready, then start 8 |
 | 8 Safe and open | Waits for 7 | `slice8` | | | |
-| 9 Databases | Running | `slice9` | #168 | Checked at `81add74`: full suite and pictures are good. Held for one round, because some real faults were only listed as known limits. Thread `T-01a2a42b-386a-7492-8812-4ffe1c4a7da0` | Check the new head, then merge |
+| 9 Databases | Merged | `slice9` | #168 | Merged as `9d9efb8`. Schema version 11. The full suite passes on main: 194 tests | Done |
 | 10 AI assistants | Waits for 7, 8, 9 | `slice10` | | | |
 | 11 Sync | Waits for 10 | `slice11` | | | |
 | 12a iPhone base | Running | `slice12a` | #167, draft | Built, with tests in CI; fixing findings. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Wait for its reply |
@@ -24,8 +24,10 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
   but only when its date shows that it is the correct one. Write the choice and the wait here.
   Not used.
 - Baseline on `939c63f`: all the tests pass, 91 e2e tests in 3.8 s.
-- Slices 7 and 9 both use schema version 11. The second one to merge moves its script to the end of
-  `STEPS`. Both change the quit handler of `services/library/mod.rs`: keep the longer wait of Slice 9.
+- Slice 7 must merge main, move its schema script to version 12, and keep the longer wait at quit of
+  Slice 9. Slice 12a must merge main also. Both threads know this.
+- Slice 9 speed with 10,000 rows, median: sort by text 5.2 ms, filter with sort and groups 8.0 ms, table
+  frame 1.5 ms, board frame 0.7 ms.
 
 ## Decisions of the orchestrator
 
