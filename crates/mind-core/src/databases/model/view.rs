@@ -203,6 +203,7 @@ impl FilterTest {
 pub struct Sort {
     /// The field that gives the order.
     pub field: FieldId,
-    /// Smallest first, or largest first. A row with no value is last in both.
+    /// Smallest first, or largest first. A row with no value is last in both,
+    /// except a row with an unchecked checkbox.
     pub direction: Direction,
 }

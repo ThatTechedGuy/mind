@@ -7,10 +7,12 @@
 //! `mind-core`, as an assistant does. The tests open it from the sidebar, and read the label of each
 //! cell, which is the text of its value.
 
+use std::time::{Duration, Instant};
+
 use futures_executor::block_on;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, ElementId, ScrollDelta, SharedString, TestAppContext, Window,
-    point, px, test::TestWindowExt as _,
+    AnyWindowHandle, AppContext as _, ElementId, InputEvent as _, ScrollDelta, ScrollEvent,
+    SharedString, TestAppContext, TouchPhase, Window, point, px, test::TestWindowExt as _,
 };
 use mind_core::{
     Change, Database, DatabaseContent, DatabasesService, FieldKind, PageId, PagesService,
@@ -54,7 +56,7 @@ impl Sample {
             sample.save(changes);
         }
         for row in rows {
-            let page = block_on(sample.databases.add_row(id, row[0], Vec::new())).unwrap();
+            let page = block_on(sample.databases.add_row(id, row[0], Vec::new()).1).unwrap();
             sample.rows.push(page.id());
         }
         // A paste gives each text the type of its field, and makes the choices.
@@ -306,27 +308,65 @@ fn the_smallest_window_at_the_largest_zoom_shows_the_rows(cx: &mut TestAppContex
     let tops = |cx: &mut TestAppContext| {
         cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
-            let header = window.find(("database-column", 0u32)).bounds().top();
-            let row = window.try_find(("database-row", 0u32));
+            // The table or the board, the one that shows.
+            let header = (window.try_find(("database-column", 0u32)))
+                .unwrap_or_else(|| window.find(("board-column", 0u32)));
+            let header = header.bounds().top();
+            let row = (window.try_find(("database-row", 0u32)))
+                .or_else(|| window.try_find(SharedString::from("card-0-0")));
             (header, row.map(|row| row.bounds().top()))
         })
         .unwrap()
     };
+    let wheel = |cx: &mut TestAppContext| {
+        let start = tops(cx);
+        scroll(-40., cx);
+        let down = tops(cx);
+        assert_eq!(start.0 - down.0, px(40.));
+        assert_eq!(start.1.unwrap() - down.1.unwrap(), px(40.));
+        scroll(-1000., cx);
+        let end = tops(cx);
+        scroll(-20., cx);
+        let rows = tops(cx);
+        assert_eq!(end.0, rows.0);
+        assert_eq!(end.1.unwrap() - rows.1.unwrap(), px(20.));
+        scroll(20., cx);
+        assert_eq!(tops(cx), end);
+        scroll(1000., cx);
+        assert_eq!(tops(cx), start);
+    };
+    wheel(cx);
+    // A swipe to the side does not move the page, also when a part of it goes more down.
     let start = tops(cx);
-    scroll(-40., cx);
-    let down = tops(cx);
-    assert_eq!(start.0 - down.0, px(40.));
-    assert_eq!(start.1.unwrap() - down.1.unwrap(), px(40.));
-    scroll(-1000., cx);
-    let end = tops(cx);
-    scroll(-20., cx);
-    let rows = tops(cx);
-    assert_eq!(end.0, rows.0);
-    assert_eq!(end.1.unwrap() - rows.1.unwrap(), px(20.));
-    scroll(20., cx);
-    assert_eq!(tops(cx), end);
-    scroll(1000., cx);
+    let swipe = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.hover("database", cx);
+            let time = Instant::now();
+            for (x, y, touch_phase) in [
+                (-20., -2., TouchPhase::Started),
+                (-3., -4., TouchPhase::Moved),
+            ] {
+                let swipe = ScrollEvent {
+                    position: window.mouse_position(),
+                    delta: ScrollDelta::Pixels(point(px(x), px(y))),
+                    touch_phase,
+                    ..ScrollEvent::default()
+                };
+                window.dispatch_event(swipe.to_platform_input(), cx);
+            }
+            time.elapsed()
+        })
+        .unwrap()
+    };
+    // For GPUI, an event that comes 28 ms after the last one starts a new swipe. Then try again.
+    while swipe(cx) > Duration::from_millis(20) {
+        scroll(1000., cx);
+    }
     assert_eq!(tops(cx), start);
+    click("tab-add", window, cx);
+    pick(2, window, cx);
+    wheel(cx);
+    click(("tab-name", 0u32), window, cx);
 
     // The view scrolls to its rows. After that, the keys bring the rows back onto the screen.
     scroll(-1000., cx);
@@ -360,7 +400,7 @@ fn the_smallest_window_at_the_largest_zoom_shows_the_rows(cx: &mut TestAppContex
     click("database-filter", window, cx);
     pick(1, window, cx);
     keys(&["'Book 7", "enter"], window, cx);
-    assert_eq!(shown(window, cx), [["Book 7"]]);
+    assert_eq!(shown(window, cx), [["Book 7", ""]]);
     scroll(-150., cx);
     click(("filter-remove", 0u32), window, cx);
     assert!(shown(window, cx).len() > 1);

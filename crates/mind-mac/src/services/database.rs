@@ -84,30 +84,29 @@ impl OpenDatabase {
         then: impl FnOnce(PageId, &mut App) + 'static,
     ) {
         self.writes += 1;
-        let added = self
+        let (row, added) = self
             .service
             .add_row(self.content.id(), title, values.clone());
-        let new = self.history.reserve();
+        self.history.push(DatabaseStep {
+            trash: vec![row],
+            ..DatabaseStep::default()
+        });
         // A strong handle: the last view can close before the answer.
         let database = cx.entity();
         self.library.update(cx, |library, cx| {
-            library.add_row(added, cx, move |row, cx| {
-                let undone = database.update(cx, |database, cx| {
-                    let undone = database.history.fill(new, row);
-                    if let Some(row) = row {
-                        let changes = values
-                            .into_iter()
-                            .map(|(field, value)| Change::Value(row, field, Some(value)));
-                        database.show_saved(changes.collect(), cx);
-                        if undone {
-                            database.trash(vec![row], cx);
-                        }
+            library.add_row(added, cx, move |made, cx| {
+                let shows = database.update(cx, |database, cx| {
+                    if !made {
+                        database.history.forget_row(row);
+                        return false;
                     }
-                    undone
+                    let changes = values
+                        .into_iter()
+                        .map(|(field, value)| Change::Value(row, field, Some(value)));
+                    database.show_saved(changes.collect(), cx);
+                    database.history.has_row(row)
                 });
-                if let Some(row) = row
-                    && !undone
-                {
+                if shows {
                     then(row, cx);
                 }
             });
@@ -168,9 +167,13 @@ impl OpenDatabase {
     fn write(
         &mut self,
         changes: Vec<Change>,
-        titles: Vec<(PageId, String)>,
+        mut titles: Vec<(PageId, String)>,
         cx: &mut Context<Self>,
     ) -> DatabaseStep {
+        // A row in the Trash keeps its title. Else it changes where the user does not see it, and with no
+        // step to take it back.
+        let library = self.library.read(cx);
+        titles.retain(|(row, _)| library.page(*row).is_some());
         if changes.is_empty() && titles.is_empty() {
             return DatabaseStep::default();
         }
@@ -218,7 +221,7 @@ impl OpenDatabase {
                     return database.reload(cx);
                 }
                 database.content = content;
-                database.history.clear();
+                database.history = DatabaseHistory::default();
                 cx.notify();
             }),
             Err(error) => cx.update(|cx| {

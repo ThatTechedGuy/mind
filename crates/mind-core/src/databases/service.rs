@@ -8,6 +8,7 @@
 //! because a row is a page.
 
 use rusqlite::{Connection, TransactionBehavior};
+use uuid::Uuid;
 
 use super::{
     Change, DatabaseContent, FieldId, Layout, Value,
@@ -37,7 +38,14 @@ impl DatabasesService {
         self.db.call(move |db: &mut Connection| {
             // `Immediate`, because the job reads before it writes: see `save_blocks`.
             let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let page = insert_page(&transaction, String::new(), &[String::new()], parent, true)?;
+            let page = insert_page(
+                &transaction,
+                PageId(Uuid::now_v7()),
+                String::new(),
+                &[String::new()],
+                parent,
+                true,
+            )?;
             let (title, table) = (new_title_field(), new_view(Layout::Table, ""));
             let changes = [
                 Change::Field(title.id, Some(title)),
@@ -77,16 +85,18 @@ impl DatabasesService {
     /// Makes a new row at the end of the database `id`, with the title `title` and the values `values`,
     /// in one transaction, and returns its page. `DatabaseContent::new_row_values` gives the values of a
     /// new row of a view.
+    ///
+    /// The id comes at once, thus an app can take the row back before the database makes it.
     pub fn add_row(
         &self,
         id: PageId,
         title: &str,
         values: Vec<(FieldId, Value)>,
-    ) -> impl Future<Output = Result<Page>> + use<> {
-        let title = title.to_owned();
-        self.db.call(move |db: &mut Connection| {
+    ) -> (PageId, impl Future<Output = Result<Page>> + use<>) {
+        let (title, row) = (title.to_owned(), PageId(Uuid::now_v7()));
+        let added = self.db.call(move |db: &mut Connection| {
             let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let page = insert_page(&transaction, title, &[String::new()], Some(id), false)?;
+            let page = insert_page(&transaction, row, title, &[String::new()], Some(id), false)?;
             let changes: Vec<Change> = values
                 .into_iter()
                 .map(|(field, value)| Change::Value(page.id, field, Some(value)))
@@ -94,7 +104,8 @@ impl DatabasesService {
             write(&transaction, id, &changes)?;
             transaction.commit()?;
             Ok(page)
-        })
+        });
+        (row, added)
     }
 }
 
@@ -129,7 +140,7 @@ mod tests {
         let mut rows = HashMap::new();
         for row in sample.rows() {
             let title = sample.tree.page(row).unwrap().title();
-            let page = block_on(databases.add_row(id, title, Vec::new())).unwrap();
+            let page = block_on(databases.add_row(id, title, Vec::new()).1).unwrap();
             assert_eq!(page.title(), title);
             rows.insert(row, page.id());
         }
@@ -240,7 +251,7 @@ mod tests {
     fn a_value_edits_its_row_and_a_new_type_edits_only_the_database() {
         let (folder, pages, databases) = open();
         let id = block_on(databases.create(None)).unwrap().id();
-        let row = block_on(databases.add_row(id, "Row", Vec::new())).unwrap();
+        let row = block_on(databases.add_row(id, "Row", Vec::new()).1).unwrap();
         let mut content = block_on(databases.load(id)).unwrap();
         let file = rusqlite::Connection::open(folder.join("mind.db")).unwrap();
         // Saves the changes, and tells whether the row and the database have a new time.
@@ -326,10 +337,6 @@ mod tests {
         // The changes give the content in the memory the values of the copy in the file.
         let saved = block_on(databases.load(id)).unwrap();
         content.apply(copied.values);
-        assert_eq!(
-            content.values.get(&row.id()).map(Vec::len),
-            saved.values.get(&row.id()).map(Vec::len)
-        );
         let content = in_order(content);
         assert_eq!(
             content.values.get(&row.id()),
@@ -346,7 +353,7 @@ mod tests {
     fn a_save_is_whole_and_damage_does_not_stop_a_load() {
         let (folder, pages, databases) = open();
         let id = block_on(databases.create(None)).unwrap().id();
-        let row: PageId = block_on(databases.add_row(id, "Old", Vec::new()))
+        let row: PageId = block_on(databases.add_row(id, "Old", Vec::new()).1)
             .unwrap()
             .id();
         let mut content = block_on(databases.load(id)).unwrap();

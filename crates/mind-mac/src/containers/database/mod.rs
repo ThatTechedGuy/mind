@@ -29,8 +29,8 @@ use std::collections::HashMap;
 
 use gpui_kit::{
     AnyElement, App, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, Focusable,
-    HitboxBehavior, ListAlignment, ListState, Pixels, Point, Rgba, ScrollEvent, ScrollHandle,
-    SharedString, Subscription, TestSupportExt as _, UniformListScrollHandle, Window,
+    HitboxBehavior, ListAlignment, ListState, OngoingScroll, Pixels, Point, Rgba, ScrollEvent,
+    ScrollHandle, SharedString, Subscription, TestSupportExt as _, UniformListScrollHandle, Window,
     base::input::{InputEvent, TextareaState},
     canvas, div, point,
     prelude::*,
@@ -121,6 +121,8 @@ pub struct DatabaseView {
     side_scroll: ScrollHandle,
     /// The scroll position of the whole view, when the window is too low for the title and the rows.
     page_scroll: ScrollHandle,
+    /// The direction of the swipe on the trackpad that goes on now, up and down or to the side.
+    swipe: OngoingScroll,
     /// Gives the background behind the view. The tabs and the side peek can have different ones.
     background: fn(&Theme) -> Rgba,
     /// The listeners for the title, the content, the tree, and the renames.
@@ -187,6 +189,7 @@ impl DatabaseView {
             scroll: UniformListScrollHandle::new(),
             side_scroll: ScrollHandle::new(),
             page_scroll: ScrollHandle::new(),
+            swipe: OngoingScroll::default(),
             background,
             _listeners: listeners,
         };
@@ -308,8 +311,17 @@ impl DatabaseView {
     /// Scrolls the page for a turn of the wheel, and returns whether it moved. On the way down, the page
     /// goes to its end before the rows move. On the way up, the rows go to their start first. Thus the
     /// most rows show while they move.
-    fn scroll_page(&self, event: &ScrollEvent, window: &Window, cx: &mut Context<Self>) -> bool {
-        let delta = event.delta.pixel_delta(window.line_height());
+    fn scroll_page(
+        &mut self,
+        event: &ScrollEvent,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mut delta = event.delta.pixel_delta(window.line_height());
+        // A swipe to the side has small moves up and down. They must not move the page.
+        if event.delta.precise() {
+            self.swipe.filter(&mut delta, event.touch_phase);
+        }
         let (now, end) = (
             self.page_scroll.offset().y,
             -self.page_scroll.max_offset().y,

@@ -90,27 +90,26 @@ impl Library {
         pages
     }
 
-    /// Puts the row that `added` makes in the tree when the database has made it, and gives it to
-    /// `then` before a view draws. `then` gets `None` when the database made no row.
+    /// Puts the row that `added` makes in the tree when the database has made it, and calls `then` before
+    /// a view draws. `then` gets `false` when the database made no row.
     pub(in crate::services) fn add_row(
         &mut self,
         added: impl Future<Output = mind_core::Result<Page>> + 'static,
         cx: &mut Context<Self>,
-        then: impl FnOnce(Option<PageId>, &mut App) + 'static,
+        then: impl FnOnce(bool, &mut App) + 'static,
     ) {
         self.writes += 1;
         self.when_answered(cx, async move |this, cx| match added.await {
             Ok(page) => cx.update(|cx| {
-                let id = page.id();
                 let _ = this.update(cx, |library, cx| {
                     library.tree.insert(page);
                     library.tree_changed(cx);
                 });
-                then(Some(id), cx);
+                then(true, cx);
             }),
             Err(error) => cx.update(|cx| {
                 alert::show("Mind could not add the row", &error, cx);
-                then(None, cx);
+                then(false, cx);
             }),
         });
     }

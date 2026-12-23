@@ -227,7 +227,14 @@ fn insert(
 ) -> Result<Page> {
     // `Immediate`, because the job reads before it writes: see `save_blocks`.
     let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let page = insert_page(&transaction, title, paragraphs, parent, false)?;
+    let page = insert_page(
+        &transaction,
+        PageId(Uuid::now_v7()),
+        title,
+        paragraphs,
+        parent,
+        false,
+    )?;
     transaction.commit()?;
     Ok(page)
 }
@@ -236,12 +243,12 @@ fn insert(
 /// block for each of `paragraphs`. The caller has the transaction.
 pub(crate) fn insert_page(
     db: &Connection,
+    id: PageId,
     title: String,
     paragraphs: &[String],
     parent: Option<PageId>,
     is_database: bool,
 ) -> rusqlite::Result<Page> {
-    let id = PageId(Uuid::now_v7());
     let tree_key = last_tree_key(db, parent)?;
     db.prepare_cached(
         "INSERT INTO page (id, title, edited_at, created_by, parent_id, tree_key, is_database) \

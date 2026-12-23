@@ -6,6 +6,8 @@
 //! How: a second connection holds the write lock of the file, thus the answers of the database wait. Two
 //! clicks in one update have no frame between them. The tests read the screen and then the file.
 
+use std::time::{Duration, Instant};
+
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, InputEvent as _, MouseDownEvent, MouseUpEvent, ScrollDelta,
     TestAppContext, point, px, test::TestWindowExt as _,
@@ -274,8 +276,13 @@ fn a_redo_of_a_row_in_the_trash_does_not_stop_undo(cx: &mut TestAppContext) {
     pick(MOVE_TO_TRASH, window, cx);
     wait_until(window, cx, |window| cells(window).len() == 1);
     click_cell(0, 1, window, cx);
-    keys(&["cmd-shift-z", "cmd-z"], window, cx);
+    keys(&["shift-cmd-z", "cmd-z"], window, cx);
     in_file(&sample, window, cx, &[&["Dune", "Sand"]]);
+    // The row in the Trash keeps its title.
+    let file = Connection::open(folder.paths().database).unwrap();
+    let title = "SELECT title FROM page WHERE trashed_at IS NOT NULL";
+    let title: String = file.query_row(title, (), |row| row.get(0)).unwrap();
+    assert_eq!(title, "Emma");
 }
 
 #[gpui_kit::test]
@@ -418,4 +425,37 @@ fn a_value_of_each_type_loads_again(cx: &mut TestAppContext) {
         .unwrap();
     assert_eq!(screen[0].len(), content.fields().len());
     assert_eq!(screen[0], row);
+}
+
+/// The database is busy when the user adds a row, takes it back, and quits. The row must not come back at
+/// the next start.
+#[gpui_kit::test]
+fn an_undo_of_a_new_row_holds_when_the_app_stops(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let _sample = Sample::new(&folder, &[FieldKind::Text], &[&["Dune", "Sand"]]);
+    let file = Connection::open(folder.paths().database).unwrap();
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    open_database(window, cx);
+    file.execute_batch("BEGIN IMMEDIATE").unwrap();
+    click("database-add-row", window, cx);
+    click_cell(0, 1, window, cx);
+    keys(&["cmd-z"], window, cx);
+    // `quit` waits for the database, thus another thread lets the file go.
+    let busy = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(50));
+        file.execute_batch("COMMIT").unwrap();
+        file
+    });
+    cx.quit();
+    let file = busy.join().unwrap();
+    let in_trash = || -> i64 {
+        let count = "SELECT count(*) FROM page WHERE trashed_at IS NOT NULL";
+        file.query_row(count, (), |row| row.get(0)).unwrap()
+    };
+    let start = Instant::now();
+    while in_trash() == 0 {
+        assert!(start.elapsed() < Duration::from_secs(5), "the row is back");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
