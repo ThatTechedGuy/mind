@@ -89,8 +89,8 @@ private struct NoteMenu: View {
             // The menu opened. SwiftUI keeps the entries of a menu that opened before, and a new
             // identity makes them appear again.
             .onAppear(perform: loadStats)
-            // A new icon also changes the time of the last edit.
-            .id("\(app.note?.saves ?? 0) \(note.icon ?? "")")
+            // A new icon or title also changes the time of the last edit.
+            .id("\(app.note?.saves ?? 0) \(note.icon ?? "") \(note.title)")
         } label: {
             IconFace(icon: "ellipsis")
         }

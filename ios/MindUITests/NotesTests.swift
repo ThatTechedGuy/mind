@@ -140,7 +140,8 @@ final class NotesTests: MindTest {
         XCTAssertEqual(title.value as? String, "Trips")
     }
 
-    /// A database shows its rows and no text to edit. A copy keeps the rows.
+    /// A database shows its rows and no text to edit. A copy keeps the rows, and
+    /// the list follows the Trash and Undo.
     func testDatabase() {
         makeNote("Trips")
         app.buttons["Page menu"].tap()
@@ -158,7 +159,7 @@ final class NotesTests: MindTest {
                 """)
         restart()
         XCTAssert(app.buttons["Trips"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Open Trips"].exists)
+        XCTAssertFalse(app.buttons["Alps"].exists)
         app.buttons["Trips"].tap()
         let row = app.collectionViews.buttons["Alps"]
         XCTAssert(row.waitForExistence(timeout: 5))
@@ -166,6 +167,10 @@ final class NotesTests: MindTest {
         app.buttons["Page menu"].tap()
         app.buttons["Duplicate"].tap()
         XCTAssert(app.staticTexts["Trips (1)"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssert(row.waitForExistence(timeout: 5))
+        pick("Move to Trash", from: row)
+        XCTAssert(row.waitForNonExistence(timeout: 5))
+        app.buttons["undo-step"].tap()
         XCTAssert(row.waitForExistence(timeout: 5))
         row.tap()
         XCTAssert(app.textViews["title"].waitForExistence(timeout: 5))

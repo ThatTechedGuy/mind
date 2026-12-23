@@ -13,6 +13,8 @@ struct DatabaseScreen: View {
     let database: Note
 
     var body: some View {
+        // The rows change with the tree, also when the database itself does not.
+        let _ = app.version
         let rows = app.store.databaseRows(id: database.id)
         List {
             Text(database.title.orUntitled)
