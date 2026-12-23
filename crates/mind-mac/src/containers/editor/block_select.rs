@@ -52,10 +52,7 @@ impl EditorView {
     /// The blocks that an action on block `block` changes: the selected blocks when `block`
     /// is one of them, or else `block` with its children.
     pub(super) fn blocks_of(&self, block: usize, cx: &App) -> Range<usize> {
-        let document = self.note.read(cx).document();
-        self.selected_range(cx)
-            .filter(|range| range.contains(&block))
-            .unwrap_or_else(|| outline::with_children(document, block))
+        outline::blocks_of(self.note.read(cx).document(), self.block_selection, block)
     }
 
     /// ⇧↑ and ⇧↓: moves the head of the block selection. Returns false when no block is

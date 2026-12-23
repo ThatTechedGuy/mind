@@ -1,6 +1,7 @@
-# BoltFFI makes the Swift package of the iPhone app from this crate:
-# `boltffi pack apple --release` writes it to dist/apple. Only the iPhone app uses it, thus only
-# the Apple target is on.
+# BoltFFI makes the Swift package of the iPhone app from this crate. `ios/build.sh` runs
+# `boltffi pack apple --release`, which writes it to dist/apple. Only the iPhone app uses it, thus
+# only the Apple target is on. The app runs on an iPhone, and in the simulator of an Apple Silicon
+# Mac, thus each one has only arm64.
 
 [package]
 name = "mind-ffi"
@@ -9,6 +10,11 @@ name = "mind-ffi"
 enabled = true
 output = "dist/apple"
 include_macos = false
+# The app needs iOS 26. BoltFFI writes a package for the tools of Swift 5.9, and they know no
+# version after 17.
+deployment_target = "17.0"
+ios_architectures = ["arm64"]
+simulator_architectures = ["arm64"]
 
 [targets.apple.swift]
 module_name = "MindCore"

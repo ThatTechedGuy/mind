@@ -14,7 +14,7 @@
 //! range of cells when the menu opened on a cell of it, and `TableAction::label` tells how many
 //! rows or columns. Fill colour opens the fill menu in the place of this menu. Fit to page width
 //! gives the width of the page to the rules (`fit_table`). To add an entry, add it in
-//! `mind_editor::table`, then give it an icon in `look`.
+//! `mind_editor::table`, then give it an icon in `icon`.
 
 use gpui_kit::{Anchor, assets::IconName, component::menu::PopupMenuItem};
 use mind_editor::table::{self, TableAction, TablePart};
@@ -60,7 +60,7 @@ impl EditorView {
                     .into_iter()
                     .fold(menu.min_w(width), |menu, (action, label, on)| {
                         let view = view.clone();
-                        let (icon, danger) = look(action);
+                        let (icon, danger) = (icon(action), action.removes());
                         let item = PopupMenuItem::new(label)
                             .icon(menu_icon(icon, palette))
                             .checked(on)
@@ -177,25 +177,25 @@ impl EditorView {
     }
 }
 
-/// The icon of `action` in the menu, and true when it removes data, thus it is red.
-fn look(action: TableAction) -> (IconName, bool) {
+/// The icon of `action` in the menu.
+fn icon(action: TableAction) -> IconName {
     match action {
-        TableAction::InsertAbove => (IconName::ArrowUp, false),
-        TableAction::InsertBelow => (IconName::ArrowDown, false),
-        TableAction::InsertLeft => (IconName::ArrowLeft, false),
-        TableAction::InsertRight => (IconName::ArrowRight, false),
+        TableAction::InsertAbove => IconName::ArrowUp,
+        TableAction::InsertBelow => IconName::ArrowDown,
+        TableAction::InsertLeft => IconName::ArrowLeft,
+        TableAction::InsertRight => IconName::ArrowRight,
         TableAction::DuplicateRow | TableAction::DuplicateColumn | TableAction::DuplicateTable => {
-            (IconName::Copy, false)
+            IconName::Copy
         }
-        TableAction::ClearContents => (IconName::Eraser, false),
+        TableAction::ClearContents => IconName::Eraser,
         TableAction::DeleteRow | TableAction::DeleteColumn | TableAction::DeleteTable => {
-            (IconName::Trash, true)
+            IconName::Trash
         }
-        TableAction::HeaderRow => (IconName::PanelTop, false),
-        TableAction::HeaderColumn => (IconName::PanelLeft, false),
-        TableAction::SortAscending => (IconName::ArrowDownAZ, false),
-        TableAction::SortDescending => (IconName::ArrowDownZA, false),
-        TableAction::Fill => (IconName::Palette, false),
-        TableAction::FitToPageWidth => (IconName::MoveHorizontal, false),
+        TableAction::HeaderRow => IconName::PanelTop,
+        TableAction::HeaderColumn => IconName::PanelLeft,
+        TableAction::SortAscending => IconName::ArrowDownAZ,
+        TableAction::SortDescending => IconName::ArrowDownZA,
+        TableAction::Fill => IconName::Palette,
+        TableAction::FitToPageWidth => IconName::MoveHorizontal,
     }
 }

@@ -67,6 +67,17 @@ impl Recency {
         Self::of_in(time, now, &TimeZone::system())
     }
 
+    /// The name of the group in a list.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Today => "Today",
+            Self::Yesterday => "Yesterday",
+            Self::PastWeek => "Past week",
+            Self::PastMonth => "Past 30 days",
+            Self::Older => "Older",
+        }
+    }
+
     fn of_in(time: SystemTime, now: SystemTime, zone: &TimeZone) -> Self {
         let since = |days| time >= start_of_day(now, days, zone);
         if since(0) {

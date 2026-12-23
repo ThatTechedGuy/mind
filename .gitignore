@@ -1,3 +1,7 @@
 /target/
 .DS_Store
 .claude/settings.local.json
+
+# `ios/build.sh` makes the Xcode project and its Info.plist from ios/project.yml.
+/ios/Mind.xcodeproj/
+/ios/Mind/Info.plist
