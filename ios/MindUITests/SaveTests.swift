@@ -16,15 +16,23 @@ final class SaveTests: MindTest {
         expect([("Text", "Tickets")])
     }
 
-    /// The text is in the database when the user leaves the app.
+    /// The app saves when the user leaves it. The save before it failed, and the next one is 5 seconds
+    /// later, thus only the save of the background can put the text in the database.
     func testSaveInTheBackground() {
         makeNote("Trips")
         type("\nTickets")
+        Thread.sleep(forTimeInterval: 1)
+        failSaves()
+        type("!")
+        app.alerts["Mind could not save the note"].buttons["OK"].tap()
+        letSavesWork()
         XCUIDevice.shared.press(.home)
         XCTAssert(app.wait(for: .runningBackground, timeout: 5))
+        // The state changes before the Home animation ends, and iOS tells the app after it.
+        Thread.sleep(forTimeInterval: 1)
         restart()
         openNote("Trips")
-        expect([("Text", "Tickets")])
+        expect([("Text", "Tickets!")])
     }
 
     /// With a full disk, the user sees one alert and keeps the text. The save works later.
@@ -32,6 +40,24 @@ final class SaveTests: MindTest {
         makeNote("Trips")
         type("\nTickets")
         Thread.sleep(forTimeInterval: 1)
+        failSaves()
+        // One letter, because the alert takes the keyboard.
+        type("!")
+        let alert = app.alerts["Mind could not save the note"]
+        let full = NSPredicate(format: "label CONTAINS 'disk is full'")
+        XCTAssert(alert.waitForExistence(timeout: 5))
+        XCTAssert(alert.staticTexts.matching(full).firstMatch.exists)
+        alert.buttons["OK"].tap()
+        expect([("Text", "Tickets!")])
+        letSavesWork()
+        // The note tries again each 5 seconds.
+        Thread.sleep(forTimeInterval: 6)
+        restart()
+        openNote("Trips")
+        expect([("Text", "Tickets!")])
+    }
+
+    private func failSaves() {
         for event in ["INSERT", "UPDATE"] {
             run(
                 sql: """
@@ -39,19 +65,10 @@ final class SaveTests: MindTest {
                     BEGIN SELECT RAISE(ABORT, 'disk is full'); END;
                     """)
         }
-        type(" and maps")
-        let alert = app.alerts["Mind could not save the note"]
-        let full = NSPredicate(format: "label CONTAINS 'disk is full'")
-        XCTAssert(alert.waitForExistence(timeout: 5))
-        XCTAssert(alert.staticTexts.matching(full).firstMatch.exists)
-        alert.buttons["OK"].tap()
-        expect([("Text", "Tickets and maps")])
+    }
+
+    private func letSavesWork() {
         run(sql: "DROP TRIGGER full_INSERT; DROP TRIGGER full_UPDATE;")
-        // The note tries again each 5 seconds.
-        Thread.sleep(forTimeInterval: 6)
-        restart()
-        openNote("Trips")
-        expect([("Text", "Tickets and maps")])
     }
 
     /// A database of a newer Mind stays as it is.

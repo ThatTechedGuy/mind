@@ -24,7 +24,7 @@ struct SearchScreen: View {
                     .focused($focused)
                     .submitLabel(.go)
                     .autocorrectionDisabled()
-                    .onSubmit { search.rows.first.map { open($0.note.id) } }
+                    .onSubmit(openFirst)
                 Button("Cancel") { dismiss() }
                     .uiFont(.body)
                     .frame(minHeight: Metrics.touch)
@@ -39,10 +39,18 @@ struct SearchScreen: View {
         }
         .background(Color(Palette.page))
         .onAppear { focused = true }
-        .task(id: text) {
-            let query = SearchQuery(
-                text: text, order: .bestMatch, date: nil, favouritesOnly: false)
-            await search.load(query, from: app.store)
+        .task(id: text) { await search.load(query, from: app.store) }
+    }
+
+    private var query: SearchQuery {
+        SearchQuery(text: text, order: .bestMatch, date: nil, favouritesOnly: false)
+    }
+
+    /// The list can still show the notes of fewer letters, thus Return asks the core again.
+    private func openFirst() {
+        app.run("Mind could not search the notes") {
+            let rows = try await app.store.search(query: query).nextBatch()
+            if let first = rows.first { open(first.note.id) }
         }
     }
 

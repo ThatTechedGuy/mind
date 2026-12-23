@@ -12,16 +12,15 @@ import MindCore
 import UIKit
 import WebKit
 
-final class ArtifactPage: UIView, WKNavigationDelegate, WKUIDelegate, WKURLSchemeHandler {
-    private var html = ""
-    private var internet = false
+final class ArtifactPage: UIView, WKNavigationDelegate, WKUIDelegate {
+    private let source = ArtifactSource()
     private var web: WKWebView?
     private var lastLink: Date?
 
     /// Shows `html`, and loads it again only when it or the switch `internet` changed.
     func show(_ html: String, internet: Bool) {
-        guard web == nil || self.html != html || self.internet != internet else { return }
-        (self.html, self.internet) = (html, internet)
+        guard web == nil || source.html != html || source.internet != internet else { return }
+        (source.html, source.internet) = (html, internet)
         let policy = artifactPolicy(internet: internet)
         web = web ?? makeWebView()
         guard let web, setWebRTC(policy.webrtc, in: web), let url = URL(string: policy.url) else {
@@ -34,13 +33,14 @@ final class ArtifactPage: UIView, WKNavigationDelegate, WKUIDelegate, WKURLSchem
     private func makeWebView() -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
-        configuration.setURLSchemeHandler(self, forURLScheme: "mind-artifact")
+        configuration.setURLSchemeHandler(source, forURLScheme: "mind-artifact")
         configuration.allowsInlineMediaPlayback = true
         configuration.userContentController.addUserScript(phoneWidth)
         let web = WKWebView(frame: bounds, configuration: configuration)
         web.navigationDelegate = self
         web.uiDelegate = self
-        web.accessibilityIdentifier = "artifact-page"
+        // A preview of a link would load its page, also with the internet off.
+        web.allowsLinkPreview = false
         fill(with: web)
         return web
     }
@@ -67,27 +67,6 @@ final class ArtifactPage: UIView, WKNavigationDelegate, WKUIDelegate, WKURLSchem
         return true
     }
 
-    // MARK: WKURLSchemeHandler
-
-    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
-        guard let url = task.request.url, artifactMayGo(url: url.absoluteString) else {
-            task.didFailWithError(URLError(.unsupportedURL))
-            return
-        }
-        let headers = [
-            "Content-Type": "text/html; charset=utf-8",
-            "Content-Security-Policy": artifactPolicy(internet: internet).csp,
-        ]
-        let response = HTTPURLResponse(
-            url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)
-        guard let response else { return }
-        task.didReceive(response)
-        task.didReceive(Data(html.utf8))
-        task.didFinish()
-    }
-
-    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
-
     // MARK: Links
 
     func webView(
@@ -111,11 +90,36 @@ final class ArtifactPage: UIView, WKNavigationDelegate, WKUIDelegate, WKURLSchem
     private func open(_ url: URL) {
         let gap = lastLink.map { Date.now.timeIntervalSince($0) }
         guard UIApplication.shared.applicationState == .active,
-            artifactOpens(url: url.absoluteString, internet: internet, sinceLast: gap)
+            artifactOpens(url: url.absoluteString, internet: source.internet, sinceLast: gap)
         else { return }
         lastLink = .now
         UIApplication.shared.open(url)
     }
+}
+
+/// Gives WebKit the HTML of the page. WebKit never lets go of it, thus it does not hold the web view.
+private final class ArtifactSource: NSObject, WKURLSchemeHandler {
+    var html = ""
+    var internet = false
+
+    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+        guard let url = task.request.url, artifactMayGo(url: url.absoluteString) else {
+            task.didFailWithError(URLError(.unsupportedURL))
+            return
+        }
+        let headers = [
+            "Content-Type": "text/html; charset=utf-8",
+            "Content-Security-Policy": artifactPolicy(internet: internet).csp,
+        ]
+        let response = HTTPURLResponse(
+            url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)
+        guard let response else { return }
+        task.didReceive(response)
+        task.didReceive(Data(html.utf8))
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
 }
 
 /// The bar above an artifact: the switch between the code and the page, the internet, and the full
@@ -159,10 +163,8 @@ final class ArtifactBar: UIStackView {
         internet.accessibilityValue = on ? "On" : "Off"
         full.isHidden = !page
         actions = (
-            { [weak host] page in
-                host.map { $0.show($0.editor.showPage(block: block, page: page)) }
-            },
-            { [weak host] in host.map { $0.show($0.editor.setInternet(block: block, internet: !on)) } },
+            { [weak host] page in host?.act { $0.showPage(block: block, page: page) } },
+            { [weak host] in host?.act { $0.setInternet(block: block, internet: !on) } },
             { [weak host] in host?.openFullPage(of: block) }
         )
     }

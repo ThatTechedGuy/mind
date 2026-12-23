@@ -40,6 +40,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        # A long press on a picture in an artifact has "Save to Photos".
+        NSPhotoLibraryAddUsageDescription: Mind saves a picture to your photos only when you ask for it.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft

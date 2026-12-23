@@ -38,7 +38,7 @@ struct PageBar: View {
                 if notes.count > 1 {
                     Menu {
                         ForEach(notes.dropLast(), id: \.id) { note in
-                            Button(note.title.isEmpty ? "Untitled" : note.title) {
+                            Button(note.title.orUntitled) {
                                 app.open(note.id)
                             }
                         }
@@ -49,7 +49,7 @@ struct PageBar: View {
                     Text("/").foregroundStyle(Color(Palette.tertiary)).accessibilityHidden(true)
                 }
                 let name = app.note?.title ?? notes.last?.title ?? ""
-                title(name.isEmpty ? "Untitled" : name)
+                title(name.orUntitled)
             }
         }
     }
@@ -59,7 +59,6 @@ struct PageBar: View {
             .uiFont(.caption)
             .foregroundStyle(Color(Palette.primary))
             .lineLimit(1)
-            .accessibilityIdentifier("page-path")
     }
 }
 
@@ -88,8 +87,8 @@ private struct NoteMenu: View {
             IconFace(icon: "ellipsis")
         }
         .accessibilityLabel("Page menu")
-        // A save changes the counts.
-        .task(id: app.version) { stats = try? await app.store.stats(id: note.id) }
+        // The counts of the note before must not show.
+        .onChange(of: note.id) { stats = nil }
         .onTapGesture {
             Task {
                 await app.note?.save()
@@ -101,7 +100,7 @@ private struct NoteMenu: View {
 
     private func undo(redo: Bool) {
         guard let open = app.note else { return }
-        open.view?.show(open.editor.undo(redo: redo))
+        open.view?.act { $0.undo(redo: redo) }
     }
 }
 

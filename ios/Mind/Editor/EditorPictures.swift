@@ -2,7 +2,8 @@
 //! Why: a picture comes from the photos, from the files, or from the clipboard, and all three must
 //! save it in the same way.
 //! How: the pickers of iOS give only the picture that the user picked, thus Mind needs no access to
-//! the photos. The core saves the bytes first. Then the block gets the picture. A failure shows an
+//! the photos. A paste comes from the menu of the text, which iOS trusts: a button of the app would ask
+//! for a permission each time. The core saves the bytes first. Then the block gets the picture. A failure shows an
 //! alert and changes no block. The full view shows the page of the artifact over the screen.
 
 import MindCore
@@ -27,53 +28,39 @@ extension EditorController: PHPickerViewControllerDelegate, UIDocumentPickerDele
                 picker.delegate = self
                 self?.present(picker, animated: true)
             })
-        if UIPasteboard.general.hasImages {
-            sheet.addAction(
-                UIAlertAction(title: "Paste", style: .default) { [weak self] _ in
-                    self?.add(UIPasteboard.general.image?.pngData())
-                })
-        }
         sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         sheet.popoverPresentationController?.sourceView = view
         present(sheet, animated: true)
     }
 
-    func pastePicture(_ picture: Data, in view: BlockTextView) {
-        pictureTarget = view.block
-        add(picture)
+    func pastePicture(in block: UUID) {
+        guard let bytes = Pictures.copied else { return }
+        add(to: block) { bytes }
     }
 
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
-        guard let provider = results.first?.itemProvider else { return }
+        guard let provider = results.first?.itemProvider, let block = pictureTarget else { return }
         _ = provider.loadDataRepresentation(for: .image) { [weak self] bytes, error in
             Task { @MainActor in
-                if let error { self?.app.show(error, title: Self.notAdded) }
-                self?.add(bytes)
+                self?.add(to: block) {
+                    if let bytes { return bytes }
+                    throw error ?? CocoaError(.fileReadUnknown)
+                }
             }
         }
     }
 
     func documentPicker(_ picker: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first else { return }
-        let allowed = url.startAccessingSecurityScopedResource()
-        defer { if allowed { url.stopAccessingSecurityScopedResource() } }
-        do {
-            add(try Data(contentsOf: url))
-        } catch {
-            app.show(error, title: Self.notAdded)
-        }
+        guard let url = urls.first, let block = pictureTarget else { return }
+        add(to: block) { try await Pictures.read(url) }
     }
 
-    private static let notAdded = "Mind could not add the picture"
-
-    /// Saves the picture `bytes`, and gives it to the block that asked for it.
-    private func add(_ bytes: Data?) {
-        guard let bytes, let block = pictureTarget else { return }
-        pictureTarget = nil
-        app.run(Self.notAdded) { [self] in
-            let picture = try await pictures.add(bytes)
-            show(editor.placePicture(block: block, picture: picture))
+    /// Saves the picture that `bytes` gives, and shows it in the block `block`.
+    private func add(to block: UUID, _ bytes: @escaping () async throws -> Data) {
+        app.run("Mind could not add the picture") { [self] in
+            let picture = try await pictures.add(try await bytes())
+            act { $0.placePicture(block: block, picture: picture) }
         }
     }
 

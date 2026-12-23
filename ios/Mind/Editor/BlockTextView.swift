@@ -18,14 +18,12 @@ protocol BlockTextViewHost: AnyObject {
     func backspaceAtStart(of view: BlockTextView)
     func tab(in view: BlockTextView)
     func paste(_ text: String, in view: BlockTextView)
-    func pastePicture(_ picture: Data, in view: BlockTextView)
+    func pastePicture(in block: UUID)
     func selectionChanged(in view: BlockTextView)
     func began(_ view: BlockTextView)
     func ended(_ view: BlockTextView)
-    /// VoiceOver asks to edit the text.
+    /// VoiceOver taps on the text.
     func activate(_ view: BlockTextView)
-    /// The commands on the block for VoiceOver, which has no long press and no drag.
-    func actions(for view: BlockTextView) -> [UIAccessibilityCustomAction]
 }
 
 final class BlockTextView: UITextView, UITextViewDelegate {
@@ -56,12 +54,11 @@ final class BlockTextView: UITextView, UITextViewDelegate {
     /// Shows `text` of block `block`. `name` is the kind of the block for VoiceOver.
     func show(_ text: RichText, of block: UUID, look: TextLook, name: String) {
         let same = self.block == block && self.look == look && shown == text
-        self.block = block
         accessibilityLabel = name
         if same, self.text == text.text { return }
         // An input method would lose its text.
         guard markedTextRange == nil else { return }
-        (self.look, shown) = (look, text)
+        (self.block, self.look, shown) = (block, look, text)
         autocorrectionType = look.mono ? .no : .default
         spellCheckingType = look.mono ? .no : .default
         autocapitalizationType = look.mono ? .none : .sentences
@@ -90,6 +87,18 @@ final class BlockTextView: UITextView, UITextViewDelegate {
         return textStorage.attribute(.mindLink, at: offset, effectiveRange: nil) as? String
     }
 
+    /// The links in the text, with their addresses.
+    var links: [(text: String, address: String)] {
+        var links: [(String, String)] = []
+        textStorage.enumerateAttribute(
+            .mindLink, in: NSRange(location: 0, length: textStorage.length)
+        ) { address, range, _ in
+            guard let address = address as? String else { return }
+            links.append((textStorage.attributedSubstring(from: range).string, address))
+        }
+        return links
+    }
+
     /// The offset of the letter nearest to `point`.
     func offset(at point: CGPoint) -> UInt32 {
         guard let position = closestPosition(to: point) else { return 0 }
@@ -110,13 +119,10 @@ final class BlockTextView: UITextView, UITextViewDelegate {
     }
 
     override func paste(_ sender: Any?) {
-        let clipboard = UIPasteboard.general
-        let pictures = [UTTypes.png, UTTypes.jpeg, UTTypes.heic, UTTypes.gif, UTTypes.webP]
-        if let text = clipboard.string {
+        if let text = UIPasteboard.general.string {
             host?.paste(text, in: self)
-        } else if let picture = pictures.lazy.compactMap({ clipboard.data(forPasteboardType: $0) }).first
-        {
-            host?.pastePicture(picture, in: self)
+        } else {
+            host?.pastePicture(in: block)
         }
     }
 
@@ -136,11 +142,6 @@ final class BlockTextView: UITextView, UITextViewDelegate {
     override var accessibilityTraits: UIAccessibilityTraits {
         get { super.accessibilityTraits.subtracting(.notEnabled) }
         set { super.accessibilityTraits = newValue }
-    }
-
-    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
-        get { host?.actions(for: self) }
-        set {}
     }
 
     // MARK: UITextViewDelegate
@@ -178,15 +179,6 @@ final class BlockTextView: UITextView, UITextViewDelegate {
         isUserInteractionEnabled = false
         host?.ended(self)
     }
-}
-
-/// The names of the picture formats on the clipboard.
-private enum UTTypes {
-    static let png = "public.png"
-    static let jpeg = "public.jpeg"
-    static let heic = "public.heic"
-    static let gif = "com.compuserve.gif"
-    static let webP = "org.webmproject.webp"
 }
 
 extension NSTextStorage {

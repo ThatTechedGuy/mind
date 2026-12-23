@@ -54,10 +54,7 @@ extension EditorController {
         UIAction(
             title: title, image: UIImage(systemName: icon),
             attributes: removes ? .destructive : []
-        ) { [weak self] _ in
-            guard let self else { return }
-            show(action(editor))
-        }
+        ) { [weak self] _ in self?.act(action) }
     }
 
     private func turnInto(_ block: UUID) -> UIMenu {
@@ -74,12 +71,9 @@ extension EditorController {
             title: title, image: UIImage(systemName: "paintpalette"),
             children: colours.map { colour in
                 UIAction(
-                    title: colour == .default ? "No fill" : colour.name,
+                    title: colour == .default ? "No fill" : colour.name.capitalized,
                     image: colour.swatch(fill: true)
-                ) { [weak self] _ in
-                    guard let self else { return }
-                    show(editor.setFill(block: block, colour: colour))
-                }
+                ) { [weak self] _ in self?.act { $0.setFill(block: block, colour: colour) } }
             })
     }
 
@@ -93,8 +87,7 @@ extension EditorController {
                 title: entry.name, attributes: entry.removes ? .destructive : [],
                 state: entry.on ? .on : .off
             ) { [weak self] _ in
-                guard let self else { return }
-                show(editor.tableAction(cell: cell, number: entry.number, page: page))
+                self?.act { $0.tableAction(cell: cell, number: entry.number, page: page) }
             }
         }
         // On the Mac, a drag of an edge or of a handle does these.
@@ -142,7 +135,7 @@ extension EditorController {
         let onBlocks = { [weak self] (action: @escaping (Editor, UUID) -> Change) in
             {
                 guard let self, let selected = self.selected else { return }
-                self.show(action(self.editor, selected))
+                self.act { action($0, selected) }
             }
         }
         return ButtonBar(
@@ -182,12 +175,11 @@ extension EditorController {
 
     // MARK: VoiceOver
 
-    func actions(for view: BlockTextView) -> [UIAccessibilityCustomAction] {
-        let id = row(of: view)?.id ?? view.block
+    func actions(on id: UUID) -> [UIAccessibilityCustomAction] {
         let action = { [weak self] (name: String, action: @escaping (Editor) -> Change) in
             UIAccessibilityCustomAction(name: name) { _ in
                 guard let self else { return false }
-                self.show(action(self.editor))
+                self.act(action)
                 return true
             }
         }

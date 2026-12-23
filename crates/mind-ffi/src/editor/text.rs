@@ -12,8 +12,8 @@ use std::{ops::Range, sync::Arc, time::Instant};
 
 use boltffi::*;
 use mind_editor::{
-    BlockKind, Caret, Op, Selection, Spans, block_keys, format, format::Paint, link, shortcut,
-    table, utf16,
+    BlockKind, Caret, InlineStyle, Op, Selection, Spans, block_keys, format, format::Paint, link,
+    shortcut, table, utf16,
 };
 use uuid::Uuid;
 
@@ -62,12 +62,11 @@ impl Editor {
         })
     }
 
-    /// Goes from cell `block` to the next cell of its table, or to the cell before it for `back`.
-    /// After the last cell comes a new row.
-    pub fn next_cell(&self, block: Uuid, back: bool) -> Change {
+    /// Goes from cell `block` to the next cell of its table. After the last cell comes a new row.
+    pub fn next_cell(&self, block: Uuid) -> Change {
         self.change(|state| {
             let caret = Caret::new(state.index(block)?, 0);
-            let keys = table::tab(&state.document, caret, back)?;
+            let keys = table::tab(&state.document, caret, false)?;
             state.edit_to(keys)
         })
     }
@@ -79,9 +78,11 @@ impl Editor {
             let selection = state.selection(block, start, end)?;
             let mark = mark.into();
             if selection.is_empty() {
-                let typed = state.typed_style.as_ref();
-                state.typed_style =
-                    format::toggle_typed(&state.document, selection.head, typed, mark);
+                let caret = selection.head;
+                let typed = state.typed_style_at(caret);
+                let style = format::toggle_typed(&state.document, caret, typed, mark);
+                let block = state.document.blocks()[caret.block].id();
+                state.typed_style = style.map(|style| (block, caret.offset, style));
                 return None;
             }
             state.edit(format::toggle_mark(&state.document, selection, mark));
@@ -124,13 +125,13 @@ impl Editor {
         })
     }
 
-    /// The style that all of the text from `start` to `end` has. With no selection, it is the style
-    /// of the text that the user types next.
+    /// The marks and the link that all of the text from `start` to `end` has, with no colours. With
+    /// no selection, it is the style of the text that the user types next.
     pub fn style_at(&self, block: Uuid, start: u32, end: u32) -> Option<TextStyle> {
         let state = lock(&self.state);
         let selection = state.selection(block, start, end)?;
         if selection.is_empty() {
-            let style = state.typed_style.clone();
+            let style = state.typed_style_at(selection.head).cloned();
             let style =
                 style.unwrap_or_else(|| format::typed_style(&state.document, selection.head));
             return Some((&style).into());
@@ -146,18 +147,23 @@ impl Editor {
     }
 
     /// The kinds of the slash menu for the caret at `caret` in block `block`: the ones that match
-    /// the text after the "/". Empty when the menu is closed.
+    /// the text after the "/". Empty when the menu is closed. A menu with no match closes, thus "1/2"
+    /// does not open it again.
     pub fn slash_menu(&self, block: Uuid, caret: u32) -> Vec<KindChoice> {
-        let state = lock(&self.state);
+        let mut state = lock(&self.state);
         let Some((index, typed)) = state.slash_text(block, caret) else {
             return Vec::new();
         };
         let query = &state.document.blocks()[index].text()[typed][1..];
-        BlockKind::ALL
+        let kinds: Vec<_> = BlockKind::ALL
             .into_iter()
             .filter(|kind| kind.matches(query))
             .map(KindChoice::from)
-            .collect()
+            .collect();
+        if kinds.is_empty() {
+            state.slash = None;
+        }
+        kinds
     }
 
     /// Picks `kind` in the slash menu: the "/" and the text after it go, and the block gets the
@@ -192,11 +198,13 @@ impl State {
         let (old, new) = difference(block.text(), text, utf16::byte_offset(text, caret));
         let at = old.start;
         // Most blocks have no line breaks, thus the ones of a dictation go.
-        let new = block_keys::typed_text(kind, new).into_owned();
-        let style = self
-            .typed_style
-            .take()
-            .unwrap_or_else(|| format::typed_style(&self.document, Caret::new(index, at)));
+        let typed = new;
+        let new = block_keys::typed_text(kind, typed).into_owned();
+        // Autocorrect and an input method replace letters. The new ones keep the style of the old.
+        let style = self.typed_style_at(Caret::new(index, at)).cloned();
+        let style = style
+            .unwrap_or_else(|| format::typed_style(&self.document, Caret::new(index, old.end)));
+        self.typed_style = None;
         let block = block.id();
         self.delete(Selection {
             anchor: Caret::new(index, old.start),
@@ -213,12 +221,23 @@ impl State {
         if new == "/" && !kind.is_code() && !kind.is_cell() {
             self.slash = Some((block, at));
         }
+        if new != typed {
+            // The view has other text now, thus it needs its caret again.
+            return Some(Caret::new(index, at + new.len()));
+        }
         if new != " " {
             return None;
         }
         let shortcut = shortcut::after_space(&self.document, Caret::new(index, at + 1))?;
         self.history.close(Instant::now());
         self.edit_to(shortcut)
+    }
+
+    /// The style of the style buttons for text at `caret`, when the user used one there.
+    fn typed_style_at(&self, caret: Caret) -> Option<&InlineStyle> {
+        let (block, offset, style) = self.typed_style.as_ref()?;
+        let same = (*block, *offset) == (self.document.blocks()[caret.block].id(), caret.offset);
+        same.then_some(style)
     }
 
     /// Removes the text of `selection`, and returns the caret in its place. `None` when the rules

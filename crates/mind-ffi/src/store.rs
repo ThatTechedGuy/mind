@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::{
     Editor, MindError, Note, NoteStats, Picture, Search, SearchQuery,
-    library::{Library, page_ids},
+    library::{Library, Step, page_ids},
     lock,
 };
 
@@ -128,9 +128,12 @@ impl Store {
 
 impl Store {
     /// Loads the tree after a change that is not a step of the Undo bar. The change can have
-    /// given the notes around it new places, thus the last step cannot go back exactly.
+    /// given the notes around it new places, thus the last move cannot go back exactly. Undo of the
+    /// Trash stays, because it does not depend on the other notes.
     async fn tree_changed(&self) -> Result<(), MindError> {
-        lock(&self.library).step = None;
+        lock(&self.library)
+            .step
+            .take_if(|step| !matches!(step, Step::Trash(_)));
         self.load_library().await
     }
 }

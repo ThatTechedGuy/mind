@@ -5,8 +5,8 @@
 //! How: a `UITableView` with the title in its first section and the rows in its second. The core has
 //! the rows, and the list asks for one row when it comes on the screen. Each action of the user goes to
 //! the core, which returns a `Change`. `show` then removes and adds the rows that changed, draws the
-//! rows on the screen again, and moves the keyboard to the caret. The extensions in the other files
-//! have the keys, the menus, the drag, and the pictures.
+//! rows on the screen again, and moves the keyboard to the caret. `act` does both parts. The
+//! extensions in the other files have the keys, the menus, the drag, and the pictures.
 
 import MindCore
 import UIKit
@@ -20,8 +20,11 @@ final class EditorController: UIViewController, RowHost {
     let table = UITableView(frame: .zero, style: .plain)
     /// The section of the rows. Section 0 has the title.
     static let rows = 1
-    /// The number of rows that the list has now.
-    private var count: Int
+    /// The height of each row that the list has now, or a guess until the row shows. Without them, the
+    /// list guesses again after each change, and the row of the keyboard then shows over another row.
+    private var heights: [CGFloat]
+    private var titleHeight = guess
+    private static let guess: CGFloat = 32
     /// The text view that the user edits, or `nil`.
     private(set) weak var focused: BlockTextView?
     lazy var keyboardBar = makeKeyboardBar()
@@ -33,12 +36,12 @@ final class EditorController: UIViewController, RowHost {
     private var sideScrolls: [UUID: CGFloat] = [:]
     /// The last block that the user selected, or `nil` with no selection.
     var selected: UUID?
-    /// The empty picture block that waits for a picture.
+    /// The block that opened the picker of a picture.
     var pictureTarget: UUID?
 
     init(app: AppModel, note: OpenNote) {
         (self.app, self.note) = (app, note)
-        count = Int(note.editor.rowCount())
+        heights = Array(repeating: Self.guess, count: Int(note.editor.rowCount()))
         super.init(nibName: nil, bundle: nil)
         note.view = self
     }
@@ -53,7 +56,6 @@ final class EditorController: UIViewController, RowHost {
         table.allowsSelection = false
         table.keyboardDismissMode = .interactive
         table.rowHeight = UITableView.automaticDimension
-        table.estimatedRowHeight = 32
         // The editor tells the list each new height itself, with no animation.
         table.selfSizingInvalidation = .disabled
         table.dataSource = self
@@ -61,7 +63,6 @@ final class EditorController: UIViewController, RowHost {
         table.dragInteractionEnabled = true
         table.dragDelegate = self
         table.dropDelegate = self
-        table.accessibilityIdentifier = "page"
         table.register(TitleCell.self, forCellReuseIdentifier: "title")
         for cell in [
             TextCell.self, ImageCell.self, ArtifactCell.self, TabsCell.self, TableBarCell.self,
@@ -76,9 +77,7 @@ final class EditorController: UIViewController, RowHost {
         table.addGestureRecognizer(tap)
         layout()
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) {
-            (self: Self, _: UITraitCollection) in
-            for case let cell as RowCell in self.table.visibleCells { cell.forget() }
-            self.table.reloadData()
+            (self: Self, _: UITraitCollection) in self.drawAgain()
         }
     }
 
@@ -114,18 +113,38 @@ final class EditorController: UIViewController, RowHost {
         if pageWidth != columns {
             pageWidth = columns
             // The text wraps in new places, such as after a turn of the iPhone.
-            for case let cell as RowCell in table.visibleCells { cell.forget() }
-            table.reloadData()
+            drawAgain()
         }
+    }
+
+    /// Draws all the rows again. The list takes the keyboard away, thus the text gets it back.
+    private func drawAgain() {
+        var caret: CaretPlace?
+        if let focused, let path = focused.rowCell.flatMap(table.indexPath(for:)) {
+            let offset = focused.range.upperBound
+            caret = CaretPlace(block: focused.block, row: UInt32(path.row), offset: offset)
+        }
+        let editsTitle = titleCell?.isEdited == true
+        for case let cell as RowCell in table.visibleCells { cell.forget() }
+        table.reloadData()
+        if let caret { place(caret) }
+        if editsTitle {
+            table.layoutIfNeeded()
+            titleCell?.focus()
+        }
+    }
+
+    private var titleCell: TitleCell? {
+        table.cellForRow(at: IndexPath(row: 0, section: 0)) as? TitleCell
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         // The user made this note just now, thus the title is the next thing to type.
-        guard note.title.isEmpty, count == 1, editor.row(row: 0)?.text.text.isEmpty == true else {
+        guard note.title.isEmpty, heights.count == 1, editor.row(row: 0)?.text.text.isEmpty == true else {
             return
         }
-        (table.cellForRow(at: IndexPath(row: 0, section: 0)) as? TitleCell)?.focus()
+        titleCell?.focus()
     }
 
     /// The width of the text column.
@@ -133,9 +152,32 @@ final class EditorController: UIViewController, RowHost {
 
     // MARK: Changes
 
+    /// Does one action of the user on the note, and shows what it changed.
+    func act(focus: Bool, _ action: (Editor) -> Change) {
+        if let focused, focused.markedTextRange != nil {
+            // The input method ends, because the action can move the text that it composes.
+            focused.unmarkText()
+            typed(in: focused)
+        }
+        show(action(editor), focus: focus)
+    }
+
+    func act(_ action: (Editor) -> Change) { act(focus: false, action) }
+
+    /// The cells that show rows now, with their places. The list keeps the cell of the keyboard, but
+    /// `visibleCells` does not have it after the user scrolls away, or before the next layout.
+    private var liveCells: [(path: IndexPath, cell: RowCell)] {
+        var cells = table.visibleCells
+        if let edited = focused?.rowCell, !cells.contains(edited) { cells.append(edited) }
+        return cells.compactMap { cell in
+            guard let cell = cell as? RowCell, let path = table.indexPath(for: cell) else { return nil }
+            return (path, cell)
+        }
+    }
+
     /// Shows what an action changed, and saves the note. The keyboard follows the caret only while
     /// the user edits, or with `focus`. Thus a command of a menu does not open the keyboard.
-    func show(_ change: Change, focus: Bool) {
+    func show(_ change: Change, focus: Bool = false) {
         let edits = focus || focused != nil
         let moved = change.removed > 0 || change.inserted > 0
         if edits, moved, let caret = change.caret, let next = textView(of: caret.block) {
@@ -155,15 +197,15 @@ final class EditorController: UIViewController, RowHost {
         updateBars()
     }
 
-    func show(_ change: Change) { show(change, focus: false) }
-
     private func moveRows(_ change: Change) {
         let start = Int(change.start)
         let paths = { (count: UInt32) in
             (start..<start + Int(count)).map { IndexPath(row: $0, section: Self.rows) }
         }
         table.performBatchUpdates {
-            count = Int(editor.rowCount())
+            heights.replaceSubrange(
+                start..<start + Int(change.removed),
+                with: repeatElement(Self.guess, count: Int(change.inserted)))
             table.deleteRows(at: paths(change.removed), with: .none)
             table.insertRows(at: paths(change.inserted), with: .none)
         }
@@ -174,10 +216,8 @@ final class EditorController: UIViewController, RowHost {
     private func drawVisibleRows() -> Bool {
         var other: [IndexPath] = []
         var resized = false
-        for path in table.indexPathsForVisibleRows ?? [] where path.section == Self.rows {
-            guard let row = editor.row(row: UInt32(path.row)),
-                let cell = table.cellForRow(at: path) as? RowCell
-            else { continue }
+        for (path, cell) in liveCells {
+            guard let row = editor.row(row: UInt32(path.row)) else { continue }
             if type(of: cell) != Self.cell(for: row.kind) {
                 other.append(path)
             } else if cell.row != row {
@@ -191,6 +231,12 @@ final class EditorController: UIViewController, RowHost {
 
     func heightChanged() {
         UIView.performWithoutAnimation { table.performBatchUpdates(nil) }
+        for path in table.indexPathsForVisibleRows ?? [] { keepHeight(of: path) }
+    }
+
+    private func keepHeight(of path: IndexPath) {
+        let height = table.rectForRow(at: path).height
+        if path.section == Self.rows { heights[path.row] = height } else { titleHeight = height }
     }
 
     /// The class of the cell for a row of kind `kind`.
@@ -211,10 +257,7 @@ final class EditorController: UIViewController, RowHost {
 
     /// The text view of block `block`, when its row is on the screen.
     private func textView(of block: UUID) -> BlockTextView? {
-        for case let cell as RowCell in table.visibleCells {
-            if let view = cell.textView(of: block) { return view }
-        }
-        return nil
+        liveCells.lazy.compactMap { $0.cell.textView(of: block) }.first
     }
 
     /// Gives `view` the keyboard.
@@ -282,7 +325,13 @@ extension EditorController: UITableViewDataSource, UITableViewDelegate {
     func numberOfSections(in tableView: UITableView) -> Int { 2 }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        section == Self.rows ? count : 1
+        section == Self.rows ? heights.count : 1
+    }
+
+    func tableView(
+        _ tableView: UITableView, estimatedHeightForRowAt path: IndexPath
+    ) -> CGFloat {
+        path.section == Self.rows ? heights[path.row] : titleHeight
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
@@ -303,6 +352,17 @@ extension EditorController: UITableViewDataSource, UITableViewDelegate {
     func tableView(
         _ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt path: IndexPath
     ) {
+        keepHeight(of: path)
+        // The list makes some rows before they show, and a change can come in between.
+        if path.section == Self.rows, let cell = cell as? RowCell,
+            let row = editor.row(row: UInt32(path.row)), row != cell.row
+        {
+            if type(of: cell) == Self.cell(for: row.kind) {
+                cell.show(row)
+            } else {
+                Task { if drawVisibleRows() { heightChanged() } }
+            }
+        }
         (cell as? ArtifactCell)?.showPage()
         (cell as? TableRowCell)?.syncScroll()
     }
@@ -317,18 +377,8 @@ extension EditorController: UITableViewDataSource, UITableViewDelegate {
 
     /// Shows a title or an icon that changed in another place, such as the sidebar.
     func showTitle() {
-        let path = IndexPath(row: 0, section: 0)
-        guard let cell = table.cellForRow(at: path) as? TitleCell else { return }
-        cell.show(note, icon: icon, editor: self)
+        guard let titleCell else { return }
+        titleCell.show(note, icon: icon, editor: self)
         heightChanged()
-    }
-}
-
-extension UITableView {
-    /// The place of the row that has `view` in it.
-    func indexPath(for view: UIView) -> IndexPath? {
-        var parent: UIView? = view
-        while let next = parent, !(next is UITableViewCell) { parent = next.superview }
-        return (parent as? UITableViewCell).flatMap(indexPath(for:))
     }
 }

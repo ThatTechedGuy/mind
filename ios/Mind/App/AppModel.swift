@@ -1,5 +1,5 @@
 //! What: This file is responsible for the state that the screens share. It has the place that shows,
-//! the sidebar, the open notes, the Undo bar, and the alerts.
+//! the sidebar, the open notes, and the Undo bar.
 //! Why: a screen asks for a change, and all the screens show it. One owner keeps them the same.
 //! How: `AppModel` is an observable object. It calls the store and never waits for it: each change
 //! runs in a task, and a failure shows an alert. The rows of the sidebar come from the store after
@@ -13,12 +13,6 @@ extension Store: @retroactive @unchecked Sendable {}
 extension Search: @retroactive @unchecked Sendable {}
 extension Editor: @retroactive @unchecked Sendable {}
 
-/// An alert about a call that failed.
-struct Failure {
-    let title: String
-    let message: String
-}
-
 @Observable
 final class AppModel {
     let store: Store
@@ -30,8 +24,9 @@ final class AppModel {
     private(set) var place: Place = .library
     /// The open note of `place`, or `nil` while it loads and on the Library.
     private(set) var note: OpenNote?
-    var showsSidebar = true
-    var failure: Failure?
+    var showsSidebar = true {
+        didSet { if showsSidebar { loadTitles() } }
+    }
     /// The text of the Undo bar, or `nil` when it does not show.
     private(set) var undoText: String?
 
@@ -46,6 +41,8 @@ final class AppModel {
     /// The open notes by id. `place` shows one, and the others have text that is not saved.
     private var notes: [UUID: OpenNote] = [:]
     private var undoTimer: Task<Void, Never>?
+    /// True while the database has a new title that the tree does not show.
+    private var hasNewTitle = false
 
     init(store: Store) {
         self.store = store
@@ -64,17 +61,9 @@ final class AppModel {
             do {
                 try await work()
             } catch {
-                show(error, title: title)
+                Alert.show(error, title: title)
             }
         }
-    }
-
-    func show(_ error: Error, title: String) {
-        guard case .database(let message) = error as? MindError else {
-            failure = Failure(title: title, message: error.localizedDescription)
-            return
-        }
-        failure = Failure(title: title, message: message)
     }
 
     /// Reads the rows of the sidebar again after a change of the notes.
@@ -83,6 +72,8 @@ final class AppModel {
         tree = store.treeRows(open: Array(preferences.openInTree))
         favourites = store.favouriteRows(open: Array(preferences.openInFavourites))
         version += 1
+        // A later change can make the last move impossible to take back.
+        if !store.canUndoStep() { undoText = nil }
     }
 
     // MARK: Places
@@ -116,7 +107,10 @@ final class AppModel {
         let old = note
         place = new
         note = nil
-        Task { await old?.save() }
+        Task {
+            await old?.save()
+            loadTitles()
+        }
         guard case .page(let id) = new else { return }
         if let open = notes[id] {
             note = open
@@ -130,7 +124,7 @@ final class AppModel {
                 note = open
             } catch {
                 guard place == new else { return }
-                show(error, title: "Mind could not open the note")
+                Alert.show(error, title: "Mind could not open the note")
                 go(to: .library)
             }
         }
@@ -138,7 +132,7 @@ final class AppModel {
 
     /// The database has all the text of `note`, thus the app forgets it when no screen shows it.
     func saved(_ note: OpenNote) {
-        if self.note !== note, !note.editor.isUnsaved() {
+        if self.note !== note, notes[note.id] === note, !note.editor.isUnsaved() {
             notes[note.id] = nil
         }
     }
@@ -214,10 +208,11 @@ final class AppModel {
                 await notes[id]?.save()
             }
             let gone = try await store.trash(ids: ids)
-            visits.remove(gone: gone)
+            // The Library comes first, thus Back cannot go to a note in the Trash.
             if case .page(let id) = place, gone.contains(id) {
                 go(to: .library)
             }
+            visits.remove(gone: gone)
             showTree()
             offerUndo(ids.count == 1 ? "Moved to Trash" : "Moved \(ids.count) notes to Trash")
         }
@@ -232,7 +227,10 @@ final class AppModel {
                 ? try await store.moveFavourite(
                     id: id, open: Array(preferences.openInFavourites), y: y)
                 : try await store.moveNote(id: id, open: Array(preferences.openInTree), y: y)
-            if moved { offerUndo("Moved") }
+            guard moved else { return }
+            // The notes above it open, thus the user sees where it went.
+            if !favourite { preferences.openInTree.formUnion(store.path(id: id).dropLast().map(\.id)) }
+            offerUndo("Moved")
         }
     }
 
@@ -243,10 +241,20 @@ final class AppModel {
         }
     }
 
-    /// The titles of the open notes changed in the database.
-    func titlesChanged() async throws {
-        try await store.loadLibrary()
-        showTree()
+    /// The database has a new title of `note`. With 50,000 notes, a load of the tree at each letter is
+    /// slow, thus it waits while only the page shows the title.
+    func titleSaved(of note: OpenNote) {
+        hasNewTitle = true
+        if showsSidebar || self.note !== note { loadTitles() }
+    }
+
+    private func loadTitles() {
+        guard hasNewTitle else { return }
+        hasNewTitle = false
+        run("Mind could not load the notes") { [self] in
+            try await store.loadLibrary()
+            showTree()
+        }
     }
 
     // MARK: Undo
@@ -270,7 +278,7 @@ final class AppModel {
                 try await store.undoStep()
                 showTree()
             } catch {
-                show(error, title: "Mind could not undo the last step")
+                Alert.show(error, title: "Mind could not undo the last step")
                 // Undo is the only way back from the Trash, thus the bar shows again.
                 if let text { offerUndo(text) }
             }

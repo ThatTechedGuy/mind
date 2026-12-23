@@ -55,11 +55,11 @@ final class OpenNote {
             app.saved(self)
             if titleChanged {
                 titleChanged = false
-                try await app.titlesChanged()
+                app.titleSaved(of: self)
             }
         } catch {
             if !failed {
-                app.show(error, title: "Mind could not save the note")
+                Alert.show(error, title: "Mind could not save the note")
             }
             failed = true
             changed()

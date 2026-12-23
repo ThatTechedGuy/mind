@@ -52,7 +52,7 @@ final class TabsCell: RowCell {
 
     private func button(_ title: String, _ tab: UInt32, of block: UUID, active: Bool) -> UIButton {
         var look = UIButton.Configuration.plain()
-        look.title = title.isEmpty ? "Untitled" : title
+        look.title = title.orUntitled
         look.baseForegroundColor = active ? Palette.primary : Palette.secondary
         look.contentInsets = .init(top: 4, leading: 8, bottom: 4, trailing: 8)
         look.titleTextAttributesTransformer = .init { attributes in
@@ -95,7 +95,6 @@ final class TabsCell: RowCell {
     }
 
     private func change(_ action: (Editor) -> Change) {
-        guard let host else { return }
-        host.show(action(host.editor))
+        host?.act(action)
     }
 }

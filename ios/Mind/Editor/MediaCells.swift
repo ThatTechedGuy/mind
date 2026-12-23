@@ -79,8 +79,8 @@ class SizedCell: RowCell {
     }
 
     private func save(size: CGFloat) {
-        guard let host, let row else { return }
-        host.show(host.editor.setSize(block: row.id, size: Float(size)))
+        guard let row else { return }
+        host?.act { $0.setSize(block: row.id, size: Float(size)) }
     }
 }
 
@@ -171,13 +171,13 @@ final class ImageCell: SizedCell {
     private func load(_ asset: UUID?) {
         loading?.cancel()
         picture.image = asset.flatMap { host?.pictures.cached($0) }
+        picture.contentMode = .scaleToFill
         guard let asset, picture.image == nil, let pictures = host?.pictures else { return }
         loading = Task { [weak self] in
             let image = try? await pictures.load(asset)
             guard !Task.isCancelled, let self else { return }
-            picture.image = image
-            picture.contentMode = image == nil ? .center : .scaleToFill
-            if image == nil { picture.image = UIImage(systemName: "exclamationmark.triangle") }
+            picture.image = image ?? UIImage(systemName: "exclamationmark.triangle")
+            if image == nil { picture.contentMode = .center }
         }
     }
 }

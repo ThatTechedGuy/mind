@@ -96,7 +96,7 @@ extension EditorController {
     private func onText(_ action: @escaping (Editor, UUID, Range<UInt32>) -> Change) -> () -> Void {
         { [weak self] in
             guard let self, let view = focused else { return }
-            show(action(editor, view.block, view.range))
+            act { action($0, view.block, view.range) }
         }
     }
 
@@ -113,7 +113,7 @@ extension EditorController {
             [
                 BarButton(
                     icon: "arrow.right.to.line", label: "Next cell", inCell: true,
-                    action: onText { editor, block, _ in editor.nextCell(block: block, back: false) }),
+                    action: onText { editor, block, _ in editor.nextCell(block: block) }),
                 BarButton(
                     icon: "plus", label: "Add a block",
                     action: onText { editor, block, _ in editor.addBelow(block: block) }),
@@ -156,14 +156,14 @@ extension EditorController {
         let colours = { [weak self] (highlight: Bool) in
             TextColour.allCases.map { colour in
                 UIAction(
-                    title: colour.name,
+                    title: colour.name.capitalized,
                     image: colour.swatch(fill: highlight)
                 ) { _ in
-                    guard let self else { return }
-                    self.show(
-                        self.editor.paint(
+                    self?.act {
+                        $0.paint(
                             block: block, start: range.lowerBound, end: range.upperBound,
-                            colour: colour, highlight: highlight))
+                            colour: colour, highlight: highlight)
+                    }
                 }
             }
         }
@@ -180,8 +180,7 @@ extension EditorController {
         let (start, end) = (range.lowerBound, range.upperBound)
         let old = editor.styleAt(block: block, start: start, end: end)?.link ?? ""
         askName(title: "Link", value: old) { [weak self] address in
-            guard let self else { return }
-            show(editor.setLink(block: block, start: start, end: end, typed: address))
+            self?.act { $0.setLink(block: block, start: start, end: end, typed: address) }
         }
     }
 
@@ -204,20 +203,7 @@ extension EditorController {
 }
 
 extension TextColour {
-    var name: String {
-        switch self {
-        case .default: "Default"
-        case .gray: "Gray"
-        case .brown: "Brown"
-        case .orange: "Orange"
-        case .yellow: "Yellow"
-        case .green: "Green"
-        case .blue: "Blue"
-        case .purple: "Purple"
-        case .pink: "Pink"
-        case .red: "Red"
-        }
-    }
+    var name: String { colourName(colour: self) }
 
     /// A sample of the colour for a menu.
     func swatch(fill: Bool) -> UIImage? {

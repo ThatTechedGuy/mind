@@ -20,9 +20,9 @@ use std::sync::{Mutex, MutexGuard};
 
 pub use editor::*;
 pub use error::MindError;
-pub use library::SidebarRow;
+pub use library::{DropPlace, SidebarRow};
 pub use note::{Note, NoteStats, Picture};
-pub use search::{DateFilter, NoteRow, RecencyGroup, Search, SearchOrder, SearchQuery, TextRange};
+pub use search::{DateFilter, NoteRow, Search, SearchOrder, SearchQuery, TextRange};
 pub use store::Store;
 pub use visits::{Place, Visits};
 

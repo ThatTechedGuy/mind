@@ -46,6 +46,108 @@ final class EditorTests: MindTest {
         type(" end")
         XCTAssertFalse(app.buttons["Bold"].isSelected)
         expect([("Text", "Plain bold end")])
+        // The database keeps the style, and the button shows it at the caret.
+        Thread.sleep(forTimeInterval: 1)
+        restart()
+        openNote("Trips")
+        let start = block("Plain bold end").coordinate(withNormalizedOffset: .zero)
+        start.withOffset(CGVector(dx: 60, dy: 12)).tap()
+        XCTAssert(app.buttons["Bold"].isSelected)
+        start.withOffset(CGVector(dx: 12, dy: 12)).tap()
+        XCTAssertFalse(app.buttons["Bold"].isSelected)
+    }
+
+    func testLink() {
+        makeNote("Trips")
+        type("\nTickets")
+        block("Tickets").doubleTap()
+        app.buttons["Link"].tap()
+        XCTAssert(app.alerts["Link"].waitForExistence(timeout: 5))
+        type("https://example.com")
+        app.alerts["Link"].buttons["Save"].tap()
+        XCTAssert(app.alerts["Link"].waitForNonExistence(timeout: 5))
+        app.buttons["Hide the keyboard"].tap()
+        XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        block("Tickets").coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: 20, dy: 12)).tap()
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        XCTAssert(safari.wait(for: .runningForeground, timeout: 20))
+    }
+
+    /// The rows stay in their order and do not cover each other when the text gets longer than the
+    /// screen. All the letters come, also with fast typing.
+    func testLongNote() {
+        makeNote("Trips")
+        for number in 1...25 { type("\n\(number)") }
+        type("\n" + (26...40).map(String.init).joined(separator: "\n"))
+        XCTAssert(block("40").waitForExistence(timeout: 5))
+        let rows = blocks.allElementsBoundByIndex.filter(\.isHittable)
+            .map { (Int($0.value as? String ?? ""), $0.frame) }
+            .sorted { $0.1.minY < $1.1.minY }
+        for (above, below) in zip(rows, rows.dropFirst()) {
+            XCTAssertEqual(below.0, above.0.map { $0 + 1 })
+            XCTAssertGreaterThanOrEqual(below.1.minY, above.1.maxY)
+        }
+        XCTAssertGreaterThan(rows.count, 5)
+        XCTAssertEqual(rows.last?.0, 40)
+    }
+
+    /// A key goes to the row of the caret, also when the user scrolled it away.
+    func testTypeInARowOffTheScreen() {
+        makeNote("Trips")
+        type("\nFirst\n" + (1...40).map(String.init).joined(separator: "\n"))
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        let below = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        for _ in 0..<8 { middle.press(forDuration: 0, thenDragTo: below) }
+        block("First").coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        type("!")
+        for _ in 0..<4 { below.press(forDuration: 0, thenDragTo: middle) }
+        // The list keeps the row of the caret, but it is not on the screen.
+        XCTAssertFalse(block("First!").isHittable)
+        type("?")
+        XCTAssert(block("First!?").waitForExistence(timeout: 5))
+        type("!")
+        XCTAssert(block("First!?!").waitForExistence(timeout: 5))
+    }
+
+    /// The keyboard and the caret stay when the user turns the iPhone.
+    func testTurnWhileTyping() {
+        makeNote("Trips")
+        type("\nOne\nTwo")
+        block("One").coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        Thread.sleep(forTimeInterval: 1)
+        type(" more")
+        expect([("Text", "One more"), ("Text", "Two")])
+    }
+
+    /// A camera saves an upright photo as a wide one with a turn. The picture shows upright, and not
+    /// squashed.
+    func testPicture() throws {
+        UIPasteboard.general.setData(try turnedPhoto(), forPasteboardType: "public.jpeg")
+        makeNote("Trips")
+        type("\nHut")
+        block("Hut").doubleTap()
+        let paste = app.menuItems["Paste"]
+        XCTAssert(paste.waitForExistence(timeout: 5))
+        paste.tap()
+        let picture = app.images["Image"]
+        XCTAssert(picture.waitForExistence(timeout: 10))
+        XCTAssertEqual(picture.frame.height / picture.frame.width, 2, accuracy: 0.05)
+    }
+
+    /// 200 × 100 pixels, with the turn that makes them 100 × 200.
+    private func turnedPhoto() throws -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: 200, height: 100)
+        let wide = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        let photo = UIImage(cgImage: try XCTUnwrap(wide.cgImage), scale: 1, orientation: .right)
+        return try XCTUnwrap(photo.jpegData(compressionQuality: 0.9))
     }
 
     func testSlashMenu() {

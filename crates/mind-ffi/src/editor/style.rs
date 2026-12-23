@@ -93,9 +93,8 @@ impl From<Mark> for TextMark {
 
 impl From<TextMark> for Mark {
     fn from(mark: TextMark) -> Self {
-        let all = Self::ALL.into_iter();
-        all.into_iter()
-            .find(|&each| TextMark::from(each) == mark)
+        let mut all = Self::ALL.into_iter();
+        all.find(|&each| TextMark::from(each) == mark)
             .expect("each mark is in the list")
     }
 }
@@ -140,6 +139,12 @@ impl From<TextColour> for Colour {
         all.find(|&each| TextColour::from(each) == colour)
             .expect("each colour is in the list")
     }
+}
+
+/// The name of `colour` for a person, such as "red".
+#[export]
+pub fn colour_name(colour: TextColour) -> String {
+    Colour::from(colour).name().to_owned()
 }
 
 /// The kinds of code that have a colour of their own.

@@ -22,6 +22,8 @@ final class TableBarCell: RowCell {
         grip.heightAnchor.constraint(equalToConstant: 24).isActive = true
     }
 
+    override var spoken: [UIView] { [grip] }
+
     override func padding(_ row: Row) -> (top: CGFloat, bottom: CGFloat) { (4, 0) }
 }
 

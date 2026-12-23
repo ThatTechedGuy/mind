@@ -7,7 +7,7 @@
 //! the first block has depth 0, and the children of a block go with it. `duplicate` copies one
 //! block with its children. The other functions take a range of blocks that holds the children
 //! of each of its blocks: one block with its children (`with_children`), or the range of a
-//! `BlockSelection`. `indent` gives an `Op::Indent` only when the rules let it, and `remove`
+//! `BlockSelection`. `blocks_of` chooses between the two. `indent` gives an `Op::Indent` only when the rules let it, and `remove`
 //! removes the blocks. `drop_depths` gives the legal depths for a drag at a place, `move_to`
 //! gives the `Op::MoveBlocks` of the drag, and `move_step` moves the blocks past the block
 //! above or below, as ⇧⌘↑ and ⇧⌘↓ do. A drop goes after the hidden children of a closed
@@ -19,11 +19,24 @@
 
 use std::ops::{Range, RangeInclusive};
 
-use crate::{Block, BlockId, BlockKind, Document, Op};
+use crate::{Block, BlockId, BlockKind, BlockSelection, Document, Op};
 
 /// Block `index` and its children.
 pub fn with_children(document: &Document, index: usize) -> Range<usize> {
     index..document.children_end(index)
+}
+
+/// The blocks that an action on block `index` changes: the blocks of `selection` when block `index`
+/// is one of them, or else block `index` and its children.
+pub fn blocks_of(
+    document: &Document,
+    selection: Option<BlockSelection>,
+    index: usize,
+) -> Range<usize> {
+    selection
+        .map(|selection| selection.range(document))
+        .filter(|range| range.contains(&index))
+        .unwrap_or_else(|| with_children(document, index))
 }
 
 /// True when a block at `depth` at gap `at` is a child of a block that hides its children, or

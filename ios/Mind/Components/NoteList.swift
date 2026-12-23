@@ -16,14 +16,11 @@ struct NoteList: View {
     var menu: ((Note) -> NoteCommands)?
 
     var body: some View {
-        if let failure = search.failure {
-            EmptyMessage(text: "Mind could not load the notes.\n\(failure)")
-            Spacer()
-        } else if !search.loaded {
+        if !search.loaded {
             ProgressView().padding(Metrics.pageSide)
             Spacer()
         } else if search.rows.isEmpty {
-            EmptyMessage(text: empty)
+            EmptyMessage(text: failure ?? empty)
             Spacer()
         } else if let selection {
             List(selection: selection) { rows }.noteListStyle()
@@ -32,7 +29,11 @@ struct NoteList: View {
         }
     }
 
-    private var rows: some View {
+    private var failure: String? {
+        search.failure.map { "Mind could not load the notes.\n\($0)" }
+    }
+
+    @ViewBuilder private var rows: some View {
         ForEach(search.groups, id: \.name) { group in
             Section {
                 ForEach(group.rows, id: \.note.id) { row in
@@ -51,6 +52,7 @@ struct NoteList: View {
             .listRowBackground(Color.clear)
             .listRowSeparatorTint(Color(Palette.divider))
         }
+        if let failure { EmptyMessage(text: failure).listRowBackground(Color.clear) }
     }
 
     @ViewBuilder private func button(_ row: NoteRow) -> some View {

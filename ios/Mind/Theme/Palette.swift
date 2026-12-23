@@ -82,10 +82,3 @@ enum Palette {
         return UIColor { $0.userInterfaceStyle == .dark ? dark : light }
     }
 }
-
-extension Color {
-    /// The colour `name` of the palette, such as `Color(\.accent)`.
-    init(_ colour: UIColor) {
-        self.init(uiColor: colour)
-    }
-}

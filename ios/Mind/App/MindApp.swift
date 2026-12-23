@@ -39,7 +39,7 @@ enum Session {
         do {
             return .notes(AppModel(store: try Store(open: Paths.database.path)))
         } catch {
-            return .failed(error as? MindError ?? .database(message: error.localizedDescription))
+            return .failed(error as? MindError ?? .database(message: error.reason))
         }
     }
 }

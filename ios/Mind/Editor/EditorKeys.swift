@@ -9,44 +9,53 @@ import UIKit
 
 extension EditorController {
     func typed(in view: BlockTextView) {
+        // The view did not draw while an input method composed, thus it draws now.
+        if view.markedTextRange == nil { view.rowCell?.forget() }
         show(editor.typed(block: view.block, text: view.text, caret: view.range.upperBound))
         reveal(view)
     }
 
     func enter(in view: BlockTextView) {
         let range = view.range
-        show(editor.enter(block: view.block, start: range.lowerBound, end: range.upperBound))
+        act { $0.enter(block: view.block, start: range.lowerBound, end: range.upperBound) }
     }
 
     func backspaceAtStart(of view: BlockTextView) {
-        show(editor.backspace(block: view.block))
+        act { $0.backspace(block: view.block) }
     }
 
     func tab(in view: BlockTextView) {
-        let change = editor.nextCell(block: view.block, back: false)
-        // Outside of a table, Tab makes the block one level deeper.
-        show(change.caret == nil ? editor.indent(block: view.block, back: false) : change)
+        act { editor in
+            let change = editor.nextCell(block: view.block)
+            // Outside of a table, Tab makes the block one level deeper.
+            return change.caret == nil ? editor.indent(block: view.block, back: false) : change
+        }
     }
 
     func paste(_ text: String, in view: BlockTextView) {
         let range = view.range
-        show(
-            editor.paste(
-                block: view.block, start: range.lowerBound, end: range.upperBound, text: text))
+        act {
+            $0.paste(
+                block: view.block, start: range.lowerBound, end: range.upperBound, text: text)
+        }
     }
 
     func selectionChanged(in view: BlockTextView) { updateBars() }
 
-    func goToStart() { show(editor.goToStart(), focus: true) }
+    func goToStart() { act(focus: true) { $0.goToStart() } }
 
     func activate(_ view: BlockTextView) {
+        if !selectionBar.isHidden, let row = row(of: view) {
+            select(row.id, extend: true)
+            return
+        }
         take(view)
         view.selectedRange = NSRange(location: view.textStorage.length, length: 0)
     }
 
     func pick(_ kind: KindChoice) {
         guard let view = focused else { return }
-        show(editor.pickSlash(block: view.block, caret: view.range.upperBound, kind: kind))
+        act { $0.pickSlash(block: view.block, caret: view.range.upperBound, kind: kind) }
     }
 
     /// Shows the bars that fit the selection, and the slash menu while its "/" is before the caret.
@@ -61,12 +70,12 @@ extension EditorController {
         slashPanel.isHidden = kinds.isEmpty
         let style = editor.styleAt(
             block: view.block, start: range.lowerBound, end: range.upperBound)
-        keyboardBar.show(style: style, inCell: row(of: view)?.isTableRow == true)
+        keyboardBar.show(style: style, inCell: view.rowCell is TableRowCell)
     }
 
     /// The row that has `view` in it.
     func row(of view: BlockTextView) -> Row? {
-        table.indexPath(for: view).flatMap { editor.row(row: UInt32($0.row)) }
+        view.rowCell?.row
     }
 
     func openLink(_ address: String) {
@@ -77,7 +86,7 @@ extension EditorController {
     @objc func tapped(_ tap: UITapGestureRecognizer) {
         let point = tap.location(in: table)
         guard let path = table.indexPathForRow(at: point) else {
-            if selectionBar.isHidden { show(editor.goToEnd(), focus: true) }
+            if selectionBar.isHidden { act(focus: true) { $0.goToEnd() } }
             return
         }
         guard path.section == Self.rows, let cell = table.cellForRow(at: path) as? RowCell,

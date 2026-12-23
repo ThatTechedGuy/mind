@@ -13,7 +13,7 @@ use mind_editor::{
 };
 use uuid::Uuid;
 
-use super::{Change, Editor};
+use super::{Change, Editor, State};
 use crate::lock;
 
 /// One entry of the menu of a cell.
@@ -49,10 +49,7 @@ impl Editor {
             number: number as u32,
             name: action.name().to_owned(),
             on: action.is_on(&state.document, index),
-            removes: matches!(
-                action,
-                TableAction::DeleteRow | TableAction::DeleteColumn | TableAction::DeleteTable
-            ),
+            removes: action.removes(),
             asks_colour: action == TableAction::Fill,
         };
         entries().iter().enumerate().map(entry).collect()
@@ -81,7 +78,7 @@ impl Editor {
         self.change(|state| {
             let index = state.index(cell)?;
             let table = table::table_of(&state.document, index)?;
-            let column = index - table::row_of(&state.document, index) - 1;
+            let column = state.column(index);
             state.set_kind(table, |kind| match kind.table() {
                 Some(values) => {
                     mind_editor::BlockKind::Table(table::with_width(values, column, width))
@@ -97,7 +94,7 @@ impl Editor {
         self.change(|state| {
             let index = state.index(cell)?;
             let table = table::table_of(&state.document, index)?;
-            let column = index - table::row_of(&state.document, index) - 1;
+            let column = state.column(index);
             // The gap at the other side of the next column.
             let gap = if left {
                 column.checked_sub(1)?
@@ -108,5 +105,12 @@ impl Editor {
             state.edit(ops.into_iter().flatten());
             None
         })
+    }
+}
+
+impl State {
+    /// The number of the column of the cell at `index`, from 0.
+    fn column(&self, index: usize) -> usize {
+        index - table::row_of(&self.document, index) - 1
     }
 }

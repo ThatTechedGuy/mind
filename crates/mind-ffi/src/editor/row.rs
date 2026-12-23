@@ -213,7 +213,7 @@ impl State {
             BlockKind::Image(picture) => RowKind::Image {
                 asset: picture.asset.map(AssetId::uuid),
                 width: picture.shown_width(),
-                ratio: picture.ratio().unwrap_or(1.),
+                ratio: picture.ratio().map_or(1., f32::recip),
             },
             BlockKind::Artifact(values) => RowKind::Artifact {
                 page: values.page,

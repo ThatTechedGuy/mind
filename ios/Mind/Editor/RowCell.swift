@@ -10,15 +10,16 @@ import UIKit
 
 /// What a row asks the editor.
 protocol RowHost: BlockTextViewHost {
-    var editor: Editor { get }
     var pictures: Pictures { get }
-    /// Shows what `change` changed, and saves the note.
-    func show(_ change: Change)
+    /// Does one action of the user on the note, and shows what it changed.
+    func act(_ action: (Editor) -> Change)
     /// Tells the list that the height of a row changed.
     func heightChanged()
     func pickPicture(for block: UUID, from view: UIView)
     func openLink(_ address: String)
     func openFullPage(of block: UUID)
+    /// The commands on block `id` for VoiceOver, which has no long press and no drag.
+    func actions(on id: UUID) -> [UIAccessibilityCustomAction]
     /// Keeps the rows of table `table` at the same side scroll.
     func scrolled(table: UUID, to offset: CGFloat)
     func sideScroll(of table: UUID) -> CGFloat
@@ -82,7 +83,22 @@ class RowCell: UITableViewCell {
             } else if old?.selected == true {
                 view.accessibilityTraits.subtract(.selected)
             }
+            view.accessibilityCustomActionsBlock = { [weak self, weak view] in
+                self?.actions(of: view)
+            }
         }
+    }
+
+    /// The commands of VoiceOver on the part `view` of the row.
+    private func actions(of view: UIView?) -> [UIAccessibilityCustomAction]? {
+        guard let host, let row else { return nil }
+        let links = (view as? BlockTextView)?.links ?? []
+        return links.map { link in
+            UIAccessibilityCustomAction(name: "Open \(link.text)") { [weak host] _ in
+                host?.openLink(link.address)
+                return true
+            }
+        } + host.actions(on: row.id)
     }
 
     /// Forgets the row, thus the next `show` draws it again, such as after a new text size.
@@ -135,6 +151,9 @@ class RowCell: UITableViewCell {
 }
 
 extension UIView {
+    /// The row that has this view in it.
+    var rowCell: RowCell? { superview as? RowCell ?? superview?.rowCell }
+
     /// Adds `view` with a space of `insets` to each edge.
     func fill(with view: UIView, insets: UIEdgeInsets = .zero) {
         view.translatesAutoresizingMaskIntoConstraints = false

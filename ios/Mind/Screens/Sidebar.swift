@@ -86,7 +86,8 @@ struct Sidebar: View {
     }
 }
 
-/// The identity of a row. A note can show in both sections, and two times in the favourites.
+/// The identity of a row. A note can show in both sections, and two times in the favourites. With only
+/// the index, a row of one section takes the place of a row of the other.
 private struct RowPlace: Hashable {
     let favourite: Bool
     let index: Int
@@ -135,7 +136,7 @@ private struct NoteRowView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(
-                    "\(open ? "Close" : "Open") \(row.note.title.isEmpty ? "Untitled" : row.note.title)")
+                    "\(open ? "Close" : "Open") \(row.note.title.orUntitled)")
             }
         }
         .padding(.leading, indent(Int(row.depth)))
@@ -233,9 +234,11 @@ private struct NoteRowView: View {
             let above = y - Float(row.index) < 0.5
             if row.favourite { return .line(above: above, depth: 0) }
             let open = Array(row.app.preferences.openInTree)
-            guard row.app.store.canMove(id: note, open: open, y: y) else { return .none }
-            guard let depth = row.app.store.dropDepth(open: open, y: y) else { return .inside }
-            return .line(above: above, depth: Int(depth))
+            return switch row.app.store.dropPlace(id: note, open: open, y: y) {
+            case .inside: .inside
+            case .line(let depth): .line(above: above, depth: Int(depth))
+            case nil: .none
+            }
         }
 
         func dropExited(info: DropInfo) {

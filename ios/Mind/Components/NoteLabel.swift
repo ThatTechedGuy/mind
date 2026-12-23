@@ -6,20 +6,9 @@
 import MindCore
 import SwiftUI
 
-struct NoteIcon: View {
-    let icon: String?
-
-    var body: some View {
-        Group {
-            if let icon {
-                Text(icon)
-            } else {
-                Image(systemName: "doc.text").foregroundStyle(Color(Palette.secondary))
-            }
-        }
-        .uiFont(.body)
-        .accessibilityHidden(true)
-    }
+extension String {
+    /// This title, or "Untitled" when it is empty.
+    var orUntitled: String { isEmpty ? "Untitled" : self }
 }
 
 struct NoteLabel: View {
@@ -28,7 +17,16 @@ struct NoteLabel: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            NoteIcon(icon: note.icon).frame(minWidth: 24)
+            Group {
+                if let icon = note.icon {
+                    Text(icon)
+                } else {
+                    Image(systemName: "doc.text").foregroundStyle(Color(Palette.secondary))
+                }
+            }
+            .uiFont(.body)
+            .frame(minWidth: 24)
+            .accessibilityHidden(true)
             Text(note.title.isEmpty ? "Untitled" : bold)
                 .foregroundStyle(Color(note.title.isEmpty ? Palette.secondary : Palette.primary))
                 .uiFont(.body)

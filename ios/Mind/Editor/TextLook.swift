@@ -26,15 +26,9 @@ struct TextLook: Equatable {
     var bottom: CGFloat = 0
 
     static let title = TextLook(size: 40, line: 48, weight: .bold)
+}
 
-    init(
-        size: CGFloat = 16, line: CGFloat = 24, weight: UIFont.Weight = .regular, mono: Bool = false,
-        done: Bool = false, top: CGFloat = 0, bottom: CGFloat = 0
-    ) {
-        (self.size, self.line, self.weight, self.mono) = (size, line, weight, mono)
-        (self.done, self.top, self.bottom) = (done, top, bottom)
-    }
-
+extension TextLook {
     init(_ kind: RowKind) {
         switch kind {
         case .heading(let level, _):

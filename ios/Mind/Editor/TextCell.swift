@@ -16,6 +16,7 @@ final class TextCell: RowCell {
     private let marker = MarkerButton(type: .custom)
     private let bar = UIView()
     private let language = UIButton(type: .system)
+    private let divider = UIView()
     private var markerWidth: NSLayoutConstraint!
     private var markerHeight: NSLayoutConstraint!
     private var inset: (top: NSLayoutConstraint, left: NSLayoutConstraint)!
@@ -27,11 +28,13 @@ final class TextCell: RowCell {
         guard markerWidth == nil else { return }
         box.layer.cornerRadius = Metrics.radius
         bar.backgroundColor = Palette.primary
+        divider.backgroundColor = Palette.divider
+        box.accessibilityLabel = RowKind.divider.name
         language.contentHorizontalAlignment = .leading
         language.showsMenuAsPrimaryAction = true
         marker.addAction(UIAction { [weak self] _ in self?.tapMarker() }, for: .touchUpInside)
         body.fill(with: box)
-        for view in [marker, bar, text, language, artifactBar] {
+        for view in [marker, bar, text, language, artifactBar, divider] {
             view.translatesAutoresizingMaskIntoConstraints = false
             box.addSubview(view)
         }
@@ -55,7 +58,12 @@ final class TextCell: RowCell {
             bar.widthAnchor.constraint(equalToConstant: 3),
             language.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 12),
             language.topAnchor.constraint(equalTo: box.topAnchor),
-            language.heightAnchor.constraint(equalToConstant: 36),
+            language.bottomAnchor.constraint(equalTo: text.topAnchor),
+            // In the middle of one line of text.
+            divider.leadingAnchor.constraint(equalTo: box.leadingAnchor),
+            divider.trailingAnchor.constraint(equalTo: box.trailingAnchor),
+            divider.centerYAnchor.constraint(equalTo: box.centerYAnchor),
+            divider.heightAnchor.constraint(equalToConstant: 1),
             artifactBar.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 8),
             artifactBar.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -8),
             artifactBar.topAnchor.constraint(equalTo: box.topAnchor),
@@ -72,17 +80,18 @@ final class TextCell: RowCell {
     override func update(_ row: Row, from old: Row?) {
         build()
         let look = TextLook(row.kind)
-        let divider = row.kind == .divider
-        text.isHidden = divider
+        let isDivider = row.kind == .divider
+        text.isHidden = isDivider
+        divider.isHidden = !isDivider
+        box.isAccessibilityElement = isDivider
         text.show(row.text, of: row.id, look: look, name: row.kind.name)
         showMarker(row, look)
         showBox(row)
-        // The line of a divider is in the middle of one line of text.
-        divider ? drawDivider(look) : line?.removeFromSuperlayer()
     }
 
     override var spoken: [UIView] {
-        [marker, language, artifactBar, text].filter { view in
+        if box.isAccessibilityElement { return [box] }
+        return [marker, language, artifactBar, text].filter { view in
             !view.isHidden && (view !== marker || marker.isAccessibilityElement)
         }
     }
@@ -166,7 +175,7 @@ final class TextCell: RowCell {
         case .code(let name, let picked):
             fill = Palette.fill(.gray)
             let padding = Metrics.codePadding
-            insets = UIEdgeInsets(top: 36, left: padding, bottom: padding, right: padding)
+            insets = UIEdgeInsets(top: Metrics.scaled(36), left: padding, bottom: padding, right: padding)
             showLanguage(name, picked: picked, of: row.id)
         case .artifact(let page, let internet, _):
             fill = Palette.fill(.gray)
@@ -198,8 +207,7 @@ final class TextCell: RowCell {
         language.accessibilityValue = look.title
         let pick = { [weak self] (title: String, new: String?, on: Bool) in
             UIAction(title: title, state: on ? .on : .off) { _ in
-                guard let host = self?.host else { return }
-                host.show(host.editor.setLanguage(block: block, name: new))
+                self?.host?.act { $0.setLanguage(block: block, name: new) }
             }
         }
         language.menu = UIMenu(children: [
@@ -212,33 +220,11 @@ final class TextCell: RowCell {
     }
 
     private func tapMarker() {
-        guard let host, let row else { return }
-        if case .todo = row.kind {
-            host.show(host.editor.toggleCheck(block: row.id))
-        } else {
-            host.show(host.editor.toggleOpen(block: row.id))
+        guard let row else { return }
+        host?.act {
+            if case .todo = row.kind { return $0.toggleCheck(block: row.id) }
+            return $0.toggleOpen(block: row.id)
         }
-    }
-
-    // MARK: Divider
-
-    private var line: CALayer?
-
-    private func drawDivider(_ look: TextLook) {
-        let line = self.line ?? CALayer()
-        self.line = line
-        box.layer.addSublayer(line)
-        setNeedsLayout()
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        guard let line, line.superlayer != nil else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        line.backgroundColor = Palette.divider.resolvedColor(with: traitCollection).cgColor
-        line.frame = CGRect(x: 0, y: body.bounds.midY, width: body.bounds.width, height: 1)
-        CATransaction.commit()
     }
 }
 

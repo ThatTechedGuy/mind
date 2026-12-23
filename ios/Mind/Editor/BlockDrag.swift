@@ -68,7 +68,7 @@ extension EditorController: UITableViewDragDelegate, UITableViewDropDelegate {
     ) {
         dropLine.isHidden = true
         guard let (block, gap, depth) = drop(coordinator.session) else { return }
-        show(editor.moveTo(block: block, row: gap, depth: depth))
+        act { $0.moveTo(block: block, row: gap, depth: depth) }
     }
 
     func tableView(_ tableView: UITableView, dropSessionDidExit session: any UIDropSession) {

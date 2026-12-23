@@ -33,7 +33,7 @@ pub struct NoteRow {
     /// The time of the last change, such as "5m ago".
     pub edited: String,
     /// The group of the note in the list of recent notes.
-    pub recency: RecencyGroup,
+    pub group: String,
     /// The parts of the title that match the search text, to show in bold.
     pub highlights: Vec<TextRange>,
 }
@@ -43,7 +43,7 @@ impl NoteRow {
         Self {
             note: row.page().into(),
             edited: time_ago(row.edited(), now),
-            recency: Recency::of(row.last_visit(), now).into(),
+            group: Recency::of(row.last_visit(), now).name().to_owned(),
             highlights: row
                 .highlights()
                 .iter()
@@ -52,34 +52,6 @@ impl NoteRow {
                     end: range.end as u32,
                 })
                 .collect(),
-        }
-    }
-}
-
-/// The group of a note by the day that the user last worked with it.
-#[data]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RecencyGroup {
-    /// Today.
-    Today,
-    /// Yesterday.
-    Yesterday,
-    /// One of the 6 days before yesterday.
-    PastWeek,
-    /// One of the 23 days before those.
-    PastMonth,
-    /// Earlier.
-    Older,
-}
-
-impl From<Recency> for RecencyGroup {
-    fn from(recency: Recency) -> Self {
-        match recency {
-            Recency::Today => Self::Today,
-            Recency::Yesterday => Self::Yesterday,
-            Recency::PastWeek => Self::PastWeek,
-            Recency::PastMonth => Self::PastMonth,
-            Recency::Older => Self::Older,
         }
     }
 }
@@ -102,8 +74,6 @@ pub enum SearchOrder {
     CreatedNewest,
     /// The oldest first.
     CreatedOldest,
-    /// Only the notes that the app showed, the most recent first.
-    RecentlyOpened,
 }
 
 impl From<SearchOrder> for PageOrder {
@@ -116,7 +86,6 @@ impl From<SearchOrder> for PageOrder {
             SearchOrder::EditedOldest => Self::Edited(Direction::Ascending),
             SearchOrder::CreatedNewest => Self::Created(Direction::Descending),
             SearchOrder::CreatedOldest => Self::Created(Direction::Ascending),
-            SearchOrder::RecentlyOpened => Self::RecentlyOpened,
         }
     }
 }
@@ -186,7 +155,7 @@ impl Search {
 
 #[export]
 impl Search {
-    /// Whether the list shows the rows in groups by their `recency`, such as "Today".
+    /// Whether the list shows the rows in groups by their `group`, such as "Today".
     pub fn grouped(&self) -> bool {
         self.query.is_grouped()
     }

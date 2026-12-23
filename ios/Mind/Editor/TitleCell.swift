@@ -12,6 +12,8 @@ final class TitleCell: UITableViewCell, UITextViewDelegate {
     private let placeholder = UILabel()
     private weak var editor: EditorController?
     private var note: OpenNote?
+    /// The size of the letters that the title shows. UIKit can use another font for an emoji.
+    private var shownSize: CGFloat = 0
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -52,13 +54,19 @@ final class TitleCell: UITableViewCell, UITextViewDelegate {
         icon.text = symbol
         icon.font = .systemFont(ofSize: Metrics.scaled(48))
         placeholder.font = look.font
-        if title.text != note.title || title.font != look.font {
+        placeholder.isHidden = !note.title.isEmpty
+        // An input method would lose its text.
+        guard title.markedTextRange == nil else { return }
+        if title.text != note.title || shownSize != look.font.pointSize {
+            shownSize = look.font.pointSize
             title.attributedText = NSAttributedString(
                 string: note.title, attributes: look.attributes)
         }
         title.typingAttributes = look.attributes
-        placeholder.isHidden = !note.title.isEmpty
     }
+
+    /// Whether the title has the keyboard.
+    var isEdited: Bool { title.isFirstResponder }
 
     /// Gives the title the keyboard.
     func focus() { title.becomeFirstResponder() }

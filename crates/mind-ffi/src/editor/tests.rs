@@ -5,13 +5,19 @@
 //! How: a random test does what the views do with each `Change` and then compares the copy with the
 //! editor. The other tests type as the text view of iOS does, with UTF-16 offsets.
 
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    path::PathBuf,
+    pin::pin,
+    task::{Context, Waker},
+};
 
 use futures_executor::block_on;
 use uuid::Uuid;
 
 use crate::{
-    Change, Editor, KindChoice, Row, RowKind, Store, TextColour, TextMark, kind_choices, kind_name,
+    Change, Editor, KindChoice, Picture, Row, RowKind, Store, TextColour, TextMark, kind_choices,
+    kind_name,
 };
 
 /// A new database, and the editor of a new note in it.
@@ -61,12 +67,23 @@ fn page(editor: &Editor) -> Vec<(RowKind, String)> {
     rows.map(|row| (row.kind, row.text.text)).collect()
 }
 
+/// The text of block `block`, which can be a cell of a table.
+fn text_of(editor: &Editor, block: Uuid) -> String {
+    let texts = rows(editor).into_iter().flat_map(|row| match row.kind {
+        RowKind::TableRow { cells, .. } => {
+            cells.into_iter().map(|cell| (cell.id, cell.text)).collect()
+        }
+        _ => vec![(row.id, row.text)],
+    });
+    let text = texts.into_iter().find(|(id, _)| *id == block);
+    text.unwrap().1.text
+}
+
 /// Types `text` one letter at a time at `at` in block `block`, as the text view does.
 fn type_at(editor: &Editor, block: Uuid, mut at: usize, text: &str) -> Change {
     let mut change = Change::default();
     for letter in text.chars() {
-        let row = rows(editor).into_iter().find(|row| row.id == block);
-        let mut units: Vec<u16> = row.unwrap().text.text.encode_utf16().collect();
+        let mut units: Vec<u16> = text_of(editor, block).encode_utf16().collect();
         let new: Vec<u16> = letter.to_string().encode_utf16().collect();
         at += new.len();
         units.splice(at - new.len()..at - new.len(), new);
@@ -74,8 +91,7 @@ fn type_at(editor: &Editor, block: Uuid, mut at: usize, text: &str) -> Change {
         change = editor.typed(block, text.clone(), at as u32);
         // The view keeps its text, but not after a shortcut.
         if change.caret.is_none() {
-            let row = rows(editor).into_iter().find(|row| row.id == block);
-            assert_eq!(row.unwrap().text.text, text);
+            assert_eq!(text_of(editor, block), text);
         }
     }
     change
@@ -116,6 +132,51 @@ fn a_letter_next_to_the_same_letter_gets_the_style_of_its_place() {
     assert_eq!(text.styles[0].style.marks, [TextMark::Bold]);
 }
 
+/// A style button with no selection changes only text at the caret of that time.
+#[test]
+fn a_style_button_does_not_change_text_in_another_place() {
+    let notes = Notes::new();
+    let editor = &notes.editor;
+    let first = editor.row(0).unwrap().id;
+    type_at(editor, first, 0, "a");
+    let second = editor.enter(first, 1, 1).caret.unwrap().block;
+    editor.toggle_mark(second, 0, 0, TextMark::Bold);
+    assert_eq!(
+        editor.style_at(second, 0, 0).unwrap().marks,
+        [TextMark::Bold]
+    );
+    assert_eq!(editor.style_at(first, 1, 1).unwrap().marks, []);
+    type_at(editor, first, 1, "b");
+    assert_eq!(editor.row(0).unwrap().text.styles, []);
+}
+
+/// Autocorrect and an input method put new letters in the place of old ones. The new letters keep
+/// the style.
+#[test]
+fn a_corrected_word_keeps_its_style() {
+    let notes = Notes::new();
+    let editor = &notes.editor;
+    let block = editor.row(0).unwrap().id;
+    editor.toggle_mark(block, 0, 0, TextMark::Bold);
+    type_at(editor, block, 0, "ni");
+    editor.typed(block, "你".to_owned(), 1);
+    let styles = editor.row(0).unwrap().text.styles;
+    assert_eq!((styles[0].start, styles[0].end), (0, 1));
+    assert_eq!(styles[0].style.marks, [TextMark::Bold]);
+}
+
+/// A block other than code has no line breaks. The view gets a caret, because its text changes.
+#[test]
+fn a_dictated_line_break_goes_and_the_caret_stays_after_the_text() {
+    let notes = Notes::new();
+    let editor = &notes.editor;
+    let block = editor.row(0).unwrap().id;
+    type_at(editor, block, 0, "[]");
+    let change = editor.typed(block, "[Milk\nEggs]".to_owned(), 10);
+    assert_eq!(text_of(editor, block), "[MilkEggs]");
+    assert_eq!(change.caret.unwrap().offset, 9);
+}
+
 /// "/" and a part of a name show the kinds that match, and a pick removes the typed text.
 #[test]
 fn the_slash_menu_finds_a_kind_and_removes_the_typed_text() {
@@ -129,6 +190,10 @@ fn the_slash_menu_finds_a_kind_and_removes_the_typed_text() {
     let todo = RowKind::Todo { checked: false };
     assert_eq!(page(editor), [(todo, "Buy ".to_owned())]);
     assert_eq!(editor.slash_menu(block, 4), []);
+    // A menu with no match is closed, also when the caret comes back.
+    type_at(editor, block, 4, "1/2 ");
+    assert_eq!(editor.slash_menu(block, 8), []);
+    assert_eq!(editor.slash_menu(block, 6), []);
 }
 
 /// Each kind of the menu goes to the core and comes back as itself.
@@ -152,7 +217,7 @@ fn a_table_gets_a_row_after_its_last_cell_and_its_rows_move() {
     let mut cell = first.caret.unwrap().block;
     editor.typed(cell, "a".to_owned(), 1);
     for _ in 0..6 {
-        cell = editor.next_cell(cell, false).caret.unwrap().block;
+        cell = editor.next_cell(cell).caret.unwrap().block;
     }
     assert_eq!(editor.row_count(), 5);
     editor.typed(cell, "last".to_owned(), 4);
@@ -169,6 +234,11 @@ fn a_table_gets_a_row_after_its_last_cell_and_its_rows_move() {
     editor.move_to(row, 1, 0);
     assert_eq!(texts(1), ["last", ""]);
     assert_eq!(texts(2), ["a", ""]);
+    // The last row takes the table with it, and the note keeps a block with text.
+    for _ in 0..4 {
+        editor.remove(editor.row(1).unwrap().id);
+    }
+    assert_eq!(page(editor), [(RowKind::Paragraph, String::new())]);
 }
 
 /// A small random number generator (xorshift), thus a failure gives the same steps each time.
@@ -191,15 +261,22 @@ fn random_action(editor: &Editor, random: &mut Random, at: u32, row: &Row) -> Ch
     };
     let (id, text) = cell.map_or((row.id, &row.text), |cell| (cell.id, &cell.text));
     let length = text.text.encode_utf16().count() as u32;
-    // The letters of the test have 1 unit each, thus each offset is between two letters.
-    let end = random.below(length + 1);
-    let start = random.below(end + 1);
+    // An offset is between two letters, as in the text view.
+    let letter_start = |at: u32| {
+        let ends = text.text.chars().scan(0, |end, letter| {
+            *end += letter.len_utf16() as u32;
+            Some(*end)
+        });
+        ends.take_while(|&end| end <= at).last().unwrap_or(0)
+    };
+    let end = letter_start(random.below(length + 1));
+    let start = letter_start(random.below(end + 1));
     match random.below(20) {
         0..=3 => type_at(
             editor,
-            row.id,
+            id,
             end as usize,
-            ["a", " ", "# ", "/"][random.below(4) as usize],
+            ["a", " ", "# ", "/", "🙂", "é"][random.below(6) as usize],
         ),
         4 => editor.enter(id, start, end),
         5 => editor.backspace(id),
@@ -270,13 +347,11 @@ fn the_rows_of_swift_stay_correct_through_random_actions() {
             let row = editor.row(at).unwrap();
             let change = match row.kind {
                 // Typing goes only into a block with text.
-                RowKind::TableRow { .. } | RowKind::Table | RowKind::Divider => {
-                    match random.below(3) {
-                        0 => editor.duplicate(row.id),
-                        1 => editor.remove(row.id),
-                        _ => editor.undo(random.below(2) == 0),
-                    }
-                }
+                RowKind::Table | RowKind::Divider => match random.below(3) {
+                    0 => editor.duplicate(row.id),
+                    1 => editor.remove(row.id),
+                    _ => editor.undo(random.below(2) == 0),
+                },
                 _ => random_action(editor, &mut random, at, &row),
             };
             show(change, step);
@@ -296,6 +371,48 @@ fn the_rows_of_swift_stay_correct_through_random_actions() {
         }
         assert_eq!(rows(editor), end, "seed {seed}");
     }
+}
+
+/// A wide picture has a row that is less high than wide.
+#[test]
+fn a_picture_has_its_height_for_each_point_of_width() {
+    let notes = Notes::new();
+    let editor = &notes.editor;
+    let block = editor.row(0).unwrap().id;
+    editor.turn_into(block, KindChoice::Image);
+    let (asset, width, height) = (Uuid::now_v7(), 1600, 900);
+    editor.place_picture(
+        block,
+        Picture {
+            asset,
+            width,
+            height,
+        },
+    );
+    let RowKind::Image { ratio, .. } = editor.row(0).unwrap().kind else {
+        panic!("the row is not a picture");
+    };
+    assert_eq!(ratio, 0.5625);
+}
+
+/// Until the database answers, the note is not saved, and a second save waits also.
+#[test]
+fn a_save_that_waits_for_the_disk_is_not_done() {
+    let notes = Notes::new();
+    let editor = &notes.editor;
+    type_at(editor, editor.row(0).unwrap().id, 0, "Safe");
+    let disk = rusqlite::Connection::open(notes.folder.join("mind.db")).unwrap();
+    disk.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let mut context = Context::from_waker(Waker::noop());
+    let mut first = pin!(editor.save());
+    assert!(first.as_mut().poll(&mut context).is_pending());
+    let mut second = pin!(editor.save());
+    assert!(second.as_mut().poll(&mut context).is_pending());
+    assert!(editor.is_unsaved());
+    disk.execute_batch("ROLLBACK").unwrap();
+    block_on(first).unwrap();
+    block_on(second).unwrap();
+    assert!(!editor.is_unsaved());
 }
 
 /// A save that fails, as on a full disk, keeps the changes for the next save.

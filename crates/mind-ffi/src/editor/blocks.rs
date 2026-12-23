@@ -9,7 +9,10 @@
 use std::ops::Range;
 
 use boltffi::*;
-use mind_editor::{Block, BlockId, BlockKind, Caret, Op, outline, shortcut, table};
+use mind_editor::{
+    Block, BlockId, BlockKind, Caret, Op, outline, shortcut,
+    table::{self, TableAction, TablePart},
+};
 use uuid::Uuid;
 
 use super::{Change, Editor, State};
@@ -135,10 +138,17 @@ impl Editor {
         })
     }
 
-    /// Removes the block `block` with its children.
+    /// Removes the block `block` with its children. The last row of a table takes the table with it.
     pub fn remove(&self, block: Uuid) -> Change {
         self.change(|state| {
-            let blocks = state.blocks_of(state.index(block)?);
+            let index = state.index(block)?;
+            if state.is_table_row(index) && !state.is_selected(index) {
+                let row = TablePart::Row(index);
+                let (ops, caret) = table::edit(&state.document, row, TableAction::DeleteRow, None)?;
+                state.edit(ops);
+                return caret;
+            }
+            let blocks = state.blocks_of(index);
             state.selected = None;
             state.edit_to_end(outline::remove(&state.document, blocks))
         })

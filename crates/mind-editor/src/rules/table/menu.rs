@@ -192,6 +192,14 @@ impl TableAction {
         }
     }
 
+    /// Whether the entry removes a part of the table, thus the menu shows it in red.
+    pub fn removes(self) -> bool {
+        matches!(
+            self,
+            Self::DeleteRow | Self::DeleteColumn | Self::DeleteTable
+        )
+    }
+
     /// The name of the entry in the menu of `part`. It tells the number of the rows or the
     /// columns that the entry changes when `selection` holds more than one of them.
     pub fn label(

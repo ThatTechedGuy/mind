@@ -187,7 +187,7 @@ impl SearchWindow {
         let mut last = None;
         for (index, row) in self.list.rows.iter().enumerate() {
             if grouped {
-                let group = group_name(Recency::of(row.last_visit(), now));
+                let group = Recency::of(row.last_visit(), now).name();
                 if last != Some(group) {
                     self.items.push(Item::Header(group));
                     last = Some(group);
@@ -260,17 +260,6 @@ impl SearchWindow {
             this.search(cx);
             this.input.update(cx, |input, cx| input.focus(window, cx));
         });
-    }
-}
-
-/// The name of a group of recent pages.
-fn group_name(recency: Recency) -> &'static str {
-    match recency {
-        Recency::Today => "Today",
-        Recency::Yesterday => "Yesterday",
-        Recency::PastWeek => "Past week",
-        Recency::PastMonth => "Past 30 days",
-        Recency::Older => "Older",
     }
 }
 

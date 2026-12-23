@@ -3,7 +3,8 @@
 //! Why: a database can have 50,000 notes, and the list must show at once.
 //! How: `load` starts a new search in the core and gets its first batch. The list asks for the next
 //! batch when its last row comes on the screen. An answer to an old search is dropped. The old rows
-//! stay until the new ones come, thus the list does not flash at each letter.
+//! stay until the new ones come, thus the list does not flash at each letter. After a change of a
+//! note, the same query runs again and the list keeps its length, thus it does not jump.
 
 import MindCore
 import SwiftUI
@@ -18,31 +19,38 @@ final class NoteSearch {
     /// Why the last load failed, or `nil`.
     private(set) var failure: String?
     @ObservationIgnored private var search: Search?
+    @ObservationIgnored private var query: SearchQuery?
     @ObservationIgnored private var loading = false
 
     func load(_ query: SearchQuery, from store: Store) async {
-        let search = store.search(query: query)
-        self.search = search
-        await add(to: [])
+        let length = query == self.query ? rows.count : 0
+        (self.query, search) = (query, store.search(query: query))
+        await add(to: [], length: length)
     }
 
     func more() async {
         guard !loading, loaded else { return }
-        await add(to: rows)
+        await add(to: rows, length: 0)
     }
 
-    private func add(to old: [NoteRow]) async {
+    /// Adds the next batch to `rows`, and more of them up to `length` rows.
+    private func add(to rows: [NoteRow], length: Int) async {
         guard let search else { return }
         loading = true
+        var rows = rows
         do {
-            let batch = try await search.nextBatch()
-            guard self.search === search else { return }
-            rows = old + batch
+            repeat {
+                let batch = try await search.nextBatch()
+                guard self.search === search else { return }
+                rows += batch
+                if batch.isEmpty { break }
+            } while rows.count < length
+            self.rows = rows
             grouped = search.grouped()
             failure = nil
         } catch {
             guard self.search === search else { return }
-            if case .database(let message) = error as? MindError { failure = message }
+            failure = error.reason
         }
         loading = false
         loaded = true
@@ -53,25 +61,13 @@ final class NoteSearch {
         guard grouped else { return [(nil, rows[...])] }
         var groups: [(name: String?, rows: ArraySlice<NoteRow>)] = []
         var start = 0
-        for index in rows.indices.dropFirst() where rows[index].recency != rows[start].recency {
-            groups.append((rows[start].recency.name, rows[start..<index]))
+        for index in rows.indices.dropFirst() where rows[index].group != rows[start].group {
+            groups.append((rows[start].group, rows[start..<index]))
             start = index
         }
         if !rows.isEmpty {
-            groups.append((rows[start].recency.name, rows[start...]))
+            groups.append((rows[start].group, rows[start...]))
         }
         return groups
-    }
-}
-
-extension RecencyGroup {
-    fileprivate var name: String {
-        switch self {
-        case .today: "Today"
-        case .yesterday: "Yesterday"
-        case .pastWeek: "Past week"
-        case .pastMonth: "Past 30 days"
-        case .older: "Older"
-        }
     }
 }

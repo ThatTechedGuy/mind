@@ -41,10 +41,34 @@ final class NotesTests: MindTest {
             forDuration: 0.55, thenDragTo: app.buttons["Trips"], withVelocity: .slow,
             thenHoldForDuration: 0.5)
         XCTAssert(app.staticTexts["Moved"].waitForExistence(timeout: 5))
-        let open = app.buttons["Open Trips"]
-        XCTAssert(open.waitForExistence(timeout: 5))
+        // The note above it opens, thus the moved note still shows.
+        let close = app.buttons["Close Trips"]
+        XCTAssert(close.waitForExistence(timeout: 5))
+        XCTAssert(app.buttons["Alps"].exists)
         app.buttons["undo-step"].tap()
-        XCTAssert(open.waitForNonExistence(timeout: 5))
+        XCTAssert(close.waitForNonExistence(timeout: 5))
+    }
+
+    /// A long tree scrolls while a dragged note is near its bottom.
+    func testDragPastTheScreen() {
+        makeNote("Trips")
+        Thread.sleep(forTimeInterval: 1)
+        run(
+            sql: """
+                WITH RECURSIVE number (n) AS (SELECT 10 UNION ALL SELECT n + 1 FROM number WHERE n < 60)
+                INSERT INTO page (id, title, tree_key, edited_at)
+                SELECT randomblob(16), 'Note ' || n, printf('%08d', n), page.edited_at
+                FROM number, page WHERE page.title = 'Trips';
+                """)
+        restart()
+        let trips = app.buttons["Trips"]
+        XCTAssert(trips.waitForExistence(timeout: 5))
+        trips.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(
+            forDuration: 0.55,
+            thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.95)),
+            withVelocity: .slow, thenHoldForDuration: 3)
+        XCTAssert(app.staticTexts["Moved"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Note 10"].isHittable)
     }
 
     func testFavourites() {
@@ -67,6 +91,19 @@ final class NotesTests: MindTest {
         app.buttons["undo-step"].tap()
         openNote("Trips")
         expect([("Text", "Tickets")])
+    }
+
+    /// A note in the Trash is not a place that Back goes to.
+    func testBackAfterTrash() {
+        makeNote("Trips")
+        makeNote("Recipes")
+        app.buttons["Page menu"].tap()
+        choose(["Move to Trash"])
+        XCTAssert(app.staticTexts["Moved to Trash"].waitForExistence(timeout: 5))
+        app.buttons["Back"].tap()
+        let title = app.textViews["title"]
+        XCTAssert(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.value as? String, "Trips")
     }
 
     func testSearch() {

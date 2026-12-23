@@ -1,5 +1,5 @@
 //! What: This file is responsible for the layout of the app: the open page or the Library, the bar
-//! above it, the sidebar over it, the Undo bar, and the alerts.
+//! above it, the sidebar over it, and the Undo bar.
 //! Why: an iPhone shows one page at a time, and the sidebar slides over it, as in Notion.
 //! How: a stack. The sidebar covers 87% of the width, and a tap beside it closes it. While it shows,
 //! VoiceOver does not read the page behind it. The search and the settings are sheets.
@@ -8,7 +8,7 @@ import MindCore
 import SwiftUI
 
 struct RootView: View {
-    @Bindable var app: AppModel
+    let app: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sheet: Sheet?
 
@@ -59,14 +59,6 @@ struct RootView: View {
             case .search: SearchScreen(app: app)
             case .settings: SettingsScreen(app: app)
             }
-        }
-        .alert(
-            app.failure?.title ?? "",
-            isPresented: Binding(get: { app.failure != nil }, set: { _ in app.failure = nil })
-        ) {
-            Button("OK") {}
-        } message: {
-            Text(app.failure?.message ?? "")
         }
         .preferredColorScheme(app.preferences.appearance.scheme)
     }

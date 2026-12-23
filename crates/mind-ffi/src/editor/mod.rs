@@ -60,14 +60,17 @@ struct State {
     history: History,
     /// The blocks that changed, came, or went since the last save.
     unsaved: HashSet<BlockId>,
+    /// The number of saves that wait for the database.
+    saving: usize,
     /// The index and the id of the block of each row.
     rows: Vec<(usize, BlockId)>,
     /// True when an op of this action can change the rows.
     rows_changed: bool,
     /// The number of each block in its list. An op that changes the rows removes it.
     numbers: Option<Vec<usize>>,
-    /// The style of the next typed text, after a style button with no selection.
-    typed_style: Option<InlineStyle>,
+    /// The style of the next typed text, after a style button with no selection, and the block and
+    /// the byte offset of the caret at that time. Text at another place does not get it.
+    typed_style: Option<(BlockId, usize, InlineStyle)>,
     /// The block and the byte offset of the "/" that opened the slash menu.
     slash: Option<(BlockId, usize)>,
     /// The first and the last block that the user selected.
@@ -112,6 +115,7 @@ impl Editor {
             document,
             history: History::default(),
             unsaved: HashSet::new(),
+            saving: 0,
             rows: Vec::new(),
             rows_changed: false,
             numbers: None,
@@ -171,24 +175,20 @@ impl Editor {
                 true => state.history.redo(),
                 false => state.history.undo(),
             }?;
-            let last = ops
-                .into_iter()
-                .map(|op| (state.apply(&op), op))
-                .last()
-                .map(|(block, op)| Caret::end_of(&op, block, &state.document));
             state.slash = None;
-            last
+            state.apply_to_end(ops)
         })
     }
 
     /// Whether the database does not have all the changes.
     pub fn is_unsaved(&self) -> bool {
         let state = lock(&self.state);
-        state.title_unsaved || !state.unsaved.is_empty()
+        state.title_unsaved || !state.unsaved.is_empty() || state.saving > 0
     }
 
-    /// Saves the changes. After a failure, the changes wait for the next save. Let it end: a save
-    /// that stops early does not know whether the database has the changes.
+    /// Saves the changes, and waits for the saves before it. After a failure, the changes wait for
+    /// the next save. Let it end: a save that stops early does not know whether the database has the
+    /// changes.
     pub async fn save(&self) -> Result<(), MindError> {
         // The database has the jobs when this block ends. The lock must not stay over an `await`.
         let (title, blocks, ids) = {
@@ -200,6 +200,7 @@ impl Editor {
                 self.pages
                     .save_changes(self.id, &state.document, ids.clone())
             });
+            state.saving += 1;
             (title, blocks, ids)
         };
         let title = match title {
@@ -208,9 +209,10 @@ impl Editor {
         };
         let blocks = match blocks {
             Some(blocks) => blocks.await,
-            None => Ok(()),
+            None => self.pages.written().await,
         };
         let mut state = lock(&self.state);
+        state.saving -= 1;
         state.title_unsaved |= title.is_err();
         if blocks.is_err() {
             state.unsaved.extend(ids);
@@ -243,11 +245,15 @@ impl State {
 
     /// Does `ops`, and returns the place where an undo of a removal or a new block puts the caret.
     fn edit_to_end(&mut self, ops: Vec<Op>) -> Option<Caret> {
-        let mut last = None;
-        for op in ops {
+        for op in &ops {
             self.history.push(op.clone());
-            last = Some((self.apply(&op), op));
         }
+        self.apply_to_end(ops)
+    }
+
+    /// Does `ops` with no change to the history, and returns the caret at the end of the last one.
+    fn apply_to_end(&mut self, ops: Vec<Op>) -> Option<Caret> {
+        let last = ops.into_iter().map(|op| (self.apply(&op), op)).last();
         last.map(|(block, op)| Caret::end_of(&op, block, &self.document))
     }
 
@@ -335,9 +341,7 @@ impl State {
     /// The blocks that an action on block `block` changes: the selected blocks when `block` is one
     /// of them, or else `block` with its children.
     fn blocks_of(&self, block: usize) -> Range<usize> {
-        self.selected_range()
-            .filter(|range| range.contains(&block))
-            .unwrap_or_else(|| outline::with_children(&self.document, block))
+        outline::blocks_of(&self.document, self.block_selection(), block)
     }
 }
 

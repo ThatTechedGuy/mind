@@ -45,6 +45,19 @@ pub struct SidebarRow {
     pub open: Option<bool>,
 }
 
+/// The place of a drop on the tree.
+#[data]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DropPlace {
+    /// Into the note of the row.
+    Inside,
+    /// Between two rows, at the depth `depth`.
+    Line {
+        /// The number of notes above the note after the drop.
+        depth: u32,
+    },
+}
+
 /// The ids of the core for `ids`.
 pub(crate) fn page_ids<T: FromIterator<PageId>>(ids: Vec<Uuid>) -> T {
     ids.into_iter().map(PageId::from).collect()
@@ -112,19 +125,18 @@ impl Store {
         path.into_iter().map(Note::from).collect()
     }
 
-    /// Whether a drop of the note `id` at `y` from the top of the rows of the tree, in heights of
-    /// a row, moves it.
-    pub fn can_move(&self, id: Uuid, open: Vec<Uuid>, y: f32) -> bool {
+    /// The place of a drop of the note `id` at `y` from the top of the rows of the tree, in heights
+    /// of a row. `nil` for a drop that moves nothing.
+    pub fn drop_place(&self, id: Uuid, open: Vec<Uuid>, y: f32) -> Option<DropPlace> {
         let library = lock(&self.library);
         let spot = library.spot(open, y);
-        library.tree.can_drop(id.into(), spot)
-    }
-
-    /// The depth of the line that a drop at `y` shows between two rows, or `nil` when the drop
-    /// goes into the note of the row.
-    pub fn drop_depth(&self, open: Vec<Uuid>, y: f32) -> Option<u32> {
-        let spot = lock(&self.library).spot(open, y);
-        spot.line_depth().map(|depth| depth as u32)
+        let drops = library.tree.can_drop(id.into(), spot);
+        drops.then(|| match spot.line_depth() {
+            Some(depth) => DropPlace::Line {
+                depth: depth as u32,
+            },
+            None => DropPlace::Inside,
+        })
     }
 
     /// Moves the note `id` with the notes inside it, for a drop at `y` on the rows of the tree.
@@ -171,9 +183,17 @@ impl Store {
     /// went.
     pub async fn trash(&self, ids: Vec<Uuid>) -> Result<Vec<Uuid>, MindError> {
         let gone = self.pages.trash(page_ids(ids)).await?;
-        lock(&self.library).step = Some(Step::Trash(gone.clone()));
+        // A second tap finds the notes gone, and must not take away the Undo of the first one.
+        if !gone.is_empty() {
+            lock(&self.library).step = Some(Step::Trash(gone.clone()));
+        }
         self.load_library().await?;
         Ok(gone.into_iter().map(Into::into).collect())
+    }
+
+    /// Whether there is a step to take back.
+    pub fn can_undo_step(&self) -> bool {
+        lock(&self.library).step.is_some()
     }
 
     /// Takes back the last move or the last move to the Trash. A failure keeps the step, thus the
@@ -216,7 +236,7 @@ mod tests {
     use futures_executor::block_on;
     use uuid::Uuid;
 
-    use crate::Store;
+    use crate::{DropPlace, Store};
 
     /// A drop on the middle of a row puts the note inside it, and Undo puts it back. The same for a
     /// move to the Trash, which also takes the notes inside.
@@ -235,7 +255,11 @@ mod tests {
         let flat = [(first, 0), (second, 0), (third, 0)];
         assert_eq!(rows(), flat);
 
-        assert!(!store.can_move(first, open.clone(), 0.5));
+        assert_eq!(store.drop_place(first, open.clone(), 0.5), None);
+        let inside = store.drop_place(third, open.clone(), 0.5);
+        assert_eq!(inside, Some(DropPlace::Inside));
+        let line = store.drop_place(third, open.clone(), 0.1);
+        assert_eq!(line, Some(DropPlace::Line { depth: 0 }));
         block_on(store.move_note(third, open.clone(), 0.5)).unwrap();
         let nested = [(first, 0), (third, 1), (second, 0)];
         assert_eq!(rows(), nested);
@@ -247,7 +271,13 @@ mod tests {
         gone.sort();
         assert_eq!(gone, [first, third]);
         assert_eq!(rows(), [(second, 0)]);
+        // A second tap, a new note, and a new favourite do not take the Undo away.
+        assert!(block_on(store.trash(vec![first])).unwrap().is_empty());
+        let new = block_on(store.create(None)).unwrap().id;
+        block_on(store.set_favourites(vec![second], true)).unwrap();
         block_on(store.undo_step()).unwrap();
+        assert_eq!(rows().len(), 4);
+        block_on(store.trash(vec![new])).unwrap();
         assert_eq!(rows(), nested);
         fs::remove_dir_all(folder).unwrap();
     }
