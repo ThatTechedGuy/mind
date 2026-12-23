@@ -175,11 +175,13 @@ impl MainWindow {
             return;
         };
         let library = self.library.clone();
-        self.open_panel(
-            |window, cx| PageHistory::new(page, library, window, cx),
-            window,
-            cx,
-        );
+        // The menu that sent this closes now, and gives the focus back to the part that had it before.
+        cx.defer_in(window, |this, window, cx| {
+            let history = |window: &mut Window, cx: &mut Context<PageHistory>| {
+                PageHistory::new(page, library, window, cx)
+            };
+            this.open_panel(history, window, cx);
+        });
     }
 
     pub(super) fn show_shortcuts(
