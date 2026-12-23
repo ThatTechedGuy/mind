@@ -93,10 +93,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - tests: editor
-            filter: -only-testing
+          - tests: text
+            arguments: -only-testing:MindUITests/EditorTests
+          - tests: blocks
+            arguments: -only-testing:MindUITests/BlockTests
           - tests: all the others
-            filter: -skip-testing
+            arguments: -skip-testing:MindUITests/EditorTests -skip-testing:MindUITests/BlockTests
     env:
       # The newest iPhone of the runner.
       MIND_SIMULATOR: iPhone 17 Pro Max
@@ -113,11 +115,11 @@ jobs:
           cargo install boltffi_cli --version "$version" --locked --debug
           brew install --quiet xcodegen
       # Builds the core, the Swift package, and the app, and runs the tests in the simulator.
-      - run: ios/build.sh test "${{ matrix.filter }}:MindUITests/EditorTests"
+      - run: ios/build.sh test ${{ matrix.arguments }}
       # The recordings and the screenshots of a test that failed.
       - uses: actions/upload-artifact@v5
         if: failure()
         with:
-          name: iphone-tests${{ matrix.filter }}
+          name: iphone-tests-${{ strategy.job-index }}
           path: target/ios/xcode/Logs/Test/*.xcresult
           retention-days: 3
