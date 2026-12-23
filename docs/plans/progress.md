@@ -10,7 +10,7 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
 | 9 Databases | Merged | `slice9` | #168 | Merged as `9d9efb8`. Schema version 11. The full suite passes on main: 194 tests | Done |
 | 10 AI assistants | Waits for 7, 8, 9 | `slice10` | | | |
 | 11 Sync | Waits for 10 | `slice11` | | | |
-| 12a iPhone base | Running | `slice12a` | #167, draft | Built; merges main with slices 7 and 9. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Wait for its reply |
+| 12a iPhone base | Running | `slice12a` | #167 | Checked at `bd28d1e`: checks and pictures are good. Held: it removed a test of the search batches in `mind-ffi`, and the audit must run again after the merges. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Check the new head, then merge |
 | 12b iPhone features | Waits for 11, 12a | `slice12b` | | | |
 
 ## State of the run
@@ -30,6 +30,10 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
   with Slice 9.
 - Slice 9 speed with 10,000 rows, median: sort by text 5.2 ms, filter with sort and groups 8.0 ms, table
   frame 1.5 ms, board frame 0.7 ms.
+- Slice 12a speed in the simulator with 10,000 blocks: a normal scroll takes 4.1 ms for each frame, median.
+  A very fast scroll drops about half of the frames. A key takes 6 ms, and Return 50 ms.
+- For 12b, from 12a: run `update_links` after a rename, open a page link on a tap, keep a link whole after
+  a spelling correction of iOS, and add the app icon.
 
 ## Decisions of the orchestrator
 
