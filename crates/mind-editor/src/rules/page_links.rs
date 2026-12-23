@@ -12,7 +12,7 @@
 use std::{ops::Range, sync::Arc};
 
 use crate::{
-    Block, Caret, Document, History, InlineStyle, Op, Spans,
+    Block, Document, History, InlineStyle, Op, Spans,
     link::{page_address, page_of},
     model::Rename,
 };
@@ -42,21 +42,20 @@ pub fn typed_name(block: &Block, start: usize, caret: usize) -> Option<&str> {
 }
 
 /// The ops that put a link to `page`, which has the title `title`, in the place of the bytes
-/// `typed` of block `block`, and the caret after it.
+/// `typed` of block `block`. A caret after `typed` goes after the link with `Caret::after`.
 pub fn insert(
     document: &Document,
     block: usize,
     typed: Range<usize>,
     page: Uuid,
     title: &str,
-) -> (Vec<Op>, Caret) {
+) -> Vec<Op> {
     let data = &document.blocks()[block];
     let style = InlineStyle {
         link: Some(Arc::from(page_address(page))),
         ..data.spans().style_before(typed.end)
     };
-    let caret = Caret::new(block, typed.start + text_of(title).len());
-    (replace(data, typed, text_of(title), style).into(), caret)
+    replace(data, typed, text_of(title), style).into()
 }
 
 /// The ops that give each link to the page of `rename` the new title, when its text is the old
@@ -145,7 +144,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
-    use crate::{BlockId, Mark, Selection, format};
+    use crate::{BlockId, Caret, Mark, Selection, format};
 
     /// The text of each block, with each link to `page` in brackets.
     fn shown(document: &Document, page: Uuid) -> Vec<String> {
@@ -176,15 +175,18 @@ mod tests {
     #[test]
     fn a_rename_changes_only_the_links_with_the_old_title() {
         let (page, other) = (Uuid::now_v7(), Uuid::now_v7());
-        let mut document = document(&["a [[pl b [[x", "", "Plan"]);
+        let mut document = document(&["a [[pl b [[x", "[[", "Plan"]);
         // Two links in one block, the last one first, and a link with the title of no letters.
         for (block, typed, page, title) in [
             (0, 9..12, page, "Plan"),
             (0, 2..6, page, "Plan"),
-            (1, 0..0, other, ""),
+            (1, 0..2, other, ""),
         ] {
-            let (ops, caret) = insert(&document, block, typed.clone(), page, title);
-            apply(&mut document, &ops);
+            let mut caret = Caret::new(block, typed.end);
+            for op in insert(&document, block, typed.clone(), page, title) {
+                document.apply(&op);
+                caret = caret.after(&op, block, &document);
+            }
             assert_eq!(caret.offset, typed.start + text_of(title).len());
         }
         assert_eq!(
@@ -257,7 +259,7 @@ mod tests {
             let mut titles = [String::from("Plan"), String::new()];
             let mut page = document(&["one", "two", ""]);
             for (index, title) in titles.iter().enumerate() {
-                let (ops, _) = insert(&page, index, 0..0, pages[index], title);
+                let ops = insert(&page, index, 0..0, pages[index], title);
                 apply(&mut page, &ops);
             }
             let (mut first, mut history) = (page.clone(), History::default());
@@ -296,7 +298,7 @@ mod tests {
                     5 => {
                         let index = below(2);
                         let at = head.offset..head.offset;
-                        insert(&page, head.block, at, pages[index], &titles[index]).0
+                        insert(&page, head.block, at, pages[index], &titles[index])
                     }
                     6 => Selection::caret(head).paste("x\ny", &page).unwrap().0,
                     _ => vec![Op::InsertText {

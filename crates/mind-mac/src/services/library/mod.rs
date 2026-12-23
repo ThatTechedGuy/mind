@@ -12,7 +12,8 @@
 //! fails, an alert tells the user, and the tree loads again from the database. A change that came
 //! during that load is not in it. Thus the library counts the writes, and then loads one more time.
 //! `tree` keeps the rows that the sidebars show and moves a note in the tree or in the favourites,
-//! and `undo` takes back the last move or the last move to the Trash.
+//! `undo` takes back the last move or the last move to the Trash, and `links` gives the links to a
+//! renamed note its new title.
 //!
 //! At the start, the library removes the files that no block uses, such as the picture of a
 //! removed block. It also keeps the pictures, which all the views share, and the maker of the
@@ -23,6 +24,7 @@
 //! also stays after its last view closed. When the app quits, each note saves its changes, and the
 //! app waits for all the writes.
 
+mod links;
 mod tree;
 mod undo;
 
@@ -42,7 +44,12 @@ use mind_editor::Document;
 pub use tree::Section;
 use undo::UndoStep;
 
-use crate::services::{alert, note::Note, pictures::Pictures, web_views::MakeWebView};
+use crate::services::{
+    alert,
+    note::{Note, Saved},
+    pictures::Pictures,
+    web_views::MakeWebView,
+};
 
 /// The message of the alert when the files that no block uses stay in the database.
 const PICTURES_NOT_REMOVED: &str = "Mind could not remove the pictures that no note uses";
@@ -61,6 +68,8 @@ pub enum LibraryEvent {
     Moved,
     /// A favourite moved to a new place in the favourites, in one step that Undo takes back.
     FavouriteMoved,
+    /// The database has new text of a note, thus the links in it can be new.
+    NoteSaved,
 }
 
 /// The notes of the app.
@@ -84,6 +93,11 @@ pub struct Library {
     answers: Task<()>,
     /// The notes that a view shows, and the closed notes with text that is not saved yet.
     open_notes: HashMap<PageId, WeakEntity<Note>>,
+    /// The renamed notes whose links wait for the new title, with the title of the links and the new
+    /// title: see `links`.
+    renamed: HashMap<PageId, (String, String)>,
+    /// The timer of the change of those links.
+    links_timer: Task<()>,
     /// The pictures of the notes, which all the views share.
     pictures: Entity<Pictures>,
     /// Makes the web views of the artifacts.
@@ -114,10 +128,14 @@ impl Library {
             writes: 0,
             answers: Task::ready(()),
             open_notes: HashMap::new(),
+            renamed: HashMap::new(),
+            links_timer: Task::ready(()),
             pictures: cx.new(|_| Pictures::new(assets)),
             web_views,
         };
         library.reload(cx);
+        // Mind can have stopped between a rename and the change of its links.
+        library.update_links(cx);
         // Before the app stops, it saves the text that waits, and waits for all the writes on the
         // way: the end of the app ends the database thread. GPUI waits 200 ms at most. The strong
         // handle keeps the library after the last window closed, for the notes that the database
@@ -145,14 +163,18 @@ impl Library {
             .filter_map(WeakEntity::upgrade)
             .filter_map(|note| note.update(cx, |note, _| note.save()))
             .collect();
-        let written = self.pages_service.written();
+        // The links get the new title after the saves, which can have the old one.
+        let links = self.pages_service.update_links();
         async move {
             for (saved, _) in saves {
                 if let Err(error) = saved.await {
                     eprintln!("mind: the note was not saved: {error}");
                 }
             }
-            let _ = written.await;
+            // The database does its jobs in order, thus all the writes are done after this one.
+            if let Err(error) = links.await {
+                eprintln!("mind: {}: {error}", links::LINKS_NOT_UPDATED);
+            }
         }
     }
 
@@ -235,11 +257,16 @@ impl Library {
         self.pages_service.preview(id, count)
     }
 
-    /// Loads the note `id` with its text, for a tab. The note counts as opened now.
+    /// Loads the note `id` with its text, for a tab. The note counts as opened now. Its links to a
+    /// renamed note already have the new title.
     pub fn open(
-        &self,
+        &mut self,
         id: PageId,
+        cx: &mut Context<Self>,
     ) -> impl Future<Output = mind_core::Result<(Page, Document)>> + use<> {
+        if !self.renamed.is_empty() {
+            self.update_links(cx);
+        }
         self.pages_service.open(id)
     }
 
@@ -254,6 +281,10 @@ impl Library {
         self.open_notes.retain(|_, note| note.upgrade().is_some());
         let pages_service = self.pages_service.clone();
         let note = cx.new(|_| Note::new(id, document, pages_service));
+        cx.subscribe(&note, |_, _, _: &Saved, cx| {
+            cx.emit(LibraryEvent::NoteSaved)
+        })
+        .detach();
         self.open_notes.insert(id, note.downgrade());
         note
     }
@@ -370,7 +401,10 @@ impl Library {
         let saved = self.write().rename(id, title);
         self.save(saved, "Mind could not save the title", cx);
         if let Some(page) = self.tree.page_mut(id) {
+            let old = page.title().to_owned();
             page.set_title(title);
+            self.renamed.entry(id).or_insert((old, String::new())).1 = title.to_owned();
+            self.update_links_soon(cx);
         }
         cx.emit(LibraryEvent::Renamed(id, title.to_owned()));
         cx.notify();

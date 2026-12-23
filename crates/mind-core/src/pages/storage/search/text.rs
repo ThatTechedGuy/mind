@@ -23,8 +23,9 @@ use crate::{
 /// 10 ms.
 const FEW_BLOCKS: usize = 20_000;
 
-/// The characters that a line shows before its first match, and its most characters.
-const BEFORE_MATCH: usize = 30;
+/// The characters that a line shows before its first match, and its most characters. A row of the
+/// search window has room for about 25 characters, and the match must be in them.
+const BEFORE_MATCH: usize = 12;
 const LINE_LENGTH: usize = 200;
 
 /// The match of one search text with the text of the pages.

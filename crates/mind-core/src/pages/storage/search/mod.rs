@@ -328,7 +328,7 @@ mod tests {
         for typed in ["meetnig", "meting", "meeeting", "meeling"] {
             assert_eq!(find(typed, false)[0], "[Meeting] notes", "{typed}");
         }
-        let soil = "Garden: We plant tomatoes, then [budget] for soil";
+        let soil = "Garden: …then [budget] for soil";
         let ana = "Meeting notes: [Budget] review with Ana";
         assert_eq!(find("budegt", false), [soil, ana]);
         assert_eq!(find("resme", false), ["Then and now: [Résumé] of the year"]);

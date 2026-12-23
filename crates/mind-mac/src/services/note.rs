@@ -18,7 +18,7 @@ use std::{collections::HashSet, time::Duration};
 
 use gpui_kit::{Context, EntityId, EventEmitter, Task};
 use mind_core::{PageId, PagesService};
-use mind_editor::{BlockId, Document, History, Op, page_links};
+use mind_editor::{BlockId, Document, History, Op, Rename, page_links};
 
 use crate::services::alert;
 
@@ -38,9 +38,14 @@ pub struct Edited {
     pub op: Op,
     /// The index of the block that the op changed, after the op.
     pub block: usize,
-    /// The view that made the change. It moved its own caret.
+    /// The view that made the change. It moved its own caret. It is the note for a new title in
+    /// the links.
     pub by: EntityId,
 }
+
+/// The event of a save: the database has the changes, such as a new link.
+#[derive(Debug, Clone)]
+pub struct Saved;
 
 /// An open note.
 pub struct Note {
@@ -102,17 +107,32 @@ impl Note {
     }
 
     /// Undoes the last undo group, or with `redo`, does the last undone group again. Returns
-    /// each op of the group, with the index of the block that the op changed. The links to a page
-    /// keep its new title, and their ops are not in the result, because the caret does not go there.
+    /// each op that it did, with the index of the block that the op changed. The links to a renamed
+    /// page keep the new title: the ops for them come after the others, and the views get them as a
+    /// change of the note, not of the view `by`.
     pub fn undo(&mut self, redo: bool, by: EntityId, cx: &mut Context<Self>) -> Vec<(Op, usize)> {
         let undone = page_links::undo(&self.document, &mut self.history, redo);
         let (ops, users) = undone.unwrap_or_default();
-        let mut done: Vec<_> = ops
-            .into_iter()
-            .map(|op| (op.clone(), self.apply(op, by, cx)))
-            .collect();
-        done.truncate(users);
+        let mut done = Vec::with_capacity(users);
+        for (index, op) in ops.into_iter().enumerate() {
+            match index < users {
+                true => done.push((op.clone(), self.apply(op, by, cx))),
+                false => _ = self.apply(op, cx.entity_id(), cx),
+            }
+        }
         done
+    }
+
+    /// Gives the links to the page of `rename` the new title. The database does the same with its
+    /// own text, thus this saves nothing, and the note keeps the time of its last change.
+    pub fn rename_links(&mut self, rename: Rename, cx: &mut Context<Self>) {
+        let ops = page_links::rename(&self.document, &rename);
+        let by = cx.entity_id();
+        for op in ops.iter().cloned() {
+            let block = self.document.apply(&op);
+            cx.emit(Edited { op, block, by });
+        }
+        self.history.push_rename(rename, ops);
     }
 
     /// Does `op`, tells the views, and saves the change within 300 ms. Returns the index of the
@@ -160,8 +180,9 @@ impl Note {
         };
         // A strong handle: the last view can close before the answer.
         let note = cx.entity();
-        cx.spawn(async move |_, cx| {
-            if let Err(error) = saved.await {
+        cx.spawn(async move |_, cx| match saved.await {
+            Ok(()) => note.update(cx, |_, cx| cx.emit(Saved)),
+            Err(error) => {
                 cx.update(|cx| alert::show(SAVE_FAILED, &error, cx));
                 note.update(cx, |note, cx| {
                     note.unsaved.extend(ids);
@@ -203,5 +224,6 @@ impl Note {
     }
 }
 
-// Lets the views listen for `Edited`.
+// Lets the views listen for `Edited`, and the library for `Saved`.
 impl EventEmitter<Edited> for Note {}
+impl EventEmitter<Saved> for Note {}

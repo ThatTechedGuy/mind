@@ -49,8 +49,8 @@ impl TabsView {
     ) -> Tab {
         self.loads += 1;
         let (id, load) = (page.id(), self.loads);
+        let note = self.library.update(cx, |library, cx| library.open(id, cx));
         let library = self.library.read(cx);
-        let note = library.open(id);
         let edited = library.edited(id);
         // Another view can show the note, with text that is not saved yet. The load keeps the note
         // open, thus that text stays when the other view closes before the database answers.
@@ -69,27 +69,38 @@ impl TabsView {
                         let note = this
                             .library
                             .update(cx, |library, cx| library.note(id, document, cx));
-                        let note_edits = cx.subscribe(&note, move |this, _, _: &Edited, cx| {
-                            this.edited(load, cx);
+                        let note_edits = cx.subscribe(&note, move |this, note, edit, cx| {
+                            // A new title in a link is no edit of the note.
+                            let Edited { by, .. } = edit;
+                            if *by != note.entity_id() {
+                                this.edited(load, cx);
+                            }
                         });
                         let library = this.library.read(cx);
                         // A rename since the read is in the library, and not in the answer.
                         let page = library.page(id).cloned().unwrap_or(page);
-                        let media = (library.pictures().clone(), library.web_views().clone());
+                        let library = this.library.clone();
                         let editor = cx.new(|cx| {
-                            EditorView::new(page.title(), note, media, background, window, cx)
+                            EditorView::new(&page, note, library, background, window, cx)
                         });
                         let title_edits =
                             cx.subscribe(&editor, move |this, _, TitleEdited(title), cx| {
                                 this.library
                                     .update(cx, |library, cx| library.rename(id, title, cx));
                             });
+                        let links = cx.subscribe_in(
+                            &editor,
+                            window,
+                            |this, _, OpenPage(page), window, cx| {
+                                this.open(page.clone(), window, cx);
+                            },
+                        );
                         let Some(tab) = this.loading_tab(load) else {
                             return;
                         };
                         tab.page = Some(page);
                         tab.editor = Some(editor);
-                        tab._title_edits = Some(title_edits);
+                        tab._editor_events = Some([title_edits, links]);
                         tab.edited = edited;
                         tab._note_edits = Some(note_edits);
                         cx.notify();

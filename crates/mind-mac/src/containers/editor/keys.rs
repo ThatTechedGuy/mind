@@ -10,24 +10,26 @@ use gpui_kit::{Div, Stateful};
 use mind_editor::table::CellStep;
 
 use super::*;
+use crate::app::commands::FindInPage;
 
 impl EditorView {
     /// Adds the listeners of the keys to the editor element.
     pub(super) fn listen_keys(element: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         element
-            // While the slash menu is open, it gets these keys before the text.
+            // While the slash menu or the menu of the pages is open, it gets these keys before the
+            // text.
             .capture_action(cx.listener(|this, _: &MoveUp, _, cx| {
-                if this.slash_step(-1, cx) {
+                if this.slash_step(-1, cx) || this.link_step(-1, cx) {
                     cx.stop_propagation();
                 }
             }))
             .capture_action(cx.listener(|this, _: &MoveDown, _, cx| {
-                if this.slash_step(1, cx) {
+                if this.slash_step(1, cx) || this.link_step(1, cx) {
                     cx.stop_propagation();
                 }
             }))
             .capture_action(cx.listener(|this, _: &Enter, _, cx| {
-                if this.slash_enter(cx) {
+                if this.slash_enter(cx) || this.link_enter(cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -37,6 +39,7 @@ impl EditorView {
                 if this.close_colour_menu(cx)
                     || this.close_fill_menu(cx)
                     || this.slash_escape(cx)
+                    || this.link_escape(cx)
                     || (blocks && this.escape_blocks(cx))
                 {
                     cx.stop_propagation();
@@ -59,6 +62,8 @@ impl EditorView {
                     cx.stop_propagation();
                 }
             }))
+            // The editor with the focus opens its own find bar, also in the side peek.
+            .on_action(cx.listener(|this, _: &FindInPage, window, cx| this.open_find(window, cx)))
             // The inputs in the editor, such as the title and the link field, send the keys
             // that they do not use on to here, such as Backspace at the start of their text.
             // Only the text of the blocks uses them.

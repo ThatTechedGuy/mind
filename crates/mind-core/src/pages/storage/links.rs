@@ -38,9 +38,9 @@ impl PagesService {
     }
 
     /// Gives the links to each page that has a new title the text of that title, in one
-    /// transaction. Returns the renames, for the open notes: their text in the memory of the app
-    /// needs the same change. A link whose text the user changed stays.
-    pub fn update_links(&self) -> impl Future<Output = Result<Vec<Rename>>> + use<> {
+    /// transaction. A link whose text the user changed stays. The text of an open note is also in
+    /// the memory of the app, which does the same with `mind_editor::page_links::rename`.
+    pub fn update_links(&self) -> impl Future<Output = Result<()>> + use<> {
         self.db.call(|db: &mut Connection| {
             // `Immediate`, because the job reads before it writes: see `save_blocks`.
             let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -86,7 +86,7 @@ impl PagesService {
                 [],
             )?;
             transaction.commit()?;
-            Ok(renames)
+            Ok(())
         })
     }
 }
@@ -115,7 +115,7 @@ mod tests {
         for index in 0..lines.len() {
             while let Some(at) = document.blocks()[index].text().find('@') {
                 let link = (at..at + 1, target.into(), shown);
-                let (ops, _) = page_links::insert(&document, index, link.0, link.1, link.2);
+                let ops = page_links::insert(&document, index, link.0, link.1, link.2);
                 ops.iter().for_each(|op| _ = document.apply(op));
             }
         }
@@ -145,7 +145,7 @@ mod tests {
         block_on(pages.trash(vec![gone])).unwrap();
         // A link of a page to itself is no backlink.
         let (_, mut document) = block_on(pages.open(plan)).unwrap();
-        let (ops, _) = page_links::insert(&document, 0, 4..4, plan.into(), "Plan");
+        let ops = page_links::insert(&document, 0, 4..4, plan.into(), "Plan");
         ops.iter().for_each(|op| _ = document.apply(op));
         save(&pages, plan, &document);
 
@@ -164,17 +164,12 @@ mod tests {
         assert_eq!(text(&pages, trip)[0], "See Plan and Plan.");
         drop(pages);
         let pages = PagesService::new(&Database::open(&path).unwrap());
-        let renames = block_on(pages.update_links()).unwrap();
-        let [rename] = renames.as_slice() else {
-            panic!("{renames:?}")
-        };
-        assert_eq!((&*rename.from, &*rename.to), ("Plan", "Goals é"));
+        block_on(pages.update_links()).unwrap();
         assert_eq!(text(&pages, trip), ["See Goals é and Goals é.", "Plan"]);
         assert_eq!(text(&pages, own), ["My words: the plan"]);
         assert_eq!(text(&pages, plan), ["TentGoals é"]);
         assert_eq!(text(&pages, gone), ["Goals é"]);
         assert_eq!(block_on(pages.edited(trip)).unwrap(), edited);
-        assert_eq!(block_on(pages.update_links()).unwrap(), []);
 
         // The link goes with its text.
         let (_, mut document) = block_on(pages.open(trip)).unwrap();

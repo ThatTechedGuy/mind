@@ -15,7 +15,7 @@ use mind_editor::code::Language;
 
 use super::{
     block_view::{BLOCK_GROUP, BlockProps, BlockView, Shared},
-    text_runs::Over,
+    text_runs::{Over, TextMarks},
     *,
 };
 use crate::theme::SPACE_NONE;
@@ -46,6 +46,14 @@ impl EditorView {
             return Some(Over::Marked(marked));
         }
         self.selection?.in_block(block, len).map(Over::Selected)
+    }
+
+    /// The matches of ⌘F and the links that do not work in block `block`, which has `spans`.
+    pub(super) fn text_marks(&self, block: usize, spans: &Spans, cx: &App) -> TextMarks {
+        TextMarks {
+            found: self.found_in(block),
+            gone: self.gone_links(spans, cx),
+        }
     }
 
     /// The offset of the caret and its side of a soft wrap, when the caret is in block `block`
@@ -143,6 +151,7 @@ impl EditorView {
                 .as_ref()
                 .is_some_and(|range| range.contains(&block)),
             over: self.over(block, data.text().len()),
+            marks: self.text_marks(block, data.spans(), cx),
             caret,
             hand: self.links.hand(block),
             styles: self.block_styles(data).map(Shared),
@@ -235,6 +244,7 @@ impl EditorView {
                 .line_height(LINE_TITLE)
                 .font_weight(WEIGHT_BOLD)
                 .child(self.title.clone())
+                .child(self.backlinks.clone())
                 .test_support()
                 // The tests read the title from the label. An empty label means no title.
                 .aria_label(self.title.read(cx).value())

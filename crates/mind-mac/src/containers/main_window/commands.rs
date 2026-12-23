@@ -11,7 +11,8 @@ use gpui_kit::{Axis, DragMoveEvent, Window, component::resizable::HandleEdge, pr
 use super::{MainWindow, ResizeSidebar};
 use crate::{
     app::commands::{
-        CloseSettings, CloseSidePeek, NewTab, OpenSettings, RenameNote, ReopenClosedTab,
+        CloseSettings, CloseSidePeek, FindInPage, FindPage, NewTab, OpenSettings, RenameNote,
+        ReopenClosedTab,
     },
     components::resize_edge::dragged_size,
     containers::{
@@ -154,6 +155,27 @@ impl MainWindow {
     ) {
         self.tabs
             .update(cx, |tabs, cx| tabs.reopen_closed_tab(window, cx));
+    }
+
+    pub(super) fn find_page(&mut self, _: &FindPage, window: &mut Window, cx: &mut Context<Self>) {
+        // The settings draw over the search window. A second ⌘P keeps the typed text.
+        self.settings = None;
+        if self.search.is_none() {
+            self.open_search("Search…", window, cx);
+        }
+    }
+
+    pub(super) fn find_in_page(
+        &mut self,
+        _: &FindInPage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The page is behind the settings and the search window.
+        if self.settings.is_none() && self.search.is_none() {
+            self.tabs
+                .update(cx, |tabs, cx| tabs.find_in_page(window, cx));
+        }
     }
 
     pub(super) fn close_side_peek(

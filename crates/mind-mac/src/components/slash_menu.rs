@@ -9,7 +9,8 @@
 //! `on_pick`. Each item has the id `("slash-item", index)`, and its label is its name.
 
 use gpui_kit::{
-    App, MouseButton, Pixels, ScrollHandle, TestSupportExt as _, Window, div, prelude::*,
+    App, Div, ElementId, MouseButton, Pixels, ScrollHandle, Stateful, TestSupportExt as _, Window,
+    div, prelude::*,
 };
 use mind_editor::{BlockKind, table::TableAction};
 
@@ -62,42 +63,64 @@ impl RenderOnce for SlashMenu {
         let palette = theme.palette();
         let items = self.items.into_iter().enumerate().map(|(index, item)| {
             let on_pick = self.on_pick.clone();
-            div()
-                .id(("slash-item", index as u64))
-                .flex_none()
-                .h(CONTROL_HEIGHT)
-                .px(SPACE)
-                .flex()
-                .items_center()
-                .gap(SPACE)
-                .rounded(RADIUS_SMALL)
-                .cursor_pointer()
-                .when(index == self.active, |this| this.bg(palette.bg_hover))
-                .hover(|this| this.bg(palette.bg_hover))
+            menu_item(("slash-item", index as u64), index == self.active, palette)
                 .on_click(move |_, window, cx| on_pick(item, window, cx))
                 .child(sign(item, palette))
                 .child(item.name())
                 .test_support()
                 .aria_label(item.name())
         });
-        floating_panel("slash-menu", palette)
-            .w(SLASH_MENU_WIDTH)
-            .max_h(self.max_height)
-            .p(SPACE_XS)
-            .flex()
-            .flex_col()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .font_family(theme.fonts().ui)
-            .text_size(TEXT_UI)
-            .line_height(LINE_UI)
-            .font_weight(WEIGHT_REGULAR)
-            .text_color(palette.content_primary)
-            // The block under the menu must not also get the click.
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        menu_panel("slash-menu", self.max_height, &self.scroll, theme)
             .children(items)
             .test_support()
     }
+}
+
+/// The frame of a menu that opens in the text, such as the slash menu. It is at most `max_height`
+/// high, and then its items scroll with `scroll`.
+pub(super) fn menu_panel(
+    id: &'static str,
+    max_height: Pixels,
+    scroll: &ScrollHandle,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let palette = theme.palette();
+    floating_panel(id, palette)
+        .w(SLASH_MENU_WIDTH)
+        .max_h(max_height)
+        .p(SPACE_XS)
+        .flex()
+        .flex_col()
+        .overflow_y_scroll()
+        .track_scroll(scroll)
+        .font_family(theme.fonts().ui)
+        .text_size(TEXT_UI)
+        .line_height(LINE_UI)
+        .font_weight(WEIGHT_REGULAR)
+        .text_color(palette.content_primary)
+        // The block under the menu must not also get the click.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+}
+
+/// One item of such a menu, with the hover fill while it is `active`.
+pub(super) fn menu_item(
+    id: impl Into<ElementId>,
+    active: bool,
+    palette: &Palette,
+) -> Stateful<Div> {
+    let hover = palette.bg_hover;
+    div()
+        .id(id)
+        .flex_none()
+        .h(CONTROL_HEIGHT)
+        .px(SPACE)
+        .flex()
+        .items_center()
+        .gap(SPACE)
+        .rounded(RADIUS_SMALL)
+        .cursor_pointer()
+        .when(active, |this| this.bg(hover))
+        .hover(move |this| this.bg(hover))
 }
 
 /// The box at the left of an item with its sign, such as "H1" or "•" for a kind, or "↑" for
@@ -155,7 +178,7 @@ fn action_sign(action: TableAction) -> &'static str {
 }
 
 /// The box of `sign`, at the left of an item.
-fn sign_box(sign: &'static str, palette: &Palette) -> gpui_kit::Div {
+pub(super) fn sign_box(sign: &'static str, palette: &Palette) -> Div {
     div()
         .flex_none()
         .size(SLASH_ICON)

@@ -101,7 +101,10 @@ impl EditorView {
         let item = self.shown.borrow().item(caret.block);
         self.list.remeasure_items(item..item + 1);
         if !mark {
+            // The name of a page after "[[" can have a "/".
+            let slash = slash && self.link_menu.is_none();
             self.typed_in_slash(slash, caret.block, range.start, cx);
+            self.typed_in_link(cx);
         }
         cx.notify();
         if space {

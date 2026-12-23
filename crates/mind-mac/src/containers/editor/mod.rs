@@ -96,6 +96,7 @@ mod code_block;
 mod code_parts;
 mod editing;
 mod fill_menu;
+mod find;
 mod format;
 mod format_bar;
 mod full_view;
@@ -108,6 +109,7 @@ mod kinds;
 mod link;
 mod list_heights;
 mod nesting;
+mod page_link;
 mod render;
 mod resize;
 mod rows;
@@ -153,6 +155,7 @@ use gpui_kit::{
     prelude::*,
     px, size,
 };
+use mind_core::{Page, PageId};
 use mind_editor::{
     BlockId, BlockKind, BlockSelection, Caret, Document, InlineStyle, Op, Selection, Spans,
     block_keys, shortcut, table::CellRange, utf16,
@@ -163,10 +166,11 @@ use text_layout::{caret_at, caret_top, edge_line_caret};
 use crate::{
     app::commands::{BLOCK_SELECTION_CONTEXT, FULL_VIEW_CONTEXT, MoveBlocksDown, MoveBlocksUp},
     components::{UNTITLED, scroll_fades::scroll_fades},
+    containers::backlinks::Backlinks,
     services::{
+        library::Library,
         note::{Edited, Note},
         pictures::Pictures,
-        web_views::MakeWebView,
     },
     theme::{
         BLOCK_GAP, BLOCK_PADDING_X, BLOCK_PADDING_Y, BORDER, CARET_WIDTH, LINE_BODY, LINE_TITLE,
@@ -200,12 +204,22 @@ const INPUT_CONTEXT: &str = "Input";
 #[derive(Debug, Clone)]
 pub struct TitleEdited(pub String);
 
+/// The event of a click on a link to a page, or on a backlink: the page to open.
+#[derive(Debug, Clone)]
+pub struct OpenPage(pub Page);
+
 /// The view of one open note. The tabs view makes a new one for each note that opens.
 pub struct EditorView {
     /// The title of the note, as the user edits it.
     title: Entity<TextareaState>,
     /// The text of the note. All the views of the note share it.
     note: Entity<Note>,
+    /// The id of the note.
+    page: PageId,
+    /// The notes of the app, for the links to them.
+    library: Entity<Library>,
+    /// The notes that link to this one, under the title.
+    backlinks: Entity<Backlinks>,
     /// The selected text, when the user clicked in the text. Its head is the caret, where
     /// typed text goes.
     selection: Option<Selection>,
@@ -220,6 +234,12 @@ pub struct EditorView {
     upstream: bool,
     /// The slash menu, while it is open.
     slash: Option<slash::Slash>,
+    /// The menu of the pages after a typed "[[", while it is open.
+    link_menu: Option<page_link::LinkMenu>,
+    /// The find bar of ⌘F, while it is open.
+    find: Option<find::Find>,
+    /// The match of ⌘F to scroll onto the screen.
+    scroll_to: find::ScrollTo,
     /// The format toolbar over the selected text.
     format_bar: format_bar::FormatBar,
     /// The link field, and the link under the mouse.
@@ -313,15 +333,18 @@ pub struct EditorView {
     _note_edits: Subscription,
     /// The listener for the pictures that finished their load.
     _picture_loads: Subscription,
+    /// The listeners for the backlinks that the user opens, and for the notes that a link shows as
+    /// gone.
+    _links: [Subscription; 2],
 }
 
 impl EditorView {
-    /// Makes the view of a note with this title, the text in `note`, the pictures in `pictures`,
-    /// and the web views of the artifacts from `web_views`, on the background of `background`.
+    /// Makes the view of the note `page` with the text in `note`, on the background of
+    /// `background`. `library` has the other notes, the pictures, and the maker of the web views.
     pub fn new(
-        title: &str,
+        page: &Page,
         note: Entity<Note>,
-        (pictures, web_views): (Entity<Pictures>, MakeWebView),
+        library: Entity<Library>,
         background: fn(&Theme) -> Rgba,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -334,7 +357,7 @@ impl EditorView {
                 .auto_grow(1, TITLE_MAX_LINES)
                 .submit_on_enter(true)
                 .placeholder(UNTITLED)
-                .default_value(title.to_owned())
+                .default_value(page.title().to_owned())
         });
         let title_edits = cx.subscribe(&title, |_, title, event, cx| {
             if let InputEvent::Change = event {
@@ -347,6 +370,7 @@ impl EditorView {
         // its own list. The other views change their lists and keep their carets at their
         // places in the text.
         let note_edits = cx.subscribe(&note, |this, _, edit: &Edited, cx| {
+            this.find_edited();
             if edit.by != cx.entity_id() {
                 // The indexes of the selected blocks can be wrong after the change.
                 this.block_selection = None;
@@ -360,6 +384,15 @@ impl EditorView {
         // The text goes to the database at once when the view closes.
         cx.on_release(|this, cx| this.note.update(cx, |note, cx| note.save_now(cx)))
             .detach();
+        let (page, shared) = (page.id(), library.read(cx));
+        let (pictures, web_views) = (shared.pictures().clone(), shared.web_views().clone());
+        let backlinks = cx.new(|cx| Backlinks::new(library.clone(), page, cx));
+        let links = [
+            cx.subscribe(&backlinks, |_, _, open: &OpenPage, cx| {
+                cx.emit(open.clone())
+            }),
+            cx.observe(&library, |_, _, cx| cx.notify()),
+        ];
         // A picture that loaded draws its row again.
         let picture_loads = cx.observe(&pictures, |_, _, cx| cx.notify());
         // One item for the title, and one for each block that shows.
@@ -371,11 +404,17 @@ impl EditorView {
         Self {
             title,
             note,
+            page,
+            library,
+            backlinks,
             selection: None,
             marked: None,
             typed_style: None,
             upstream: false,
             slash: None,
+            link_menu: None,
+            find: None,
+            scroll_to: Rc::default(),
             format_bar: format_bar::FormatBar::default(),
             links: link::Links::default(),
             block_menu: None,
@@ -412,6 +451,7 @@ impl EditorView {
             _title_edits: title_edits,
             _note_edits: note_edits,
             _picture_loads: picture_loads,
+            _links: links,
         }
     }
 
@@ -453,5 +493,6 @@ impl EditorView {
     }
 }
 
-// Lets the tabs view listen for `TitleEdited`.
+// Lets the tabs view listen for `TitleEdited` and `OpenPage`.
 impl EventEmitter<TitleEdited> for EditorView {}
+impl EventEmitter<OpenPage> for EditorView {}

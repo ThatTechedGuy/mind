@@ -475,7 +475,7 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].line().unwrap().text, "Pack the Tent");
         let (_, mut document) = block_on(pages.open(PageId(plans))).unwrap();
-        let (ops, _) = page_links::insert(&document, 0, 0..0, trip, "Trip");
+        let ops = page_links::insert(&document, 0, 0..0, trip, "Trip");
         ops.iter().for_each(|op| _ = document.apply(op));
         let ids = vec![document.blocks()[0].id()];
         block_on(pages.save_changes(PageId(plans), &document, ids)).unwrap();

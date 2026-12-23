@@ -46,7 +46,7 @@ use crate::{
         tab_bar::{OnTabCommand, TabBar, TabCommand, TabItem, tab_menu},
     },
     containers::{
-        editor::{EditorView, TitleEdited},
+        editor::{EditorView, OpenPage, TitleEdited},
         library_screen::{LibraryScreen, LibraryScreenEvent},
     },
     services::{
@@ -85,8 +85,8 @@ struct Tab {
     load: u64,
     /// The load of the note. To drop it cancels the load.
     _loading: Option<Task<()>>,
-    /// The listener for edits of the title in the editor view.
-    _title_edits: Option<Subscription>,
+    /// The listeners for edits of the title in the editor view, and for its links to pages.
+    _editor_events: Option<[Subscription; 2]>,
     /// The time of the last change of the note, for the bar. Each edit sets it to now. `None`
     /// while the database has not answered.
     edited: Option<SystemTime>,
@@ -153,7 +153,10 @@ impl TabsView {
         let events = cx.subscribe_in(&library, window, |this, _, event, window, cx| match event {
             LibraryEvent::Renamed(id, title) => this.rename(*id, title, window, cx),
             LibraryEvent::Trashed(ids) => this.remove_trashed(ids, cx),
-            LibraryEvent::Restored | LibraryEvent::Moved | LibraryEvent::FavouriteMoved => {}
+            LibraryEvent::Restored
+            | LibraryEvent::Moved
+            | LibraryEvent::FavouriteMoved
+            | LibraryEvent::NoteSaved => {}
         });
         let tree = cx.observe(&library, |this, _, cx| this.refresh_paths(cx));
         let clock = cx.spawn(async move |this, cx| {
@@ -206,6 +209,13 @@ impl TabsView {
         tab.edited = Some(now);
         if !just_now {
             cx.notify();
+        }
+    }
+
+    /// Opens the find bar over the note of the active tab, when the tab shows a note.
+    pub fn find_in_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = &self.tabs[self.active].editor {
+            editor.update(cx, |editor, cx| editor.open_find(window, cx));
         }
     }
 
