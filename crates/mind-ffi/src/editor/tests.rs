@@ -231,7 +231,7 @@ fn the_slash_menu_finds_a_kind_and_removes_the_typed_text() {
 }
 
 /// A pick of the kind that the block has only removes text. Undo still takes back the pick alone,
-/// not the words typed just before it.
+/// not the words typed just before it or after it.
 #[test]
 fn a_pick_in_the_slash_menu_is_its_own_undo_group() {
     let notes = Notes::new();
@@ -239,6 +239,9 @@ fn a_pick_in_the_slash_menu_is_its_own_undo_group() {
     let block = editor.row(0).unwrap().id;
     type_at(editor, block, 0, "Buy /text");
     editor.pick_slash(block, 9, KindChoice::Paragraph);
+    type_at(editor, block, 4, "milk");
+    assert_eq!(text_of(editor, block), "Buy milk");
+    editor.undo(false);
     assert_eq!(text_of(editor, block), "Buy ");
     editor.undo(false);
     assert_eq!(text_of(editor, block), "Buy /text");

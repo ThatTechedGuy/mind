@@ -114,8 +114,8 @@ final class AppModel {
         guard case .page(let id) = new else { return }
         if store.note(id: id)?.database == true {
             // A database has no text, thus no screen keeps its editor. The call makes it one of the
-            // last opened pages.
-            run("Mind could not open the database") { _ = try await self.store.openNote(id: id) }
+            // last opened pages. The screen shows the database also when this write fails.
+            run("Mind could not save the time of the last open") { _ = try await self.store.openNote(id: id) }
             return
         }
         if let open = notes[id] {

@@ -177,10 +177,12 @@ impl Editor {
         self.change(|state| {
             let (index, typed) = state.slash_text(block, caret)?;
             state.slash = None;
-            // The typed words before the menu stay when Undo takes the pick back.
+            // Undo takes back the pick alone, not the words typed before it or after it.
             state.history.end_typing(Instant::now());
             let turned = shortcut::turn_into(&state.document, index, typed, kind.into());
-            state.edit_to(turned)
+            let caret = state.edit_to(turned);
+            state.history.end_typing(Instant::now());
+            caret
         })
     }
 
