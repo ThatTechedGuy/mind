@@ -6,8 +6,8 @@
 //! search, of the blocks, of the tree, and of the Trash.
 
 mod model;
-mod rules;
-mod service;
+pub(crate) mod rules;
+pub(crate) mod service;
 mod storage;
 
 pub use model::{

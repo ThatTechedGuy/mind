@@ -8,13 +8,13 @@
 
 mod migrations;
 
-use std::{cmp::Ordering, fs, path::Path, sync::mpsc, thread};
+use std::{fs, path::Path, sync::mpsc, thread};
 
 use futures_channel::oneshot;
 use rusqlite::{Connection, functions::FunctionFlags};
 use uuid::Uuid;
 
-use crate::{Error, Result};
+use crate::{Error, Result, reading::reading};
 
 /// A job for the database thread. It gets the one connection to the database.
 type Job = Box<dyn FnOnce(&mut Connection) + Send>;
@@ -125,58 +125,8 @@ fn add_functions(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Compares two titles as a person reads them: with no difference between capital and small
-/// letters, and each run of digits as one number, thus "Note 2" comes before "Note 10".
-fn reading(a: &str, b: &str) -> Ordering {
-    let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
-    loop {
-        let (x, y) = match (a.peek().copied(), b.peek().copied()) {
-            (None, None) => return Ordering::Equal,
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some(x), Some(y)) => (x, y),
-        };
-        let order = if x.is_ascii_digit() && y.is_ascii_digit() {
-            // The longer number, without its leading zeros, is the larger one. Numbers of the
-            // same length compare as text.
-            let number = |chars: &mut std::iter::Peekable<std::str::Chars>| {
-                let mut digits = String::new();
-                while let Some(digit) = chars.next_if(char::is_ascii_digit) {
-                    digits.push(digit);
-                }
-                digits.trim_start_matches('0').to_owned()
-            };
-            let (x, y) = (number(&mut a), number(&mut b));
-            x.len().cmp(&y.len()).then(x.cmp(&y))
-        } else {
-            a.next();
-            b.next();
-            x.to_lowercase().cmp(y.to_lowercase())
-        };
-        if order != Ordering::Equal {
-            return order;
-        }
-    }
-}
-
 impl From<rusqlite::Error> for Error {
     fn from(error: rusqlite::Error) -> Self {
         Self::Database(Box::new(error))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::cmp::Ordering;
-
-    use super::reading;
-
-    #[test]
-    fn reading_order_reads_numbers_as_numbers_and_ignores_case() {
-        assert_eq!(reading("Note 2", "Note 10"), Ordering::Less);
-        assert_eq!(reading("Note 10", "Note 9b"), Ordering::Greater);
-        assert_eq!(reading("beta", "Alpha"), Ordering::Greater);
-        assert_eq!(reading("Note 007", "note 7"), Ordering::Equal);
-        assert_eq!(reading("Note", "Note 1"), Ordering::Less);
     }
 }

@@ -14,7 +14,10 @@ use std::{
 use uuid::Uuid;
 
 /// The id of a page. It does not change for the life of the page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(transparent)]
 pub struct PageId(pub(crate) Uuid);
 
 // An app that keeps ids in its own types, such as the iPhone app, turns them into UUIDs and
@@ -115,12 +118,20 @@ pub struct Page {
     pub(crate) parent: Option<PageId>,
     /// The order key of the page among the pages of the same parent.
     pub(crate) tree_key: String,
+    /// Whether the page is a database: the pages inside it are its rows.
+    pub(crate) is_database: bool,
 }
 
 impl Page {
     /// The id of the page.
     pub fn id(&self) -> PageId {
         self.id
+    }
+
+    /// Whether the page is a database. Then the pages inside it are its rows, and the sidebar does
+    /// not show them.
+    pub fn is_database(&self) -> bool {
+        self.is_database
     }
 
     /// The title of the page. It can be empty.
@@ -204,6 +215,7 @@ mod tests {
             }),
             parent: None,
             tree_key: String::new(),
+            is_database: false,
         }
     }
 

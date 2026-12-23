@@ -316,12 +316,12 @@ impl Library {
         then: impl FnOnce(Page, &mut App) + 'static,
     ) {
         let page = self.write().create(parent);
-        let page = async move { Ok((page.await?, Vec::new())) };
+        let page = async move { Ok((page.await?, Vec::new(), Vec::new())) };
         self.add_when_made(page, section, cx, then);
     }
 
-    /// Makes a copy of the note `id` next to it, without the notes inside it. When the database
-    /// has made it, the copy goes into the tree and `then` gets it. The pages above it open in
+    /// Makes a copy of the note `id` next to it, without the notes inside it. A copy of a
+    /// database has copies of its rows. When the database has made it, the copy goes into the tree and `then` gets it. The pages above it open in
     /// `section`.
     pub fn duplicate(
         &mut self,
@@ -335,18 +335,19 @@ impl Library {
     }
 
     /// Waits for the database to make a page, then adds it to the tree, opens the pages above it in
-    /// `section`, and gives it to `then`. The places are the new places of the pages after it, when
+    /// `section`, and gives it to `then`. The second pages are the copies of the rows of a
+    /// database. The places are the new places of the pages after it, when
     /// they moved to make room.
     fn add_when_made(
         &mut self,
-        made: impl Future<Output = mind_core::Result<(Page, Vec<PagePlace>)>> + 'static,
+        made: impl Future<Output = mind_core::Result<(Page, Vec<Page>, Vec<PagePlace>)>> + 'static,
         section: Section,
         cx: &mut Context<Self>,
         then: impl FnOnce(Page, &mut App) + 'static,
     ) {
         let writes = self.writes;
         self.when_answered(cx, async move |this, cx| match made.await {
-            Ok((page, moved)) => {
+            Ok((page, rows, moved)) => {
                 let _ = this.update(cx, |library, cx| {
                     // The user can have moved one of these pages since. Only the database knows
                     // its place then.
@@ -356,6 +357,9 @@ impl Library {
                         library.reload(cx);
                     }
                     library.tree.insert(page.clone());
+                    if !rows.is_empty() {
+                        library.tree.restore(rows);
+                    }
                     library.reveal(page.id(), section, cx);
                 });
                 cx.update(|cx| then(page, cx));

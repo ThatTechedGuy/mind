@@ -135,6 +135,7 @@ mod tests {
                 }),
                 parent: None,
                 tree_key: String::new(),
+                is_database: false,
             });
             let mut tree = PageTree::new(pages.collect());
             // In some sets, all the drops go to one gap, which makes the keys long.

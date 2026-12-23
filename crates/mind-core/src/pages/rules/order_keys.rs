@@ -1,6 +1,6 @@
 //! What: This file is responsible for the order keys of the blocks of a page. It makes the key of
 //! the block at an index of a new page. It also makes a key for a new block between two blocks. The
-//! pages inside a page and the favourites have the same keys.
+//! pages inside a page, the favourites, and the fields of a database have the same keys.
 //! Why: a new paragraph must write one row, not move the rows after it, and the keys must stay
 //! short, also after many paragraphs at one place.
 //! How: keys are hexadecimal text that sorts as the blocks do. A key at the end is the next key
@@ -12,13 +12,13 @@
 /// The order key of the block at `index` in a new page: 8 hexadecimal digits, from 1. Keys of
 /// the same length sort as text in the same order as their numbers. A key for a new block
 /// between two keys is longer: "00000001" < "000000018" < "00000002".
-pub(in crate::pages) fn order_key(index: usize) -> String {
+pub(crate) fn order_key(index: usize) -> String {
     format!("{:08x}", index + 1)
 }
 
 /// The longest order key that a save keeps. A longer key renumbers the blocks of its page, or
 /// moves the keys of the next pages of the tree.
-pub(in crate::pages) const LONGEST_KEY: usize = 16;
+pub(crate) const LONGEST_KEY: usize = 16;
 
 /// An order key between `before` and `after`, which sorts after `before` and before `after`,
 /// for the first of `count` blocks that go between them one after the other. `None` is no
@@ -26,7 +26,7 @@ pub(in crate::pages) const LONGEST_KEY: usize = 16;
 /// other blocks: each next key, from the key before it and with one block less, has the same
 /// length. Thus the rows of a sorted table of 1,000 rows get keys only 3 digits longer, and the
 /// save does not renumber the page.
-pub(in crate::pages) fn key_between(before: &str, after: Option<&str>, count: usize) -> String {
+pub(crate) fn key_between(before: &str, after: Option<&str>, count: usize) -> String {
     // After the last block, the next key of 8 digits, thus a page that grows at its end keeps
     // keys of 8 digits, as a new page has.
     if after.is_none() {
@@ -67,11 +67,7 @@ pub(in crate::pages) fn key_between(before: &str, after: Option<&str>, count: us
 
 /// `key_between`, or `None` when no key of at most `LONGEST_KEY` digits fits, such as between two
 /// equal keys. `key_between` needs `before` < `after`, and this function does not.
-pub(in crate::pages) fn short_key_between(
-    before: &str,
-    after: Option<&str>,
-    count: usize,
-) -> Option<String> {
+pub(crate) fn short_key_between(before: &str, after: Option<&str>, count: usize) -> Option<String> {
     match after {
         // `spread` finds no key here also, but only after it tries each length. A drop between
         // 5,000 pages with equal keys asks 5,000 times.
@@ -86,10 +82,7 @@ pub(in crate::pages) fn short_key_between(
 /// one. When no short key fits, such as between two equal keys, the other keys are for the first
 /// pages of `next`: one more of them gets a new key, until the keys fit. Past the last page, they
 /// always fit.
-pub(in crate::pages) fn keys_after<'a>(
-    before: &str,
-    next: impl IntoIterator<Item = &'a str>,
-) -> Vec<String> {
+pub(crate) fn keys_after<'a>(before: &str, next: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut next = next.into_iter();
     let mut keys = Vec::new();
     let mut count = 1;

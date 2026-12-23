@@ -29,7 +29,7 @@ mod paste;
 mod range;
 mod rows;
 mod sort;
-mod tsv;
+pub mod tsv;
 mod widths;
 
 pub use cells::{clear, copy, fill};

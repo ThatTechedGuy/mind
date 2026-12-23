@@ -182,6 +182,59 @@ const STEPS: &[&str] = &[
     CREATE INDEX page_tree ON page (parent_id, tree_key);
     CREATE INDEX page_favourite ON page (favourite_key) WHERE favourite_key IS NOT NULL;
     ",
+    // Version 11: the databases (Slice 9). A database is a page with `is_database` 1, and its rows are
+    // the pages inside it, thus the Trash, the search, and the favourites need no change for them.
+    //
+    // `database_field` has the fields of each database. `kind` is the code of `FieldKind`, and
+    // `target_id` is the database of a field that links to pages. That database can be gone, thus it
+    // is no `REFERENCES`. The title of the rows is also a field, whose values are in `page.title`.
+    // `database_choice` has the choices of a field, with the code of `Colour`. `database_view` has
+    // the views. Its `settings` are the JSON text of `ViewSettings`: one user action changes them
+    // together. The order keys are those of the blocks and the pages.
+    //
+    // `field_value` has one row for each value that is not empty. `ANY` keeps the type of each
+    // value: see `databases/storage/values.rs`. The key starts with the field, thus the values of a
+    // field are next to each other and load fast. The index finds the values of one page.
+    "
+    ALTER TABLE page ADD COLUMN is_database INTEGER NOT NULL DEFAULT 0;
+
+    CREATE TABLE database_field (
+        id          BLOB PRIMARY KEY NOT NULL,
+        database_id BLOB NOT NULL REFERENCES page (id) ON DELETE CASCADE,
+        name        TEXT NOT NULL,
+        kind        INTEGER NOT NULL,
+        target_id   BLOB,
+        order_key   TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX database_field_of ON database_field (database_id);
+
+    CREATE TABLE database_choice (
+        id        BLOB PRIMARY KEY NOT NULL,
+        field_id  BLOB NOT NULL REFERENCES database_field (id) ON DELETE CASCADE,
+        name      TEXT NOT NULL,
+        colour    INTEGER NOT NULL,
+        order_key TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX database_choice_of ON database_choice (field_id);
+
+    CREATE TABLE database_view (
+        id          BLOB PRIMARY KEY NOT NULL,
+        database_id BLOB NOT NULL REFERENCES page (id) ON DELETE CASCADE,
+        name        TEXT NOT NULL,
+        layout      INTEGER NOT NULL,
+        settings    TEXT NOT NULL,
+        order_key   TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX database_view_of ON database_view (database_id);
+
+    CREATE TABLE field_value (
+        field_id BLOB NOT NULL REFERENCES database_field (id) ON DELETE CASCADE,
+        page_id  BLOB NOT NULL REFERENCES page (id) ON DELETE CASCADE,
+        value    ANY NOT NULL,
+        PRIMARY KEY (field_id, page_id)
+    ) STRICT, WITHOUT ROWID;
+    CREATE INDEX field_value_page ON field_value (page_id);
+    ",
 ];
 
 /// The schema version that this build writes.
@@ -221,7 +274,8 @@ mod tests {
 
     use super::{STEPS, VERSION};
     use crate::{
-        Database, PageId, PageQuery, PageTree, PagesService, PeopleService, database::add_functions,
+        Database, DatabasesService, PageId, PageQuery, PageTree, PagesService, PeopleService,
+        database::add_functions,
     };
 
     /// Makes a file of the schema `version` in a new folder, as an older Mind left it. Returns
@@ -386,6 +440,43 @@ mod tests {
                 .exists([])
                 .unwrap()
         );
+        drop((pages, db));
+        let _ = fs::remove_dir_all(folder);
+    }
+
+    /// Opens a file of schema version 10, as Mind 0.4 left it. The pages keep their tree, their
+    /// text, and their favourites, no page is a database, and a new database works in the file.
+    #[test]
+    fn a_version_10_database_opens_with_its_tree_and_takes_a_database() {
+        let (folder, path, db) = old_file(10);
+        let (plans, trip) = (PageId(Uuid::now_v7()), PageId(Uuid::now_v7()));
+        db.execute(
+            "INSERT INTO page (id, title, parent_id, tree_key, edited_at, favourite_at, \
+             favourite_key) \
+             VALUES (?1, 'Plans', NULL, '00000001', 5, 6, '00000001'), \
+             (?2, 'Trip', ?1, '00000001', 5, NULL, NULL)",
+            (plans.0, trip.0),
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO block (id, page_id, order_key, text) VALUES (?1, ?2, '00000001', 'Tent')",
+            (Uuid::now_v7(), trip.0),
+        )
+        .unwrap();
+        drop(db);
+
+        let db = Database::open(&path).unwrap();
+        let pages = PagesService::new(&db);
+        let tree = block_on(pages.tree()).unwrap();
+        assert_eq!(tree.children(None), [plans]);
+        assert_eq!(tree.children(Some(plans)), [trip]);
+        assert_eq!(tree.favourites(), [plans]);
+        assert!(!tree.pages().iter().any(|page| page.is_database()));
+        assert_eq!(block_on(pages.preview(trip, 5)).unwrap(), ["Tent"]);
+        let database = block_on(DatabasesService::new(&db).create(Some(plans))).unwrap();
+        assert!(database.is_database());
+        let tree = block_on(pages.tree()).unwrap();
+        assert_eq!(tree.children(Some(plans)), [trip, database.id()]);
         drop((pages, db));
         let _ = fs::remove_dir_all(folder);
     }

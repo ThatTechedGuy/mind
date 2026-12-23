@@ -2,17 +2,24 @@
 //! Why: the Mac app, and later the iPhone app and the command line, use the same pages code. It
 //! has no UI code, thus each app can use it, and the compiler stops UI code from coming in.
 //! How: `Database` owns the database file on its own thread. Each feature folder, `pages`,
-//! `people`, and `assets`, has a service that the apps call, with the SQL of each call. Each call
+//! `people`, `databases`, and `assets`, has a service that the apps call, with the SQL of each call. Each call
 //! returns a future at once, thus a UI thread never waits for the disk.
 
 mod assets;
 mod database;
+mod databases;
 mod error;
 mod pages;
 mod people;
+mod reading;
 
 pub use assets::{Asset, AssetFormat, AssetsService, MAX_ASSET_BYTES};
 pub use database::Database;
+pub use databases::{
+    Cell, Change, Choice, ChoiceId, DatabaseContent, DatabaseHistory, DatabaseStep,
+    DatabasesService, Field, FieldEdit, FieldId, FieldKind, Filter, FilterTest, Layout, Paste,
+    RowGroup, Sort, Value, View, ViewId, ViewSettings, read_date,
+};
 pub use error::{Error, Result, full_message};
 pub use pages::{
     DateChoice, DateField, DateRange, Direction, DropSpot, Favourite, FavouritePlace,
