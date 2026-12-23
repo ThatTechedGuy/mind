@@ -32,7 +32,7 @@ impl Library {
     /// Takes the last step back.
     pub fn undo(&mut self, cx: &mut Context<Self>) {
         match self.last_step.take() {
-            Some(UndoStep::Trash(ids)) => self.restore_trashed(ids, cx),
+            Some(UndoStep::Trash(ids)) => self.restore(ids, cx),
             Some(UndoStep::Move {
                 id,
                 next,
@@ -59,7 +59,7 @@ impl Library {
 
     /// Takes the notes `ids` out of the Trash again. They come back to their places in the tree, with
     /// their icon and favourite.
-    fn restore_trashed(&mut self, ids: Vec<PageId>, cx: &mut Context<Self>) {
+    pub(in crate::services) fn restore(&mut self, ids: Vec<PageId>, cx: &mut Context<Self>) {
         let restored = self.write().restore(ids.clone());
         self.when_answered(cx, async move |this, cx| match restored.await {
             Ok(pages) => {

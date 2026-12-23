@@ -12,7 +12,8 @@
 //! fails, an alert tells the user, and the tree loads again from the database. A change that came
 //! during that load is not in it. Thus the library counts the writes, and then loads one more time.
 //! `tree` keeps the rows that the sidebars show and moves a note in the tree or in the favourites,
-//! and `undo` takes back the last move or the last move to the Trash.
+//! `undo` takes back the last move or the last move to the Trash, and `databases` keeps the open
+//! databases and puts their rows in the tree.
 //!
 //! At the start, the library removes the files that no block uses, such as the picture of a
 //! removed block. It also keeps the pictures, which all the views share, and the maker of the
@@ -23,6 +24,7 @@
 //! also stays after its last view closed. When the app quits, each note saves its changes, and the
 //! app waits for all the writes.
 
+mod databases;
 mod tree;
 mod undo;
 
@@ -34,15 +36,17 @@ use std::{
 
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 use mind_core::{
-    AssetsService, Database, FavouriteRows, Page, PageBatch, PageCursor, PageId, PagePlace,
-    PageQuery, PageStats, PageTree, PagesService, PeopleService, TreeRow,
+    AssetsService, Database, DatabasesService, FavouriteRows, Page, PageBatch, PageCursor, PageId,
+    PagePlace, PageQuery, PageStats, PageTree, PagesService, PeopleService, TreeRow,
 };
 use mind_editor::Document;
 
 pub use tree::Section;
 use undo::UndoStep;
 
-use crate::services::{alert, note::Note, pictures::Pictures, web_views::MakeWebView};
+use crate::services::{
+    alert, database::OpenDatabase, note::Note, pictures::Pictures, web_views::MakeWebView,
+};
 
 /// The message of the alert when the files that no block uses stay in the database.
 const PICTURES_NOT_REMOVED: &str = "Mind could not remove the pictures that no note uses";
@@ -67,6 +71,8 @@ pub enum LibraryEvent {
 pub struct Library {
     /// The pages of the database.
     pages_service: PagesService,
+    /// The databases of the user, whose rows are pages.
+    databases_service: DatabasesService,
     /// The people of the database.
     people_service: PeopleService,
     /// The notes that are not in the Trash, and the favourites. It is empty until the database
@@ -84,6 +90,8 @@ pub struct Library {
     answers: Task<()>,
     /// The notes that a view shows, and the closed notes with text that is not saved yet.
     open_notes: HashMap<PageId, WeakEntity<Note>>,
+    /// The databases that a view shows.
+    open_databases: HashMap<PageId, WeakEntity<OpenDatabase>>,
     /// The pictures of the notes, which all the views share.
     pictures: Entity<Pictures>,
     /// Makes the web views of the artifacts.
@@ -106,6 +114,7 @@ impl Library {
         .detach();
         let mut library = Self {
             pages_service: PagesService::new(db),
+            databases_service: DatabasesService::new(db),
             people_service: PeopleService::new(db),
             tree: PageTree::default(),
             rows: Vec::new(),
@@ -114,6 +123,7 @@ impl Library {
             writes: 0,
             answers: Task::ready(()),
             open_notes: HashMap::new(),
+            open_databases: HashMap::new(),
             pictures: cx.new(|_| Pictures::new(assets)),
             web_views,
         };
@@ -174,7 +184,7 @@ impl Library {
     /// Loads the notes from the database and shows them in place of the tree now. The database
     /// thread reads them and builds the tree, thus the window shows at once, and the rows come
     /// when the tree is ready. A note with a new title also gets it in its tabs.
-    fn reload(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::services) fn reload(&mut self, cx: &mut Context<Self>) {
         let (tree, writes) = (self.pages_service.tree(), self.writes);
         self.when_answered(cx, async move |this, cx| match tree.await {
             Ok(tree) => {
@@ -320,9 +330,9 @@ impl Library {
         self.add_when_made(page, section, cx, then);
     }
 
-    /// Makes a copy of the note `id` next to it, without the notes inside it. A copy of a
-    /// database has copies of its rows. When the database has made it, the copy goes into the tree and `then` gets it. The pages above it open in
-    /// `section`.
+    /// Makes a copy of the note `id` next to it, without the notes inside it. A copy of a database
+    /// has copies of its rows. When the database file has the copy, it goes into the tree and `then`
+    /// gets it. The pages above it open in `section`.
     pub fn duplicate(
         &mut self,
         id: PageId,
@@ -335,9 +345,8 @@ impl Library {
     }
 
     /// Waits for the database to make a page, then adds it to the tree, opens the pages above it in
-    /// `section`, and gives it to `then`. The second pages are the copies of the rows of a
-    /// database. The places are the new places of the pages after it, when
-    /// they moved to make room.
+    /// `section`, and gives it to `then`. The second pages are the copies of the rows of a database.
+    /// The places are the new places of the pages after it, when they moved to make room.
     fn add_when_made(
         &mut self,
         made: impl Future<Output = mind_core::Result<(Page, Vec<Page>, Vec<PagePlace>)>> + 'static,
