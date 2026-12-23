@@ -176,8 +176,8 @@ mod tests {
     }
 
     /// 300 users change a title, add rows, move rows to the Trash, and press Undo and Redo, in a random
-    /// order. The database can fail to bring a row back, or to make a row at a random later time. The screen always shows what the user did and did not
-    /// take back.
+    /// order. The database can fail to bring a row back, or to make a row at a random later time. The screen
+    /// always shows what the user did and did not take back.
     #[test]
     fn undo_and_redo_follow_the_user_also_when_a_row_fails() {
         for seed in 0..300 {
