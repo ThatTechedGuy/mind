@@ -73,6 +73,9 @@ pub(in crate::pages) fn short_key_between(
     count: usize,
 ) -> Option<String> {
     match after {
+        // `spread` finds no key here also, but only after it tries each length. A drop between
+        // 5,000 pages with equal keys asks 5,000 times.
+        Some(after) if after <= before => None,
         Some(after) => spread(before, after, count).filter(|key| key.len() <= LONGEST_KEY),
         None => Some(key_between(before, None, count)),
     }

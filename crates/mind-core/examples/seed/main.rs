@@ -5,7 +5,10 @@
 //! Why: the sidebar, the page view, and the speed check need notes before the app can make them.
 //! How: `cargo run -p mind-core --example seed -- <database path>`. It adds each note in one
 //! transaction through the notes API, and the long note in two. The files of the pictures go in
-//! first. It stops if the database already has notes, thus it does not add a second copy.
+//! first. It stops if the database already has notes, thus it does not add a second copy. With the
+//! word `tree` after the path, it also adds the 50,000 pages of `tree.rs`. Use a new folder for them.
+
+mod tree;
 
 use std::{env, error::Error, path::Path, process, sync::Arc, time::Instant};
 
@@ -35,11 +38,16 @@ const TABLE_ROWS: usize = 1_000;
 const NUMBERED_NOTES: usize = 30;
 
 fn main() {
-    let Some(path) = env::args_os().nth(1) else {
-        eprintln!("usage: cargo run -p mind-core --example seed -- <database path>");
-        process::exit(2);
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    let (path, with_tree) = match args.as_slice() {
+        [path] => (path, false),
+        [path, tree] if tree == "tree" => (path, true),
+        _ => {
+            eprintln!("usage: cargo run -p mind-core --example seed -- <database path> [tree]");
+            process::exit(2);
+        }
     };
-    if let Err(error) = seed(Path::new(&path)) {
+    if let Err(error) = seed(Path::new(path), with_tree) {
         eprintln!("seed: {error}");
         // `source` gives the cause, for example the SQLite message.
         let mut cause = error.source();
@@ -51,7 +59,7 @@ fn main() {
     }
 }
 
-fn seed(path: &Path) -> Result<(), Box<dyn Error>> {
+fn seed(path: &Path, with_tree: bool) -> Result<(), Box<dyn Error>> {
     let started = Instant::now();
     let db = Database::open(path)?;
     let pages = PagesService::new(&db);
@@ -142,6 +150,9 @@ fn seed(path: &Path) -> Result<(), Box<dyn Error>> {
         })
         .collect();
     block_on(pages.save_blocks(id, changed, Vec::new()))?;
+    if with_tree {
+        tree::add(&pages, path)?;
+    }
 
     let total = block_on(pages.list())?.len();
     println!(

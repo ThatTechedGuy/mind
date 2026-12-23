@@ -10,7 +10,10 @@
 //!
 //! A page whose parent is in the Trash shows at the top level, thus its key also counts there.
 
-use std::iter;
+use std::{
+    collections::{HashMap, HashSet, hash_map::Entry},
+    iter,
+};
 
 use rusqlite::{Connection, TransactionBehavior};
 use uuid::Uuid;
@@ -125,17 +128,19 @@ pub(in crate::pages) fn write_places(
     Ok(())
 }
 
-/// Whether the page `id` is inside itself: its parents lead back to it.
-fn inside_itself(db: &Connection, id: PageId) -> rusqlite::Result<bool> {
+/// The page `id` and all the pages above it.
+fn branch_above(db: &Connection, id: PageId) -> rusqlite::Result<HashSet<PageId>> {
     // `UNION` keeps each page one time, thus the walk also ends in a loop.
     db.prepare_cached(
         "WITH RECURSIVE above (id) AS ( \
-             SELECT parent_id FROM page WHERE id = ?1 \
+             SELECT ?1 \
              UNION \
-             SELECT page.parent_id FROM above CROSS JOIN page ON page.id = above.id) \
-         SELECT ?1 IN (SELECT id FROM above WHERE id IS NOT NULL)",
+             SELECT page.parent_id FROM above CROSS JOIN page ON page.id = above.id \
+             WHERE page.parent_id IS NOT NULL) \
+         SELECT id FROM above",
     )?
-    .query_row([id.0], |row| row.get(0))
+    .query_map([id.0], |row| row.get(0).map(PageId))?
+    .collect()
 }
 
 /// The key after `last`, or the first key when there is none.
@@ -162,8 +167,18 @@ impl PagesService {
         self.db.call(move |db: &mut Connection| {
             let transaction = db.transaction()?;
             write_places(&transaction, &places)?;
+            // A drop can give new keys to thousands of pages of one parent. One walk up from the
+            // parent is sufficient for all of them.
+            let mut above = HashMap::new();
             for place in &places {
-                if inside_itself(&transaction, place.id)? {
+                let Some(parent) = place.parent else {
+                    continue;
+                };
+                let above = match above.entry(parent) {
+                    Entry::Occupied(above) => above.into_mut(),
+                    Entry::Vacant(new) => new.insert(branch_above(&transaction, parent)?),
+                };
+                if above.contains(&place.id) {
                     return Err(Error::InsideItself);
                 }
             }
