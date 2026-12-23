@@ -62,7 +62,14 @@ impl DatabaseContent {
     pub fn text(&self, tree: &PageTree, row: PageId, field: &Field) -> String {
         match field.kind {
             FieldKind::Title => tree.page(row).map_or("", |page| page.title()).to_owned(),
-            _ => self
+            FieldKind::Text
+            | FieldKind::Number
+            | FieldKind::Choice
+            | FieldKind::Choices
+            | FieldKind::Date
+            | FieldKind::Checkbox
+            | FieldKind::Link
+            | FieldKind::Relation(_) => self
                 .value(row, field.id)
                 .map(|value| self.value_text(tree, value))
                 .unwrap_or_default(),

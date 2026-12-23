@@ -5,10 +5,7 @@
 //! value. When it is done, the cells get the keyboard again, and the keys go to the next cell. A checkbox
 //! changes at once. `ask` opens an input with a name, which saves at Enter and at a click outside.
 
-use gpui_kit::{
-    Focusable as _,
-    base::input::{Escape, InputState},
-};
+use gpui_kit::base::input::{Escape, InputState};
 use mind_core::{Change, FieldKind};
 
 use super::*;
@@ -76,19 +73,19 @@ impl DatabaseView {
                          (rows, columns): (isize, isize),
                          window: &mut Window,
                          cx: &mut Context<Self>| {
-            window.focus(&this.focus, cx);
             if matches!(of, ValueOf::Row(_)) && (rows, columns) != (0, 0) {
                 this.step((rows, columns), false, window, cx);
             }
         };
-        self.editor = Some(OpenEditor::new(
+        OpenEditor::open(
+            self,
             (self.library.clone(), self.database.clone()),
             (of, &shown, typed),
             |this| &mut this.editor,
             done,
             window,
             cx,
-        ));
+        );
         cx.notify();
     }
 
@@ -105,6 +102,7 @@ impl DatabaseView {
 
     /// Opens the input of the name of `what`, with all the name selected.
     pub(super) fn ask(&mut self, what: AskFor, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_ask(true, window, cx);
         let content = self.database.read(cx).content();
         let name = match what {
             AskFor::FieldName(id) => content.field(id).map(|field| field.name.clone()),

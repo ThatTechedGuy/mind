@@ -42,30 +42,64 @@ impl DatabaseContent {
     pub fn add_view(&self, layout: Layout) -> (ViewId, Vec<Change>) {
         let last = self.views.last().map_or("", |view| &view.order_key);
         let view = new_view(layout, last);
-        let mut changes = Vec::new();
-        let has_choice = |field: &Field| field.kind == FieldKind::Choice;
-        if layout == Layout::Board && !self.fields.iter().any(has_choice) {
-            let field = Field {
-                id: FieldId::new(),
-                name: "Status".to_owned(),
-                kind: FieldKind::Choice,
-                order_key: key_at_end(self.last_field_key()),
-            };
-            let mut last = String::new();
-            let choices = ["Not started", "In progress", "Done"];
-            let choices: Vec<Choice> = (choices.into_iter().enumerate())
-                .map(|(count, name)| new_choice(field.id, name, &mut last, count))
-                .collect();
-            changes.push(Change::Field(field.id, Some(field)));
-            changes.extend(
-                choices
-                    .into_iter()
-                    .map(|choice| Change::Choice(choice.id, Some(choice))),
-            );
-        }
+        let has_choice = self.group_fields(layout).next().is_some();
+        let mut changes = match layout {
+            Layout::Board if !has_choice => self.add_status(),
+            Layout::Board | Layout::Table => Vec::new(),
+        };
         let id = view.id;
         changes.push(Change::View(id, Some(view)));
         (id, changes)
+    }
+
+    /// Adds the field "Status" with three choices, for the columns of a board.
+    pub fn add_status(&self) -> Vec<Change> {
+        let field = Field {
+            id: FieldId::new(),
+            name: "Status".to_owned(),
+            kind: FieldKind::Choice,
+            order_key: key_at_end(self.last_field_key()),
+        };
+        let mut last = String::new();
+        let choices = ["Not started", "In progress", "Done"];
+        let choices: Vec<Choice> = (choices.into_iter().enumerate())
+            .map(|(count, name)| new_choice(field.id, name, &mut last, count))
+            .collect();
+        let choices = choices.into_iter();
+        [Change::Field(field.id, Some(field))]
+            .into_iter()
+            .chain(choices.map(|choice| Change::Choice(choice.id, Some(choice))))
+            .collect()
+    }
+
+    /// The fields that `view` shows, in their order.
+    pub fn shown_fields(&self, view: &View) -> impl Iterator<Item = &Field> {
+        let hidden = &view.settings.hidden;
+        (self.fields.iter()).filter(move |field| !hidden.contains(&field.id))
+    }
+
+    /// Moves the field `id` past the next field that `view` shows, to the right or to the left. At an
+    /// end, it stays.
+    pub fn step_field(&self, view: &View, id: FieldId, right: bool) -> Vec<Change> {
+        let shown: Vec<FieldId> = self.shown_fields(view).map(|field| field.id).collect();
+        let Some(index) = shown.iter().position(|shown| *shown == id) else {
+            return Vec::new();
+        };
+        let next = match right {
+            true => shown.get(index + 1),
+            false => index.checked_sub(1).map(|index| &shown[index]),
+        };
+        let Some(&next) = next else {
+            return Vec::new();
+        };
+        let before = match right {
+            false => Some(next),
+            true => {
+                let mut fields = self.fields.iter().skip_while(|field| field.id != next);
+                fields.nth(1).map(|field| field.id)
+            }
+        };
+        self.move_field(id, before)
     }
 
     /// Changes the view `id` with `edit`, such as its name or its filters.

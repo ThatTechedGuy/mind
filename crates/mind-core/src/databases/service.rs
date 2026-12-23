@@ -295,7 +295,8 @@ mod tests {
         block_on(databases.save(id, changes, Vec::new())).unwrap();
         block_on(pages.trash(vec![rows[6]])).unwrap();
 
-        let (copy, copies, _) = block_on(pages.duplicate(id)).unwrap();
+        let copied = block_on(pages.duplicate(id)).unwrap();
+        let (copy, copies) = (copied.page, copied.rows);
         assert!(copy.is_database());
         assert_eq!(copies.len(), 7);
         let tree = block_on(pages.tree()).unwrap();
@@ -319,9 +320,21 @@ mod tests {
             FieldKind::Relation(copy.id())
         );
 
-        let (row, none, _) = block_on(pages.duplicate(rows[0])).unwrap();
-        assert_eq!(none, []);
-        let content = in_order(block_on(databases.load(id)).unwrap());
+        let copied = block_on(pages.duplicate(rows[0])).unwrap();
+        let row = copied.page;
+        assert_eq!(copied.rows, []);
+        // The changes give the content in the memory the values of the copy in the file.
+        let saved = block_on(databases.load(id)).unwrap();
+        content.apply(copied.values);
+        assert_eq!(
+            content.values.get(&row.id()).map(Vec::len),
+            saved.values.get(&row.id()).map(Vec::len)
+        );
+        let content = in_order(content);
+        assert_eq!(
+            content.values.get(&row.id()),
+            in_order(saved).values.get(&row.id())
+        );
         assert_eq!(content.values.get(&row.id()), content.values.get(&rows[0]));
         assert!(content.value(row.id(), own).is_some());
         fs::remove_dir_all(folder).unwrap();

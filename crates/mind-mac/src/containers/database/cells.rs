@@ -23,7 +23,14 @@ pub(super) fn cell_of(
         Cell::Empty => (field.kind == FieldKind::Checkbox).then_some(CellContent::Check(false)),
         Cell::Text(text) => Some(match field.kind {
             FieldKind::Link => CellContent::Link(text.to_owned().into()),
-            _ => CellContent::Text(text.to_owned().into()),
+            FieldKind::Title
+            | FieldKind::Text
+            | FieldKind::Number
+            | FieldKind::Choice
+            | FieldKind::Choices
+            | FieldKind::Date
+            | FieldKind::Checkbox
+            | FieldKind::Relation(_) => CellContent::Text(text.to_owned().into()),
         }),
         Cell::Number(_) | Cell::Date(_) => {
             Some(CellContent::Text(content.text(tree, row, field).into()))

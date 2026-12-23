@@ -21,7 +21,7 @@ use crate::{
     components::{
         database_board::{CardImage, board_card, board_column, board_header, card_title},
         database_cell::cell_content,
-        database_table::group_add,
+        database_table::{add_line, group_add},
         shown_title,
     },
     containers::{drag_scroll::drag_scroll_step, value_editor::ValueOf},
@@ -80,12 +80,13 @@ impl DatabaseView {
         let columns: Vec<AnyElement> = (0..self.groups.len())
             .filter_map(|index| self.column(index, cx))
             .collect();
+        let content = self.database.read(cx).content();
+        let no_field = content.group_field(self.view(content)).is_none();
         let board = div()
             .id("database-board")
             .flex_1()
             .min_h_0()
             .relative()
-            .pt(SPACE)
             .on_drag_move(
                 cx.listener(|this, event: &DragMoveEvent<DraggedCard>, _, cx| {
                     if event.drag(cx).view == cx.entity_id() {
@@ -104,10 +105,20 @@ impl DatabaseView {
                     .overflow_x_scroll()
                     .restrict_scroll_to_axis()
                     .track_scroll(&self.side_scroll)
-                    .children(columns),
+                    .children(columns)
+                    .children(no_field.then(|| self.add_status_line(cx))),
             )
             .child(Scrollbar::horizontal(&self.side_scroll));
         self.listen_keys(board, cx).test_support()
+    }
+
+    /// The line of a board with no field for its columns, such as after a change of the type of that
+    /// field. A click adds one.
+    fn add_status_line(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let label = "Add a field with one choice for the columns of the board";
+        add_line("board-add-field", label, Theme::global(cx).palette())
+            .on_click(cx.listener(|this, _, _, cx| this.change(cx, DatabaseContent::add_status)))
+            .test_support()
     }
 
     /// Scrolls the columns a little when the pointer of a drag is near the left or the right edge, and
@@ -267,7 +278,7 @@ impl DatabaseView {
     }
 
     /// The column and the place in it of the selected card.
-    fn selected_card(&self) -> Option<(usize, usize)> {
+    pub(super) fn selected_card(&self) -> Option<(usize, usize)> {
         let (_, (row, _)) = self.selection?;
         self.groups.iter().enumerate().find_map(|(column, group)| {
             let card = group.rows.iter().position(|other| *other == row)?;

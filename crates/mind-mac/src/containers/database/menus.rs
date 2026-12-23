@@ -233,28 +233,10 @@ impl DatabaseView {
 
     /// Moves the field `id` one place to the side in the view, past the next field that shows.
     fn move_field(&mut self, id: FieldId, right: bool, cx: &mut Context<Self>) {
-        let shown = self.fields(cx);
-        let Some(index) = shown.iter().position(|field| field.id == id) else {
-            return;
-        };
+        let view = self.view(self.database.read(cx).content()).id;
         self.change(cx, |content| {
-            let before = match right {
-                false => index.checked_sub(1).map(|index| shown[index].id),
-                true => {
-                    let Some(next) = shown.get(index + 1) else {
-                        return Vec::new();
-                    };
-                    let mut after = content
-                        .fields()
-                        .iter()
-                        .skip_while(|field| field.id != next.id);
-                    after.nth(1).map(|field| field.id)
-                }
-            };
-            match (right, before) {
-                (false, None) => Vec::new(),
-                _ => content.move_field(id, before),
-            }
+            let view = content.view(view);
+            view.map_or_else(Vec::new, |view| content.step_field(view, id, right))
         });
     }
 

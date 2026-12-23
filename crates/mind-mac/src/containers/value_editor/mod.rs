@@ -21,7 +21,8 @@ mod picks;
 pub use open::OpenEditor;
 
 use gpui_kit::{
-    App, Context, Entity, EventEmitter, Subscription, TestSupportExt as _, Window,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable as _, Subscription,
+    TestSupportExt as _, Window,
     base::input::{
         Backspace, Enter, Escape, IndentInline, InputEvent, InputState, MoveDown, MoveUp,
         OutdentInline,
@@ -224,9 +225,8 @@ impl ValueEditor {
                 cx.notify();
             }
             // The input of the name of a choice takes the focus, and then the edit goes on.
-            InputEvent::Blur if !self.done && !self.edits_choice() => {
-                self.save(cx);
-                self.end(ValueEditorEvent::Left, cx);
+            InputEvent::Blur if !self.edits_choice() => {
+                self.close(cx);
             }
             InputEvent::Blur | InputEvent::Focus | InputEvent::PressEnter { .. } => {}
         }
@@ -279,6 +279,26 @@ impl ValueEditor {
     /// Ends the edit. The keyboard goes back to the values, `step` rows and columns further.
     fn finish(&mut self, (rows, columns): (isize, isize), cx: &mut Context<Self>) {
         self.end(ValueEditorEvent::Done(rows, columns), cx);
+    }
+
+    /// Saves the typed text and ends the edit, because the user went to another place. A text that is not
+    /// a value goes away.
+    fn close(&mut self, cx: &mut Context<Self>) {
+        if self.done {
+            return;
+        }
+        match self.edits_choice() {
+            true => self.save_choice(None, cx),
+            false => drop(self.save(cx)),
+        }
+        self.end(ValueEditorEvent::Left, cx);
+    }
+
+    /// Whether `focus` is the keyboard focus of an input of the editor.
+    fn has(&self, focus: &FocusHandle, cx: &App) -> bool {
+        let inputs = [Some(&self.input), self.choice_input()];
+        let mut inputs = inputs.into_iter().flatten();
+        inputs.any(|input| input.focus_handle(cx) == *focus)
     }
 
     /// Ends the edit one time, and tells it with `event`.

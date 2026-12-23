@@ -60,8 +60,10 @@ impl DatabaseView {
                 this.open_view_menu(menus[index], window, cx);
             }),
             on_escape: {
-                let end = Self::on_view(cx, |this, _, window, cx| this.end_ask(false, window, cx));
-                Rc::new(move |window, cx| end(0, window, cx))
+                let view = cx.weak_entity();
+                Rc::new(move |window, cx| {
+                    let _ = view.update(cx, |this, cx| this.end_ask(false, window, cx));
+                })
             },
             on_add: {
                 let add = Self::on_view(cx, |this, _, window, cx| {
@@ -123,14 +125,17 @@ impl DatabaseView {
             )
     }
 
-    /// A callback with an index that runs `run` on this view.
+    /// A callback with an index that runs `run` on this view, after an open name saves.
     fn on_view(
         cx: &Context<Self>,
         run: impl Fn(&mut Self, usize, &mut Window, &mut Context<Self>) + 'static,
     ) -> crate::components::OnPick<usize> {
         let view = cx.weak_entity();
         Rc::new(move |index, window, cx| {
-            let _ = view.update(cx, |this, cx| run(this, index, window, cx));
+            let _ = view.update(cx, |this, cx| {
+                this.end_ask(true, window, cx);
+                run(this, index, window, cx);
+            });
         })
     }
 
@@ -158,7 +163,7 @@ impl DatabaseView {
             div()
                 .id("database-settings")
                 .flex_none()
-                .pt(SPACE)
+                .py(SPACE)
                 .flex()
                 .flex_wrap()
                 .gap(SPACE)
@@ -218,6 +223,7 @@ impl DatabaseView {
                 .test_support()
                 .aria_label(text)
         });
+        let drawn = filter.clone();
         setting_box(("filter", at), palette)
             .child(setting_part(("filter-field", at), palette).child(field.name.clone()))
             .child(test)
@@ -228,7 +234,12 @@ impl DatabaseView {
                 cx,
                 move |this, cx| {
                     this.editor = None;
-                    this.change_view(cx, |view| drop(view.settings.filters.remove(index)));
+                    // A second click can come before the next frame. The filter is gone then.
+                    this.change_view(cx, |view| {
+                        if view.settings.filters.get(index) == Some(&drawn) {
+                            view.settings.filters.remove(index);
+                        }
+                    });
                 },
             ))
             .test_support()

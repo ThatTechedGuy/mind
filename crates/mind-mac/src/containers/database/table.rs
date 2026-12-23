@@ -27,14 +27,14 @@ use crate::{
         controls::{ShowOnHover as _, icon_button},
         database_cell::cell_content,
         database_table::{
-            CellState, add_row_line, column_header, group_add, group_header, no_match_line,
-            table_cell, table_line,
+            CellState, add_line, column_header, group_add, group_header, no_match_line, table_cell,
+            table_line,
         },
         resize_edge::with_trailing_edge,
         shown_title,
     },
     containers::value_editor::ValueOf,
-    theme::{COLUMN_MIN_WIDTH, COLUMN_WIDTH, ICON_BUTTON, REM_SIZE, TABLE_ROW_HEIGHT, dp},
+    theme::{COLUMN_MIN_WIDTH, COLUMN_WIDTH, ICON_BUTTON, REM_SIZE, SPACE, TABLE_ROW_HEIGHT, dp},
 };
 
 /// The value that a drag of the edge of a column carries.
@@ -210,15 +210,19 @@ impl DatabaseView {
         selected: Option<&SelectedCells>,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        // The lines with no cells stay in view when the columns scroll to the side.
+        let left = Theme::global(cx).to_px(SPACE) - self.side_scroll.offset().x;
         range
             .filter_map(|index| Some((index, *self.lines.get(index)?)))
             .map(|(index, line)| match line {
                 Line::Row(row) => self.row_element(index, row, columns, selected, cx),
-                Line::Group(group) => self.group_element(group, cx),
+                Line::Group(group) => self.group_element(group, left, cx),
                 Line::NoMatch => no_match_line("database-no-match", Theme::global(cx).palette())
+                    .pl(left)
                     .test_support()
                     .into_any_element(),
-                Line::Add => add_row_line("database-add-row", Theme::global(cx).palette())
+                Line::Add => add_line("database-add-row", "New row", Theme::global(cx).palette())
+                    .pl(left)
                     .on_click(cx.listener(|this, _, window, cx| this.add_row(0, window, cx)))
                     .test_support()
                     .into_any_element(),
@@ -368,7 +372,7 @@ impl DatabaseView {
     }
 
     /// The header of the group at `group`.
-    fn group_element(&self, group: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn group_element(&self, group: usize, left: Pixels, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::global(cx);
         let (palette, dark) = (theme.palette(), theme.is_dark());
         let content = self.database.read(cx).content();
@@ -393,6 +397,7 @@ impl DatabaseView {
             add,
             palette,
         )
+        .pl(left)
         .test_support()
         .aria_label(label)
         .into_any_element()

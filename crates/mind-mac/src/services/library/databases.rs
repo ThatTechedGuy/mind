@@ -18,6 +18,12 @@ impl Library {
         &self.tree
     }
 
+    /// The number of changes until now to the tree and to the titles of the rows. A view of a database
+    /// sorts its rows again only when this is new, and not at each key in the title of a note.
+    pub fn row_changes(&self) -> u64 {
+        self.row_changes
+    }
+
     /// Makes a new empty database at the end of the pages inside `parent`, or at the end of the top
     /// level for `None`. When it is in the tree, `then` gets its page. The pages above it open in
     /// `section`.
@@ -30,7 +36,7 @@ impl Library {
     ) {
         self.writes += 1;
         let page = self.databases_service.create(parent);
-        let page = async move { Ok((page.await?, Vec::new(), Vec::new())) };
+        let page = async move { Ok(page.await?.into()) };
         self.add_when_made(page, section, cx, then);
     }
 
@@ -85,12 +91,12 @@ impl Library {
     }
 
     /// Puts the row that `added` makes in the tree when the database has made it, and gives it to
-    /// `then` before a view draws.
+    /// `then` before a view draws. `then` gets `None` when the database made no row.
     pub(in crate::services) fn add_row(
         &mut self,
         added: impl Future<Output = mind_core::Result<Page>> + 'static,
         cx: &mut Context<Self>,
-        then: impl FnOnce(PageId, &mut App) + 'static,
+        then: impl FnOnce(Option<PageId>, &mut App) + 'static,
     ) {
         self.writes += 1;
         self.when_answered(cx, async move |this, cx| match added.await {
@@ -100,9 +106,12 @@ impl Library {
                     library.tree.insert(page);
                     library.tree_changed(cx);
                 });
-                then(id, cx);
+                then(Some(id), cx);
             }),
-            Err(error) => cx.update(|cx| alert::show("Mind could not add the row", &error, cx)),
+            Err(error) => cx.update(|cx| {
+                alert::show("Mind could not add the row", &error, cx);
+                then(None, cx);
+            }),
         });
     }
 
@@ -117,6 +126,7 @@ impl Library {
             return Vec::new();
         }
         self.writes += 1;
+        self.row_changes += 1;
         let mut old = Vec::with_capacity(titles.len());
         for (id, title) in titles {
             let Some(page) = self.tree.page_mut(id) else {

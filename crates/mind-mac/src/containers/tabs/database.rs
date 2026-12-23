@@ -103,7 +103,7 @@ impl TabsView {
             this.open_row(load, event.clone(), window, cx);
         });
         editor.update(cx, |editor, cx| {
-            let focus = fields.read(cx).focus().clone();
+            let focus = fields.focus_handle(cx);
             editor.set_under_title(fields.into(), focus, cx);
         });
         if let Some(tab) = self.loading_tab(load) {

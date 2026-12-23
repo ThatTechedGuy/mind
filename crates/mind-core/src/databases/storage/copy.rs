@@ -12,26 +12,42 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::Connection;
 use uuid::Uuid;
 
-use super::{load, write};
-use crate::{Page, PageId, PagePlace, pages::service::copy_page};
+use super::{load, values::from_sql, write};
+use crate::{
+    Page, PageId, PagePlace,
+    databases::{Change, FieldId, FieldKind},
+    pages::service::copy_page,
+};
 
 /// Copies what the page `id` has in the databases to its copy `copy`: the values, when it is a row, and
-/// the content, when it is a database. Returns the copies of the rows. The caller has the transaction.
+/// the content, when it is a database. Returns the copies of the rows, and the values of the copy as
+/// changes. The caller has the transaction.
 pub(crate) fn copy_fields(
     db: &Connection,
     id: PageId,
     copy: PageId,
-) -> rusqlite::Result<Vec<Page>> {
+) -> rusqlite::Result<(Vec<Page>, Vec<Change>)> {
     db.prepare_cached(
         "INSERT INTO field_value (field_id, page_id, value) \
          SELECT field_id, ?2, value FROM field_value WHERE page_id = ?1",
     )?
     .execute((id.0, copy.0))?;
+    let values = db
+        .prepare_cached(
+            "SELECT field_id, kind, target_id, value FROM field_value \
+             JOIN database_field ON database_field.id = field_id WHERE page_id = ?1",
+        )?
+        .query_map([copy.0], |row| {
+            let kind = FieldKind::from_code(row.get(1)?, row.get::<_, Option<_>>(2)?.map(PageId));
+            let value = kind.and_then(|kind| from_sql(kind, row.get_ref(3).ok()?));
+            Ok(Change::Value(copy, FieldId(row.get(0)?), value))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
 
     let mut copies = Vec::new();
     let mut seen = HashSet::from([id]);
-    let mut databases = vec![(id, copy)];
-    while let Some((id, copy)) = databases.pop() {
+    let mut waiting = vec![(id, copy)];
+    while let Some((id, copy)) = waiting.pop() {
         let content = load(db, id)?;
         // A page that is not a database. The pages inside it have no copy.
         if content.fields.is_empty() {
@@ -56,11 +72,11 @@ pub(crate) fn copy_fields(
             let page = copy_page(db, row, &title, place)?;
             new_ids.insert(row, page.id);
             if page.is_database && seen.insert(row) {
-                databases.push((row, page.id));
+                waiting.push((row, page.id));
             }
             copies.push(page);
         }
         write(db, copy, &content.copied(copy, &new_ids))?;
     }
-    Ok(copies)
+    Ok((copies, values))
 }

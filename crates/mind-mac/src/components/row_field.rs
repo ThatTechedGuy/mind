@@ -4,7 +4,9 @@
 //! How: functions that return GPUI elements. The names have one width, thus the values line up. The
 //! caller adds the value or its editor, and the clicks.
 
-use gpui_kit::{AnyElement, Div, ElementId, SharedString, Stateful, div, prelude::*};
+use gpui_kit::{
+    AnyElement, Div, ElementId, SharedString, Stateful, component::Icon, div, prelude::*,
+};
 use mind_core::FieldKind;
 
 use crate::{
@@ -36,7 +38,7 @@ pub fn field_line(
                 .items_center()
                 .gap(SPACE)
                 .text_color(palette.content_secondary)
-                .child(div().flex_none().size(ICON_SIZE).child(kind_icon(kind)))
+                .child(Icon::new(kind_icon(kind)).flex_none().size(ICON_SIZE))
                 .child(div().min_w_0().truncate().child(name)),
         )
         .child(value)

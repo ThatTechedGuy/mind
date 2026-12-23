@@ -7,7 +7,7 @@
 //! `Option`, which `slot` gives. At the end, the slot empties, and then `done` gets the step of the
 //! keyboard.
 
-use gpui_kit::{AppContext as _, Context, Entity, Subscription, Window};
+use gpui_kit::{AppContext as _, Context, Entity, Focusable, Subscription, Window};
 use mind_core::{Field, FieldId};
 
 use super::{ValueEditor, ValueEditorEvent, ValueOf};
@@ -26,17 +26,23 @@ pub struct OpenEditor {
 }
 
 impl OpenEditor {
-    /// Opens the editor of the value `of` of `field` for a view. `typed` takes the place of the value.
+    /// Opens the editor of the value `of` of `field` in `view`. The editor that was open saves its value
+    /// first. `typed` takes the place of the value. At the end, the view gets the keyboard back, unless the
+    /// user clicked in another place.
     /// `slot` gives the place in the view that keeps this. `done` runs when the edit ends with a key or a
     /// pick, and gets the rows and the columns that the keyboard moves by.
-    pub fn new<V: 'static>(
+    pub fn open<V: Focusable>(
+        view: &mut V,
         shared: (Entity<Library>, Entity<OpenDatabase>),
         (of, field, typed): (ValueOf, &Field, Option<&str>),
         slot: fn(&mut V) -> &mut Option<Self>,
         done: impl Fn(&mut V, (isize, isize), &mut Window, &mut Context<V>) + 'static,
         window: &mut Window,
         cx: &mut Context<V>,
-    ) -> Self {
+    ) {
+        if let Some(old) = slot(view).take() {
+            old.editor.update(cx, |editor, cx| editor.close(cx));
+        }
         let editor = cx.new(|cx| ValueEditor::new(shared, of, field, typed, window, cx));
         let events = cx.subscribe_in(&editor, window, move |view, editor, event, window, cx| {
             let slot = slot(view);
@@ -44,17 +50,30 @@ impl OpenEditor {
                 return;
             }
             *slot = None;
-            if let ValueEditorEvent::Done(rows, columns) = *event {
-                done(view, (rows, columns), window, cx);
+            let home = view.focus_handle(cx);
+            match *event {
+                ValueEditorEvent::Done(rows, columns) => {
+                    window.focus(&home, cx);
+                    done(view, (rows, columns), window, cx);
+                }
+                // The row of the editor can be off the screen now, such as after a sort. Then its input
+                // is gone, and the window around the view took the keyboard.
+                ValueEditorEvent::Left => {
+                    if window.focused(cx).is_none_or(|focus| {
+                        focus.contains(&home, window) || editor.read(cx).has(&focus, cx)
+                    }) {
+                        window.focus(&home, cx);
+                    }
+                }
             }
             cx.notify();
         });
-        Self {
+        *slot(view) = Some(Self {
             of,
             field: field.id,
             editor,
             _events: events,
-        }
+        });
     }
 
     /// The editor, when it is the one of the value `of` of `field`.

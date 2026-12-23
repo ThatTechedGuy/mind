@@ -6,7 +6,9 @@
 //! group, because the list of the rows needs lines of one height. A cell has the width of its column.
 //! A selected cell has the fill of selected text, and the cell with the keyboard has the focus ring.
 
-use gpui_kit::{AnyElement, Div, ElementId, Rems, Stateful, assets::IconName, div, prelude::*};
+use gpui_kit::{
+    AnyElement, Div, ElementId, Rems, Stateful, assets::IconName, component::Icon, div, prelude::*,
+};
 use mind_core::{Direction, FieldKind};
 
 use crate::{
@@ -55,7 +57,7 @@ pub fn column_header(
     width: Rems,
     palette: &Palette,
 ) -> Stateful<Div> {
-    let icon = |icon| div().flex_none().size(ICON_SIZE).child(icon);
+    let icon = |icon| Icon::new(icon).flex_none().size(ICON_SIZE);
     div()
         .id(id)
         .relative()
@@ -151,13 +153,14 @@ pub fn no_match_line(id: impl Into<ElementId>, palette: &Palette) -> Stateful<Di
         .child("No row passes the filters")
 }
 
-/// The last line of a table, which adds a row. The caller adds the click.
-pub fn add_row_line(id: impl Into<ElementId>, palette: &Palette) -> Stateful<Div> {
+/// A line with a `+` and the text `label`, such as the last line of a table, which adds a row. The
+/// caller adds the click.
+pub fn add_line(id: impl Into<ElementId>, label: &'static str, palette: &Palette) -> Stateful<Div> {
     table_line(id, palette)
         .px(SPACE)
         .gap(SPACE_XS)
         .text_color(palette.content_tertiary)
         .control_states(palette)
-        .child(div().flex_none().size(ICON_SIZE).child(IconName::Plus))
-        .child("New row")
+        .child(Icon::new(IconName::Plus).flex_none().size(ICON_SIZE))
+        .child(label)
 }

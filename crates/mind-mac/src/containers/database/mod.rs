@@ -28,9 +28,9 @@ pub use row_fields::RowFields;
 use std::collections::HashMap;
 
 use gpui_kit::{
-    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, ListAlignment, ListState, Pixels,
-    Rgba, ScrollHandle, SharedString, Subscription, TestSupportExt as _, UniformListScrollHandle,
-    Window,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, ListAlignment,
+    ListState, Pixels, Rgba, ScrollHandle, SharedString, Subscription, TestSupportExt as _,
+    UniformListScrollHandle, Window,
     base::input::{InputEvent, TextareaState},
     div,
     prelude::*,
@@ -98,6 +98,8 @@ pub struct DatabaseView {
     board: HashMap<Option<ChoiceId>, ListState>,
     /// The x of the pointer of a drag of a card, while it goes on.
     card_drag: Option<Pixels>,
+    /// The `row_changes` of the library at the last `refresh`.
+    row_changes: u64,
     /// The lines of the table, from the last `refresh`. A board has none.
     lines: Vec<Line>,
     /// The selected cells, from the cell where the selection started to the cell with the keys.
@@ -151,7 +153,11 @@ impl DatabaseView {
                 }
             }),
             cx.observe(&database, |this, _, cx| this.refresh(cx)),
-            cx.observe(&library, |this, _, cx| this.refresh(cx)),
+            cx.observe(&library, |this, library, cx| {
+                if this.row_changes != library.read(cx).row_changes() {
+                    this.refresh(cx);
+                }
+            }),
             cx.subscribe_in(&library, window, move |this, _, event, window, cx| {
                 if let LibraryEvent::Renamed(renamed, title) = event
                     && *renamed == id
@@ -168,6 +174,7 @@ impl DatabaseView {
             groups: Vec::new(),
             board: HashMap::new(),
             card_drag: None,
+            row_changes: 0,
             lines: Vec::new(),
             selection: None,
             editor: None,
@@ -199,17 +206,12 @@ impl DatabaseView {
     /// The fields that the view shows, in their order.
     fn fields(&self, cx: &App) -> Vec<Field> {
         let content = self.database.read(cx).content();
-        let hidden = &self.view(content).settings.hidden;
-        content
-            .fields()
-            .iter()
-            .filter(|field| !hidden.contains(&field.id))
-            .cloned()
-            .collect()
+        content.shown_fields(self.view(content)).cloned().collect()
     }
 
     /// Asks for the rows of the view again, after a change of the content, of a title, or of the view.
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.row_changes = self.library.read(cx).row_changes();
         let content = self.database.read(cx).content();
         let view = self.view(content);
         let groups = content.rows(self.library.read(cx).tree(), view);
@@ -221,6 +223,7 @@ impl DatabaseView {
         self.groups = groups;
         if is_board {
             self.refresh_columns();
+            self.drop_hidden_selection(cx);
             return cx.notify();
         }
         if no_match {
@@ -236,7 +239,20 @@ impl DatabaseView {
         if !grouped || self.groups.is_empty() {
             self.lines.push(Line::Add);
         }
+        self.drop_hidden_selection(cx);
         cx.notify();
+    }
+
+    /// Forgets the selection when the view does not show it now, such as after a filter. Else the next
+    /// key would change a cell that the user does not see.
+    fn drop_hidden_selection(&mut self, cx: &App) {
+        let shows = match self.is_board(cx) {
+            true => self.selected_card().is_some(),
+            false => self.selected(&self.fields(cx)).is_some(),
+        };
+        if !shows {
+            self.selection = None;
+        }
     }
 
     /// Shows the view `id` of the database.
@@ -278,6 +294,13 @@ impl DatabaseView {
             .child(self.title.clone())
             .test_support()
             .aria_label(self.title.read(cx).value().to_string())
+    }
+}
+
+// Lets the editor of a value give the keyboard back to the cells.
+impl Focusable for DatabaseView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
     }
 }
 

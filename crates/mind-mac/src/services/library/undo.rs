@@ -7,7 +7,7 @@
 //! Trash, also the pages inside the page that the user picked. Thus Undo puts back the exact old
 //! state, and a page that was in the Trash before the step stays there.
 
-use gpui_kit::Context;
+use gpui_kit::{Context, WeakEntity};
 use mind_core::{FavouritePlace, PageId, PagePlace};
 
 use super::{Library, LibraryEvent};
@@ -32,7 +32,10 @@ impl Library {
     /// Takes the last step back.
     pub fn undo(&mut self, cx: &mut Context<Self>) {
         match self.last_step.take() {
-            Some(UndoStep::Trash(ids)) => self.restore(ids, cx),
+            Some(UndoStep::Trash(ids)) => {
+                self.forget_restore(&ids, cx);
+                self.restore(ids, cx);
+            }
             Some(UndoStep::Move {
                 id,
                 next,
@@ -54,6 +57,14 @@ impl Library {
                 self.tree_changed(cx);
             }
             None => {}
+        }
+    }
+
+    /// Takes the restore of the notes `ids` out of the undo history of the open databases, because these
+    /// notes are not in the Trash. Else the next ⌘Z in a database would do nothing.
+    pub(super) fn forget_restore(&self, ids: &[PageId], cx: &mut Context<Self>) {
+        for database in self.open_databases.values().filter_map(WeakEntity::upgrade) {
+            database.update(cx, |database, _| database.forget_restore(ids));
         }
     }
 

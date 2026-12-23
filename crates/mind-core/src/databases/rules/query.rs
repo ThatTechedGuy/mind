@@ -37,7 +37,7 @@ enum Key<'a> {
     Text(&'a str),
     Number(f64),
     Date(Date),
-    /// The place of the choice in the choices of the field, or 0 for a checked checkbox.
+    /// The place of the choice in the choices of the field. For a checkbox: 0, or 1 when it is checked.
     Rank(usize),
     /// No value. It goes last in both directions.
     Empty,
@@ -161,11 +161,13 @@ impl DatabaseContent {
         ranks: &HashMap<ChoiceId, usize>,
     ) -> Key<'a> {
         match self.cell(tree, row, field) {
+            // An unchecked checkbox is a value for the user, thus the direction moves it also.
+            Cell::Empty if field.kind == FieldKind::Checkbox => Key::Rank(0),
             Cell::Empty => Key::Empty,
             Cell::Text(text) => Key::Text(text),
             Cell::Number(number) => Key::Number(number),
             Cell::Date(date) => Key::Date(date),
-            Cell::Checked => Key::Rank(0),
+            Cell::Checked => Key::Rank(1),
             Cell::Choices(choices) => choices
                 .iter()
                 .find_map(|id| ranks.get(id))
@@ -382,7 +384,12 @@ mod tests {
                         value(&sample, pair[0], field),
                         value(&sample, pair[1], field),
                     );
+                    let checkbox = fields[field].kind == FieldKind::Checkbox;
                     order = order.then(match (&a, &b) {
+                        _ if checkbox && direction == Direction::Descending => {
+                            b.is_some().cmp(&a.is_some())
+                        }
+                        _ if checkbox => a.is_some().cmp(&b.is_some()),
                         (None, None) => Ordering::Equal,
                         (None, Some(_)) => Ordering::Greater,
                         (Some(_), None) => Ordering::Less,

@@ -72,11 +72,6 @@ impl RowFields {
         }
     }
 
-    /// The keyboard focus of the fields, for the title of the page.
-    pub fn focus(&self) -> &FocusHandle {
-        &self.focus
-    }
-
     /// The fields of the page. The title is the title of the page itself.
     fn fields<'a>(&self, cx: &'a App) -> &'a [Field] {
         &self.database.read(cx).content().fields()[1..]
@@ -116,17 +111,15 @@ impl RowFields {
                 .database
                 .update(cx, |database, cx| database.toggle_checkbox(row, id, cx));
         }
-        self.editor = Some(OpenEditor::new(
+        OpenEditor::open(
+            self,
             (self.library.clone(), self.database.clone()),
             (ValueOf::Row(self.row), &field, None),
             |this: &mut Self| &mut this.editor,
-            |this, (lines, columns), window, cx| {
-                window.focus(&this.focus, cx);
-                this.step(lines + columns, cx);
-            },
+            |this, (lines, columns), _, cx| this.step(lines + columns, cx),
             window,
             cx,
-        ));
+        );
         cx.notify();
     }
 
@@ -220,6 +213,13 @@ impl RowFields {
     }
 }
 
+// Lets the title of the page and the editor of a value give the keyboard to the fields.
+impl Focusable for RowFields {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
 // Lets the tabs open the pages that the fields link to.
 impl EventEmitter<DatabaseViewEvent> for RowFields {}
 
@@ -247,8 +247,17 @@ impl Render for RowFields {
             .text_color(palette.content_primary)
             .key_context(INPUT_CONTEXT)
             .track_focus(&self.focus)
-            // A press on the fields must not start a selection of blocks.
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            // A press on the fields must not start a selection of blocks. The stop also stops GPUI, which
+            // gives the focus to the pressed part, and then the open editor would not save.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    if !window.default_prevented() {
+                        window.focus(&this.focus, cx);
+                    }
+                    cx.stop_propagation();
+                }),
+            )
             .on_action(while_focused::<MoveUp, _>(focus, cx, |this, _, cx| {
                 this.step(-1, cx)
             }))

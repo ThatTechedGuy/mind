@@ -177,6 +177,7 @@ impl Library {
         let open = Preferences::open_pages(cx);
         self.rows = self.tree.rows(&open.private);
         self.favourite_rows = self.tree.favourite_rows(&open.favourites);
+        self.row_changes += 1;
         cx.notify();
     }
 }

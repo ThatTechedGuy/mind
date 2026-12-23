@@ -18,8 +18,8 @@ use crate::{
 };
 
 /// The first items of the menu of a field that can give groups.
-const RENAME: usize = 0;
-const CHANGE_TYPE: usize = 1;
+pub const RENAME: usize = 0;
+pub const CHANGE_TYPE: usize = 1;
 const SORT_DESCENDING: usize = 4;
 const FILTER: usize = 5;
 const GROUP: usize = 6;
@@ -28,7 +28,7 @@ const HIDE: usize = 10;
 const DELETE: usize = 11;
 
 /// Clicks the name of the column `column`, and the item at `item` of its menu.
-fn field_menu(column: u32, item: usize, window: AnyWindowHandle, cx: &mut TestAppContext) {
+pub fn field_menu(column: u32, item: usize, window: AnyWindowHandle, cx: &mut TestAppContext) {
     click(("database-column", column), window, cx);
     pick(item, window, cx);
 }

@@ -47,6 +47,14 @@ impl ValueEditor {
         }
     }
 
+    /// The input of the name of a choice, while it is open.
+    pub(super) fn choice_input(&self) -> Option<&Entity<InputState>> {
+        match &self.panel {
+            Panel::List(picks) => picks.choice.as_ref().map(|choice| &choice.input),
+            Panel::Text | Panel::Day(_) => None,
+        }
+    }
+
     /// Whether the name of a choice is open in the place of the list.
     pub(super) fn edits_choice(&self) -> bool {
         matches!(&self.panel, Panel::List(picks) if picks.choice.is_some())
@@ -171,8 +179,7 @@ impl ValueEditor {
         let events = cx.subscribe_in(&input, window, |this, _, event, _, cx| {
             // The user clicked outside of the editor.
             if matches!(event, InputEvent::Blur) && this.edits_choice() {
-                this.save_choice(None, cx);
-                this.end(ValueEditorEvent::Left, cx);
+                this.close(cx);
             }
         });
         input.update(cx, |input, cx| {

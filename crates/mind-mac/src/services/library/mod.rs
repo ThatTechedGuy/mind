@@ -36,8 +36,8 @@ use std::{
 
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 use mind_core::{
-    AssetsService, Database, DatabasesService, FavouriteRows, Page, PageBatch, PageCursor, PageId,
-    PagePlace, PageQuery, PageStats, PageTree, PagesService, PeopleService, TreeRow,
+    AssetsService, Database, DatabasesService, FavouriteRows, Page, PageBatch, PageCopy,
+    PageCursor, PageId, PageQuery, PageStats, PageTree, PagesService, PeopleService, TreeRow,
 };
 use mind_editor::Document;
 
@@ -86,6 +86,8 @@ pub struct Library {
     last_step: Option<UndoStep>,
     /// The number of writes that the database got from here: see `write`.
     writes: u64,
+    /// The number of changes that a view of a database can show: see `row_changes`.
+    row_changes: u64,
     /// The work that waits for the last answer of the database: see `when_answered`.
     answers: Task<()>,
     /// The notes that a view shows, and the closed notes with text that is not saved yet.
@@ -121,6 +123,7 @@ impl Library {
             favourite_rows: FavouriteRows::default(),
             last_step: None,
             writes: 0,
+            row_changes: 0,
             answers: Task::ready(()),
             open_notes: HashMap::new(),
             open_databases: HashMap::new(),
@@ -169,7 +172,7 @@ impl Library {
     /// Runs `work`, which waits for an answer of the database and changes the tree. The works run in
     /// the order of their calls, as the jobs of the database, thus the tree gets the changes in the
     /// order that the database did them. GPUI alone can run a new work before an older one.
-    fn when_answered(
+    pub(in crate::services) fn when_answered(
         &mut self,
         cx: &mut Context<Self>,
         work: impl AsyncFnOnce(WeakEntity<Self>, &mut AsyncApp) + 'static,
@@ -326,7 +329,7 @@ impl Library {
         then: impl FnOnce(Page, &mut App) + 'static,
     ) {
         let page = self.write().create(parent);
-        let page = async move { Ok((page.await?, Vec::new(), Vec::new())) };
+        let page = async move { Ok(page.await?.into()) };
         self.add_when_made(page, section, cx, then);
     }
 
@@ -345,18 +348,22 @@ impl Library {
     }
 
     /// Waits for the database to make a page, then adds it to the tree, opens the pages above it in
-    /// `section`, and gives it to `then`. The second pages are the copies of the rows of a database.
-    /// The places are the new places of the pages after it, when they moved to make room.
+    /// `section`, and gives it to `then`. A copy of a row also gets its values in the open database.
     fn add_when_made(
         &mut self,
-        made: impl Future<Output = mind_core::Result<(Page, Vec<Page>, Vec<PagePlace>)>> + 'static,
+        made: impl Future<Output = mind_core::Result<PageCopy>> + 'static,
         section: Section,
         cx: &mut Context<Self>,
         then: impl FnOnce(Page, &mut App) + 'static,
     ) {
         let writes = self.writes;
         self.when_answered(cx, async move |this, cx| match made.await {
-            Ok((page, rows, moved)) => {
+            Ok(PageCopy {
+                page,
+                rows,
+                moved,
+                values,
+            }) => {
                 let _ = this.update(cx, |library, cx| {
                     // The user can have moved one of these pages since. Only the database knows
                     // its place then.
@@ -368,6 +375,10 @@ impl Library {
                     library.tree.insert(page.clone());
                     if !rows.is_empty() {
                         library.tree.restore(rows);
+                    }
+                    let database = library.database_of(page.id());
+                    if let Some(database) = database.and_then(|id| library.open_database(id)) {
+                        database.update(cx, |database, cx| database.show_saved(values, cx));
                     }
                     library.reveal(page.id(), section, cx);
                 });
@@ -385,6 +396,7 @@ impl Library {
         if let Some(page) = self.tree.page_mut(id) {
             page.set_title(title);
         }
+        self.row_changes += u64::from(self.database_of(id).is_some());
         cx.emit(LibraryEvent::Renamed(id, title.to_owned()));
         cx.notify();
     }
@@ -422,7 +434,7 @@ impl Library {
     /// database has done it, the notes go out of the tree, the views close their tabs, and `undo`
     /// can take the step back.
     pub fn trash(&mut self, ids: Vec<PageId>, cx: &mut Context<Self>) {
-        let trashed = self.write().trash(ids);
+        let trashed = self.write().trash(ids.clone());
         self.when_answered(cx, async move |this, cx| match trashed.await {
             // The notes were already in the Trash, such as after a second click before the first
             // answer. Undo must still take back the step that moved them.
@@ -437,9 +449,12 @@ impl Library {
                     library.tree_changed(cx);
                 });
             }
-            Err(error) => cx.update(|cx| {
-                alert::show("Mind could not move the note to the Trash", &error, cx);
-            }),
+            Err(error) => {
+                cx.update(|cx| {
+                    alert::show("Mind could not move the note to the Trash", &error, cx);
+                });
+                let _ = this.update(cx, |library, cx| library.forget_restore(&ids, cx));
+            }
         });
     }
 }

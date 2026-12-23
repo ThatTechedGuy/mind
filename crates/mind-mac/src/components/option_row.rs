@@ -4,7 +4,7 @@
 //! How: a function that returns a GPUI element. The active row has the hover fill, because Enter picks
 //! it. A picked row has a check mark at its right end. The caller adds the click, and its own buttons.
 
-use gpui_kit::{Div, ElementId, Stateful, assets::IconName, div, prelude::*};
+use gpui_kit::{Div, ElementId, Stateful, assets::IconName, component::Icon, div, prelude::*};
 
 use crate::theme::{ICON_SIZE, Palette, RADIUS_SMALL, ROW_HEIGHT, SPACE};
 
@@ -35,5 +35,5 @@ pub fn option_row(
         .when(active, |row| row.bg(hover))
         .hover(move |style| style.bg(hover))
         .child(div().flex_1().min_w_0().flex().child(value))
-        .children(picked.then(|| div().flex_none().size(ICON_SIZE).child(IconName::Check)))
+        .children(picked.then(|| Icon::new(IconName::Check).flex_none().size(ICON_SIZE)))
 }

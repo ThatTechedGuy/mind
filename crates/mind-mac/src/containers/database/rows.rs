@@ -80,7 +80,14 @@ impl DatabaseView {
                     cx.open_url(&address);
                 }
             }
-            _ => self.open_linked(cell, window, cx),
+            FieldKind::Relation(_) => self.open_linked(cell, window, cx),
+            // `opens` gives these no button.
+            FieldKind::Text
+            | FieldKind::Number
+            | FieldKind::Choice
+            | FieldKind::Choices
+            | FieldKind::Date
+            | FieldKind::Checkbox => {}
         }
     }
 

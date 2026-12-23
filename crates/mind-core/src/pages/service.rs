@@ -25,7 +25,9 @@ use super::{
         tree::{last_tree_key, list, places_after, write_places},
     },
 };
-use crate::{Database, Page, PageId, PagePlace, PageStats, Result, databases::copy_fields};
+use crate::{
+    Database, Page, PageCopy, PageId, PagePlace, PageStats, Result, databases::copy_fields,
+};
 
 /// The pages API. A clone is cheap and uses the same database thread.
 #[derive(Debug, Clone)]
@@ -132,10 +134,7 @@ impl PagesService {
     /// The second value has the copies of the rows. When the keys leave no room for the copy, the
     /// pages after it get new keys. Then the third value has their new places, for
     /// `PageTree::set_places`.
-    pub fn duplicate(
-        &self,
-        id: PageId,
-    ) -> impl Future<Output = Result<(Page, Vec<Page>, Vec<PagePlace>)>> + use<> {
+    pub fn duplicate(&self, id: PageId) -> impl Future<Output = Result<PageCopy>> + use<> {
         self.db.call(move |db: &mut Connection| {
             let copy = PageId(Uuid::now_v7());
             // `Immediate`, because the job reads before it writes: see `save_blocks`.
@@ -152,10 +151,15 @@ impl PagesService {
                 "" => title,
                 _ => format!("{title} (1)"),
             };
-            let copy = copy_page(&transaction, id, &title, place)?;
-            let rows = copy_fields(&transaction, id, copy.id)?;
+            let page = copy_page(&transaction, id, &title, place)?;
+            let (rows, values) = copy_fields(&transaction, id, page.id)?;
             transaction.commit()?;
-            Ok((copy, rows, moved))
+            Ok(PageCopy {
+                page,
+                rows,
+                moved,
+                values,
+            })
         })
     }
 

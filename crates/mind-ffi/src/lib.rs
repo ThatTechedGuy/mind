@@ -306,8 +306,7 @@ impl Store {
 
     /// Makes a copy of the note `id` and its text.
     pub async fn duplicate(&self, id: Uuid) -> Result<Note, MindError> {
-        let (copy, ..) = self.pages.duplicate(id.into()).await?;
-        Ok((&copy).into())
+        Ok((&self.pages.duplicate(id.into()).await?.page).into())
     }
 
     /// Gives the note `id` a new title.

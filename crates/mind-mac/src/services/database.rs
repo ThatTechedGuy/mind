@@ -86,24 +86,36 @@ impl OpenDatabase {
         let added = self
             .service
             .add_row(self.content.id(), title, values.clone());
+        self.history.reserve();
         // A strong handle: the last view can close before the answer.
         let database = cx.entity();
         self.library.update(cx, |library, cx| {
             library.add_row(added, cx, move |row, cx| {
                 database.update(cx, |database, cx| {
-                    let changes = values
-                        .into_iter()
-                        .map(|(field, value)| Change::Value(row, field, Some(value)));
-                    database.content.apply(changes.collect());
-                    database.history.push(DatabaseStep {
-                        trash: vec![row],
-                        ..DatabaseStep::default()
-                    });
-                    cx.notify();
+                    database.history.fill(row);
+                    if let Some(row) = row {
+                        let changes = values
+                            .into_iter()
+                            .map(|(field, value)| Change::Value(row, field, Some(value)));
+                        database.show_saved(changes.collect(), cx);
+                    }
                 });
-                then(row, cx);
+                if let Some(row) = row {
+                    then(row, cx);
+                }
             });
         });
+    }
+
+    /// Shows `changes` that are in the file already, such as the values of a copy of a row.
+    pub fn show_saved(&mut self, changes: Vec<Change>, cx: &mut Context<Self>) {
+        self.content.apply(changes);
+        cx.notify();
+    }
+
+    /// Forgets the steps that restore one of `pages`, because these pages are not in the Trash now.
+    pub fn forget_restore(&mut self, pages: &[PageId]) {
+        self.history.forget_restore(pages);
     }
 
     /// Moves `rows` to the Trash, in one step that Undo takes back.
@@ -120,6 +132,15 @@ impl OpenDatabase {
 
     /// Takes the last step back, or with `redo`, does the last undone step again.
     pub fn undo(&mut self, redo: bool, cx: &mut Context<Self>) {
+        // A new row is on its way, and its step has no row yet.
+        if self.history.waits() {
+            let database = cx.entity();
+            return self.library.update(cx, |library, cx| {
+                library.when_answered(cx, async move |_, cx| {
+                    database.update(cx, |database, cx| database.undo(redo, cx));
+                });
+            });
+        }
         let Some(step) = self.history.take(redo) else {
             return;
         };
