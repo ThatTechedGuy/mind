@@ -85,10 +85,18 @@ jobs:
       - run: cargo test --workspace --locked
 
   iphone:
-    name: iPhone app
+    name: iPhone app (${{ matrix.tests }})
     runs-on: macos-26
-    # The first run has no cache, and took more than 20 minutes.
-    timeout-minutes: 30
+    timeout-minutes: 25
+    # A test takes about 25 seconds here, thus all of them in one job take more than 20 minutes.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tests: editor
+            filter: -only-testing
+          - tests: all the others
+            filter: -skip-testing
     env:
       # The newest iPhone of the runner.
       MIND_SIMULATOR: iPhone 17 Pro Max
@@ -99,19 +107,17 @@ jobs:
         with:
           workspaces: ". -> target/ios"
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # The first start of a simulator takes minutes. It goes on while the next steps run.
-      - run: xcrun simctl boot "$MIND_SIMULATOR"
-      # The tool must have the version of the crate.
+      # The tool must have the version of the crate. A debug build of it is ready sooner.
       - run: |
           version=$(grep -A1 '^name = "boltffi"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
-          cargo install boltffi_cli --version "$version" --locked
+          cargo install boltffi_cli --version "$version" --locked --debug
           brew install --quiet xcodegen
       # Builds the core, the Swift package, and the app, and runs the tests in the simulator.
-      - run: ios/build.sh test
+      - run: ios/build.sh test "${{ matrix.filter }}:MindUITests/EditorTests"
       # The recordings and the screenshots of a test that failed.
       - uses: actions/upload-artifact@v5
         if: failure()
         with:
-          name: iphone-tests
+          name: iphone-tests${{ matrix.filter }}
           path: target/ios/xcode/Logs/Test/*.xcresult
           retention-days: 3
