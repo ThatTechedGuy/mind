@@ -24,9 +24,9 @@ use gpui_kit::{
     prelude::*,
     px, relative,
 };
-use mind_core::{Page, PageId};
+use mind_core::Page;
 
-use super::{Tab, TabsView};
+use super::TabsView;
 use crate::{
     components::{
         breadcrumb::Breadcrumb,
@@ -44,18 +44,13 @@ pub(super) struct ResizeSidePeek;
 impl TabsView {
     /// Shows `page` in the side peek. It takes the place of the note that the side peek shows.
     pub fn open_in_side_peek(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        let id = page.id();
         // The note stays where the user left it.
-        if self.peek_of(id).is_some() {
+        let shown = self.peek.as_ref().and_then(|peek| peek.page.as_ref());
+        if shown.is_some_and(|shown| shown.id() == page.id()) {
             return;
         }
-        let loading = self.load(id, Self::peek_of, Theme::side_peek_background, window, cx);
         // The new value drops the earlier load of the side peek, which stops.
-        self.peek = Some(Tab {
-            page: Some(page),
-            _loading: Some(loading),
-            ..Tab::default()
-        });
+        self.peek = Some(self.load(page, Theme::side_peek_background, window, cx));
         self.refresh_paths(cx);
         cx.notify();
     }
@@ -115,13 +110,6 @@ impl TabsView {
             .max(min);
         self.peek_share = width / area;
         cx.notify();
-    }
-
-    /// Returns the side peek when it shows the note `id`.
-    pub(super) fn peek_of(&mut self, id: PageId) -> Option<&mut Tab> {
-        self.peek
-            .as_mut()
-            .filter(|peek| peek.page.as_ref().is_some_and(|page| page.id() == id))
     }
 
     /// The panel of the side peek, when it is open. The window shows `width` of it.

@@ -4,11 +4,12 @@
 //! another. Each tab keeps its note where the user left it. As in Notion, the side peek shows a
 //! second note next to the open note.
 //! How: a view with a list of tabs. A click on a note in the sidebar shows it in the active tab,
-//! or goes to the tab that already shows it. Thus each note has at most one tab in a window.
-//! The side peek can show the note of a tab also, thus two editor views can show one note. The
-//! database loads a note on its own thread, thus the window does not wait for the disk. The view
-//! tells the main window which note is active, and the main window tells the sidebar. The view
-//! listens to the library: a rename shows in the tab, the bar, the title, and the side peek, and
+//! or goes to the tab that already shows it. The arrows of the bar go back and forward in the
+//! history of the active tab. As in Safari, they always stay in that tab, thus two tabs can then
+//! show one note. The side peek can show the note of a tab also. Two editor views of one note edit
+//! the same text. The database loads a note on its own thread, thus the window does not wait for the
+//! disk. The view tells the main window which note is active, and the main window tells the sidebar.
+//! The view listens to the library: a rename shows in the tab, the bar, the title, and the side peek, and
 //! a note that went to the Trash closes its tab and its side peek, also when another window did
 //! it. `path` keeps the path of each note on the screen. A tab can also show the Library screen in
 //! place of a note. The menu of a tab closes groups of tabs, or moves the note of the tab to the
@@ -16,12 +17,14 @@
 
 mod bars;
 mod closing;
+mod history;
 mod opening;
 mod path;
 mod render;
 mod side_peek;
 
 use std::{
+    mem,
     ops::Range,
     rc::Rc,
     time::{Duration, SystemTime},
@@ -32,7 +35,7 @@ use gpui_kit::{
     Subscription, Task, TestSupportExt as _, Window, component::menu::PopupMenu, div, point,
     prelude::*, px, size,
 };
-use mind_core::{Page, PageId, is_just_now};
+use mind_core::{HistoryStep, Page, PageId, TabHistory, Visit, is_just_now};
 
 use crate::{
     components::{
@@ -67,6 +70,9 @@ pub enum TabsEvent {
 /// One tab, or the side peek.
 #[derive(Default)]
 struct Tab {
+    /// The places that the tab showed, for the arrows of its bar. The side peek has no arrows, thus
+    /// its history is empty.
+    history: TabHistory,
     /// The note of the tab. A new tab has none.
     page: Option<Page>,
     /// The path of the note in the tree, for its bar. `refresh_paths` keeps it correct while the
@@ -74,6 +80,8 @@ struct Tab {
     path: Rc<[Page]>,
     /// The view of the note, when the database has loaded it.
     editor: Option<Entity<EditorView>>,
+    /// The number of the load of the note: see `TabsView::loads`.
+    load: u64,
     /// The load of the note. To drop it cancels the load.
     _loading: Option<Task<()>>,
     /// The listener for edits of the title in the editor view.
@@ -87,13 +95,6 @@ struct Tab {
     library_screen: Option<Entity<LibraryScreen>>,
     /// The listener for the notes that the Library screen opens.
     _library_screen_events: Option<Subscription>,
-}
-
-/// What a tab that closed showed, thus ⌘⇧T can open it again.
-#[derive(Debug, Clone)]
-enum ClosedTab {
-    Page(Page),
-    Library,
 }
 
 /// The open menu of one tab.
@@ -122,9 +123,12 @@ pub struct TabsView {
     peek_share: f32,
     /// The open menu of a tab, when there is one.
     tab_menu: Option<TabMenu>,
-    /// The tabs that closed, the last one at the end, for ⌘⇧T. A note that goes to the Trash
-    /// leaves the list.
-    closed: Vec<ClosedTab>,
+    /// The histories of the tabs that closed, the last one at the end, for ⌘⇧T. A tab whose note
+    /// goes to the Trash leaves the list.
+    closed: Vec<TabHistory>,
+    /// The number of loads until now. Two tabs can show one note, thus the answer of a load finds
+    /// its tab by the number of the load, and not by the note.
+    loads: u64,
     /// The left edge of the tabs area in the window: the width of the sidebar, or 0 when it is
     /// hidden. The row of tabs needs it for the width of the tabs.
     left: Rems,
@@ -147,23 +151,7 @@ impl TabsView {
         // `subscribe_in` gives the listener the window, which the title input needs.
         let events = cx.subscribe_in(&library, window, |this, _, event, window, cx| match event {
             LibraryEvent::Renamed(id, title) => this.rename(*id, title, window, cx),
-            LibraryEvent::Trashed(ids) => {
-                // The loops go over the tabs, because a branch can have thousands of notes.
-                let went = |tab: &Tab| {
-                    tab.page
-                        .as_ref()
-                        .is_some_and(|page| ids.contains(&page.id()))
-                };
-                while let Some(index) = this.tabs.iter().rposition(went) {
-                    this.close(index, cx);
-                }
-                if this.peek.as_ref().is_some_and(went) {
-                    this.close_side_peek(cx);
-                }
-                this.closed.retain(
-                    |tab| !matches!(tab, ClosedTab::Page(page) if ids.contains(&page.id())),
-                );
-            }
+            LibraryEvent::Trashed(ids) => this.remove_trashed(ids, cx),
             LibraryEvent::Restored | LibraryEvent::Moved | LibraryEvent::FavouriteMoved => {}
         });
         let tree = cx.observe(&library, |this, _, cx| this.refresh_paths(cx));
@@ -190,6 +178,7 @@ impl TabsView {
             peek_share: side_peek::DEFAULT_SHARE,
             tab_menu: None,
             closed: Vec::new(),
+            loads: 0,
             left,
             _clock: clock,
             _library: events,
@@ -204,16 +193,11 @@ impl TabsView {
         cx.notify();
     }
 
-    /// Sets the time of the last change of the note `id` in the tab that `find` gives to now.
-    /// An edit comes with each key, thus the bar draws again only when its text changes: the
-    /// first edit after "5m ago", not each edit after "just now".
-    fn edited(
-        &mut self,
-        find: fn(&mut Self, PageId) -> Option<&mut Tab>,
-        id: PageId,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(tab) = find(self, id) else {
+    /// Sets the time of the last change of the note in the tab of the load `load` to now. An edit
+    /// comes with each key, thus the bar draws again only when its text changes: the first edit
+    /// after "5m ago", not each edit after "just now".
+    fn edited(&mut self, load: u64, cx: &mut Context<Self>) {
+        let Some(tab) = self.loading_tab(load) else {
             return;
         };
         let now = SystemTime::now();
@@ -276,15 +260,23 @@ impl TabsView {
 
     /// Returns the index of the tab that shows the note `id`.
     fn tab_of(&self, id: PageId) -> Option<usize> {
-        self.tabs
-            .iter()
-            .position(|tab| tab.page.as_ref().is_some_and(|page| page.id() == id))
+        self.tab_with(|tab| tab.page.as_ref().is_some_and(|page| page.id() == id))
     }
 
-    /// Returns the tab that shows the note `id`.
-    fn tab_mut(&mut self, id: PageId) -> Option<&mut Tab> {
-        let index = self.tab_of(id)?;
-        Some(&mut self.tabs[index])
+    /// Returns the index of a tab that `shows` accepts: the active tab first, because two tabs can
+    /// show one note.
+    fn tab_with(&self, shows: impl Fn(&Tab) -> bool) -> Option<usize> {
+        if shows(&self.tabs[self.active]) {
+            return Some(self.active);
+        }
+        self.tabs.iter().position(shows)
+    }
+
+    /// Returns the tab, or the side peek, that shows the note of the load `load`. `None` when it
+    /// closed or shows another note now.
+    fn loading_tab(&mut self, load: u64) -> Option<&mut Tab> {
+        let mut tabs = self.tabs.iter_mut().chain(&mut self.peek);
+        tabs.find(|tab| tab.load == load)
     }
 
     /// Tells the main window the note of the active tab, and draws again.

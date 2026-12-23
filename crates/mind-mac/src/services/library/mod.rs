@@ -203,7 +203,7 @@ impl Library {
     /// `document`, which the database gave. Else `document` is older than the open note, and
     /// the open note stays.
     pub fn note(&mut self, id: PageId, document: Document, cx: &mut Context<Self>) -> Entity<Note> {
-        if let Some(note) = self.open_notes.get(&id).and_then(WeakEntity::upgrade) {
+        if let Some(note) = self.open_note(id) {
             return note;
         }
         // Forget the notes that closed.
@@ -212,6 +212,11 @@ impl Library {
         let note = cx.new(|cx| Note::new(id, document, pages_service, cx));
         self.open_notes.insert(id, note.downgrade());
         note
+    }
+
+    /// Returns the note `id` when a view shows it.
+    pub fn open_note(&self, id: PageId) -> Option<Entity<Note>> {
+        self.open_notes.get(&id).and_then(WeakEntity::upgrade)
     }
 
     /// Returns the time of the last change of the note `id`, for the bar of its tab.

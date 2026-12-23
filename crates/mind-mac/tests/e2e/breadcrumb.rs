@@ -130,10 +130,13 @@ fn the_path_follows_the_tree_and_opens_each_page_of_it(cx: &mut TestAppContext) 
         wait_for_path(seeds, PEEK, window, cx);
         wait_for_path(shelf, PAGE, second, cx);
         // The hidden tab shows, and then Work shows again. The side peek makes this bar narrow, thus
-        // `…` hides all the pages between the first and the last.
-        let (first, _) = shelf.split_once(" / ").unwrap();
+        // the time of the last change goes away, and the path keeps its room.
         click_tab("Shelf", window, cx);
-        wait_for_path(&format!("{first} / … / Shelf"), PAGE, window, cx);
+        wait_for_path(shelf, PAGE, window, cx);
+        cx.update_window(window, |_, window, _| {
+            assert!(window.try_find("page-edited").is_none());
+        })
+        .unwrap();
         click_tab("Work", window, cx);
     };
     check("Home / … / Tools / Shelf", "Home / Garden / Seeds", cx);
@@ -158,7 +161,13 @@ fn the_path_follows_the_tree_and_opens_each_page_of_it(cx: &mut TestAppContext) 
         cx.update_window(second, |_, window, cx| {
             window.render_frame(cx);
             let parts = parts(window, PAGE);
-            assert!(parts.len() >= 3 && parts[1].0 == "…", "{zoom}: {parts:?}");
+            assert!(parts.iter().any(|part| part.0 == "…"), "{zoom}: {parts:?}");
+            // The arrows are at the left of the path, in the bar.
+            let bar = window.find(PAGE).bounds();
+            let [back, forward] = ["go-back", "go-forward"].map(|id| window.find(id).bounds());
+            assert!(bar.left() <= back.left(), "{zoom}: {back:?} {bar:?}");
+            assert!(back.right() <= forward.left(), "{zoom}: {forward:?}");
+            assert!(forward.right() <= parts[0].1, "{zoom}: {parts:?}");
             assert!(
                 parts.windows(2).all(|two| two[0].2 <= two[1].1),
                 "{parts:?}"
@@ -171,7 +180,8 @@ fn the_path_follows_the_tree_and_opens_each_page_of_it(cx: &mut TestAppContext) 
         })
         .unwrap();
     }
-    click_hidden(0, PAGE, second, cx);
+    // At 150%, the bar has no room for the first page, thus it is the first one of the menu.
+    click_hidden(1, PAGE, second, cx);
     wait_until(second, cx, |window| {
         label(window, "page-title").as_deref() == Some("Garden")
     });

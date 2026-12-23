@@ -264,6 +264,10 @@ pub const CRUMB_MORE_WIDTH: Rems = dp(40.);
 /// time of the last change, and then "Private". It is the room of three parts.
 pub const BREADCRUMB_MIN_WIDTH: Rems = dp(64. * 3.);
 
+/// The room for the back and forward arrows in the bar of a note, with the space between them and
+/// after them. A small button with an icon is 24 px wide.
+pub const PAGE_BAR_ARROWS_WIDTH: Rems = dp(24. + 4. + 24. + 8.);
+
 /// The room for the lock and "Private" in the bar of a note, with the space before them.
 pub const PAGE_BAR_PRIVATE_WIDTH: Rems = dp(80.);
 

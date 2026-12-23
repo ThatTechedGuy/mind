@@ -2,7 +2,8 @@
 //! which opens the tab that closed last.
 //! Why: as in a browser, a tab closes from its ×, from its menu in groups, or when its note
 //! goes to the Trash, and the last closed tab can come back.
-//! How: methods of `TabsView`. Each closed tab with a note or the Library goes on a list.
+//! How: methods of `TabsView`. The history of each closed tab with a note or the Library goes on a
+//! list.
 
 use super::*;
 
@@ -95,31 +96,26 @@ impl TabsView {
         self.selected(cx);
     }
 
-    /// Keeps what the closed `tab` showed, for ⌘⇧T. An empty tab is not kept.
+    /// Keeps the history of the closed `tab`, for ⌘⇧T. An empty tab is not kept.
     pub(super) fn remember(&mut self, tab: &Tab) {
-        match (&tab.page, &tab.library_screen) {
-            (Some(page), _) => self.closed.push(ClosedTab::Page(page.clone())),
-            (None, Some(_)) => self.closed.push(ClosedTab::Library),
-            (None, None) => {}
+        if tab.history.now().is_some() {
+            self.closed.push(tab.history.clone());
         }
     }
 
     /// Opens the tab that closed last again, on the right of the active tab, as in a browser.
-    /// When no tab closed, it does nothing. When the tab is open again already, it becomes
-    /// active.
+    /// Its arrows go to the same places as before. When no tab closed, it does nothing. When another
+    /// tab shows its note or the Library already, that tab becomes active.
     pub fn reopen_closed_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.closed.pop() else {
+        let Some(history) = self.closed.pop() else {
             return;
         };
-        match tab {
-            ClosedTab::Page(page) => self.open_in_new_tab(page, window, cx),
-            ClosedTab::Library => {
-                if !self.tabs.iter().any(|tab| tab.library_screen.is_some()) {
-                    self.active += 1;
-                    self.tabs.insert(self.active, Tab::default());
-                }
-                self.open_library(window, cx);
-            }
+        if let Some(index) = self.tab_with(|tab| tab.history.now() == history.now()) {
+            self.activate(index, cx);
+            return;
         }
+        self.active += 1;
+        self.tabs.insert(self.active, Tab::default());
+        self.show_history(history, window, cx);
     }
 }

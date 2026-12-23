@@ -1,9 +1,12 @@
 //! What: This file is responsible for what a tab shows. It opens a note or the Library in a tab, and
 //! adds tabs.
 //! Why: the sidebar, the search window, the Library, and the side peek all open notes. One copy
-//! of the rules keeps each note in at most one tab of a window.
+//! of the rules opens each note in at most one tab of a window.
 //! How: methods of `TabsView`. The database loads a note on its own thread, thus the window does
-//! not wait for the disk. A new value of a tab drops the load of the old one, which stops.
+//! not wait for the disk. Each load has a number, and its answer goes to the tab with that number.
+//! A new value of a tab drops the load of the old one, which stops. `open` and `open_library` add a
+//! visit to the history of the tab. `show_page` and `show_library` do not, thus a step back or
+//! forward uses them also.
 
 use super::*;
 
@@ -11,79 +14,95 @@ impl TabsView {
     /// Shows `page` in the active tab. When a tab already shows it, that tab becomes active, and
     /// the note stays where the user left it.
     pub fn open(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        let id = page.id();
-        if let Some(index) = self.tab_of(id) {
+        if let Some(index) = self.tab_of(page.id()) {
             self.activate(index, cx);
             return;
         }
-        let loading = self.load(
-            id,
-            Self::tab_mut,
-            |theme| theme.palette().bg_base,
-            window,
-            cx,
-        );
+        self.tabs[self.active].history.visit(Visit::Page(page.id()));
+        self.show_page(page, window, cx);
+    }
+
+    /// Shows `page` in the active tab, which keeps its history.
+    pub(super) fn show_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = self.load(page, |theme| theme.palette().bg_base, window, cx);
+        self.show(tab, cx);
+    }
+
+    /// Puts `tab` in the place of the active tab, which keeps its history.
+    fn show(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        let active = &mut self.tabs[self.active];
+        let history = mem::take(&mut active.history);
         // The new tab value drops the earlier load of this tab, which stops.
-        self.tabs[self.active] = Tab {
-            page: Some(page),
-            _loading: Some(loading),
-            ..Tab::default()
-        };
+        *active = Tab { history, ..tab };
         self.selected(cx);
     }
 
-    /// Loads the note `id` on the database thread. Then it puts an editor view of the note in the
-    /// tab that `find` gives, on the background that `background` gives. When `find` gives no
-    /// tab, the tab closed or shows another note now, and the view is not made.
+    /// Makes a tab, or a side peek, that shows `page`, and loads the note on the database thread.
+    /// The load puts an editor view of the note in the tab, on the background that `background`
+    /// gives. When the tab closed or shows another note now, the view is not made.
     pub(super) fn load(
-        &self,
-        id: PageId,
-        find: fn(&mut Self, PageId) -> Option<&mut Tab>,
+        &mut self,
+        page: Page,
         background: fn(&Theme) -> Rgba,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<()> {
-        let note = self.library.read(cx).open(id);
-        let edited = self.library.read(cx).edited(id);
+    ) -> Tab {
+        self.loads += 1;
+        let (id, load) = (page.id(), self.loads);
+        let library = self.library.read(cx);
+        let note = library.open(id);
+        let edited = library.edited(id);
+        // Another view can show the note, with text that is not saved yet. The load keeps the note
+        // open, thus that text stays when the other view closes before the database answers.
+        let open_note = library.open_note(id);
         // `spawn_in` gives the task the window, which the title input needs.
-        cx.spawn_in(window, async move |this, cx| match note.await {
-            Ok((page, document)) => {
-                // The bar needs this time only, thus a failed read leaves it empty.
-                let edited = edited.await.ok();
-                // `update` fails only when the tabs area is gone. Then there is nothing to show.
-                let _ = this.update_in(cx, |this, window, cx| {
-                    if find(this, id).is_none() {
-                        return;
-                    }
-                    let note = this
-                        .library
-                        .update(cx, |library, cx| library.note(id, document, cx));
-                    let note_edits = cx.subscribe(&note, move |this, _, _: &Edited, cx| {
-                        this.edited(find, id, cx)
-                    });
-                    let library = this.library.read(cx);
-                    let media = (library.pictures().clone(), library.web_views().clone());
-                    let editor = cx.new(|cx| {
-                        EditorView::new(page.title(), note, media, background, window, cx)
-                    });
-                    let title_edits =
-                        cx.subscribe(&editor, move |this, _, TitleEdited(title), cx| {
-                            this.library
-                                .update(cx, |library, cx| library.rename(id, title, cx));
+        let loading = cx.spawn_in(window, async move |this, cx| {
+            match note.await {
+                Ok((page, document)) => {
+                    // The bar needs this time only, thus a failed read leaves it empty.
+                    let edited = edited.await.ok();
+                    // `update` fails only when the tabs area is gone. Then there is nothing to show.
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        if this.loading_tab(load).is_none() {
+                            return;
+                        }
+                        let note = this
+                            .library
+                            .update(cx, |library, cx| library.note(id, document, cx));
+                        let note_edits = cx.subscribe(&note, move |this, _, _: &Edited, cx| {
+                            this.edited(load, cx);
                         });
-                    let Some(tab) = find(this, id) else {
-                        return;
-                    };
-                    tab.page = Some(page);
-                    tab.editor = Some(editor);
-                    tab._title_edits = Some(title_edits);
-                    tab.edited = edited;
-                    tab._note_edits = Some(note_edits);
-                    cx.notify();
-                });
+                        let library = this.library.read(cx);
+                        let media = (library.pictures().clone(), library.web_views().clone());
+                        let editor = cx.new(|cx| {
+                            EditorView::new(page.title(), note, media, background, window, cx)
+                        });
+                        let title_edits =
+                            cx.subscribe(&editor, move |this, _, TitleEdited(title), cx| {
+                                this.library
+                                    .update(cx, |library, cx| library.rename(id, title, cx));
+                            });
+                        let Some(tab) = this.loading_tab(load) else {
+                            return;
+                        };
+                        tab.page = Some(page);
+                        tab.editor = Some(editor);
+                        tab._title_edits = Some(title_edits);
+                        tab.edited = edited;
+                        tab._note_edits = Some(note_edits);
+                        cx.notify();
+                    });
+                }
+                Err(error) => eprintln!("mind: the note did not open: {error}"),
             }
-            Err(error) => eprintln!("mind: the note did not open: {error}"),
-        })
+            drop(open_note);
+        });
+        Tab {
+            page: Some(page),
+            load,
+            _loading: Some(loading),
+            ..Tab::default()
+        }
     }
 
     /// Shows `page` in a new tab on the right of the active tab, and makes that tab active. When
@@ -106,22 +125,11 @@ impl TabsView {
             if self.tab_of(page.id()).is_some() {
                 continue;
             }
-            let loading = self.load(
-                page.id(),
-                Self::tab_mut,
-                |theme| theme.palette().bg_base,
-                window,
-                cx,
-            );
+            let mut history = TabHistory::default();
+            history.visit(Visit::Page(page.id()));
+            let tab = self.load(page, |theme| theme.palette().bg_base, window, cx);
             index += 1;
-            self.tabs.insert(
-                index,
-                Tab {
-                    page: Some(page),
-                    _loading: Some(loading),
-                    ..Tab::default()
-                },
-            );
+            self.tabs.insert(index, Tab { history, ..tab });
         }
         cx.notify();
     }
@@ -129,14 +137,16 @@ impl TabsView {
     /// Shows the Library in the active tab. When a tab already shows it, that tab becomes
     /// active.
     pub fn open_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(index) = self
-            .tabs
-            .iter()
-            .position(|tab| tab.library_screen.is_some())
-        {
+        if let Some(index) = self.tab_with(|tab| tab.library_screen.is_some()) {
             self.activate(index, cx);
             return;
         }
+        self.tabs[self.active].history.visit(Visit::Library);
+        self.show_library(window, cx);
+    }
+
+    /// Shows the Library in the active tab, which keeps its history.
+    pub(super) fn show_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let library = self.library.clone();
         let screen = cx.new(|cx| LibraryScreen::new(library, window, cx));
         let events = cx.subscribe_in(&screen, window, |this, _, event, window, cx| {
@@ -152,12 +162,12 @@ impl TabsView {
                 }
             }
         });
-        self.tabs[self.active] = Tab {
+        let tab = Tab {
             library_screen: Some(screen),
             _library_screen_events: Some(events),
             ..Tab::default()
         };
-        self.selected(cx);
+        self.show(tab, cx);
     }
 
     /// Adds an empty tab on the right of the active tab, as in Notion, makes it active, and asks

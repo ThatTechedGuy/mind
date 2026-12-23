@@ -15,6 +15,7 @@ pub use model::{
     PageId, PageOrder, PagePlace, PageQuery, PageRow, PageStats, PageTree,
 };
 pub use rules::{
-    DateChoice, DropSpot, FavouriteRows, Recency, TreeRow, date_time, is_just_now, time_ago,
+    DateChoice, DropSpot, FavouriteRows, HistoryStep, Recency, TabHistory, TreeRow, Visit,
+    date_time, is_just_now, time_ago,
 };
 pub use service::PagesService;
