@@ -219,9 +219,13 @@ impl PageHistory {
             text: message.into(),
             again: (wait == Wait::Failed).then(|| {
                 let load = move |window: &mut Window, cx: &mut App| {
-                    let _ = again.update(cx, |this, cx| match this.versions.is_empty() {
-                        true => this.load(window, cx),
-                        false => this.select(this.selected, window, cx),
+                    let _ = again.update(cx, |this, cx| {
+                        // The button goes away, and ↑ and ↓ must work after it.
+                        window.focus(&this.focus, cx);
+                        match this.versions.is_empty() {
+                            true => this.load(window, cx),
+                            false => this.select(this.selected, window, cx),
+                        }
                     });
                 };
                 ("version-load-again", Rc::new(load) as _)

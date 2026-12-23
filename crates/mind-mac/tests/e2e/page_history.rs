@@ -211,7 +211,12 @@ fn the_history_tells_when_it_is_empty_or_fails_and_loses_no_text(cx: &mut TestAp
     wait_until(window, cx, |window| {
         label(window, "version-wait").as_deref() == Some("This version did not load.")
     });
-    click("version-load-again", window, cx);
+    // The keys alone load it. Tab goes from the list to "Restore", and then to "Try again".
+    keys(&["tab", "tab", "enter"], window, cx);
+    wait_until(window, cx, |window| previews(window, "Trip", "one"));
+    keys(&["up"], window, cx);
+    wait_until(window, cx, |window| previews(window, "Trip", "one two"));
+    keys(&["down"], window, cx);
     wait_until(window, cx, |window| previews(window, "Trip", "one"));
 
     // The restore fails, and the page stays as it is.
