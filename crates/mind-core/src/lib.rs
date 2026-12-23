@@ -15,8 +15,8 @@ pub use assets::{Asset, AssetFormat, AssetsService, MAX_ASSET_BYTES};
 pub use database::Database;
 pub use error::{Error, Result, full_message};
 pub use pages::{
-    DateChoice, DateField, DateRange, Direction, DropSpot, Favourite, Page, PageBatch, PageCursor,
-    PageId, PageOrder, PagePlace, PageQuery, PageRow, PageStats, PageTree, PagesService, Recency,
-    TreeRow, date_time, is_just_now, time_ago,
+    DateChoice, DateField, DateRange, Direction, DropSpot, Favourite, FavouritePlace,
+    FavouriteRows, Page, PageBatch, PageCursor, PageId, PageOrder, PagePlace, PageQuery, PageRow,
+    PageStats, PageTree, PagesService, Recency, TreeRow, date_time, is_just_now, time_ago,
 };
 pub use people::{PeopleService, Person, PersonId};

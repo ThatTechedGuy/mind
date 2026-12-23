@@ -1,76 +1,72 @@
-//! What: This file is responsible for the rows of the sidebar. They are the favourites and the
-//! tree of the notes.
-//! Why: each row has the same menu, rename popover, and clicks, in both sections.
-//! How: methods of `Sidebar` that make the elements of the rows from the library. A row of the tree
-//! also has an indent, a chevron when it has pages inside, and a `+` button.
+//! What: This file is responsible for the rows of the sidebar. They are the favourites with the
+//! notes inside them, the tree of the notes, and the headers of the two sections.
+//! Why: each row has the same parts, menu, rename popover, and clicks, in both sections.
+//! How: methods of `Sidebar` that make the elements of the rows from the library. A row has an
+//! indent, a chevron when it has pages inside, and a `+` button.
 
 use std::{ops::Range, rc::Rc};
 
-use gpui_kit::{
-    AnyElement, Context, ElementId, SharedString, TestSupportExt as _, div, prelude::*,
-};
+use gpui_kit::{AnyElement, ClickEvent, Context, ElementId, SharedString, prelude::*};
 use mind_core::{Page, TreeRow};
 
-use super::{Section, Sidebar, SidebarEvent};
+use super::{
+    Section, Sidebar, SidebarEvent,
+    items::{Item, Items},
+};
 use crate::{
     components::{
         OnClick,
         page_row::page_icon,
         shown_title,
-        sidebar_parts::{DraggedPage, NoteRow, TreePart, favourites_header},
+        sidebar_parts::{DraggedPage, NoteRow, TreePart, favourites_header, private_header},
     },
-    theme::{SPACE, Theme},
+    theme::Theme,
 };
 
 impl Sidebar {
-    /// Makes the rows of the tree in `range`. The list calls it only for the rows on the screen.
-    pub(super) fn rows(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let library = self.library.read(cx);
-        // A clone of the visible rows only, thus the rows below can borrow `cx`.
-        let rows: Vec<(Page, TreeRow)> = library.rows()[range.clone()]
-            .iter()
-            .filter_map(|row| Some((library.page(row.id)?.clone(), *row)))
-            .collect();
-        rows.into_iter()
-            .zip(range)
-            .map(|((page, row), index)| self.row(page, Section::Private, index, Some(row), cx))
+    /// Makes the items of the list in `range`. The list calls it only for the items on the screen.
+    pub(super) fn items(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let items = Items::new(self.library.read(cx));
+        range
+            .filter_map(|index| match items.at(index) {
+                Item::FavouritesHeader => {
+                    Some(favourites_header(Theme::global(cx).palette()).into_any_element())
+                }
+                Item::PrivateHeader => {
+                    let on_create = cx.listener(|sidebar: &mut Self, _: &ClickEvent, _, cx| {
+                        sidebar.create_page(None, Section::Private, cx);
+                    });
+                    let palette = Theme::global(cx).palette();
+                    Some(private_header(palette, on_create).into_any_element())
+                }
+                Item::Favourite(row) => {
+                    let library = self.library.read(cx);
+                    let favourite = library.favourite_rows().favourite_of(row)?;
+                    let tree = library.favourite_rows().rows()[row];
+                    let page = library.page(tree.id)?.clone();
+                    Some(self.row(page, Section::Favourite(favourite), row, tree, cx))
+                }
+                Item::Private(row) => {
+                    let library = self.library.read(cx);
+                    let tree = library.rows()[row];
+                    let page = library.page(tree.id)?.clone();
+                    Some(self.row(page, Section::Private, row, tree, cx))
+                }
+            })
             .collect()
     }
 
-    /// The "Favourites" header and one row for each favourite, in the order that the user
-    /// gave them.
-    // shortcut: these rows are not in a virtual list, thus all of them draw and they can push
-    // the list down out of view; move them into the list if users keep many favourites.
-    pub(super) fn favourites(&self, favourites: Vec<Page>, cx: &mut Context<Self>) -> AnyElement {
-        let palette = Theme::global(cx).palette();
-        div()
-            .id("favourites")
-            .flex_none()
-            // Space between the last favourite and the "Private" header.
-            .mb(SPACE)
-            .child(favourites_header(palette))
-            .children(
-                favourites
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, page)| self.row(page, Section::Favourites, index, None, cx)),
-            )
-            // Lets the tests find the section.
-            .test_support()
-            .into_any_element()
-    }
-
-    /// Makes the row of `page` at `index` in `section`. `tree` has its place in the tree, and is
-    /// `None` for a favourite.
-    pub(super) fn row(
+    /// Makes the row of `page` at `index` in the rows of `section`. `tree` has its depth, and whether
+    /// it is open.
+    fn row(
         &self,
         page: Page,
         section: Section,
         index: usize,
-        tree: Option<TreeRow>,
+        tree: TreeRow,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (row_id, _) = section.ids();
+        let ids = section.ids();
         let id = page.id();
         // As in Notion, a note with no title shows "Untitled".
         let title = shown_title(page.title()).to_owned();
@@ -85,14 +81,9 @@ impl Sidebar {
                 .as_ref()
                 .is_some_and(|popover| popover.key == (id, section));
         // Each row is its own group, thus its `…` button shows while the pointer is on this row.
-        let group = SharedString::from(format!("{row_id}-{index}"));
+        let group = SharedString::from(format!("{}-{index}", ids.row));
         let menu_button = self.menu_button(index, id, section, &group, cx);
-        // The tests read the icon of a row from the label of this element.
-        let icon_id = match section {
-            Section::Favourites => "favourite-row-icon",
-            Section::Private => "page-row-icon",
-        };
-        let icon = page_icon(&page, (icon_id, index as u64));
+        let icon = page_icon(&page, (ids.icon, index as u64));
         let sidebar = cx.entity().downgrade();
         let rename = self
             .rename
@@ -108,7 +99,8 @@ impl Sidebar {
                 (rename.input.clone(), on_escape)
             });
         let row = NoteRow {
-            id: (row_id, index),
+            ids,
+            index,
             group,
             icon,
             title,
@@ -116,7 +108,7 @@ impl Sidebar {
             open_above,
             rename,
             menu_button,
-            tree: tree.map(|row| self.tree_part(row, cx)),
+            tree: self.tree_part(tree, section, cx),
             // The main window opens the note, then selects its row.
             on_open: Rc::new({
                 let sidebar = sidebar.clone();
@@ -135,9 +127,11 @@ impl Sidebar {
         self.with_rename_popover(row, index, id, section, cx)
     }
 
-    /// The parts that only a row of the tree has. A click on its chevron opens or closes the
-    /// page, a click on its `+` button makes a page inside it, and a drag of it moves the page.
-    fn tree_part(&self, row: TreeRow, cx: &mut Context<Self>) -> TreePart {
+    /// The parts of a row that come from the tree. A click on its chevron opens or closes the page
+    /// in `section`, and a click on its `+` button makes a page inside it. A drag of a row under
+    /// "Private" moves the page, and a drag of a favourite changes the order of the favourites. The
+    /// pages inside a favourite do not move there, because the tree under "Private" is their place.
+    fn tree_part(&self, row: TreeRow, section: Section, cx: &mut Context<Self>) -> TreePart {
         let (id, sidebar) = (row.id, cx.entity().downgrade());
         let library = self.library.downgrade();
         TreePart {
@@ -145,16 +139,25 @@ impl Sidebar {
             depth: row.depth,
             open: row.open,
             on_toggle: Rc::new(move |_, cx| {
-                let _ = library.update(cx, |library, cx| library.toggle(id, cx));
+                let _ = library.update(cx, |library, cx| library.toggle(id, section, cx));
             }),
             on_add: Rc::new(move |_, cx| {
-                let _ = sidebar.update(cx, |sidebar, cx| sidebar.create_page(Some(id), cx));
+                let _ =
+                    sidebar.update(cx, |sidebar, cx| sidebar.create_page(Some(id), section, cx));
             }),
-            drag: DraggedPage {
+            drag: match section {
+                Section::Favourite(favourite) => (favourite == id).then_some(true),
+                Section::Private => Some(false),
+            }
+            .map(|favourite| DraggedPage {
                 view: cx.entity_id(),
                 page: id,
-            },
-            dragged: self.drag.as_ref().is_some_and(|drag| drag.page == id),
+                favourite,
+            }),
+            dragged: self
+                .drag
+                .as_ref()
+                .is_some_and(|drag| (drag.page, drag.section) == (id, section)),
         }
     }
 }

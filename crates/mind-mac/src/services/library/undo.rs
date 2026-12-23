@@ -1,5 +1,5 @@
 //! What: This file is responsible for Undo of the last step on the page tree. A step is a move to
-//! the Trash, or a drag of a note to a new place.
+//! the Trash, or a drag of a note to a new place in the tree or in the favourites.
 //! Why: one click or one drag can change many notes, and the Undo bar takes the step back. ⌘Z stays
 //! with the text of the note.
 //! How: the library keeps only the last step, because the bar shows only the last step. The step
@@ -8,7 +8,7 @@
 //! state, and a page that was in the Trash before the step stays there.
 
 use gpui_kit::Context;
-use mind_core::{PageId, PagePlace};
+use mind_core::{FavouritePlace, PageId, PagePlace};
 
 use super::{Library, LibraryEvent};
 use crate::services::alert;
@@ -19,6 +19,8 @@ pub(super) enum UndoStep {
     Trash(Vec<PageId>),
     /// The notes moved. These are their old places.
     Move(Vec<PagePlace>),
+    /// A favourite moved. These are the old places of the favourites that changed.
+    MoveFavourite(Vec<FavouritePlace>),
 }
 
 impl Library {
@@ -28,6 +30,10 @@ impl Library {
             Some(UndoStep::Trash(ids)) => self.restore_trashed(ids, cx),
             Some(UndoStep::Move(places)) => {
                 self.set_places(places, cx);
+                self.tree_changed(cx);
+            }
+            Some(UndoStep::MoveFavourite(places)) => {
+                self.set_favourite_places(places, cx);
                 self.tree_changed(cx);
             }
             None => {}

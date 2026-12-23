@@ -11,8 +11,10 @@ mod service;
 mod storage;
 
 pub use model::{
-    DateField, DateRange, Direction, Favourite, Page, PageBatch, PageCursor, PageId, PageOrder,
-    PagePlace, PageQuery, PageRow, PageStats, PageTree,
+    DateField, DateRange, Direction, Favourite, FavouritePlace, Page, PageBatch, PageCursor,
+    PageId, PageOrder, PagePlace, PageQuery, PageRow, PageStats, PageTree,
 };
-pub use rules::{DateChoice, DropSpot, Recency, TreeRow, date_time, is_just_now, time_ago};
+pub use rules::{
+    DateChoice, DropSpot, FavouriteRows, Recency, TreeRow, date_time, is_just_now, time_ago,
+};
 pub use service::PagesService;

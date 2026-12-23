@@ -19,12 +19,12 @@ use std::{collections::HashSet, iter};
 use super::order_keys::keys_after;
 use crate::{Page, PageId, PagePlace, PageTree};
 
-/// One row of the list that shows the tree.
+/// One row of a list that shows the tree, or a branch of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TreeRow {
     /// The page of the row.
     pub id: PageId,
-    /// The number of pages above the page: 0 at the top level.
+    /// The number of pages above the page in the list: 0 at the top level.
     pub depth: usize,
     /// Whether the page is open and shows the pages inside it, or `None` when it has none.
     pub open: Option<bool>,
@@ -85,8 +85,20 @@ impl PageTree {
     /// The rows of the tree, from top to bottom, when the pages in `open` are open.
     pub fn rows(&self, open: &HashSet<PageId>) -> Vec<TreeRow> {
         let mut rows = Vec::new();
+        self.add_rows(self.children(None), open, &mut rows);
+        rows
+    }
+
+    /// Adds the rows of `pages` and of the open pages inside them to `rows`. The pages `pages` have
+    /// the depth 0.
+    pub(super) fn add_rows(
+        &self,
+        pages: &[PageId],
+        open: &HashSet<PageId>,
+        rows: &mut Vec<TreeRow>,
+    ) {
         // The pages that the pass still has to show, one level of the tree in each item.
-        let mut levels = vec![self.children(None).iter()];
+        let mut levels = vec![pages.iter()];
         while let Some(level) = levels.last_mut() {
             let Some(&id) = level.next() else {
                 levels.pop();
@@ -103,7 +115,6 @@ impl PageTree {
                 levels.push(children.iter());
             }
         }
-        rows
     }
 
     /// The pages above the page `id`, from its parent up to the top level.

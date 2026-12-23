@@ -8,7 +8,7 @@
 //! the menu opens a popover under the row in place of the input: see `rename_popover`.
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, ScrollStrategy, Subscription, Window,
+    AppContext as _, Context, Entity, Subscription, Window,
     base::input::{InputEvent, InputState},
 };
 use mind_core::PageId;
@@ -35,10 +35,9 @@ impl Sidebar {
         let Some(id) = self.open else {
             return false;
         };
-        let Some(row) = self.library.read(cx).row_of(id) else {
+        if !self.scroll_to_row(id, Section::Private, self.library.read(cx)) {
             return false;
-        };
-        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        }
         self.start_rename(id, Section::Private, window, cx);
         true
     }

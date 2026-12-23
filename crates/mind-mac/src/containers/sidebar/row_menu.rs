@@ -36,8 +36,8 @@ impl Sidebar {
             Rc::new(move |command, window: &mut Window, cx: &mut App| {
                 let page = page.clone();
                 let _ = sidebar.update(cx, |this, cx| match command {
-                    PageCommand::AddInside => this.create_page(Some(id), cx),
-                    PageCommand::Duplicate => this.duplicate_page(id, cx),
+                    PageCommand::AddInside => this.create_page(Some(id), section, cx),
+                    PageCommand::Duplicate => this.duplicate_page(id, section, cx),
                     PageCommand::Rename => this.open_rename_popover(id, section, window, cx),
                     PageCommand::OpenInNewTab => cx.emit(SidebarEvent::OpenInNewTab(page)),
                     PageCommand::OpenInNewWindow => cx.emit(SidebarEvent::OpenInNewWindow(page)),
@@ -72,10 +72,9 @@ impl Sidebar {
             .as_ref()
             .filter(|menu| menu.key == (id, section))
             .map(|menu| (&menu.menu, menu.side));
-        let (_, button_id) = section.ids();
         let sidebar = cx.entity().downgrade();
         page_menu::menu_button(
-            (button_id, index as u64),
+            (section.ids().menu, index as u64),
             index,
             group,
             open,

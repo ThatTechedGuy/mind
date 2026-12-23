@@ -92,6 +92,16 @@ pub struct PagePlace {
     pub(crate) tree_key: String,
 }
 
+/// The order key of a favourite, as the database keeps it. `PageTree::favourites_after_drop` gives
+/// the new keys of a move, and `PageTree::set_favourite_places` gives the old ones back, for Undo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FavouritePlace {
+    /// The page.
+    pub(crate) id: PageId,
+    /// Its order key among the favourites.
+    pub(crate) key: String,
+}
+
 /// A page as the list of notes shows it: its id, its title, its icon, its place in the tree, and
 /// if it is a favourite.
 #[derive(Debug, Clone, PartialEq, Eq)]

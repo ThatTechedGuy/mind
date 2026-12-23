@@ -49,7 +49,7 @@ use crate::{
     },
     services::{
         alert,
-        library::{Library, LibraryEvent},
+        library::{Library, LibraryEvent, Section},
     },
     theme::{
         REM_SIZE, SIDEBAR_BUTTON_X, SIDEBAR_MAX_WIDTH, SIDEBAR_WIDTH, TAB_BAR_HEIGHT, TEXT_UI,
@@ -164,6 +164,9 @@ impl MainWindow {
                     this.show_undo(message, window, cx);
                 }
                 LibraryEvent::Moved => this.show_undo("Moved the page".to_owned(), window, cx),
+                LibraryEvent::FavouriteMoved => {
+                    this.show_undo("Moved the favourite".to_owned(), window, cx);
+                }
                 LibraryEvent::Renamed(..) | LibraryEvent::Restored => {}
             });
         if let Some(note) = page {
@@ -299,7 +302,7 @@ impl MainWindow {
     fn create_page_in_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (handle, tabs) = (window.window_handle(), self.tabs.downgrade());
         self.library.update(cx, |library, cx| {
-            library.create(None, cx, move |page, cx| {
+            library.create(None, Section::Private, cx, move |page, cx| {
                 // The title input of the page needs the window.
                 let _ = handle.update(cx, |_, window, cx| {
                     let _ = tabs.update(cx, |view, cx| view.open(page, window, cx));

@@ -20,12 +20,23 @@ use crate::{
 
 /// Waits until the tree shows exactly `rows`: the title of each row and its depth.
 pub fn wait_for_rows(rows: &[(&str, usize)], window: AnyWindowHandle, cx: &mut TestAppContext) {
+    wait_for_section("page-row", "page-row-icon", rows, window, cx);
+}
+
+/// Waits until the section with the rows `row_id` and the icons `icon_id` shows exactly `rows`.
+pub fn wait_for_section(
+    row_id: &'static str,
+    icon_id: &'static str,
+    rows: &[(&str, usize)],
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+) {
     let indent = TREE_INDENT.to_pixels(REM_SIZE);
     wait_until(window, cx, |window| {
         let shown: Vec<(String, Pixels)> = (0u32..)
             .map_while(|row| {
-                let icon = window.try_find(("page-row-icon", row))?;
-                Some((label(window, ("page-row", row))?, icon.bounds().left()))
+                let icon = window.try_find((icon_id, row))?;
+                Some((label(window, (row_id, row))?, icon.bounds().left()))
             })
             .collect();
         // The first row is always at the top level.
@@ -46,10 +57,20 @@ pub fn click_in_row(
     window: AnyWindowHandle,
     cx: &mut TestAppContext,
 ) {
+    hover_and_click(("page-row", row), (button, row), window, cx);
+}
+
+/// Puts the pointer on `row`, a row of a section, and clicks its button `button`.
+pub fn hover_and_click(
+    row: (&'static str, u32),
+    button: (&'static str, u32),
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+) {
     cx.update_window(window, |_, window, cx| {
-        window.hover(("page-row", row), cx);
+        window.hover(row, cx);
         window.render_frame(cx);
-        window.click((button, row), cx);
+        window.click(button, cx);
     })
     .unwrap();
 }

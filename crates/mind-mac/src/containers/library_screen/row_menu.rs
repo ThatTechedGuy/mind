@@ -18,6 +18,7 @@ use crate::{
         page_menu::{OnPageCommand, OpenPageMenu, PageCommand},
         rename_popover::OpenRenamePopover,
     },
+    services::library::Section,
     theme::{SPACE, Theme},
 };
 
@@ -48,8 +49,9 @@ impl LibraryScreen {
             }
             // The copy shows in the table when the library has it.
             PageCommand::Duplicate => {
-                self.library
-                    .update(cx, |library, cx| library.duplicate(id, cx, |_, _| {}));
+                self.library.update(cx, |library, cx| {
+                    library.duplicate(id, Section::Private, cx, |_, _| {});
+                });
                 return;
             }
             PageCommand::Rename => {
