@@ -14,7 +14,6 @@
 //! filters, the sort, the group, and the hidden fields.
 
 mod board;
-mod cells;
 mod editing;
 mod grid;
 mod menus;
@@ -263,6 +262,12 @@ impl DatabaseView {
 
     /// Shows the view `id` of the database.
     fn pick_view(&mut self, id: ViewId, cx: &mut Context<Self>) {
+        if self.view(self.database.read(cx).content()).id != id {
+            // The views share these positions, and a new view starts at its first row and field.
+            self.scroll = UniformListScrollHandle::new();
+            self.side_scroll = ScrollHandle::new();
+            self.board.clear();
+        }
         self.picked = Some(id);
         self.selection = None;
         self.refresh(cx);

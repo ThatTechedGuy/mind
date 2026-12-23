@@ -6,13 +6,24 @@
 //! it. They read the cells on the screen, and then the same values from the file.
 
 use futures_executor::block_on;
-use gpui_kit::{AppContext as _, TestAppContext, point, px, test::TestWindowExt as _};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, TestAppContext, point, px, test::TestWindowExt as _,
+};
 use mind_core::FieldKind;
 
 use crate::{
     databases::{Sample, click_cell, click_on_hover, labels, open_database, pick, saved, shown},
-    support::{TempFolder, click, keys, open_app, wait_until},
+    support::{TempFolder, click, keys, label, open_app, wait_until},
 };
+
+/// The value in front of the text of an open list, or `None` when it is empty.
+fn picked(window: AnyWindowHandle, cx: &mut TestAppContext) -> Option<String> {
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        label(window, "value-picked")
+    })
+    .unwrap()
+}
 
 #[gpui_kit::test]
 fn the_user_picks_makes_and_changes_choices(cx: &mut TestAppContext) {
@@ -31,8 +42,9 @@ fn the_user_picks_makes_and_changes_choices(cx: &mut TestAppContext) {
     keys(&["'rea", "enter"], window, cx);
     assert_eq!(shown(window, cx)[1], ["Emma", "Read", ""]);
 
-    // A new name makes a choice, and takes the place of the old one.
+    // A new name makes a choice, and takes the place of the old one, which shows until then.
     keys(&["enter", "'Next"], window, cx);
+    assert_eq!(picked(window, cx).as_deref(), Some("Read"));
     assert_eq!(labels("value-option", window, cx), ["Make “Next”"]);
     keys(&["enter"], window, cx);
     assert_eq!(shown(window, cx)[1], ["Emma", "Next", ""]);
@@ -47,6 +59,7 @@ fn the_user_picks_makes_and_changes_choices(cx: &mut TestAppContext) {
     assert_eq!(shown(window, cx)[1][2], "Old, Long");
     keys(&["up", "enter"], window, cx);
     assert_eq!(shown(window, cx)[1][2], "Long");
+    assert_eq!(picked(window, cx).as_deref(), Some("Long"));
     keys(&["backspace", "'Old", "enter", "escape"], window, cx);
     assert_eq!(shown(window, cx)[1], ["Emma", "Next", "Old"]);
 

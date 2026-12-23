@@ -11,7 +11,7 @@ use std::rc::Rc;
 use gpui_kit::{assets::IconName, component::menu::PopupMenuItem};
 use mind_core::{Direction, FieldKind, Filter, FilterTest};
 
-use super::{cells::group_of, editing::AskFor, *};
+use super::{editing::AskFor, *};
 use crate::{
     components::{
         controls::icon_button,
@@ -20,7 +20,7 @@ use crate::{
         database_table::kind_icon,
         tab_strip::TabStrip,
     },
-    containers::value_editor::ValueOf,
+    containers::{value_content::group_of, value_editor::ValueOf},
     theme::{BORDER, CONTROL_HEIGHT, SPACE, SPACE_2XS, VIEW_NAMES_MIN_WIDTH},
 };
 

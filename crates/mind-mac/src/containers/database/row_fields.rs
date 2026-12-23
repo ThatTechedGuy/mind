@@ -15,7 +15,6 @@ use gpui_kit::{
 use mind_core::{Change, FieldKind};
 
 use super::{
-    cells::cell_of,
     grid::{INPUT_CONTEXT, while_focused},
     rows::{linked_pages, web_address},
     *,
@@ -27,7 +26,7 @@ use crate::{
         row_field::{field_line, field_value, page_link},
         shown_title,
     },
-    containers::value_editor::ValueOf,
+    containers::{value_content::cell_of, value_editor::ValueOf},
     theme::{ICON_BUTTON, SPACE},
 };
 

@@ -14,14 +14,7 @@ use gpui_kit::{
 };
 use mind_core::{FieldKind, PageTree};
 
-use super::{
-    cells::{cell_of, group_of},
-    editing::AskFor,
-    grid::SelectedCells,
-    menus::KindFor,
-    rows::opens,
-    *,
-};
+use super::{editing::AskFor, grid::SelectedCells, menus::KindFor, rows::opens, *};
 use crate::{
     components::{
         controls::{ShowOnHover as _, icon_button},
@@ -33,7 +26,10 @@ use crate::{
         resize_edge::with_trailing_edge,
         shown_title,
     },
-    containers::value_editor::ValueOf,
+    containers::{
+        value_content::{cell_of, group_of},
+        value_editor::ValueOf,
+    },
     theme::{
         COLUMN_MIN_WIDTH, COLUMN_WIDTH, DATABASE_ROWS_MIN_HEIGHT, ICON_BUTTON, REM_SIZE, SPACE,
         TABLE_ROW_HEIGHT, dp,

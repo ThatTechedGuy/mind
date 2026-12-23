@@ -13,10 +13,7 @@
 use gpui_kit::{DragMoveEvent, EntityId, MouseButton, component::scroll::Scrollbar, list, point};
 use mind_core::{Change, ChoiceId};
 
-use super::{
-    cells::{cell_of, group_of},
-    *,
-};
+use super::*;
 use crate::{
     components::{
         database_board::{CardImage, board_card, board_column, board_header, card_title},
@@ -24,7 +21,11 @@ use crate::{
         database_table::{add_line, group_add},
         shown_title,
     },
-    containers::{drag_scroll::drag_scroll_step, value_editor::ValueOf},
+    containers::{
+        drag_scroll::drag_scroll_step,
+        value_content::{cell_of, group_of},
+        value_editor::ValueOf,
+    },
     theme::{BOARD_COLUMN_GAP, BOARD_COLUMN_WIDTH, DATABASE_ROWS_MIN_HEIGHT, SPACE, SPACE_XS},
 };
 

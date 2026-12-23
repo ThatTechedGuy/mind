@@ -1,7 +1,7 @@
-//! What: This file is responsible for what a cell of a database draws. It turns a value into a
-//! `CellContent`, and gives the label of a value for the tests and for VoiceOver.
-//! Why: the table, the board, and the fields of a row that is open as a page show the same values. The
-//! ids of the choices and of the linked pages must become names in one place.
+//! What: This file is responsible for what a value of a database draws. It turns a value into a
+//! `CellContent`.
+//! Why: the table, the board, the fields of a row that is open as a page, and the editor of a value show
+//! the same values. The ids of the choices and of the linked pages must become names in one place.
 //! How: `mind-core` gives the value and its text. A choice or a page that is gone has no name, thus it
 //! does not show, and Undo brings it back.
 
@@ -13,7 +13,7 @@ use crate::components::{database_cell::CellContent, shown_title};
 
 /// What the cell of `field` on the row `row` draws, or `None` for an empty cell. A checkbox always
 /// shows its box.
-pub(super) fn cell_of(
+pub fn cell_of(
     content: &DatabaseContent,
     tree: &PageTree,
     row: PageId,
@@ -60,7 +60,7 @@ fn chips(content: &DatabaseContent, ids: &[ChoiceId]) -> Vec<(SharedString, Colo
 }
 
 /// What the header of the group with the value `value` draws. `field` gives the groups.
-pub(super) fn group_of(
+pub fn group_of(
     content: &DatabaseContent,
     tree: &PageTree,
     field: &Field,

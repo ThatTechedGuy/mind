@@ -358,6 +358,7 @@ impl Render for ValueEditor {
         self.input
             .update(cx, |input, _| input.set_editor_style(palette.input_style()));
         let (input, panel) = (self.input.clone(), self.panel_view(cx));
+        let picked = self.picked_view(cx);
         div()
             .id("value-editor")
             .flex_1()
@@ -391,7 +392,8 @@ impl Render for ValueEditor {
                             .size_full()
                             .flex()
                             .items_center()
-                            .child(input)
+                            .children(picked)
+                            .child(div().flex_1().min_w_0().child(input))
                             .children(panel.map(|panel| panel(side)))
                     }
                 })

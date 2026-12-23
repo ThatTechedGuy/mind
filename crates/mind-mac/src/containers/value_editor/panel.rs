@@ -1,6 +1,7 @@
 //! What: This file is responsible for the drawing of the parts under the input of an open value: the list
 //! of the options, the change of a choice, the calendar, and the message about a text that does not fit.
 //! Why: the parts float over the rows below the value, and must stay in the window.
+//! In a list, the input has the text that the user looks for, thus the value itself shows in front of it.
 //! How: `panel_view` gives a function that draws the part on the side of the input with room for it. A
 //! press on a part does not take the keyboard from the input, thus the edit stays open. The list draws
 //! only the options on the screen, because a linked database can have 10,000 rows.
@@ -9,7 +10,7 @@ use std::{ops::Range, rc::Rc};
 
 use gpui_kit::{
     Anchor, AnyElement, Div, MouseButton, Stateful, anchored, assets::IconName,
-    base::POPUP_PRIORITY, component::calendar::Calendar, deferred, uniform_list,
+    base::POPUP_PRIORITY, component::calendar::Calendar, deferred, relative, uniform_list,
 };
 use mind_core::PickOption;
 use mind_editor::{Colour, format::Paint};
@@ -20,21 +21,52 @@ use crate::{
         OnPick,
         colour_menu::fill_row,
         controls::{ShowOnHover as _, field_box, floating_panel, icon_button},
-        database_cell::choice_chip,
+        database_cell::{cell_content, choice_chip},
         option_row::{OPTION_GROUP, option_row},
         popup_side::PopupSide,
         shown_title,
     },
+    containers::value_content::{cell_of, group_of},
     theme::{
         CALENDAR_WIDTH, CONTROL_HEIGHT, ICON_BUTTON, OPTION_LIST_ROWS, RED, ROW_HEIGHT, SPACE,
         SPACE_XS, TEXT_SMALL, VALUE_PANEL_WIDTH,
     },
 };
 
+/// The part of the width that the value in front of the text of a list can take. The user must also see the
+/// text.
+const PICKED_SHARE: f32 = 0.6;
+
 /// Draws a part on its side of the input.
 pub(super) type PanelView = Box<dyn FnOnce(PopupSide) -> AnyElement>;
 
 impl ValueEditor {
+    /// The value now, in front of the text of a list. `None` when it is empty, or when there is no list.
+    pub(super) fn picked_view(&self, cx: &App) -> Option<impl IntoElement + use<>> {
+        let Panel::List(_) = self.panel else {
+            return None;
+        };
+        let theme = Theme::global(cx);
+        let content = self.database.read(cx).content();
+        let tree = self.library.read(cx).tree();
+        let field = self.field(cx)?;
+        let value = match self.of {
+            ValueOf::Row(row) => cell_of(content, tree, row, field)?,
+            ValueOf::Filter(..) => group_of(content, tree, field, Some(self.value(cx)?)),
+        };
+        Some(
+            div()
+                .id("value-picked")
+                .flex_none()
+                .max_w(relative(PICKED_SHARE))
+                .overflow_hidden()
+                .mr(SPACE_XS)
+                .child(cell_content(value, theme.palette(), theme.is_dark()))
+                .test_support()
+                .aria_label(self.text(field, cx)),
+        )
+    }
+
     /// The part under the input, or `None` when there is none.
     pub(super) fn panel_view(&self, cx: &mut Context<Self>) -> Option<PanelView> {
         let palette = Theme::global(cx).palette();

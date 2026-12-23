@@ -6,7 +6,8 @@
 //! cards of each column on the screen. Then they read the value from the file.
 
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, SharedString, TestAppContext, test::TestWindowExt as _,
+    AnyWindowHandle, AppContext as _, ScrollDelta, SharedString, TestAppContext, point, px,
+    test::TestWindowExt as _,
 };
 use mind_core::FieldKind;
 
@@ -127,4 +128,52 @@ fn a_new_card_gets_the_choice_and_a_card_goes_to_the_trash(cx: &mut TestAppConte
     let screen = shown(window, cx);
     assert_eq!(screen, [["Dune", ""], ["Emma", "In progress"]]);
     assert_eq!(saved(&sample, window, cx), screen);
+}
+
+/// The table goes down and to the side. The board and the second table then start at their first column and
+/// their first row.
+#[gpui_kit::test]
+fn each_view_starts_at_its_first_row_and_field(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let rows: Vec<Vec<String>> = (0..200)
+        .map(|row| {
+            [
+                vec![format!("Row {row}")],
+                vec![format!("Choice {}", row % 8); 8],
+            ]
+            .concat()
+        })
+        .collect();
+    let rows: Vec<Vec<&str>> = (rows.iter())
+        .map(|row| row.iter().map(String::as_str).collect())
+        .collect();
+    let rows: Vec<&[&str]> = rows.iter().map(Vec::as_slice).collect();
+    let _sample = Sample::new(&folder, &[FieldKind::Choice; 8], &rows);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    open_database(window, cx);
+    let left = |id: &'static str, cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.find((id, 0u32)).bounds().left() - window.find("database").bounds().left()
+        })
+        .unwrap()
+    };
+    let start = left("database-column", cx);
+    for (kind, first) in [(2, "board-column"), (1, "database-column")] {
+        cx.update_window(window, |_, window, cx| {
+            for delta in [point(px(0.), px(-900.)), point(px(-400.), px(0.))] {
+                window.scroll("database-table", ScrollDelta::Pixels(delta), cx);
+                window.render_frame(cx);
+            }
+        })
+        .unwrap();
+        assert!(left("database-column", cx) < start);
+        click("tab-add", window, cx);
+        pick(kind, window, cx);
+        assert_eq!(left(first, cx), start);
+        click(("tab-name", 0u32), window, cx);
+        assert_eq!(left("database-column", cx), start);
+        assert_eq!(shown(window, cx)[0][0], "Row 0");
+    }
 }
