@@ -301,14 +301,11 @@ fn matched(
         .skip(start)
         .map(|page| {
             let mut row = full.query_row([page.id.0], read_row)?;
-            match page.score {
-                Ok(_) => row.highlights = titles.highlights(&page.title),
-                Err(_) => {
-                    // The last step finds the text of the steps before it also.
-                    if let Some(texts) = &texts {
-                        row.line = texts.line(page.id)?;
-                    }
-                }
+            if page.score.is_ok() {
+                row.highlights = titles.highlights(&page.title);
+            } else if let Some(texts) = &texts {
+                // The last step finds the text of the steps before it also.
+                row.line = texts.line(page.id)?;
             }
             Ok(row)
         })

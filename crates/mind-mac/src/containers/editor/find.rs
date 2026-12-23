@@ -39,7 +39,7 @@ pub(super) struct Find {
     /// The index of the current match.
     current: usize,
     /// Where the search starts when the text has no caret: the first block on the screen, or the last
-    /// match.
+    /// caret or match.
     start: Caret,
     /// The element that had the focus before the bar opened.
     focus: Option<FocusHandle>,
