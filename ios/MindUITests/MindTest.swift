@@ -2,8 +2,8 @@
 //! tests use.
 //! Why: each test needs its own notes, and must see the same app as the user does.
 //! How: each test has a new folder, and `MIND_FOLDER` tells the app to keep its database there. The
-//! app uses the real core. A test types and taps, and opens the database itself only to make a
-//! failure, such as a full disk.
+//! app uses the real core. A test types and taps, and opens the database itself only to make
+//! many notes or a failure, such as a full disk.
 
 import SQLite3
 import XCTest
@@ -39,6 +39,17 @@ class MindTest: XCTestCase {
         XCTAssertEqual(sqlite3_open(path, &database), SQLITE_OK)
         XCTAssertEqual(sqlite3_exec(database, sql, nil, nil, nil), SQLITE_OK)
         sqlite3_close(database)
+    }
+
+    /// Makes each write to `table` fail, as on a full disk.
+    func failSaves(of table: String) {
+        for event in ["INSERT", "UPDATE"] {
+            run(
+                sql: """
+                    CREATE TRIGGER full_\(event) BEFORE \(event) ON \(table)
+                    BEGIN SELECT RAISE(ABORT, 'disk is full'); END;
+                    """)
+        }
     }
 
     /// Closes the app and starts it again, as iOS does. The app gets no time to save.

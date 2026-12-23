@@ -1,7 +1,7 @@
 //! What: This file is responsible for the sidebar of the iPhone app: the rows of the tree and of
 //! the favourites, their moves, the move to the Trash, and the Undo of the last of these steps.
-//! Why: the rules of a drop and of the order of the notes are in `mind-core`. The rows are read at
-//! each draw, thus they come from the memory and not from the database.
+//! Why: the rules of a drop and of the order of the notes are in `mind-core`. Each move of a
+//! finger that drags a note asks for a place, thus the tree is in the memory.
 //! How: `Library` keeps the tree of the last load. Each change writes to the database and then loads
 //! the tree again. A load that answers after a newer one is dropped. A drop comes as a place in the
 //! rows, in heights of a row, and the core tells what it means. Each step keeps the old state that
@@ -45,14 +45,19 @@ pub struct SidebarRow {
     pub open: Option<bool>,
 }
 
-/// The place of a drop on the tree.
+/// What a drop does, on the tree or on the favourites.
 #[data]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DropPlace {
-    /// Into the note of the row.
-    Inside,
-    /// Between two rows, at the depth `depth`.
+    /// Into the note of the row `row`.
+    Inside {
+        /// The index of the row.
+        row: u32,
+    },
+    /// Between two rows.
     Line {
+        /// The index of the row below the line. It is the number of rows for a line at the end.
+        row: u32,
         /// The number of notes above the note after the drop.
         depth: u32,
     },
@@ -74,11 +79,6 @@ impl Library {
             })
         };
         rows.iter().filter_map(row).collect()
-    }
-
-    /// The spot of a drop at `y` on the rows of the tree when the notes `open` are open.
-    fn spot(&self, open: Vec<Uuid>, y: f32) -> DropSpot {
-        DropSpot::at(&self.tree.rows(&page_ids(open)), y)
     }
 }
 
@@ -126,16 +126,33 @@ impl Store {
     }
 
     /// The place of a drop of the note `id` at `y` from the top of the rows of the tree, in heights
-    /// of a row. `nil` for a drop that moves nothing.
+    /// of a row. A `y` below the last row is the end of the top level. `nil` for a drop that moves
+    /// nothing.
     pub fn drop_place(&self, id: Uuid, open: Vec<Uuid>, y: f32) -> Option<DropPlace> {
         let library = lock(&self.library);
-        let spot = library.spot(open, y);
+        let rows = library.tree.rows(&page_ids(open));
+        let spot = DropSpot::at(&rows, y);
+        let row = (y.max(0.) as usize).min(rows.len()) as u32;
         let drops = library.tree.can_drop(id.into(), spot);
         drops.then(|| match spot.line_depth() {
             Some(depth) => DropPlace::Line {
+                row: row + u32::from(matches!(spot, DropSpot::Below(_))),
                 depth: depth as u32,
             },
-            None => DropPlace::Inside,
+            None => DropPlace::Inside { row },
+        })
+    }
+
+    /// The place of a drop of the favourite `id` at `y` from the top of the rows of the favourites,
+    /// in heights of a row. `nil` for a drop that moves nothing.
+    pub fn favourite_drop_place(&self, id: Uuid, open: Vec<Uuid>, y: f32) -> Option<DropPlace> {
+        let library = lock(&self.library);
+        let rows = library.tree.favourite_rows(&page_ids(open));
+        let gap = rows.gap_at(y);
+        let drops = library.tree.can_drop_favourite(id.into(), gap);
+        drops.then(|| DropPlace::Line {
+            row: rows.gap_row(gap) as u32,
+            depth: 0,
         })
     }
 
@@ -144,7 +161,7 @@ impl Store {
     pub async fn move_note(&self, id: Uuid, open: Vec<Uuid>, y: f32) -> Result<bool, MindError> {
         let (places, old) = {
             let mut library = lock(&self.library);
-            let spot = library.spot(open, y);
+            let spot = DropSpot::at(&library.tree.rows(&page_ids(open)), y);
             let Some(places) = library.tree.places_after_drop(id.into(), spot) else {
                 return Ok(false);
             };
@@ -257,12 +274,19 @@ mod tests {
 
         assert_eq!(store.drop_place(first, open.clone(), 0.5), None);
         let inside = store.drop_place(third, open.clone(), 0.5);
-        assert_eq!(inside, Some(DropPlace::Inside));
-        let line = store.drop_place(third, open.clone(), 0.1);
-        assert_eq!(line, Some(DropPlace::Line { depth: 0 }));
+        assert_eq!(inside, Some(DropPlace::Inside { row: 0 }));
+        let line = |id, y| match store.drop_place(id, open.clone(), y) {
+            Some(DropPlace::Line { row, depth }) => Some((row, depth)),
+            _ => None,
+        };
+        assert_eq!(line(third, 0.1), Some((0, 0)));
+        assert_eq!(line(first, 1.9), Some((2, 0)));
         block_on(store.move_note(third, open.clone(), 0.5)).unwrap();
         let nested = [(first, 0), (third, 1), (second, 0)];
         assert_eq!(rows(), nested);
+        assert_eq!(line(second, 1.9), Some((2, 1)));
+        // Below the last row, a note goes to the end of the top level.
+        assert_eq!(line(third, 7.), Some((3, 0)));
         block_on(store.undo_step()).unwrap();
         assert_eq!(rows(), flat);
 
@@ -279,6 +303,40 @@ mod tests {
         assert_eq!(rows().len(), 4);
         block_on(store.trash(vec![new])).unwrap();
         assert_eq!(rows(), nested);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// The line of a dragged favourite is where the drop puts it, also over the notes inside an open
+    /// favourite.
+    #[test]
+    fn the_line_of_a_favourite_shows_where_it_goes() {
+        let folder = env::temp_dir().join(format!("mind-ffi-{}", Uuid::now_v7()));
+        let store = Store::open(folder.join("mind.db").to_str().unwrap()).unwrap();
+        let first = block_on(store.create(None)).unwrap().id;
+        let inside = [(); 3].map(|()| block_on(store.create(Some(first))).unwrap().id);
+        let second = block_on(store.create(None)).unwrap().id;
+        block_on(store.set_favourites(vec![first], true)).unwrap();
+        block_on(store.set_favourites(vec![second], true)).unwrap();
+        let open = vec![first];
+        let rows = || -> Vec<Uuid> {
+            let rows = store.favourite_rows(open.clone());
+            rows.iter().map(|row| row.note.id).collect()
+        };
+        let [a, b, c] = inside;
+        assert_eq!(rows(), [first, a, b, c, second]);
+
+        let line = |id, y| match store.favourite_drop_place(id, open.clone(), y) {
+            Some(DropPlace::Line { row, depth: 0 }) => Some(row),
+            _ => None,
+        };
+        assert_eq!(line(first, 4.9), Some(5));
+        // Below the middle of the open favourite, the drop leaves the second one in its place.
+        assert_eq!(line(second, 2.1), None);
+        // A note inside a favourite is not a favourite.
+        assert_eq!(line(a, 4.9), None);
+        assert_eq!(line(second, 1.2), Some(0));
+        assert!(block_on(store.move_favourite(second, open.clone(), 1.2)).unwrap());
+        assert_eq!(rows(), [second, first, a, b, c]);
         fs::remove_dir_all(folder).unwrap();
     }
 }

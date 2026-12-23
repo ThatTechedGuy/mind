@@ -22,7 +22,7 @@ final class SaveTests: MindTest {
         makeNote("Trips")
         type("\nTickets")
         Thread.sleep(forTimeInterval: 1)
-        failSaves()
+        failSaves(of: "block")
         type("!")
         app.alerts["Mind could not save the note"].buttons["OK"].tap()
         letSavesWork()
@@ -40,7 +40,7 @@ final class SaveTests: MindTest {
         makeNote("Trips")
         type("\nTickets")
         Thread.sleep(forTimeInterval: 1)
-        failSaves()
+        failSaves(of: "block")
         // One letter, because the alert takes the keyboard.
         type("!")
         let alert = app.alerts["Mind could not save the note"]
@@ -55,16 +55,6 @@ final class SaveTests: MindTest {
         restart()
         openNote("Trips")
         expect([("Text", "Tickets!")])
-    }
-
-    private func failSaves() {
-        for event in ["INSERT", "UPDATE"] {
-            run(
-                sql: """
-                    CREATE TRIGGER full_\(event) BEFORE \(event) ON block
-                    BEGIN SELECT RAISE(ABORT, 'disk is full'); END;
-                    """)
-        }
     }
 
     private func letSavesWork() {

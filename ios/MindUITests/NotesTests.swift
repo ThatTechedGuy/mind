@@ -49,6 +49,26 @@ final class NotesTests: MindTest {
         XCTAssert(close.waitForNonExistence(timeout: 5))
     }
 
+    /// A drop below the last row takes a note to the end of the tree, out of the note above it.
+    func testDragBelowTheTree() {
+        makeNote("Trips")
+        app.buttons["Page menu"].tap()
+        app.buttons["Add a page inside"].tap()
+        XCTAssert(app.textViews["title"].waitForExistence(timeout: 5))
+        type("Alps")
+        makeNote("Work")
+        openSidebar()
+        let (alps, trips, work) = (app.buttons["Alps"], app.buttons["Trips"], app.buttons["Work"])
+        XCTAssert(alps.waitForExistence(timeout: 5))
+        alps.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(
+            forDuration: 0.55,
+            thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.8)),
+            withVelocity: .slow, thenHoldForDuration: 0.5)
+        XCTAssert(app.staticTexts["Moved"].waitForExistence(timeout: 5))
+        XCTAssert(app.buttons["Close Trips"].waitForNonExistence(timeout: 5))
+        XCTAssertGreaterThan(alps.frame.minY, max(trips.frame.minY, work.frame.minY))
+    }
+
     /// A long tree scrolls while a dragged note is near its bottom.
     func testDragPastTheScreen() {
         makeNote("Trips")
@@ -77,6 +97,18 @@ final class NotesTests: MindTest {
         pick("Add to favourites", from: app.buttons["Trips"])
         XCTAssert(app.staticTexts["Favourites"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons.matching(identifier: "Trips").count, 2)
+        makeNote("Alps")
+        openSidebar()
+        pick("Add to favourites", from: app.buttons["Alps"])
+        let (alps, trips) = (app.buttons["Alps"].firstMatch, app.buttons["Trips"].firstMatch)
+        XCTAssertGreaterThan(alps.frame.minY, trips.frame.minY)
+        alps.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(
+            forDuration: 0.55,
+            thenDragTo: trips.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)),
+            withVelocity: .slow, thenHoldForDuration: 0.5)
+        XCTAssert(app.staticTexts["Moved"].waitForExistence(timeout: 5))
+        XCTAssertLessThan(alps.frame.minY, trips.frame.minY)
+        pick("Remove from favourites", from: alps)
         pick("Remove from favourites", from: app.buttons["Trips"].firstMatch)
         XCTAssert(app.staticTexts["Favourites"].waitForNonExistence(timeout: 5))
     }
@@ -158,13 +190,7 @@ final class NotesTests: MindTest {
         restart()
         XCTAssert(app.buttons["Sam Lee"].waitForExistence(timeout: 5))
         // The save starts while the sheet closes, and its failure still shows.
-        for event in ["INSERT", "UPDATE"] {
-            run(
-                sql: """
-                    CREATE TRIGGER full_\(event) BEFORE \(event) ON person
-                    BEGIN SELECT RAISE(ABORT, 'disk is full'); END;
-                    """)
-        }
+        failSaves(of: "person")
         app.buttons["Settings"].tap()
         XCTAssert(name.waitForExistence(timeout: 5))
         name.tap()

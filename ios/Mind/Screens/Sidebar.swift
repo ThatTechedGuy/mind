@@ -15,6 +15,8 @@ struct Sidebar: View {
     @Binding var sheet: RootView.Sheet?
     /// The note that the finger drags, and the drop under it.
     @State private var drag = RowDrag()
+    /// The height of the list of notes.
+    @State private var height: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -25,6 +27,7 @@ struct Sidebar: View {
                         .foregroundStyle(Color(Palette.primary))
                         .lineLimit(1)
                         .frame(minHeight: Metrics.touch)
+                        .contentShape(.rect)
                 }
                 .accessibilityHint("Opens the settings")
                 Spacer()
@@ -57,18 +60,35 @@ struct Sidebar: View {
     private var notes: some View {
         ScrollView {
             // Not a `List`: on iOS, a row of a `List` never gets a drop.
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if !app.favourites.isEmpty {
-                    section("Favourites", app.favourites, favourite: true)
+            VStack(spacing: 0) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if !app.favourites.isEmpty {
+                        section("Favourites", app.favourites, favourite: true)
+                    }
+                    section("Private", app.tree, favourite: false)
+                    if app.loaded, app.tree.isEmpty {
+                        EmptyMessage(text: "No pages yet")
+                    }
                 }
-                section("Private", app.tree, favourite: false)
-                if app.loaded, app.tree.isEmpty {
-                    EmptyMessage(text: "No pages yet")
-                }
+                end
             }
+            .frame(minHeight: height)
             .padding(.leading, 16)
             .padding(.trailing, 8)
         }
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+    }
+
+    /// The space below the last row. A drop here goes to the end of the top level.
+    private var end: some View {
+        Color.clear
+            .frame(minHeight: Metrics.touch * 2)
+            .contentShape(.rect)
+            .onDrop(
+                of: [.text],
+                delegate: RowDrop(
+                    app: app, index: app.tree.count, favourite: false, height: .infinity,
+                    drag: $drag))
     }
 
     @ViewBuilder
@@ -98,17 +118,10 @@ struct RowDrag {
     var note: UUID?
     /// True when the drag started in the favourites. A row does not drop in the other section.
     var favourite = false
-    /// The row under the finger, and what a drop there does.
-    var row: Int?
-    var mark = DropMark.none
-
-    enum DropMark: Equatable {
-        case none
-        /// The drop goes into the note of the row.
-        case inside
-        /// The drop goes above or below the row, at this depth.
-        case line(above: Bool, depth: Int)
-    }
+    /// The row under the finger.
+    var over: Int?
+    /// What a drop does now, or `nil` when it moves nothing.
+    var place: DropPlace?
 }
 
 private struct NoteRowView: View {
@@ -131,18 +144,18 @@ private struct NoteRowView: View {
             .buttonStyle(.plain)
             .accessibilityAddTraits(isOpen ? .isSelected : [])
             if let open = row.open {
-                IconButton(open ? "chevron.down" : "chevron.right", open ? "Close" : "Open") {
-                    toggle(open)
-                }
+                IconButton(
+                    open ? "chevron.down" : "chevron.right",
+                    "\(open ? "Close" : "Open") \(row.note.title.orUntitled)"
+                ) { toggle(open) }
                 .buttonStyle(.plain)
-                .accessibilityLabel(
-                    "\(open ? "Close" : "Open") \(row.note.title.orUntitled)")
             }
         }
         .padding(.leading, indent(Int(row.depth)))
         .background(background, in: .rect(cornerRadius: Metrics.radius))
-        .overlay(alignment: lineAbove ? .top : .bottom) { line }
-        .opacity(drag.note == row.note.id && drag.row != nil ? 0.4 : 1)
+        .overlay(alignment: .top) { if index == 0 { line(above: 0) } }
+        .overlay(alignment: .bottom) { line(above: index + 1) }
+        .opacity(drag.note == row.note.id && drag.place != nil ? 0.4 : 1)
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
         .contextMenu {
             Button("Rename", systemImage: "pencil") {
@@ -156,7 +169,10 @@ private struct NoteRowView: View {
             drag = RowDrag(note: row.note.id, favourite: favourite)
             return NSItemProvider(object: row.note.id.uuidString as NSString)
         }
-        .onDrop(of: [.text], delegate: RowDrop(row: self, height: height))
+        .onDrop(
+            of: [.text],
+            delegate: RowDrop(
+                app: app, index: index, favourite: favourite, height: height, drag: $drag))
         .alert("Rename", isPresented: $renames) {
             TextField("Untitled", text: $name)
             Button("Save") { app.rename(row.note.id, name) }
@@ -167,22 +183,19 @@ private struct NoteRowView: View {
     private var isOpen: Bool { app.place == .page(id: row.note.id) }
 
     private var background: Color {
-        if isTarget, drag.mark == .inside { return Color(Palette.selection) }
+        if place == .inside(row: UInt32(index)) { return Color(Palette.selection) }
         return isOpen ? Color(Palette.sidebarSelected) : .clear
     }
 
-    private var isTarget: Bool { drag.row == index && drag.favourite == favourite }
+    /// What a drop in the section of the row does now.
+    private var place: DropPlace? { drag.favourite == favourite ? drag.place : nil }
 
-    private var lineAbove: Bool {
-        if case .line(let above, _) = drag.mark { return above }
-        return false
-    }
-
-    @ViewBuilder private var line: some View {
-        if isTarget, case .line(_, let depth) = drag.mark {
+    /// The line of a drop above the row `below`.
+    @ViewBuilder private func line(above below: Int) -> some View {
+        if case .line(let row, let depth) = place, row == below {
             Color(Palette.accent)
                 .frame(height: Metrics.dropLine)
-                .padding(.leading, indent(depth))
+                .padding(.leading, indent(Int(depth)))
         }
     }
 
@@ -201,55 +214,49 @@ private struct NoteRowView: View {
         }
         app.showTree()
     }
+}
 
-    /// The drop of a drag on this row.
-    struct RowDrop: DropDelegate {
-        let row: NoteRowView
-        let height: CGFloat
+/// The drop of a drag on the row `index`, or on the space below the last row.
+private struct RowDrop: DropDelegate {
+    let app: AppModel
+    let index: Int
+    let favourite: Bool
+    let height: CGFloat
+    @Binding var drag: RowDrag
 
-        /// The place of the finger in heights of a row, from the top of the section.
-        private func place(_ info: DropInfo) -> Float {
-            let part = min(max(info.location.y / max(height, 1), 0), 0.99)
-            return Float(row.index) + Float(part)
-        }
+    /// The place of the finger in heights of a row, from the top of the section.
+    private func y(_ info: DropInfo) -> Float {
+        let part = min(max(info.location.y / max(height, 1), 0), 0.99)
+        return Float(index) + Float(part)
+    }
 
-        func validateDrop(info: DropInfo) -> Bool {
-            row.drag.note != nil && row.drag.favourite == row.favourite
-        }
+    func validateDrop(info: DropInfo) -> Bool {
+        drag.note != nil && drag.favourite == favourite
+    }
 
-        func dropUpdated(info: DropInfo) -> DropProposal? {
-            let y = place(info)
-            let mark = mark(at: y)
-            let target = mark == .none ? nil : row.index
-            // A write to the state draws the list again, thus only a new place writes.
-            if row.drag.row != target || row.drag.mark != mark {
-                row.drag.row = target
-                row.drag.mark = mark
-            }
-            return DropProposal(operation: mark == .none ? .forbidden : .move)
-        }
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard let note = drag.note else { return nil }
+        let y = y(info)
+        let place =
+            favourite
+            ? app.store.favouriteDropPlace(
+                id: note, open: Array(app.preferences.openInFavourites), y: y)
+            : app.store.dropPlace(id: note, open: Array(app.preferences.openInTree), y: y)
+        // A write to the state draws the list again, thus only a new place writes.
+        if drag.over != index { drag.over = index }
+        if drag.place != place { drag.place = place }
+        return DropProposal(operation: place == nil ? .forbidden : .move)
+    }
 
-        private func mark(at y: Float) -> RowDrag.DropMark {
-            guard let note = row.drag.note else { return .none }
-            let above = y - Float(row.index) < 0.5
-            if row.favourite { return .line(above: above, depth: 0) }
-            let open = Array(row.app.preferences.openInTree)
-            return switch row.app.store.dropPlace(id: note, open: open, y: y) {
-            case .inside: .inside
-            case .line(let depth): .line(above: above, depth: Int(depth))
-            case nil: .none
-            }
-        }
+    func dropExited(info: DropInfo) {
+        // The next row can get the finger before this one loses it.
+        if drag.over == index { (drag.over, drag.place) = (nil, nil) }
+    }
 
-        func dropExited(info: DropInfo) {
-            if row.isTarget { row.drag.row = nil }
-        }
-
-        func performDrop(info: DropInfo) -> Bool {
-            guard let note = row.drag.note else { return false }
-            row.app.move(note, to: place(info), favourite: row.favourite)
-            row.drag = RowDrag()
-            return true
-        }
+    func performDrop(info: DropInfo) -> Bool {
+        guard let note = drag.note else { return false }
+        app.move(note, to: y(info), favourite: favourite)
+        drag = RowDrag()
+        return true
     }
 }
