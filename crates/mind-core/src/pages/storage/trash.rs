@@ -55,13 +55,16 @@ impl PagesService {
             let mut pages = Vec::with_capacity(ids.len());
             let transaction = db.transaction()?;
             {
-                let mut restore = transaction.prepare_cached(&format!(
-                    "UPDATE page SET trashed_at = NULL \
-                     WHERE id = ?1 AND trashed_at IS NOT NULL RETURNING {COLUMNS}"
-                ))?;
+                // Two statements and not `RETURNING`, which makes a temporary table for each call.
+                // Undo of a branch of 50,000 pages does 50,000 calls, and the saves wait for it.
+                let mut restore = transaction.prepare_cached(
+                    "UPDATE page SET trashed_at = NULL WHERE id = ?1 AND trashed_at IS NOT NULL",
+                )?;
+                let mut page = transaction
+                    .prepare_cached(&format!("SELECT {COLUMNS} FROM page WHERE id = ?1"))?;
                 for id in ids {
-                    for page in restore.query_map([id.0], read)? {
-                        pages.push(page?);
+                    if restore.execute([id.0])? > 0 {
+                        pages.push(page.query_row([id.0], read)?);
                     }
                 }
             }

@@ -105,7 +105,8 @@ impl PageTree {
                 continue;
             };
             let children = self.children(Some(id));
-            let is_open = open.contains(&id);
+            // Most pages have no pages inside, thus they need no search in `open`.
+            let is_open = !children.is_empty() && open.contains(&id);
             rows.push(TreeRow {
                 id,
                 depth: levels.len() - 1,
