@@ -50,7 +50,8 @@ jobs:
       - uses: actions/checkout@v7
       # Each source file has a `//! What:` line that starts like this. See AGENTS.md.
       - run: |
-          missing=$(grep -rL --include='*.rs' '^//! What: This file is responsible for ' crates)
+          missing=$(grep -rL --include='*.rs' --include='*.swift' \
+            '^//! What: This file is responsible for ' crates ios)
           test -z "$missing" || { echo "Wrong or no What line in:"; echo "$missing"; exit 1; }
 
   clippy:
@@ -82,3 +83,32 @@ jobs:
       # All the tests of the workspace, also the end-to-end tests of the app. They open the
       # app in windows with no screen, thus they need no display and no GPU.
       - run: cargo test --workspace --locked
+
+  iphone:
+    name: iPhone app
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      # The newest iPhone of the runner.
+      MIND_SIMULATOR: iPhone 17 Pro Max
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install && rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target/ios"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The tool must have the version of the crate.
+      - run: |
+          version=$(grep -A1 '^name = "boltffi"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
+          cargo install boltffi_cli --version "$version" --locked
+          brew install --quiet xcodegen
+      # Builds the core, the Swift package, and the app, and runs the tests in the simulator.
+      - run: ios/build.sh test
+      # The recordings and the screenshots of a test that failed.
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: iphone-tests
+          path: target/ios/xcode/Logs/Test/*.xcresult
+          retention-days: 3

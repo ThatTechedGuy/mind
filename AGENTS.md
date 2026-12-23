@@ -1,6 +1,6 @@
 # Mind: rules for all work in this repository
 
-Mind is a notes app for one person. The Mac app is Rust and GPUI. A SwiftUI iPhone app will use
+Mind is a notes app for one person. The Mac app is Rust and GPUI. The iPhone app is Swift, and uses
 the same Rust core. These rules apply to people and to agents. The product is in
 `docs/01-prd.md`, and the look of the app is in `docs/02-design-standard.md`.
 
@@ -15,8 +15,12 @@ the same Rust core. These rules apply to people and to agents. The product is in
   folder for each feature, such as `pages` and `people`. A feature has `service.rs` (the API
   that the apps call), `model` (its types), `rules` (rules with no SQL), and `storage` (the SQL
   of the larger calls). A small feature, such as `people`, keeps its files in one folder.
-- `mind-ffi`: the BoltFFI bindings of the core for the iPhone app, in one file. Write
+- `mind-ffi`: the BoltFFI bindings of the core for the iPhone app, with one file for each job.
+  Its `editor` holds an open note and tells Swift which rows changed. Write
   `Result<T, MindError>` in full, because BoltFFI does not accept a `Result` alias.
+- `ios`: the iPhone app. Swift only draws and takes input. It has `App` (start and the shared
+  state), `Theme`, `Components`, `Screens` (SwiftUI), `Editor` (UIKit, because only it gives the
+  control of the text), and `Services`. `ios/build.sh` builds it and `ios/build.sh test` tests it.
 - `mind-webview`: a WebKit web view in a GPUI window, behind a safe API. It knows GPUI and
   WebKit, and nothing of the notes. It is the only crate that can use `unsafe`, and each
   `unsafe` block has a `// SAFETY:` comment that tells why the call is correct. `wry` is its
@@ -159,6 +163,7 @@ Rust has no classes. These are the rules that SOLID gives here:
 - A bug fix gets one test that fails without the fix. Check that it fails.
 - Logic that sorts, parses, or saves data, such as order keys and undo, gets a test with many
   random cases.
+- The tests of the iPhone app (`ios/MindUITests`) tap and type in the simulator, on the real core.
 - Test what the user sees or what the database keeps, not private helpers.
 
 ## Writing

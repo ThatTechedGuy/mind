@@ -102,6 +102,17 @@ cargo +nightly -Zcodegen-backend run -p mind-mac \
   --config 'profile.dev.package."*".codegen-backend="llvm"'
 ```
 
+The iPhone app is in `ios`, and it is in development. It needs Xcode 26 or later,
+[XcodeGen](https://github.com/yonaskolb/XcodeGen), the Rust targets of iOS, and the BoltFFI tool in the version
+of `Cargo.lock`. This builds the app and runs its tests in the iPhone simulator. Set `MIND_SIMULATOR` to the
+name of another iPhone.
+
+```sh
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+cargo install boltffi_cli --version 0.32.1 --locked
+ios/build.sh test
+```
+
 To run the checks that each change must pass:
 
 ```sh
