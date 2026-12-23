@@ -27,18 +27,12 @@ impl Editor {
         self.change(|state| state.typed(block, &text, caret as usize))
     }
 
-    /// Enter, with the text from `start` to `end` selected. In code, and in a cell of a table with
-    /// `line_break`, it adds a line break.
-    pub fn enter(&self, block: Uuid, start: u32, end: u32, line_break: bool) -> Change {
+    /// Enter, with the text from `start` to `end` selected. In code, it adds a line break.
+    pub fn enter(&self, block: Uuid, start: u32, end: u32) -> Change {
         self.change(|state| {
             let selection = state.selection(block, start, end)?;
             let caret = state.delete(selection)?;
-            let in_cell = state.document.blocks()[caret.block].kind().is_cell();
-            let keys = match line_break && in_cell {
-                true => None,
-                false => block_keys::enter(&state.document, caret),
-            };
-            match keys {
+            match block_keys::enter(&state.document, caret) {
                 Some(keys) => state.edit_to(keys),
                 None => Some(state.insert(caret, "\n")),
             }

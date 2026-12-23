@@ -201,7 +201,7 @@ fn random_action(editor: &Editor, random: &mut Random, at: u32, row: &Row) -> Ch
             end as usize,
             ["a", " ", "# ", "/"][random.below(4) as usize],
         ),
-        4 => editor.enter(id, start, end, false),
+        4 => editor.enter(id, start, end),
         5 => editor.backspace(id),
         6 => editor.paste(id, start, end, "one\ntwo\tthree".to_owned()),
         7 => editor.toggle_mark(id, start, end, TextMark::Italic),

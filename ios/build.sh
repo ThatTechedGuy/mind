@@ -7,6 +7,9 @@
 set -eu
 cd "$(dirname "$0")"
 
+# The C code of SQLite must run on each iOS that the app runs on. Keep it equal to project.yml.
+export IPHONEOS_DEPLOYMENT_TARGET=26.0
+
 # The package has its own target folder: BoltFFI keeps a record of the API there, and a normal
 # `cargo` command with an old record fails.
 (cd ../crates/mind-ffi && CARGO_TARGET_DIR=../../target/ios boltffi pack apple --release)

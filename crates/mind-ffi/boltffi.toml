@@ -10,7 +10,9 @@ name = "mind-ffi"
 enabled = true
 output = "dist/apple"
 include_macos = false
-deployment_target = "26.0"
+# The app needs iOS 26. BoltFFI writes a package for the tools of Swift 5.9, and they know no
+# version after 17.
+deployment_target = "17.0"
 ios_architectures = ["arm64"]
 simulator_architectures = ["arm64"]
 

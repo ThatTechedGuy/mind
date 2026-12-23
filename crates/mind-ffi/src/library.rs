@@ -46,7 +46,7 @@ pub struct SidebarRow {
 }
 
 /// The ids of the core for `ids`.
-fn page_ids<T: FromIterator<PageId>>(ids: Vec<Uuid>) -> T {
+pub(crate) fn page_ids<T: FromIterator<PageId>>(ids: Vec<Uuid>) -> T {
     ids.into_iter().map(PageId::from).collect()
 }
 
@@ -128,26 +128,34 @@ impl Store {
     }
 
     /// Moves the note `id` with the notes inside it, for a drop at `y` on the rows of the tree.
-    pub async fn move_note(&self, id: Uuid, open: Vec<Uuid>, y: f32) -> Result<(), MindError> {
+    /// Returns false for a drop that moves nothing.
+    pub async fn move_note(&self, id: Uuid, open: Vec<Uuid>, y: f32) -> Result<bool, MindError> {
         let (places, old) = {
             let mut library = lock(&self.library);
             let spot = library.spot(open, y);
             let Some(places) = library.tree.places_after_drop(id.into(), spot) else {
-                return Ok(());
+                return Ok(false);
             };
             (places.clone(), library.tree.set_places(places))
         };
         self.step(self.pages.set_places(places), Step::Move(old))
-            .await
+            .await?;
+        Ok(true)
     }
 
     /// Moves the favourite `id`, for a drop at `y` on the rows of the favourites.
-    pub async fn move_favourite(&self, id: Uuid, open: Vec<Uuid>, y: f32) -> Result<(), MindError> {
+    /// Returns false for a drop that moves nothing.
+    pub async fn move_favourite(
+        &self,
+        id: Uuid,
+        open: Vec<Uuid>,
+        y: f32,
+    ) -> Result<bool, MindError> {
         let (places, old) = {
             let mut library = lock(&self.library);
             let gap = library.tree.favourite_rows(&page_ids(open)).gap_at(y);
             let Some(places) = library.tree.favourites_after_drop(id.into(), gap) else {
-                return Ok(());
+                return Ok(false);
             };
             (places.clone(), library.tree.set_favourite_places(places))
         };
@@ -155,7 +163,8 @@ impl Store {
             self.pages.set_favourite_places(places),
             Step::MoveFavourite(old),
         )
-        .await
+        .await?;
+        Ok(true)
     }
 
     /// Moves the notes `ids` to the Trash, with the notes inside them. Returns all the notes that

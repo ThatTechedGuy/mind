@@ -14,7 +14,9 @@ use mind_editor::AssetId;
 use uuid::Uuid;
 
 use crate::{
-    Editor, MindError, Note, NoteStats, Picture, Search, SearchQuery, library::Library, lock,
+    Editor, MindError, Note, NoteStats, Picture, Search, SearchQuery,
+    library::{Library, page_ids},
+    lock,
 };
 
 /// The notes database of the app.
@@ -75,17 +77,21 @@ impl Store {
         Ok((&copy).into())
     }
 
+    /// Gives the note `id` a new title. An open note takes its title through its editor.
+    pub async fn rename(&self, id: Uuid, title: String) -> Result<(), MindError> {
+        self.pages.rename(id.into(), &title).await?;
+        self.load_library().await
+    }
+
     /// Gives the note `id` a new icon, or removes it with `nil`.
     pub async fn set_icon(&self, id: Uuid, icon: Option<String>) -> Result<(), MindError> {
         self.pages.set_icon(id.into(), icon.as_deref()).await?;
         self.load_library().await
     }
 
-    /// Adds the note `id` to the favourites, or removes it.
-    pub async fn set_favourite(&self, id: Uuid, favourite: bool) -> Result<(), MindError> {
-        self.pages
-            .set_favourites(vec![id.into()], favourite)
-            .await?;
+    /// Adds the notes `ids` to the favourites, or removes them.
+    pub async fn set_favourites(&self, ids: Vec<Uuid>, favourite: bool) -> Result<(), MindError> {
+        self.pages.set_favourites(page_ids(ids), favourite).await?;
         self.tree_changed().await
     }
 

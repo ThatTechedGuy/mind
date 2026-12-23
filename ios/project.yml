@@ -1,0 +1,64 @@
+# The Xcode project of the iPhone app. `ios/build.sh` makes Mind.xcodeproj from it with xcodegen.
+name: Mind
+options:
+  bundleIdPrefix: com.thattechedguy
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    # The Rust core has only arm64.
+    ARCHS: arm64
+packages:
+  # `boltffi pack` makes this package from crates/mind-ffi.
+  MindCore:
+    path: ../crates/mind-ffi/dist/apple
+targets:
+  Mind:
+    type: application
+    platform: iOS
+    sources: [Mind]
+    dependencies:
+      - package: MindCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.thattechedguy.mind.ios
+        # Only the iPhone. `1` is the iPhone, and `2` the iPad.
+        TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        # A build for a real iPhone needs the Apple team of the owner here.
+        DEVELOPMENT_TEAM: ""
+    info:
+      path: Mind/Info.plist
+      properties:
+        CFBundleDisplayName: Mind
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+  MindUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [MindUITests]
+    dependencies:
+      - target: Mind
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.thattechedguy.mind.ios.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Mind:
+    build:
+      targets:
+        Mind: all
+        MindUITests: [test]
+    test:
+      targets: [MindUITests]

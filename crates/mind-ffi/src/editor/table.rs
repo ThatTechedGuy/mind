@@ -91,4 +91,22 @@ impl Editor {
             None
         })
     }
+
+    /// Moves the column of cell `cell` one place to the right, or to the left for `left`.
+    pub fn move_column(&self, cell: Uuid, left: bool) -> Change {
+        self.change(|state| {
+            let index = state.index(cell)?;
+            let table = table::table_of(&state.document, index)?;
+            let column = index - table::row_of(&state.document, index) - 1;
+            // The gap at the other side of the next column.
+            let gap = if left {
+                column.checked_sub(1)?
+            } else {
+                column + 2
+            };
+            let ops = table::move_column(&state.document, table, column, gap);
+            state.edit(ops.into_iter().flatten());
+            None
+        })
+    }
 }
