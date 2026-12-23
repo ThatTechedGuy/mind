@@ -239,6 +239,8 @@ fn the_app_waits_for_the_last_text_before_it_stops(cx: &mut TestAppContext) {
         thread::sleep(Duration::from_millis(400));
         other.execute_batch("COMMIT").unwrap();
     });
+    // In a test, GPUI stops each wait after a random number of polls. This is the most.
+    cx.executor().set_block_on_ticks(1000..=1000);
     cx.quit();
     let text: String = Connection::open(&database)
         .unwrap()

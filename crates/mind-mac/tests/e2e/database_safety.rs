@@ -223,8 +223,8 @@ fn undo_takes_the_steps_back_in_the_order_of_the_user(cx: &mut TestAppContext) {
         let count: i64 = file.query_row(in_trash, (), |row| row.get(0)).unwrap();
         count == 3 && cells(window).len() == 1
     });
+    // The cells still have the keys: no editor opened on the row that went.
     in_file(&sample, window, cx, &[&["Dune", "Salt"]]);
-    click_cell(0, 1, window, cx);
     keys(&["cmd-z"], window, cx);
     in_file(&sample, window, cx, &[&["Dune", "Sand"]]);
 
@@ -447,9 +447,35 @@ fn an_undo_of_a_new_row_holds_when_the_app_stops(cx: &mut TestAppContext) {
         file.execute_batch("COMMIT").unwrap();
         file
     });
+    // In a test, GPUI stops each wait after a random number of polls. This is the most.
+    cx.executor().set_block_on_ticks(1000..=1000);
     cx.quit();
     let file = busy.join().unwrap();
     let count = "SELECT count(*) FROM page WHERE trashed_at IS NOT NULL";
     let in_trash: i64 = file.query_row(count, (), |row| row.get(0)).unwrap();
     assert_eq!(in_trash, 1, "the row is back");
+}
+
+/// The row is on its way out of the Trash when the user presses ⇧⌘Z again. The typed title must not go away.
+#[gpui_kit::test]
+fn a_fast_redo_of_a_new_row_keeps_its_title(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let sample = Sample::new(&folder, &[FieldKind::Text], &[&["Dune", "Sand"]]);
+    let file = Connection::open(folder.paths().database).unwrap();
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    open_database(window, cx);
+    click("database-add-row", window, cx);
+    wait_until(window, cx, |window| cells(window).len() == 2);
+    keys(&["'Emma", "enter"], window, cx);
+    click_cell(0, 1, window, cx);
+    keys(&["cmd-z", "cmd-z"], window, cx);
+    wait_until(window, cx, |window| cells(window).len() == 1);
+    click_cell(0, 1, window, cx);
+    file.execute_batch("BEGIN IMMEDIATE").unwrap();
+    keys(&["shift-cmd-z", "shift-cmd-z"], window, cx);
+    file.execute_batch("COMMIT").unwrap();
+    wait_until(window, cx, |window| cells(window).len() == 2);
+    keys(&["shift-cmd-z"], window, cx);
+    in_file(&sample, window, cx, &[&["Dune", "Sand"], &["Emma", ""]]);
 }

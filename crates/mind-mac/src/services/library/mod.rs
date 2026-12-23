@@ -53,6 +53,8 @@ const PICTURES_NOT_REMOVED: &str = "Mind could not remove the pictures that no n
 
 /// The longest that the app waits for the database before it stops. SQLite also waits this long for a
 /// file that another program keeps busy.
+// shortcut: after this limit, the last changes are lost and only the error output tells it. Show an alert
+// when a program can keep the file busy for so long.
 const QUIT_LIMIT: Duration = Duration::from_secs(5);
 
 /// A change that the views must show.
@@ -92,6 +94,8 @@ pub struct Library {
     writes: u64,
     /// The number of changes that a view of a database can show: see `row_changes`.
     row_changes: u64,
+    /// The number of restores from the Trash that the database did not answer yet.
+    pub(in crate::services) restores: usize,
     /// The work that waits for the last answer of the database: see `when_answered`.
     answers: Task<()>,
     /// The notes that a view shows, and the closed notes with text that is not saved yet.
@@ -128,6 +132,7 @@ impl Library {
             last_step: None,
             writes: 0,
             row_changes: 0,
+            restores: 0,
             answers: Task::ready(()),
             open_notes: HashMap::new(),
             open_databases: HashMap::new(),

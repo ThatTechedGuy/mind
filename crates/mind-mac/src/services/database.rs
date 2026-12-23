@@ -141,6 +141,11 @@ impl OpenDatabase {
         let Some(step) = self.history.take(redo) else {
             return;
         };
+        // A row on its way out of the Trash comes with the title of the file now. The step stays for the
+        // next key, or its title goes away.
+        if !step.titles.is_empty() && self.library.read(cx).restores > 0 {
+            return self.history.push_back(redo, step);
+        }
         let mut back = self.write(step.changes, step.titles, cx);
         if !step.trash.is_empty() {
             back.restore = self.trash(step.trash, cx);

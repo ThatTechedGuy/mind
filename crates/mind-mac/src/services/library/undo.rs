@@ -71,10 +71,12 @@ impl Library {
     /// Takes the notes `ids` out of the Trash again. They come back to their places in the tree, with
     /// their icon and favourite.
     pub(in crate::services) fn restore(&mut self, ids: Vec<PageId>, cx: &mut Context<Self>) {
+        self.restores += 1;
         let restored = self.write().restore(ids.clone());
         self.when_answered(cx, async move |this, cx| match restored.await {
             Ok(pages) => {
                 let _ = this.update(cx, |library, cx| {
+                    library.restores -= 1;
                     library.tree.restore(pages);
                     cx.emit(LibraryEvent::Restored);
                     library.tree_changed(cx);
@@ -86,6 +88,7 @@ impl Library {
                 });
                 // Undo is the only way back from the Trash, thus the Undo bar shows again.
                 let _ = this.update(cx, |library, cx| {
+                    library.restores -= 1;
                     if library.last_step.is_none() {
                         cx.emit(LibraryEvent::Trashed(ids.iter().copied().collect()));
                         library.last_step = Some(UndoStep::Trash(ids));
