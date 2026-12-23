@@ -5,8 +5,9 @@
 //! How: `load` calls `load_database` for a page that is a database. The database thread reads the
 //! content, and the library gives the `OpenDatabase` that all the views share. The load has a number, as
 //! the load of a note has. When the answer takes long, the tab says so, and after an error it has a button
-//! that tries again. A row is a note, and `show_fields` puts its fields under its title. A row, a
-//! link, or a backlink opens its page where it is: in the tab, or in the side peek.
+//! that tries again. A row is a note, and `show_fields` puts its fields under its title. `open_row`
+//! opens a row, a link, or a backlink in the side peek when the event asks for it, or when it comes from
+//! the side peek. Else it opens in the tab.
 
 use gpui_kit::component::button::Button;
 
