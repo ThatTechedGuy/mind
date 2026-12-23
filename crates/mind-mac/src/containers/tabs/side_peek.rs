@@ -171,7 +171,8 @@ impl TabsView {
                         .flex_1()
                         .min_h_0()
                         .children(peek.editor.clone())
-                        .children(peek.database.clone()),
+                        .children(peek.database.clone())
+                        .children(self.database_wait(peek, cx)),
                 )
                 // The edge draws the line between the note and the side peek. It is the last
                 // child, thus it is on top of the bar and the note.

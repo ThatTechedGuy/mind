@@ -31,7 +31,7 @@ use gpui_kit::{
     div,
     prelude::*,
 };
-use mind_core::{Change, Field, FieldId, FieldKind, PageId, Value, ViewId};
+use mind_core::{Change, Field, FieldId, FieldKind, Filter, PageId, Value, ViewId};
 
 use crate::{
     components::popup_side::{Align, beside},
@@ -78,6 +78,8 @@ pub struct ValueEditor {
     of: ValueOf,
     /// The field of the value.
     field: FieldId,
+    /// The filter that has the value, or `None` for the value of a row: see `follow_filter`.
+    filter: Option<Filter>,
     /// The input: the text of the value, or the text that the user looks for in a list.
     input: Entity<InputState>,
     /// The part under the input.
@@ -118,11 +120,16 @@ impl ValueEditor {
                 Panel::List(picks::Picks::default())
             }
         };
+        if let ValueOf::Filter(..) = of {
+            events.push(cx.observe(&database, |this, _, cx| this.follow_filter(cx)));
+        }
+        let filter = filter_at(of, &database, cx).cloned();
         let mut this = Self {
             library,
             database,
             of,
             field: field.id,
+            filter,
             input: input.clone(),
             panel,
             problem: None,
@@ -160,11 +167,7 @@ impl ValueEditor {
         let content = self.database.read(cx).content();
         match self.of {
             ValueOf::Row(row) => content.value(row, self.field),
-            ValueOf::Filter(view, index) => {
-                let filters = &content.view(view)?.settings.filters;
-                let filter = filters.get(index)?;
-                (filter.field == self.field).then_some(filter.value.as_ref()?)
-            }
+            ValueOf::Filter(..) => filter_at(self.of, &self.database, cx)?.value.as_ref(),
         }
     }
 
@@ -181,7 +184,7 @@ impl ValueEditor {
     }
 
     /// Saves `value` after the changes `first`, in one step that Undo takes back.
-    fn set(&self, value: Option<Value>, first: Vec<Change>, cx: &mut Context<Self>) {
+    fn set(&mut self, value: Option<Value>, first: Vec<Change>, cx: &mut Context<Self>) {
         let (of, field) = (self.of, self.field);
         self.database.update(cx, |database, cx| {
             let content = database.content();
@@ -201,10 +204,7 @@ impl ValueEditor {
                 (ValueOf::Row(row), value) => changes.push(Change::Value(row, field, value)),
                 (ValueOf::Filter(view, index), value) => {
                     changes.extend(content.edit_view(view, |view| {
-                        // An Undo from another view can put a filter of another field in this place.
-                        if let Some(filter) = view.settings.filters.get_mut(index)
-                            && filter.field == field
-                        {
+                        if let Some(filter) = view.settings.filters.get_mut(index) {
                             filter.value = value;
                         }
                     }));
@@ -212,6 +212,15 @@ impl ValueEditor {
             }
             database.change(changes, titles, cx);
         });
+        self.filter = filter_at(of, &self.database, cx).cloned();
+    }
+
+    /// Ends the edit without a save when the filter is not the one that the user edits. An Undo in
+    /// another view can put a different filter in its place, also one of the same field.
+    fn follow_filter(&mut self, cx: &mut Context<Self>) {
+        if filter_at(self.of, &self.database, cx) != self.filter.as_ref() {
+            self.end(ValueEditorEvent::Left, cx);
+        }
     }
 
     /// Follows the input: a new text gets a new try, and a click outside ends the edit.
@@ -328,6 +337,15 @@ impl ValueEditor {
             Panel::Text | Panel::Day(_) => self.save_and_step((by, 0), cx),
         }
     }
+}
+
+/// The filter that has the value `of`, or `None` for the value of a row.
+fn filter_at<'a>(of: ValueOf, database: &Entity<OpenDatabase>, cx: &'a App) -> Option<&'a Filter> {
+    let ValueOf::Filter(view, index) = of else {
+        return None;
+    };
+    let content = database.read(cx).content();
+    content.view(view)?.settings.filters.get(index)
 }
 
 // Lets the view of the value close the editor.

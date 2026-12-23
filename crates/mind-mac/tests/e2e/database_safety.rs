@@ -456,7 +456,8 @@ fn an_undo_of_a_new_row_holds_when_the_app_stops(cx: &mut TestAppContext) {
     assert_eq!(in_trash, 1, "the row is back");
 }
 
-/// The row is on its way out of the Trash when the user presses ⇧⌘Z again. The typed title must not go away.
+/// The row is on its way out of the Trash when the user presses ⇧⌘Z again. That key waits for the row, and
+/// then brings its title back.
 #[gpui_kit::test]
 fn a_fast_redo_of_a_new_row_keeps_its_title(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
@@ -476,6 +477,5 @@ fn a_fast_redo_of_a_new_row_keeps_its_title(cx: &mut TestAppContext) {
     keys(&["shift-cmd-z", "shift-cmd-z"], window, cx);
     file.execute_batch("COMMIT").unwrap();
     wait_until(window, cx, |window| cells(window).len() == 2);
-    keys(&["shift-cmd-z"], window, cx);
     in_file(&sample, window, cx, &[&["Dune", "Sand"], &["Emma", ""]]);
 }

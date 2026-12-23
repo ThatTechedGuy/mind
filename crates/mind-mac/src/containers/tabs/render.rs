@@ -16,6 +16,8 @@ impl Render for TabsView {
             content.child(screen.clone())
         } else if let Some(database) = &tab.database {
             content.child(database.clone())
+        } else if let Some(wait) = self.database_wait(tab, cx) {
+            content.child(wait)
         } else {
             match (&tab.page, &tab.editor) {
                 (_, Some(editor)) => content.child(editor.clone()),

@@ -50,11 +50,30 @@ impl DatabaseHistory {
     }
 
     /// Forgets the steps that restore one of `pages`, because these pages are not in the Trash now.
-    pub fn forget_restore(&mut self, pages: &[PageId]) {
+    /// Returns whether there was one.
+    pub fn forget_restore(&mut self, pages: &[PageId]) -> bool {
+        let count = self.undo.len() + self.redo.len();
         let pages: HashSet<&PageId> = pages.iter().collect();
         let keeps = |step: &DatabaseStep| !step.restore.iter().any(|page| pages.contains(page));
         self.undo.retain(keeps);
         self.redo.retain(keeps);
+        count > self.undo.len() + self.redo.len()
+    }
+
+    /// Keeps the restore of `pages`, which are still in the Trash because of an error. The next key then
+    /// tries it again, and the steps under it, such as the title of one of these rows, stay.
+    pub fn keep_restore(&mut self, pages: Vec<PageId>) {
+        // Undo of the restore is in the other list, and has nothing to take back now.
+        let redo = self.undo.iter().any(|step| step.trash == pages);
+        self.undo.retain(|step| step.trash != pages);
+        self.redo.retain(|step| step.trash != pages);
+        self.push_back(
+            redo,
+            DatabaseStep {
+                restore: pages,
+                ..DatabaseStep::default()
+            },
+        );
     }
 
     /// Forgets the steps of the new row `row`, which the database did not make.

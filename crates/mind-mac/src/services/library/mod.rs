@@ -469,7 +469,7 @@ impl Library {
                 cx.update(|cx| {
                     alert::show("Mind could not move the note to the Trash", &error, cx);
                 });
-                let _ = this.update(cx, |library, cx| library.forget_restore(&ids, cx));
+                let _ = this.update(cx, |library, cx| drop(library.forget_restore(&ids, cx)));
             }
         });
     }

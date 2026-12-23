@@ -9,10 +9,11 @@
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, TestAppContext, point, px, test::TestWindowExt as _,
 };
-use mind_core::{FieldKind, View};
+use mind_core::{FieldKind, Filter, FilterTest, Value, View};
 
 use crate::{
     databases::{Sample, cells, click_cell, labels, open_database, pick, saved, shown},
+    row_menu::{OPEN_IN_NEW_WINDOW, menu_item},
     slow_writes::close_alert,
     support::{TempFolder, click, keys, label, open_app, wait_until},
 };
@@ -199,6 +200,44 @@ fn each_view_keeps_its_filter_sort_and_group(cx: &mut TestAppContext) {
     click(("filter-remove", 0u32), window, cx);
     click(("sort-remove", 0u32), window, cx);
     assert_eq!(titles(window, cx).len(), 5);
+}
+
+/// Two filters test one field. An Undo in a second window puts the first one back in the place of the
+/// second one, whose value is open. The typed text must not go into the wrong filter.
+#[gpui_kit::test]
+fn an_open_filter_does_not_save_into_another_one(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let sample = Sample::new(&folder, &[FieldKind::Text], &[&["Dune", "Sand"]]);
+    let content = sample.content();
+    let filter = |text: &str| Filter {
+        field: content.fields()[1].id,
+        test: FilterTest::Contains,
+        value: Some(Value::Text(text.to_owned())),
+    };
+    sample.save(content.edit_view(content.views()[0].id, |view| {
+        view.settings.filters = vec![filter("S"), filter("nd")];
+    }));
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    open_database(window, cx);
+    menu_item(0, OPEN_IN_NEW_WINDOW, window, cx);
+    cx.run_until_parked();
+    let second = cx.windows().into_iter().find(|other| *other != window);
+    let second = second.expect("a second window");
+    wait_until(second, cx, |window| window.try_find("database").is_some());
+
+    click(("filter-remove", 0u32), window, cx);
+    click(("filter-value", 0u32), window, cx);
+    keys(&["'x"], window, cx);
+    click_cell(0, 0, second, cx);
+    keys(&["cmd-z"], second, cx);
+    keys(&["enter"], window, cx);
+    assert_eq!(labels("filter-value", window, cx), ["S", "nd"]);
+
+    // An edit that nothing changes still saves.
+    click(("filter-value", 1u32), window, cx);
+    keys(&["cmd-a", "'an", "enter"], window, cx);
+    assert_eq!(labels("filter-value", second, cx), ["S", "an"]);
 }
 
 /// A table with groups and no rows has no group, thus it needs its own line to add the first row.

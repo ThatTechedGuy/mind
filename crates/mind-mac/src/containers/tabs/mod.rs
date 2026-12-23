@@ -96,6 +96,8 @@ struct Tab {
     _note_edits: Option<Subscription>,
     /// The view of the database, when the page is a database and has loaded.
     database: Option<Entity<DatabaseView>>,
+    /// What the tab shows while the database is not there.
+    wait: database::Wait,
     /// The listener for the rows that the database opens, or for "/database" in a note.
     _database_events: Option<Subscription>,
     /// The listener for the pages that the fields of a row open.

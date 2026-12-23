@@ -22,6 +22,8 @@ pub struct OpenDatabase {
     content: DatabaseContent,
     /// The undo history. All the views of the database share it.
     history: DatabaseHistory,
+    /// The number of steps of the user until now, without Undo and Redo: see `undo`.
+    steps: u64,
     /// The number of writes until now. An answer of the database that is older than a write does not
     /// have it: see `reload`.
     writes: u64,
@@ -41,6 +43,7 @@ impl OpenDatabase {
         Self {
             content,
             history: DatabaseHistory::default(),
+            steps: 0,
             writes: 0,
             library,
             service,
@@ -62,8 +65,14 @@ impl OpenDatabase {
     ) {
         let step = self.write(changes, titles, cx);
         if !step.is_empty() {
-            self.history.push(step);
+            self.push(step);
         }
+    }
+
+    /// Keeps the step that takes a new change of the user back.
+    fn push(&mut self, step: DatabaseStep) {
+        self.steps += 1;
+        self.history.push(step);
     }
 
     /// Checks the checkbox `field` of the row `row`, or unchecks it. An empty checkbox is not checked.
@@ -87,7 +96,7 @@ impl OpenDatabase {
         let (row, added) = self
             .service
             .add_row(self.content.id(), title, values.clone());
-        self.history.push(DatabaseStep {
+        self.push(DatabaseStep {
             trash: vec![row],
             ..DatabaseStep::default()
         });
@@ -120,8 +129,14 @@ impl OpenDatabase {
     }
 
     /// Forgets the steps that restore one of `pages`, because these pages are not in the Trash now.
-    pub fn forget_restore(&mut self, pages: &[PageId]) {
-        self.history.forget_restore(pages);
+    /// Returns whether there was one.
+    pub fn forget_restore(&mut self, pages: &[PageId]) -> bool {
+        self.history.forget_restore(pages)
+    }
+
+    /// Keeps the restore of `pages` for the next Undo, because it failed.
+    pub fn keep_restore(&mut self, pages: Vec<PageId>) {
+        self.history.keep_restore(pages);
     }
 
     /// Moves `rows` to the Trash, in one step that Undo takes back.
@@ -130,30 +145,43 @@ impl OpenDatabase {
             return;
         }
         let restore = self.trash(rows, cx);
-        self.history.push(DatabaseStep {
+        self.push(DatabaseStep {
             restore,
             ..DatabaseStep::default()
         });
     }
 
-    /// Takes the last step back, or with `redo`, does the last undone step again.
+    /// Takes the last step back, or with `redo`, does the last undone step again. While a page is on its
+    /// way out of the Trash, this waits for it, because the page comes with the title of the file.
     pub fn undo(&mut self, redo: bool, cx: &mut Context<Self>) {
+        if self.library.read(cx).restores > 0 {
+            let (database, steps) = (cx.entity(), self.steps);
+            return self.library.update(cx, |library, cx| {
+                library.when_answered(cx, async move |_, cx| {
+                    database.update(cx, |database, cx| {
+                        // The key came before a newer step, thus it must not take that step back.
+                        if database.steps == steps {
+                            database.undo(redo, cx);
+                        }
+                    });
+                });
+            });
+        }
         let Some(step) = self.history.take(redo) else {
             return;
         };
-        // A row on its way out of the Trash comes with the title of the file now. The step stays for the
-        // next key, or its title goes away.
-        if !step.titles.is_empty() && self.library.read(cx).restores > 0 {
-            return self.history.push_back(redo, step);
-        }
         let mut back = self.write(step.changes, step.titles, cx);
         if !step.trash.is_empty() {
             back.restore = self.trash(step.trash, cx);
         }
         if !step.restore.is_empty() {
             back.trash = step.restore.clone();
-            self.library
-                .update(cx, |library, cx| library.restore(step.restore, cx));
+            let database = cx.entity();
+            self.library.update(cx, |library, cx| {
+                library.restore(step.restore, cx, move |pages, cx| {
+                    database.update(cx, |database, _| database.keep_restore(pages));
+                });
+            });
         }
         self.history.push_back(!redo, back);
     }

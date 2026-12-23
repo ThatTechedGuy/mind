@@ -26,6 +26,7 @@ mod database_fields;
 mod database_rows;
 mod database_safety;
 mod database_values;
+mod database_waits;
 mod databases;
 mod editor;
 mod favourites;
