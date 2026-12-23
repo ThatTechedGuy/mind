@@ -2,7 +2,8 @@
 //! arrows, the path of the note, a lock with "Private", the time that the note was last edited, and
 //! the `…` menu.
 //! Why: as in Notion, the bar tells the user which note this is and where it is, goes back to the
-//! note before it, and holds the commands for the whole note, such as "Move to trash".
+//! note before it, and holds the commands for the whole note, such as "Page history" and "Move to
+//! trash".
 //! How: a row made from the path of the note of the active tab, which the tabs container gives. The
 //! path gets the room that the other parts leave. In a narrow bar, the time goes away first, and
 //! then "Private", thus the user can still read the path. The arrows also show for the Library and in
@@ -29,7 +30,7 @@ use crate::{
     components::{
         OnClick, OnPick,
         breadcrumb::Breadcrumb,
-        controls::trash_item,
+        controls::{history_item, trash_item},
         page_filters,
         popup_side::{Align, dropdown},
     },
@@ -65,6 +66,8 @@ pub struct PageBar {
     pub on_go: OnPick<HistoryStep>,
     /// Opens a page of the path.
     pub on_open: OnPick<PageId>,
+    /// Opens the history of the note. `None` for a database, whose history has only its title.
+    pub on_history: Option<OnClick>,
     /// Moves the note of the active tab to the Trash.
     pub on_trash: OnClick,
 }
@@ -121,7 +124,7 @@ impl RenderOnce for PageBar {
         let edited = edited.map_or_else(String::new, |edited| {
             format!("Last edited {}", time_ago(edited, SystemTime::now()))
         });
-        let on_trash = self.on_trash;
+        let (on_history, on_trash) = (self.on_history, self.on_trash);
         row.child(
             div()
                 // Takes the free space, thus the rest goes to the right end.
@@ -156,10 +159,16 @@ impl RenderOnce for PageBar {
                 .icon(IconName::Ellipsis),
             Align::Right,
             move |menu, _, cx| {
-                let on_trash = on_trash.clone();
-                page_filters::menu(menu, cx).item(trash_item(palette, move |_, window, cx| {
-                    on_trash(window, cx)
-                }))
+                let (on_history, on_trash) = (on_history.clone(), on_trash.clone());
+                page_filters::menu(menu, cx)
+                    .when_some(on_history, |menu, on_history| {
+                        menu.item(history_item(palette, move |_, window, cx| {
+                            on_history(window, cx)
+                        }))
+                    })
+                    .item(trash_item(palette, move |_, window, cx| {
+                        on_trash(window, cx)
+                    }))
             },
         ))
     }

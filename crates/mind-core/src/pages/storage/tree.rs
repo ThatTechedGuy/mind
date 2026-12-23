@@ -114,13 +114,16 @@ pub(in crate::pages) fn places_after(
         .collect())
 }
 
-/// Writes `places` to the rows of their pages. The caller has the transaction.
+/// Writes `places` to the rows of their pages. The caller has the transaction. A parent that was deleted
+/// for ever gives the top level, such as for Undo of a move that came before the delete.
 pub(in crate::pages) fn write_places(
     db: &Connection,
     places: &[PagePlace],
 ) -> rusqlite::Result<()> {
-    let mut set =
-        db.prepare_cached("UPDATE page SET parent_id = ?2, tree_key = ?3 WHERE id = ?1")?;
+    let mut set = db.prepare_cached(
+        "UPDATE page SET parent_id = (SELECT id FROM page WHERE id = ?2), tree_key = ?3 \
+         WHERE id = ?1",
+    )?;
     for place in places {
         let parent = place.parent.map(|parent| parent.0);
         set.execute((place.id.0, parent, &place.tree_key))?;

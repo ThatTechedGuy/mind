@@ -70,14 +70,16 @@ impl AssetsService {
     }
 
     /// Removes each file that no block uses, and returns the number of files that went. A block
-    /// of a page in the Trash still uses its file.
+    /// of a page in the Trash and a block of an old version still use their files.
     pub fn remove_unused(&self) -> impl Future<Output = Result<usize>> + use<> {
         self.db.call(|db: &mut Connection| {
-            // The `block_asset` index answers each `EXISTS` with one look-up.
+            // The indexes on `asset` answer each `EXISTS` with one look-up.
             let removed = db
                 .prepare_cached(
                     "DELETE FROM asset WHERE NOT EXISTS \
-                     (SELECT 1 FROM block WHERE block.asset = asset.id)",
+                     (SELECT 1 FROM block WHERE block.asset = asset.id) \
+                     AND NOT EXISTS \
+                     (SELECT 1 FROM version_block WHERE version_block.asset = asset.id)",
                 )?
                 .execute([])?;
             Ok(removed)

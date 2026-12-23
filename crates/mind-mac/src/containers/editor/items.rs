@@ -39,6 +39,13 @@ pub(super) fn space_below(item: usize, rows: usize) -> Rems {
 }
 
 impl EditorView {
+    /// The view as a preview of an old version of the note: the notes that link to it now are not a part
+    /// of that version.
+    pub fn without_backlinks(mut self) -> Self {
+        self.backlinks = None;
+        self
+    }
+
     /// The marked text or the selected text in block `block`, which has `len` bytes.
     pub(super) fn over(&self, block: usize, len: usize) -> Option<Over> {
         let in_caret_block = self.caret().is_some_and(|caret| caret.block == block);
@@ -247,7 +254,7 @@ impl EditorView {
                     // The box is necessary: with two views next to each other, GPUI drew the second
                     // one below its place, and the first block covered the backlinks.
                     .child(div().child(self.title.clone()))
-                    .child(self.backlinks.clone())
+                    .children(self.backlinks.clone())
                     .test_support()
                     // The tests read the title from the label. An empty label means no title.
                     .aria_label(self.title.read(cx).value());
@@ -305,7 +312,13 @@ impl EditorView {
             .px(PAGE_MIN_SIDE_PADDING)
             .flex()
             .justify_center()
-            .when(index == 0, |this| this.pt(PAGE_TITLE_TOP))
+            .when(index == 0, |this| {
+                // A preview in a panel has less room.
+                this.pt(match self.backlinks {
+                    Some(_) => PAGE_TITLE_TOP,
+                    None => SPACE_2XL,
+                })
+            })
             // The table under the pointer shows its handles and its `+` bars.
             .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
                 this.hover_table(block, None, cx);

@@ -2,12 +2,14 @@
 //! menu bar.
 //! Why: one list of commands lets a shortcut, a menu item, a click, and a test do the same thing.
 //! How: each command is an action type. A view that handles it registers a listener. The
-//! commands of the whole app, such as the zoom, have a global listener here.
+//! commands of the whole app, such as the zoom, have a global listener here. `shortcuts` is the one list
+//! of the shortcuts: `init` makes the key bindings from it, and Help → Keyboard Shortcuts shows it.
 
 use gpui_kit::{
-    Action, App, KeyBinding, Menu, MenuItem, OsAction,
+    Action, App, KeyBinding, KeyBindingContextPredicate, Menu, MenuItem, OsAction,
     base::input::{Copy, Cut, Paste, Redo, SelectAll, Undo},
 };
+use mind_core::PageId;
 use mind_editor::Mark;
 
 use crate::{services::preferences::Preferences, theme::Theme};
@@ -27,8 +29,14 @@ gpui_kit::actions!(
         ShowAll,
         /// Opens the settings.
         OpenSettings,
-        /// Closes the settings.
-        CloseSettings,
+        /// Closes the panel over the window, such as the settings or the Trash.
+        ClosePanel,
+        /// Opens the pages in the Trash.
+        OpenTrash,
+        /// Opens the list of the keyboard shortcuts.
+        ShowShortcuts,
+        /// Opens one more window.
+        NewWindow,
         /// Renames the note of the active tab, in its row in the sidebar.
         RenameNote,
         /// Closes the side peek.
@@ -76,6 +84,11 @@ gpui_kit::actions!(
     ]
 );
 
+/// Opens the old versions of a page.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = mind, no_json)]
+pub struct OpenPageHistory(pub PageId);
+
 /// The key context of the editor while it has a block selection. The shortcuts that move the
 /// selected blocks work only in it.
 pub const BLOCK_SELECTION_CONTEXT: &str = "BlockSelection";
@@ -83,6 +96,10 @@ pub const BLOCK_SELECTION_CONTEXT: &str = "BlockSelection";
 /// The key context of the editor while an HTML artifact fills the window. Esc closes the full
 /// view only in it.
 pub const FULL_VIEW_CONTEXT: &str = "ArtifactFullView";
+
+/// The key context of the window while a panel is open over it, such as the settings. Esc closes the
+/// panel only in it.
+pub const PANEL_CONTEXT: &str = "Panel";
 
 /// Registers the global commands, the key bindings, and the menus.
 pub fn init(cx: &mut App) {
@@ -93,46 +110,152 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &ZoomIn, cx| zoom(Theme::global(cx).zoom_step(1), cx));
     cx.on_action(|_: &ZoomOut, cx| zoom(Theme::global(cx).zoom_step(-1), cx));
     cx.on_action(|_: &ActualSize, cx| zoom(1., cx));
-    // Add a shortcut only when the owner approves it.
-    cx.bind_keys([
-        KeyBinding::new("cmd-q", Quit, None),
-        KeyBinding::new("cmd-shift-r", RenameNote, None),
-        KeyBinding::new("cmd-t", NewTab, None),
-        KeyBinding::new("cmd-shift-t", ReopenClosedTab, None),
-        // ⌘+ is ⌘= on most keyboards, because + is on the = key.
-        KeyBinding::new("cmd-=", ZoomIn, None),
-        KeyBinding::new("cmd-+", ZoomIn, None),
-        KeyBinding::new("cmd--", ZoomOut, None),
-        // A text input and a menu use Esc first. They send it on only when they do nothing
-        // with it.
-        KeyBinding::new("escape", CloseSidePeek, None),
-        // In the full view of an artifact, Esc closes the full view. The owner approved this key
-        // on 2026-12-18. It comes after the bindings of the text inputs, thus it wins over the
-        // Esc of the editor, which selects the block of the caret.
-        KeyBinding::new("escape", CloseFullView, Some(FULL_VIEW_CONTEXT)),
+    let bindings: Vec<_> = shortcuts()
+        .iter()
+        .flat_map(|shortcut| shortcut.bindings(cx))
+        .collect();
+    cx.bind_keys(bindings);
+    cx.set_menus(menus());
+}
+
+/// A command with a keyboard shortcut.
+pub struct Shortcut {
+    /// The group of the shortcut in the list that the user sees.
+    pub group: &'static str,
+    /// What the command does, for the user.
+    pub label: &'static str,
+    /// The keys, such as "cmd-t". When there are more, each does the command. The menu bar and the list
+    /// show the last one.
+    pub keys: &'static [&'static str],
+    /// The command.
+    action: Box<dyn Action>,
+    /// The key context where the keys work, or `None` for all of the app.
+    context: Option<&'static str>,
+}
+
+impl Shortcut {
+    /// The key bindings of the shortcut, one for each of its keys.
+    fn bindings(&self, cx: &App) -> Vec<KeyBinding> {
+        let context = self.context.map(|context| {
+            KeyBindingContextPredicate::parse(context)
+                .expect("a key context is a name")
+                .into()
+        });
+        let binding = |keys: &&str| {
+            KeyBinding::load(
+                keys,
+                self.action.boxed_clone(),
+                context.clone(),
+                false,
+                None,
+                cx,
+            )
+            .expect("the keys of a shortcut are correct")
+        };
+        self.keys.iter().map(binding).collect()
+    }
+}
+
+/// All the keyboard shortcuts of the commands, in the order that the user sees them. For two shortcuts
+/// with the same keys, the last one wins. Add a shortcut only when the owner approves it.
+pub fn shortcuts() -> Vec<Shortcut> {
+    let shortcut = |group, label, keys, action| Shortcut {
+        group,
+        label,
+        keys,
+        action,
+        context: None,
+    };
+    let in_context = |context, shortcut| Shortcut {
+        context: Some(context),
+        ..shortcut
+    };
+    const PAGES: &str = "Pages and tabs";
+    const TEXT: &str = "Text";
+    const BLOCKS: &str = "Selected blocks";
+    const WINDOW: &str = "Window";
+    vec![
+        // The build sequence of the owner names ⌘P and ⌘F. The list comes after the bindings of the text
+        // inputs, thus ⌘F wins over the search of a text input.
+        shortcut(PAGES, "Find a page", &["cmd-p"], Box::new(FindPage)),
+        shortcut(PAGES, "Find in the page", &["cmd-f"], Box::new(FindInPage)),
+        shortcut(
+            PAGES,
+            "Rename the page",
+            &["cmd-shift-r"],
+            Box::new(RenameNote),
+        ),
+        shortcut(PAGES, "New tab", &["cmd-t"], Box::new(NewTab)),
+        shortcut(
+            PAGES,
+            "Open the last closed tab again",
+            &["cmd-shift-t"],
+            Box::new(ReopenClosedTab),
+        ),
+        // The style keys of Notion. The editor uses them only while its text has the focus.
+        shortcut(TEXT, "Bold", &["cmd-b"], Box::new(ToggleBold)),
+        shortcut(TEXT, "Italic", &["cmd-i"], Box::new(ToggleItalic)),
+        shortcut(TEXT, "Underline", &["cmd-u"], Box::new(ToggleUnderline)),
+        shortcut(
+            TEXT,
+            "Strikethrough",
+            &["cmd-shift-s"],
+            Box::new(ToggleStrikethrough),
+        ),
+        shortcut(TEXT, "Code", &["cmd-e"], Box::new(ToggleCode)),
+        shortcut(TEXT, "Link", &["cmd-k"], Box::new(EditLink)),
         // The editor uses Esc first: it selects the block of the caret. While blocks are
         // selected, ⇧↑ and ⇧↓ select more blocks, and Tab, ⇧Tab, and Backspace change all of
         // them. These keys send the actions of the text inputs. These bindings come after the
         // bindings of the text inputs, thus they win over ⇧⌘↑ and ⇧⌘↓, which select text.
-        KeyBinding::new("cmd-shift-up", MoveBlocksUp, Some(BLOCK_SELECTION_CONTEXT)),
-        KeyBinding::new(
-            "cmd-shift-down",
-            MoveBlocksDown,
-            Some(BLOCK_SELECTION_CONTEXT),
+        in_context(
+            BLOCK_SELECTION_CONTEXT,
+            shortcut(BLOCKS, "Move up", &["cmd-shift-up"], Box::new(MoveBlocksUp)),
         ),
-        // The style keys of Notion. The editor uses them only while its text has the focus.
-        KeyBinding::new("cmd-b", ToggleBold, None),
-        KeyBinding::new("cmd-i", ToggleItalic, None),
-        KeyBinding::new("cmd-u", ToggleUnderline, None),
-        KeyBinding::new("cmd-shift-s", ToggleStrikethrough, None),
-        KeyBinding::new("cmd-e", ToggleCode, None),
-        KeyBinding::new("cmd-k", EditLink, None),
-        // The build sequence of the owner names these two. They come after the bindings of the text
-        // inputs, thus ⌘F wins over the search of a text input.
-        KeyBinding::new("cmd-p", FindPage, None),
-        KeyBinding::new("cmd-f", FindInPage, None),
-    ]);
-    cx.set_menus(menus());
+        in_context(
+            BLOCK_SELECTION_CONTEXT,
+            shortcut(
+                BLOCKS,
+                "Move down",
+                &["cmd-shift-down"],
+                Box::new(MoveBlocksDown),
+            ),
+        ),
+        // ⌘+ is ⌘= on most keyboards, because + is on the = key.
+        shortcut(WINDOW, "Zoom in", &["cmd-=", "cmd-+"], Box::new(ZoomIn)),
+        shortcut(WINDOW, "Zoom out", &["cmd--"], Box::new(ZoomOut)),
+        // A text input and a menu use Esc first. They send it on only when they do nothing
+        // with it.
+        shortcut(
+            WINDOW,
+            "Close the side peek",
+            &["escape"],
+            Box::new(CloseSidePeek),
+        ),
+        // A menu or an input in the panel has a deeper context, thus it uses Esc first.
+        in_context(
+            PANEL_CONTEXT,
+            shortcut(
+                WINDOW,
+                "Close the panel over the window",
+                &["escape"],
+                Box::new(ClosePanel),
+            ),
+        ),
+        // In the full view of an artifact, Esc closes the full view. The owner approved this key
+        // on 2026-12-18. It comes after the bindings of the text inputs, thus it wins over the
+        // Esc of the editor, which selects the block of the caret.
+        in_context(
+            FULL_VIEW_CONTEXT,
+            shortcut(
+                WINDOW,
+                "Close the full view of an HTML page",
+                &["escape"],
+                Box::new(CloseFullView),
+            ),
+        ),
+        shortcut(WINDOW, "Quit Mind", &["cmd-q"], Box::new(Quit)),
+    ]
 }
 
 /// The command that gives the selected text `mark`, or removes it. The format toolbar shows
@@ -178,6 +301,7 @@ fn menus() -> Vec<Menu> {
             "File",
             vec![
                 MenuItem::action("New Tab", NewTab),
+                MenuItem::action("New Window", NewWindow),
                 MenuItem::action("Reopen Closed Tab", ReopenClosedTab),
                 MenuItem::separator(),
                 MenuItem::action("Close Window", CloseWindow),
@@ -226,6 +350,10 @@ fn menus() -> Vec<Menu> {
                 MenuItem::action("Minimize", Minimize),
                 MenuItem::action("Zoom", ZoomWindow),
             ],
+        ),
+        menu(
+            "Help",
+            vec![MenuItem::action("Keyboard Shortcuts", ShowShortcuts)],
         ),
     ]
 }

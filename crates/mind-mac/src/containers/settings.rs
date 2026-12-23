@@ -6,8 +6,7 @@
 
 use crate::theme::SETTINGS_TAB_LIST_WIDTH;
 use gpui_kit::{
-    AnyElement, Context, Entity, MouseButton, ScrollHandle, Subscription, TestSupportExt as _,
-    Window,
+    AnyElement, Context, Entity, ScrollHandle, Subscription, TestSupportExt as _, Window,
     assets::IconName,
     base::input::{InputEvent, InputState},
     div,
@@ -17,15 +16,15 @@ use mind_core::PeopleService;
 use std::rc::Rc;
 
 use crate::{
-    app::commands::CloseSettings,
     components::{
-        controls::{icon_button, modal_panel, nav_row, section_header},
+        controls::{modal_panel, nav_row, section_header},
         profile_form::ProfileForm,
         scroll_fades::scroll_fades,
         theme_cards::ThemeCards,
     },
+    containers::panel::{panel_backdrop, panel_close},
     services::{alert, preferences::Preferences},
-    theme::{CONTROL_HEIGHT, Palette, SPACE, SPACE_2XS, SPACE_M, TOP_BAR_HEIGHT, Theme},
+    theme::{Palette, SPACE, SPACE_2XS, SPACE_M, Theme},
 };
 
 /// The settings screen. It opens on the first tab.
@@ -118,44 +117,34 @@ impl Render for Settings {
             }
             .into_any_element(),
         };
-        div()
-            .id("settings-backdrop")
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(palette.modal_backdrop)
-            // The panel stays clear of the window buttons and the window edges.
-            .p(TOP_BAR_HEIGHT)
-            // Stops hover and clicks from reaching the window below.
-            .occlude()
-            .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                window.dispatch_action(Box::new(CloseSettings), cx);
-            })
-            .child(
-                modal_panel("settings", palette)
-                    .flex_row()
-                    .child(self.tab_list(palette, cx))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .relative()
-                            .child(
-                                div()
-                                    // An element that scrolls must have an id.
-                                    .id("settings-tab-body")
-                                    .size_full()
-                                    .overflow_y_scroll()
-                                    .track_scroll(&self.scroll)
-                                    .child(content),
-                            )
-                            .child(scroll_fades(&self.scroll, palette.bg_elevated))
-                            .child(close_button(palette)),
-                    )
-                    .test_support(),
-            )
+        panel_backdrop("settings-backdrop", palette).child(
+            modal_panel("settings", palette)
+                .flex_row()
+                .child(self.tab_list(palette, cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .relative()
+                        .child(
+                            div()
+                                // An element that scrolls must have an id.
+                                .id("settings-tab-body")
+                                .size_full()
+                                .overflow_y_scroll()
+                                .track_scroll(&self.scroll)
+                                .child(content),
+                        )
+                        .child(scroll_fades(&self.scroll, palette.bg_elevated))
+                        .child(
+                            panel_close("settings-close", palette)
+                                .absolute()
+                                .top(SPACE_M)
+                                .right(SPACE_M),
+                        ),
+                )
+                .test_support(),
+        )
     }
 }
 
@@ -196,14 +185,4 @@ impl Settings {
                 })
             }))
     }
-}
-
-/// The × button at the top right of the panel.
-fn close_button(palette: &Palette) -> impl IntoElement {
-    icon_button("settings-close", IconName::Close, CONTROL_HEIGHT, palette)
-        .absolute()
-        .top(SPACE_M)
-        .right(SPACE_M)
-        .on_click(|_, window, cx| window.dispatch_action(Box::new(CloseSettings), cx))
-        .test_support()
 }

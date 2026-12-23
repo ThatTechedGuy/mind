@@ -295,6 +295,67 @@ const STEPS: &[&str] = &[
             SELECT value ->> 0, value ->> 1, value ->> 2 FROM json_each(search_words(new.text));
     END;
     ",
+    // Version 13: the history of each page, and the time of the Trash (Slice 8).
+    //
+    // `page_version` has the versions of a page. The version with no `title` is the page as it is
+    // now, and a page has one at most. Its text is in `block`, thus a save copies nothing. When it ends,
+    // it gets the title, and `version_block` gets a copy of the blocks. `started_at` and `edited_at` are
+    // the times of its first and its last change, in milliseconds since 1970. `author` is the name of
+    // the assistant that made the changes. NULL is the user. A page from an older version of Mind has
+    // no version until its first change.
+    //
+    // `version_block` has the columns of `block`, thus a version keeps the styles, the files, and the
+    // depths. Its `REFERENCES` and its index keep the file of a version, as those of `block` do. A new
+    // column of `block` must also come here.
+    //
+    // `version_link` has the title that the links to each page showed in the version. A rename does not
+    // change the old versions, thus an old link gets the new title when the version opens.
+    //
+    // `page_trashed` finds the pages in the Trash, and the ones that are there for too long. Before this
+    // version, Mind had no Trash screen and removed no page. Thus the pages that are in the Trash get all
+    // of their 30 days from now, and the user can see them first. The steps keep their order, one
+    // millisecond after the other.
+    "
+    CREATE TABLE page_version (
+        id         BLOB PRIMARY KEY NOT NULL,
+        page_id    BLOB NOT NULL REFERENCES page (id) ON DELETE CASCADE,
+        started_at INTEGER NOT NULL,
+        edited_at  INTEGER NOT NULL,
+        author     TEXT,
+        title      TEXT
+    ) STRICT;
+    CREATE INDEX page_version_of ON page_version (page_id);
+    CREATE UNIQUE INDEX page_version_now ON page_version (page_id) WHERE title IS NULL;
+
+    CREATE TABLE version_block (
+        version_id BLOB NOT NULL REFERENCES page_version (id) ON DELETE CASCADE,
+        block_id   BLOB NOT NULL,
+        order_key  TEXT NOT NULL,
+        text       TEXT NOT NULL,
+        kind       INTEGER NOT NULL,
+        depth      INTEGER NOT NULL,
+        styles     BLOB NOT NULL,
+        data       BLOB NOT NULL,
+        asset      BLOB REFERENCES asset (id),
+        PRIMARY KEY (version_id, block_id)
+    ) STRICT, WITHOUT ROWID;
+    CREATE INDEX version_block_asset ON version_block (asset) WHERE asset IS NOT NULL;
+
+    CREATE TABLE version_link (
+        version_id BLOB NOT NULL REFERENCES page_version (id) ON DELETE CASCADE,
+        page_id    BLOB NOT NULL,
+        title      TEXT NOT NULL,
+        PRIMARY KEY (version_id, page_id)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE INDEX page_trashed ON page (trashed_at) WHERE trashed_at IS NOT NULL;
+    UPDATE page SET trashed_at = unixepoch() * 1000 + step.number
+    FROM (
+        SELECT id, dense_rank() OVER (ORDER BY trashed_at) AS number
+        FROM page WHERE trashed_at IS NOT NULL
+    ) AS step
+    WHERE step.id = page.id;
+    ",
 ];
 
 /// The schema version that this build writes.

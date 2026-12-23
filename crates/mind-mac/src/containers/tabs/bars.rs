@@ -7,6 +7,7 @@
 use gpui_kit::Pixels;
 
 use super::*;
+use crate::app::commands::OpenPageHistory;
 
 impl TabsView {
     /// The row of tabs. Its clicks call back into this view.
@@ -78,6 +79,16 @@ impl TabsView {
                 let _ = arrows.update(cx, |this, cx| this.go(step, window, cx));
             }),
             on_open: Self::on_open_in_path(Self::open, cx),
+            on_history: tab
+                .page
+                .as_ref()
+                .filter(|page| !page.is_database())
+                .map(|page| {
+                    let id = page.id();
+                    Rc::new(move |window: &mut Window, cx: &mut App| {
+                        window.dispatch_action(Box::new(OpenPageHistory(id)), cx);
+                    }) as _
+                }),
             on_trash: Rc::new(move |_, cx| {
                 let _ = view.update(cx, |this, cx| this.trash_active(cx));
             }),

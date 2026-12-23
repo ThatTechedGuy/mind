@@ -41,6 +41,9 @@ in a moment, it works with no internet, and your notes never leave your Mac.
 - Link notes with `[[`, and see which notes link to the open one.
 - See all your notes in the Library, sorted and filtered as you like.
 - Rename, duplicate, or move a note to the Trash from its menu.
+- See the old versions of a note, and restore one.
+- Restore a note from the Trash in its first 30 days there.
+- Open a note in a new window.
 - Keep notes with the same fields in a database, as a table or as a board, each view with its own
   filter, sort, and group.
 

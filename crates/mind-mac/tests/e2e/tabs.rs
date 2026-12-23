@@ -178,11 +178,11 @@ fn move_to_trash_removes_the_note(cx: &mut TestAppContext) {
         label(window, "page-title").as_deref() == Some("Throw away")
     });
 
-    // The `…` button opens the menu. Its first item is "Move to trash".
+    // The `…` button opens the menu. Its items are "Page history" and "Move to trash".
     click("page-menu", window, cx);
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
-        window.within("popup-menu").click(0usize, cx);
+        window.within("popup-menu").click(1usize, cx);
     })
     .unwrap();
 

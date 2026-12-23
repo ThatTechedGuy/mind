@@ -38,7 +38,7 @@ impl Library {
         self.open_notes.retain(|_, note| note.upgrade().is_some());
         let pages_service = self.pages_service.clone();
         let note = cx.new(|cx| {
-            let mut note = Note::new(id, document, pages_service);
+            let mut note = Note::new(id, document, Some(pages_service));
             // The database can still have an old title, after a job that failed.
             for rename in &self.renames {
                 note.rename_links(rename.clone(), cx);

@@ -1,6 +1,6 @@
 //! What: This file is responsible for the commands of the main window. They open and close the
-//! settings and the search window, make a new page, hide the sidebar and change its width, and
-//! rename the open note.
+//! search window and the panels, such as the settings and the Trash, make a new page, hide the
+//! sidebar and change its width, and rename the open note.
 //! Why: each command joins two or more parts of the window, such as the sidebar and the tabs. Only
 //! the main window knows all its parts.
 //! How: methods of `MainWindow`. `render` connects them to the actions and to the drag of the edge
@@ -8,16 +8,19 @@
 
 use gpui_kit::{Axis, DragMoveEvent, Window, component::resizable::HandleEdge, prelude::*, rems};
 
-use super::{MainWindow, ResizeSidebar};
+use super::{MainWindow, Panel, ResizeSidebar};
 use crate::{
     app::commands::{
-        CloseSettings, CloseSidePeek, FindInPage, FindPage, NewTab, OpenSettings, RenameNote,
-        ReopenClosedTab,
+        ClosePanel, CloseSidePeek, FindInPage, FindPage, NewTab, OpenPageHistory, OpenSettings,
+        OpenTrash, RenameNote, ReopenClosedTab, ShowShortcuts,
     },
     components::resize_edge::dragged_size,
     containers::{
+        page_history::PageHistory,
         search_window::{SearchEvent, SearchWindow},
         settings::Settings,
+        shortcut_list::ShortcutList,
+        trash::Trash,
     },
     services::library::Section,
     theme::{SIDEBAR_MAX_WIDTH, SIDEBAR_WIDTH, Theme},
@@ -122,6 +125,37 @@ impl MainWindow {
         }
     }
 
+    /// Opens the panel that `make` gives over the window, in the place of the open one. The keys must not
+    /// go to the note under it, thus the panel takes the focus and keeps it. The full view of an artifact
+    /// closes when the editor loses the focus, because it would draw over the panel.
+    fn open_panel<V: Render>(
+        &mut self,
+        make: impl FnOnce(&mut Window, &mut Context<V>) -> V,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let before = match self.panel.take() {
+            Some(panel) => panel.before,
+            None => window.focused(cx),
+        };
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        // The focus trap in `render` keeps Tab in the panel. This is for the focus that code moves, such as
+        // for a note that opens now.
+        let focus_out = cx.on_focus_out(&focus, window, |this, _, window, cx| {
+            if let Some(panel) = &this.panel {
+                window.focus(&panel.focus, cx);
+            }
+        });
+        self.panel = Some(Panel {
+            view: cx.new(|cx| make(window, cx)).into(),
+            focus,
+            before,
+            _focus_out: focus_out,
+        });
+        cx.notify();
+    }
+
     pub(super) fn open_settings(
         &mut self,
         _: &OpenSettings,
@@ -129,22 +163,59 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         let people = self.library.read(cx).people_service().clone();
-        self.settings = Some(cx.new(|cx| Settings::new(people, window, cx)));
-        // The settings draw over the note, thus the keys must not go to the note. The full view
-        // of an artifact closes when the editor loses the focus, because it would draw over them.
-        window.focus(&self.focus, cx);
-        // `notify` tells GPUI that this view changed and must draw again.
-        cx.notify();
+        self.open_panel(|window, cx| Settings::new(people, window, cx), window, cx);
     }
 
-    pub(super) fn close_settings(
+    pub(super) fn open_trash(
         &mut self,
-        _: &CloseSettings,
-        _: &mut Window,
+        _: &OpenTrash,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.settings = None;
-        cx.notify();
+        let library = self.library.clone();
+        self.open_panel(|window, cx| Trash::new(library, window, cx), window, cx);
+    }
+
+    pub(super) fn open_page_history(
+        &mut self,
+        &OpenPageHistory(id): &OpenPageHistory,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The page can have gone to the Trash while its menu was open.
+        let Some(page) = self.library.read(cx).page(id).cloned() else {
+            return;
+        };
+        let library = self.library.clone();
+        // The menu that sent this closes now, and gives the focus back to the part that had it before.
+        cx.defer_in(window, |this, window, cx| {
+            let history = |window: &mut Window, cx: &mut Context<PageHistory>| {
+                PageHistory::new(page, library, window, cx)
+            };
+            this.open_panel(history, window, cx);
+        });
+    }
+
+    pub(super) fn show_shortcuts(
+        &mut self,
+        _: &ShowShortcuts,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_panel(|_, _| ShortcutList::default(), window, cx);
+    }
+
+    /// Closes the open panel, and gives the focus back to the part that had it.
+    pub(super) fn close_panel(
+        &mut self,
+        _: &ClosePanel,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(panel) = self.panel.take() {
+            window.focus(panel.before.as_ref().unwrap_or(&self.focus), cx);
+            cx.notify();
+        }
     }
 
     pub(super) fn new_tab(&mut self, _: &NewTab, _: &mut Window, cx: &mut Context<Self>) {
@@ -162,8 +233,8 @@ impl MainWindow {
     }
 
     pub(super) fn find_page(&mut self, _: &FindPage, window: &mut Window, cx: &mut Context<Self>) {
-        // The settings draw over the search window. A second ⌘P keeps the typed text.
-        self.settings = None;
+        // A panel draws over the search window. A second ⌘P keeps the typed text.
+        self.close_panel(&ClosePanel, window, cx);
         if self.search.is_none() {
             self.open_search("Search…", window, cx);
         }
@@ -175,8 +246,8 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // The page is behind the settings and the search window.
-        if self.settings.is_none() && self.search.is_none() {
+        // The page is behind the panel and the search window.
+        if self.panel.is_none() && self.search.is_none() {
             self.tabs
                 .update(cx, |tabs, cx| tabs.find_in_page(window, cx));
         }
@@ -188,9 +259,11 @@ impl MainWindow {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let closed = self
-            .tabs
-            .update(cx, |tabs, cx| tabs.close_side_peek_on_escape(cx));
+        // While a panel is over the side peek, Esc is for the panel.
+        let closed = self.panel.is_none()
+            && self
+                .tabs
+                .update(cx, |tabs, cx| tabs.close_side_peek_on_escape(cx));
         // With no side peek, another view can use Esc.
         if !closed {
             cx.propagate();

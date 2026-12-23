@@ -5,14 +5,15 @@
 //! the types, `rules` holds the rules that need no database, and `storage` holds the SQL of the
 //! search, of the blocks, of the links, of the tree, and of the Trash.
 
-mod model;
+pub(crate) mod model;
 pub(crate) mod rules;
 pub(crate) mod service;
-mod storage;
+pub(crate) mod storage;
 
 pub use model::{
     DateField, DateRange, Direction, Favourite, FavouritePlace, FoundLine, Page, PageBatch,
     PageCopy, PageCursor, PageId, PageOrder, PagePlace, PageQuery, PageRow, PageStats, PageTree,
+    TRASH_DAYS, TrashedPage,
 };
 pub(crate) use rules::words::search_words;
 pub use rules::{

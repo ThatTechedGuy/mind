@@ -1,6 +1,6 @@
 //! What: This file is responsible for the menu of a note. The items are Add to favourites (or
 //! Remove from favourites), Add a page inside, Duplicate, Rename, Move to trash, Open in new
-//! tab, Open in new window, and Open in side peek. At the bottom, it shows when the note was
+//! tab, Open in new window, Open in side peek, and Page history. At the bottom, it shows when the note was
 //! last changed and how long its text is. It also has the `…` button that opens the menu from a
 //! row.
 //! Why: as in Notion, the commands for one note are next to the note in each list. The sidebar
@@ -31,10 +31,10 @@ use gpui_kit::{
 use mind_core::{Page, PageStats, date_time};
 
 use crate::{
-    app::commands::RenameNote,
+    app::commands::{OpenPageHistory, RenameNote},
     components::{
         OnClick,
-        controls::{ShowOnHover as _, menu_icon, trash_item},
+        controls::{ShowOnHover as _, history_item, menu_icon, trash_item},
         popup_side::{Align, PopupSide},
     },
     services::library::Library,
@@ -148,6 +148,13 @@ pub fn page_menu(
             PageCommand::OpenInSidePeek,
         ))
         .separator()
+        // The history of a database would have only its title, thus only a page shows the item.
+        .when(!page.is_database(), |menu| {
+            menu.item(history_item(palette, move |_, window, cx| {
+                window.dispatch_action(Box::new(OpenPageHistory(id)), cx);
+            }))
+            .separator()
+        })
         .item(
             // Text, not a command: a disabled item cannot be clicked or selected.
             PopupMenuItem::element(move |_, _| footer(stats.get(), palette)).disabled(true),

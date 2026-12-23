@@ -37,7 +37,7 @@ fn pages(database: &Path, titles: &[&str]) -> (Vec<PageId>, Connection) {
 }
 
 /// Waits until `sql` gives 1, and lets no work of the app run.
-fn wait_for_database(other: &Connection, sql: &str) {
+pub fn wait_for_database(other: &Connection, sql: &str) {
     for _ in 0..1000 {
         if other
             .query_row(sql, [], |row| row.get::<_, i64>(0))

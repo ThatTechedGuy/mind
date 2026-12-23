@@ -51,6 +51,7 @@ use crate::{
         database::DatabaseView,
         editor::{EditorView, MakeDatabase, TitleEdited},
         library_screen::{LibraryScreen, LibraryScreenEvent},
+        load::Wait,
     },
     services::{
         alert,
@@ -99,7 +100,7 @@ struct Tab {
     /// The view of the database, when the page is a database and has loaded.
     database: Option<Entity<DatabaseView>>,
     /// What the tab shows while the database is not there.
-    wait: database::Wait,
+    wait: Wait,
     /// The listener for the rows and the backlinks that the database opens.
     _database_events: Option<Subscription>,
     /// The listener for the pages that the fields of a row open.
@@ -166,6 +167,7 @@ impl TabsView {
             LibraryEvent::Renamed(id, title) => this.rename(*id, title, window, cx),
             LibraryEvent::Trashed(ids) => this.remove_trashed(ids, cx),
             LibraryEvent::Restored
+            | LibraryEvent::Deleted
             | LibraryEvent::Moved
             | LibraryEvent::FavouriteMoved
             | LibraryEvent::NoteSaved => {}

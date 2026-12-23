@@ -8,7 +8,12 @@
 
 mod migrations;
 
-use std::{fs, path::Path, sync::mpsc, thread};
+use std::{
+    fs,
+    path::Path,
+    sync::{Arc, mpsc},
+    thread,
+};
 
 use futures_channel::oneshot;
 use rusqlite::{Connection, functions::FunctionFlags};
@@ -27,6 +32,8 @@ type Job = Box<dyn FnOnce(&mut Connection) + Send>;
 #[derive(Debug, Clone)]
 pub struct Database {
     jobs: mpsc::Sender<Job>,
+    /// The assistant that uses this handle, or `None` for the user.
+    author: Option<Arc<str>>,
 }
 
 impl Database {
@@ -57,7 +64,21 @@ impl Database {
             })?;
         // A closed channel with no message means that the thread stopped before it replied.
         opened_rx.recv().map_err(|_| Error::DatabaseStopped)??;
-        Ok(Self { jobs })
+        Ok(Self { jobs, author: None })
+    }
+
+    /// The same database for the assistant `author`, such as "Claude Code". The history of the pages
+    /// gives its name to each change of the services that get this handle.
+    pub fn by(&self, author: &str) -> Self {
+        Self {
+            jobs: self.jobs.clone(),
+            author: Some(author.into()),
+        }
+    }
+
+    /// The assistant that uses this handle, or `None` for the user.
+    pub(crate) fn author(&self) -> Option<Arc<str>> {
+        self.author.clone()
     }
 
     /// Sends `job` to the database thread, and returns a future with its result.
