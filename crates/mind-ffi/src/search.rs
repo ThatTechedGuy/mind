@@ -172,3 +172,55 @@ impl Search {
             .collect())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{env, fs};
+
+    use futures_executor::block_on;
+    use uuid::Uuid;
+
+    use crate::{SearchOrder, SearchQuery, Store, TextRange};
+
+    #[test]
+    fn a_note_made_through_the_store_is_found_in_batches() {
+        let folder = env::temp_dir().join(format!("mind-ffi-{}", Uuid::now_v7()));
+        let store = Store::open(folder.join("mind.db").to_str().unwrap()).unwrap();
+        let note = block_on(store.create(None)).unwrap();
+        block_on(store.rename(note.id, "Café plans".into())).unwrap();
+        block_on(store.set_favourites(vec![note.id], true)).unwrap();
+        for index in 0..60 {
+            let other = block_on(store.create(None)).unwrap();
+            block_on(store.rename(other.id, format!("Note {index}"))).unwrap();
+        }
+        let favourites = store.favourite_rows(Vec::new());
+        assert_eq!(favourites.len(), 1);
+        assert_eq!(favourites[0].note.title, "Café plans");
+
+        // "plans" matches the title from its 6th letter, after "é", which is 2 bytes.
+        let search = store.search(SearchQuery {
+            text: "plans".into(),
+            order: SearchOrder::BestMatch,
+            date: None,
+            favourites_only: false,
+        });
+        let rows = block_on(search.next_batch()).unwrap();
+        assert_eq!(rows[0].note.id, note.id);
+        assert_eq!(rows[0].highlights, [TextRange { start: 6, end: 11 }]);
+
+        // 61 notes come in a batch of 50, a batch of 11, then an empty batch.
+        let all = store.search(SearchQuery {
+            text: String::new(),
+            order: SearchOrder::CreatedOldest,
+            date: None,
+            favourites_only: false,
+        });
+        let sizes: Vec<usize> = (0..3)
+            .map(|_| block_on(all.next_batch()).unwrap().len())
+            .collect();
+        assert_eq!(sizes, [50, 11, 0]);
+
+        drop(store);
+        let _ = fs::remove_dir_all(folder);
+    }
+}
