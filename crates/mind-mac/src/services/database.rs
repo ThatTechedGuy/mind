@@ -74,7 +74,8 @@ impl OpenDatabase {
     }
 
     /// Adds a row with the title `title` and the values `values` at the end, in one step that Undo
-    /// takes back. `then` gets the row when the views can show it.
+    /// takes back. `then` gets the row when the views can show it. When the user takes the row back
+    /// before that, it goes to the Trash, and `then` does not run.
     pub fn add_row(
         &mut self,
         title: &str,
@@ -86,21 +87,27 @@ impl OpenDatabase {
         let added = self
             .service
             .add_row(self.content.id(), title, values.clone());
-        self.history.reserve();
+        let new = self.history.reserve();
         // A strong handle: the last view can close before the answer.
         let database = cx.entity();
         self.library.update(cx, |library, cx| {
             library.add_row(added, cx, move |row, cx| {
-                database.update(cx, |database, cx| {
-                    database.history.fill(row);
+                let undone = database.update(cx, |database, cx| {
+                    let undone = database.history.fill(new, row);
                     if let Some(row) = row {
                         let changes = values
                             .into_iter()
                             .map(|(field, value)| Change::Value(row, field, Some(value)));
                         database.show_saved(changes.collect(), cx);
+                        if undone {
+                            database.trash(vec![row], cx);
+                        }
                     }
+                    undone
                 });
-                if let Some(row) = row {
+                if let Some(row) = row
+                    && !undone
+                {
                     then(row, cx);
                 }
             });
@@ -132,15 +139,6 @@ impl OpenDatabase {
 
     /// Takes the last step back, or with `redo`, does the last undone step again.
     pub fn undo(&mut self, redo: bool, cx: &mut Context<Self>) {
-        // A new row is on its way, and its step has no row yet.
-        if self.history.waits() {
-            let database = cx.entity();
-            return self.library.update(cx, |library, cx| {
-                library.when_answered(cx, async move |_, cx| {
-                    database.update(cx, |database, cx| database.undo(redo, cx));
-                });
-            });
-        }
         let Some(step) = self.history.take(redo) else {
             return;
         };
@@ -220,7 +218,7 @@ impl OpenDatabase {
                     return database.reload(cx);
                 }
                 database.content = content;
-                database.history = DatabaseHistory::default();
+                database.history.clear();
                 cx.notify();
             }),
             Err(error) => cx.update(|cx| {

@@ -20,7 +20,7 @@ mod views;
 pub use choices::PickOption;
 pub use edit::FieldEdit;
 pub(super) use edit::new_title_field;
-pub use history::{DatabaseHistory, DatabaseStep};
+pub use history::{DatabaseHistory, DatabaseStep, NewRow};
 pub use paste::Paste;
 pub use query::RowGroup;
 pub(super) use views::new_view;

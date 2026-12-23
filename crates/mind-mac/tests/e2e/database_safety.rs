@@ -18,7 +18,7 @@ use crate::{
     databases::{
         Sample, cells, click_cell, click_on_hover, labels, open_database, pick, saved, shown,
     },
-    row_menu::{DUPLICATE, OPEN_IN_SIDE_PEEK, menu_item},
+    row_menu::{DUPLICATE, MOVE_TO_TRASH, OPEN_IN_SIDE_PEEK, menu_item},
     support::{TempFolder, click, keys, label, open_app, wait_until},
 };
 
@@ -211,6 +211,21 @@ fn undo_takes_the_steps_back_in_the_order_of_the_user(cx: &mut TestAppContext) {
         count == 2 && cells(window).len() == 1
     });
 
+    // An edit after that Undo stays. The Undo takes the new row back, and not the edit.
+    file.execute_batch("BEGIN IMMEDIATE").unwrap();
+    click("database-add-row", window, cx);
+    click_cell(0, 1, window, cx);
+    keys(&["cmd-z", "'Salt", "enter"], window, cx);
+    file.execute_batch("COMMIT").unwrap();
+    wait_until(window, cx, |window| {
+        let count: i64 = file.query_row(in_trash, (), |row| row.get(0)).unwrap();
+        count == 3 && cells(window).len() == 1
+    });
+    in_file(&sample, window, cx, &[&["Dune", "Salt"]]);
+    click_cell(0, 1, window, cx);
+    keys(&["cmd-z"], window, cx);
+    in_file(&sample, window, cx, &[&["Dune", "Sand"]]);
+
     // The Undo bar brings the row back, and ⌘Z then takes back the step before.
     click_cell(0, 1, window, cx);
     keys(&["'Spice", "enter"], window, cx);
@@ -224,6 +239,42 @@ fn undo_takes_the_steps_back_in_the_order_of_the_user(cx: &mut TestAppContext) {
     wait_until(window, cx, |window| cells(window).len() == 1);
     click_cell(0, 1, window, cx);
     keys(&["cmd-z"], window, cx);
+    in_file(&sample, window, cx, &[&["Dune", "Sand"]]);
+}
+
+/// The Trash gets a row while the Redo of its title waits. That Redo does nothing, and the next Undo
+/// takes back the edit before it.
+#[gpui_kit::test]
+fn a_redo_of_a_row_in_the_trash_does_not_stop_undo(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let rows: [&[&str]; 2] = [&["Dune", "Sand"], &["Emma", "Tea"]];
+    let sample = Sample::new(&folder, &[FieldKind::Text], &rows);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 0u32)).is_some()
+    });
+    menu_item(0, OPEN_IN_SIDE_PEEK, window, cx);
+    wait_until(window, cx, |window| window.try_find("database").is_some());
+    click_cell(0, 1, window, cx);
+    keys(&["'Spice", "enter"], window, cx);
+    click_cell(1, 0, window, cx);
+    keys(&["'Persuasion", "enter", "cmd-z"], window, cx);
+    assert_eq!(shown(window, cx), [["Dune", "Spice"], ["Emma", "Tea"]]);
+    click("open-library", window, cx);
+    let row = |window: &gpui_kit::Window| {
+        (0u32..3).find(|row| label(window, ("library-row", *row)).as_deref() == Some("Emma"))
+    };
+    wait_until(window, cx, |window| row(window).is_some());
+    cx.update_window(window, |_, window, cx| {
+        let row = row(window).unwrap();
+        window.right_click(("library-row", row), cx);
+    })
+    .unwrap();
+    pick(MOVE_TO_TRASH, window, cx);
+    wait_until(window, cx, |window| cells(window).len() == 1);
+    click_cell(0, 1, window, cx);
+    keys(&["cmd-shift-z", "cmd-z"], window, cx);
     in_file(&sample, window, cx, &[&["Dune", "Sand"]]);
 }
 

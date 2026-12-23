@@ -28,11 +28,11 @@ pub use row_fields::RowFields;
 use std::collections::HashMap;
 
 use gpui_kit::{
-    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, ListAlignment,
-    ListState, Pixels, Rgba, ScrollHandle, SharedString, Subscription, TestSupportExt as _,
-    UniformListScrollHandle, Window,
+    AnyElement, App, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, Focusable,
+    HitboxBehavior, ListAlignment, ListState, Pixels, Point, Rgba, ScrollEvent, ScrollHandle,
+    SharedString, Subscription, TestSupportExt as _, UniformListScrollHandle, Window,
     base::input::{InputEvent, TextareaState},
-    div,
+    canvas, div, point,
     prelude::*,
     px,
 };
@@ -277,10 +277,66 @@ impl DatabaseView {
 
     /// Focuses the title and selects all of it, thus typing replaces it.
     pub fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.page_scroll.set_offset(Point::default());
         self.title.update(cx, |input, cx| {
             input.focus(window, cx);
             input.select_all(window, cx);
         });
+    }
+
+    /// Listens for the wheel before the rows get it, thus one turn moves the page or the rows, and not
+    /// both.
+    fn wheel_listener(cx: &Context<Self>) -> impl IntoElement + use<> {
+        let view = cx.entity();
+        canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |_, hitbox, window, _| {
+                window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Capture
+                        && hitbox.should_handle_scroll(window)
+                        && view.update(cx, |this, cx| this.scroll_page(event, window, cx))
+                    {
+                        cx.stop_propagation();
+                    }
+                });
+            },
+        )
+        .absolute()
+        .inset_0()
+    }
+
+    /// Scrolls the page for a turn of the wheel, and returns whether it moved. On the way down, the page
+    /// goes to its end before the rows move. On the way up, the rows go to their start first. Thus the
+    /// most rows show while they move.
+    fn scroll_page(&self, event: &ScrollEvent, window: &Window, cx: &mut Context<Self>) -> bool {
+        let delta = event.delta.pixel_delta(window.line_height());
+        let (now, end) = (
+            self.page_scroll.offset().y,
+            -self.page_scroll.max_offset().y,
+        );
+        let new = (now + delta.y).clamp(end, Pixels::ZERO);
+        if new == now
+            || delta.x.abs() > delta.y.abs()
+            || (delta.y > Pixels::ZERO && self.rows_above(event.position, cx))
+        {
+            return false;
+        }
+        self.page_scroll.set_offset(point(Pixels::ZERO, new));
+        cx.notify();
+        true
+    }
+
+    /// Whether the rows at `position` can scroll up.
+    fn rows_above(&self, position: Point<Pixels>, cx: &App) -> bool {
+        if self.is_board(cx) {
+            return self.board.values().any(|cards| {
+                let top = cards.logical_scroll_top();
+                cards.viewport_bounds().contains(&position)
+                    && (top.item_ix > 0 || top.offset_in_item > Pixels::ZERO)
+            });
+        }
+        let rows = &self.scroll.0.borrow().base_handle;
+        rows.bounds().contains(&position) && rows.offset().y < Pixels::ZERO
     }
 
     /// The title of the database.
@@ -323,17 +379,16 @@ impl Render for DatabaseView {
             Layout::Table => self.table(cx).into_any_element(),
             Layout::Board => self.board(window, cx).into_any_element(),
         };
-        div()
-            .id("database")
+        let page = div()
+            .id("database-page")
             .size_full()
             .px(PAGE_MIN_SIDE_PADDING)
             .flex()
             .flex_col()
-            // In a low window, the rows keep their least height, and all of the view scrolls.
-            .overflow_y_scroll()
-            .restrict_scroll_to_axis()
+            // In a low window, the rows keep their least height, and all of the view scrolls: see
+            // `scroll_page`.
+            .overflow_hidden()
             .track_scroll(&self.page_scroll)
-            .bg(background)
             .text_size(TEXT_UI)
             .line_height(LINE_UI)
             .font_weight(WEIGHT_REGULAR)
@@ -342,7 +397,14 @@ impl Render for DatabaseView {
             .child(self.views_bar(cx))
             .children(self.settings_line(cx))
             .child(rows)
-            .children(self.menu_view(cx))
+            .children(self.menu_view(cx));
+        div()
+            .id("database")
+            .size_full()
+            .relative()
+            .bg(background)
+            .child(Self::wheel_listener(cx))
+            .child(page)
             .test_support()
     }
 }

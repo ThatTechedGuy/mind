@@ -302,6 +302,32 @@ fn the_smallest_window_at_the_largest_zoom_shows_the_rows(cx: &mut TestAppContex
         .unwrap();
     assert!(name.bottom() <= button.top() || name.right() <= button.left());
 
+    // One turn of the wheel moves the page or the rows, and not both. The page goes to its end first.
+    let tops = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            let header = window.find(("database-column", 0u32)).bounds().top();
+            let row = window.try_find(("database-row", 0u32));
+            (header, row.map(|row| row.bounds().top()))
+        })
+        .unwrap()
+    };
+    let start = tops(cx);
+    scroll(-40., cx);
+    let down = tops(cx);
+    assert_eq!(start.0 - down.0, px(40.));
+    assert_eq!(start.1.unwrap() - down.1.unwrap(), px(40.));
+    scroll(-1000., cx);
+    let end = tops(cx);
+    scroll(-20., cx);
+    let rows = tops(cx);
+    assert_eq!(end.0, rows.0);
+    assert_eq!(end.1.unwrap() - rows.1.unwrap(), px(20.));
+    scroll(20., cx);
+    assert_eq!(tops(cx), end);
+    scroll(1000., cx);
+    assert_eq!(tops(cx), start);
+
     // The view scrolls to its rows. After that, the keys bring the rows back onto the screen.
     scroll(-1000., cx);
     scroll(1000., cx);
@@ -311,6 +337,23 @@ fn the_smallest_window_at_the_largest_zoom_shows_the_rows(cx: &mut TestAppContex
     keys(&["down"], window, cx);
     shown(window, cx);
     click_cell(2, 0, window, cx);
+
+    // With the sidebar hidden, a rename is in the title. The title comes onto the screen.
+    click("toggle-sidebar", window, cx);
+    let title_shows = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            let view = window.find("database").bounds();
+            window.find("database-title").bounds().top() >= view.top()
+        })
+        .unwrap()
+    };
+    click_cell(2, 0, window, cx);
+    keys(&["down"], window, cx);
+    assert!(!title_shows(cx));
+    keys(&["cmd-shift-r"], window, cx);
+    assert!(title_shows(cx));
+    click("toggle-sidebar", window, cx);
 
     // The box of a filter is wider than the page. Its × goes on a second line, and still works.
     scroll(1000., cx);

@@ -131,9 +131,8 @@ impl PagesService {
     /// no pages inside. A copy of a row of a database keeps its values, and a copy of a database
     /// has its fields, its views, and copies of its rows.
     ///
-    /// The second value has the copies of the rows. When the keys leave no room for the copy, the
-    /// pages after it get new keys. Then the third value has their new places, for
-    /// `PageTree::set_places`.
+    /// When the keys leave no room for the copy, the pages after it get new keys. Then `moved` has
+    /// their new places, for `PageTree::set_places`.
     pub fn duplicate(&self, id: PageId) -> impl Future<Output = Result<PageCopy>> + use<> {
         self.db.call(move |db: &mut Connection| {
             let copy = PageId(Uuid::now_v7());
