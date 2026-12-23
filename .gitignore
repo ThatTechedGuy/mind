@@ -1,3 +1,6 @@
 /target/
 .DS_Store
 .claude/settings.local.json
+
+# `ios/build.sh` makes the Xcode project from ios/project.yml.
+/ios/Mind.xcodeproj/

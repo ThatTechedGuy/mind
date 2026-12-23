@@ -4540,6 +4540,8 @@ dependencies = [
  "boltffi",
  "futures-executor",
  "mind-core",
+ "mind-editor",
+ "rusqlite",
  "uuid",
 ]
 
