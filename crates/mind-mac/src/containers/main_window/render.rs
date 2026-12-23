@@ -1,5 +1,5 @@
 //! What: This file is responsible for drawing the main window. It has the sidebar on the left, the
-//! tabs on the right, and the button that hides the sidebar. The search window, the settings, and
+//! tabs on the right, and the button that hides the sidebar. The search window, the open panel, and
 //! the Undo bar are over them.
 //! Why: the drawing has its own reasons to change, apart from the state and the commands.
 //! How: the `Render` of `MainWindow`. It gives each action and the drag of the edge of the sidebar
@@ -21,7 +21,7 @@ use gpui_kit::{
 
 use super::{MainWindow, ResizeSidebar};
 use crate::{
-    app::commands::{CloseWindow, Minimize, ToggleSidebar, ZoomWindow},
+    app::commands::{CloseWindow, Minimize, NewWindow, PANEL_CONTEXT, ToggleSidebar, ZoomWindow},
     components::{resize_edge::resize_edge, undo_toast::UndoToast},
     theme::{SIDEBAR_BUTTON_X, TAB_BAR_HEIGHT, TEXT_UI, Texture, Theme},
 };
@@ -37,9 +37,14 @@ impl Render for MainWindow {
         let root = div()
             .id("main-window")
             .track_focus(&self.focus)
+            .when(self.panel.is_some(), |root| root.key_context(PANEL_CONTEXT))
             // `cx.listener` connects a command to a method of this view.
             .on_action(cx.listener(Self::open_settings))
-            .on_action(cx.listener(Self::close_settings))
+            .on_action(cx.listener(Self::close_panel))
+            .on_action(cx.listener(Self::open_trash))
+            .on_action(cx.listener(Self::open_page_history))
+            .on_action(cx.listener(Self::show_shortcuts))
+            .on_action(cx.listener(|this, _: &NewWindow, _, cx| this.open_window(None, cx)))
             .on_action(cx.listener(Self::rename_note))
             .on_action(cx.listener(Self::close_side_peek))
             .on_action(cx.listener(Self::new_tab))
@@ -103,7 +108,7 @@ impl Render for MainWindow {
                     ),
             );
         root.children(self.search.as_ref().map(|(search, _)| search.clone()))
-            .children(self.settings.clone())
+            .children(self.panel.as_ref().map(|(panel, _)| panel.clone()))
             .children(self.undo.as_ref().map(|(message, _)| {
                 let this = cx.entity().downgrade();
                 UndoToast {

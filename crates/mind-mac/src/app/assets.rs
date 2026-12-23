@@ -17,6 +17,7 @@ gpui_kit::assets::icon_assets!(
         FilePlus,
         Lock,
         Trash,
+        Undo2,
         PenLine,
         SquareArrowOutUpRight,
         AppWindowMac,

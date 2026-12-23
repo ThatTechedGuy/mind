@@ -9,30 +9,15 @@
 //! opens a row, a link, or a backlink in the side peek when the event asks for it, or when it comes from
 //! the side peek. Else it opens in the tab.
 
-use gpui_kit::component::button::Button;
-
 use super::*;
 use crate::{
-    containers::database::{DatabaseView, DatabaseViewEvent, RowFields},
+    components::wait_message::WaitMessage,
+    containers::{
+        database::{DatabaseView, DatabaseViewEvent, RowFields},
+        load::{SLOW, Wait},
+    },
     services::{database::OpenDatabase, library::Section},
-    theme::SPACE_M,
 };
-
-/// The time before a tab says that its database loads. An answer comes in a few milliseconds, thus a text
-/// from the start would only flash.
-const SLOW: Duration = Duration::from_millis(300);
-
-/// What a tab shows in the place of its database.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) enum Wait {
-    /// Nothing: the answer comes soon, or the tab has no database.
-    #[default]
-    Nothing,
-    /// That the database loads, because the file is busy.
-    Loading,
-    /// That the database did not load, and a button that tries again.
-    Failed,
-}
 
 impl TabsView {
     /// Makes a tab, or a side peek, that shows the database `page` on the background that `background`
@@ -138,29 +123,18 @@ impl TabsView {
             Wait::Loading => "Loading…",
             Wait::Failed => "This database did not load",
         };
+        let view = cx.weak_entity();
         let again = (tab.wait == Wait::Failed).then(|| {
-            Button::new("database-load-again")
-                .label("Try again")
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.load_again(load, window, cx);
-                }))
+            let load_again = move |window: &mut Window, cx: &mut App| {
+                let _ = view.update(cx, |this, cx| this.load_again(load, window, cx));
+            };
+            ("database-load-again", Rc::new(load_again) as _)
         });
-        Some(
-            div()
-                .id("database-wait")
-                .size_full()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap(SPACE_M)
-                .text_size(TEXT_BODY)
-                .text_color(Theme::global(cx).palette().content_tertiary)
-                .child(text)
-                .children(again)
-                .test_support()
-                .aria_label(text),
-        )
+        Some(WaitMessage {
+            id: "database-wait",
+            text: text.into(),
+            again,
+        })
     }
 
     /// Loads the database of the load `load` again. The tab keeps its history.

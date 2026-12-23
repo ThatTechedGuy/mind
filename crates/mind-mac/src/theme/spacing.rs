@@ -281,6 +281,15 @@ pub const PROFILE_FIELD_WIDTH: Rems = dp(280.);
 /// The height of the search field at the top of the search window.
 pub const SEARCH_FIELD_HEIGHT: Rems = dp(52.);
 
+/// The height of a row with two lines of text in a panel, such as a page in the Trash.
+pub const PANEL_ROW_HEIGHT: Rems = dp(48.);
+
+/// The widest that the list of the versions in the history of a page gets.
+pub const HISTORY_LIST_WIDTH: Rems = dp(260.);
+
+/// The most of the width of the history of a page that the list of the versions takes.
+pub const HISTORY_LIST_SHARE: f32 = 0.42;
+
 /// The part of the width of the search window that the preview of a page takes.
 pub const SEARCH_PREVIEW_SHARE: f32 = 0.45;
 

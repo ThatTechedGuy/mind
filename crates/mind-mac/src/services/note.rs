@@ -19,7 +19,7 @@ use std::{collections::HashSet, time::Duration};
 
 use gpui_kit::{Context, EntityId, EventEmitter, Task};
 use mind_core::{PageId, PagesService};
-use mind_editor::{BlockId, Document, History, Op, Rename, page_links};
+use mind_editor::{BlockId, Document, History, Op, Rename, page_links, replace};
 
 use crate::services::alert;
 
@@ -30,7 +30,7 @@ const SAVE_DELAY: Duration = Duration::from_millis(300);
 const RETRY_DELAY: Duration = Duration::from_secs(5);
 
 /// The message of the alert when a save fails.
-const SAVE_FAILED: &str = "Mind could not save the note";
+pub(super) const SAVE_FAILED: &str = "Mind could not save the note";
 
 /// The event of a change of the text.
 #[derive(Debug, Clone)]
@@ -124,6 +124,15 @@ impl Note {
         done
     }
 
+    /// Gives the note the text of `document`, such as an old version, in one undo group. `by` made the
+    /// change.
+    pub fn replace(&mut self, document: &Document, by: EntityId, cx: &mut Context<Self>) {
+        self.end_action(cx);
+        for op in replace(&self.document, document) {
+            self.edit(op, by, cx);
+        }
+    }
+
     /// Gives the links to the page of `rename` the new title. The database does the same with its
     /// own text, thus this saves nothing, and the note keeps the time of its last change.
     pub fn rename_links(&mut self, rename: Rename, cx: &mut Context<Self>) {
@@ -185,13 +194,16 @@ impl Note {
             Ok(()) => note.update(cx, |_, cx| cx.emit(Saved)),
             Err(error) => {
                 cx.update(|cx| alert::show(SAVE_FAILED, &error, cx));
-                note.update(cx, |note, cx| {
-                    note.unsaved.extend(ids);
-                    note.save_again(cx);
-                });
+                note.update(cx, |note, cx| note.save_failed(ids, cx));
             }
         })
         .detach();
+    }
+
+    /// Keeps the blocks `ids`, which the database refused, and tries to save them again.
+    pub(super) fn save_failed(&mut self, ids: Vec<BlockId>, cx: &mut Context<Self>) {
+        self.unsaved.extend(ids);
+        self.save_again(cx);
     }
 
     /// Tries to save the changes each `RETRY_DELAY`, until no change waits. The user saw the alert

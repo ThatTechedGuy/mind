@@ -1,5 +1,5 @@
 //! What: This file is responsible for drawing the sidebar. It draws the "Search", "Create page",
-//! and "Library" rows, the two sections of notes, and the settings row.
+//! and "Library" rows, the two sections of notes, and the "Trash" and "Settings" rows.
 //! Why: the places and the sizes of the parts are in one file, thus a change to the look of the
 //! sidebar does not touch its state.
 //! How: the `Render` of the sidebar. One list has the rows of the two sections with their headers,
@@ -22,7 +22,7 @@ use gpui_kit::{
 
 use super::{Section, Sidebar, SidebarEvent, items::Items};
 use crate::{
-    app::commands::OpenSettings,
+    app::commands::{OpenSettings, OpenTrash},
     components::{
         LIBRARY_ICON,
         controls::nav_row,
@@ -93,15 +93,24 @@ impl Render for Sidebar {
                     .child(self.list(window, cx))
                     .child(
                         nav_row(
-                            "open-settings",
-                            IconName::Settings,
-                            "Settings",
+                            "open-trash",
+                            IconName::Trash,
+                            "Trash",
                             palette,
-                            |_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx),
+                            |_, window, cx| {
+                                window.dispatch_action(Box::new(OpenTrash), cx);
+                            },
                         )
                         // Space between the line at the bottom of the list and this row.
                         .mt(SPACE_XS),
-                    ),
+                    )
+                    .child(nav_row(
+                        "open-settings",
+                        IconName::Settings,
+                        "Settings",
+                        palette,
+                        |_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx),
+                    )),
             )
             // Lets the tests find this element by its id. In the app, it does nothing.
             .test_support()

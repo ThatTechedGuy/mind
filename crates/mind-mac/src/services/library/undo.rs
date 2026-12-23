@@ -34,10 +34,18 @@ impl Library {
         match self.last_step.take() {
             Some(UndoStep::Trash(ids)) => {
                 let databases = self.forget_restore(&ids, cx);
+                let this = cx.weak_entity();
                 self.restore(ids, cx, move |ids, cx| {
                     for (database, redo) in databases {
                         database.update(cx, |database, _| database.keep_restore(redo, ids.clone()));
                     }
+                    // The Undo bar shows again, thus the user can try again.
+                    let _ = this.update(cx, |library, cx| {
+                        if library.last_step.is_none() {
+                            cx.emit(LibraryEvent::Trashed(ids.iter().copied().collect()));
+                            library.last_step = Some(UndoStep::Trash(ids));
+                        }
+                    });
                 });
             }
             Some(UndoStep::Move {
@@ -106,16 +114,9 @@ impl Library {
             Err(error) => {
                 cx.update(|cx| {
                     alert::show("Mind could not take the note out of the Trash", &error, cx);
-                    failed(ids.clone(), cx);
+                    failed(ids, cx);
                 });
-                // Undo is the only way back from the Trash, thus the Undo bar shows again.
-                let _ = this.update(cx, |library, cx| {
-                    library.restores -= 1;
-                    if library.last_step.is_none() {
-                        cx.emit(LibraryEvent::Trashed(ids.iter().copied().collect()));
-                        library.last_step = Some(UndoStep::Trash(ids));
-                    }
-                });
+                let _ = this.update(cx, |library, _| library.restores -= 1);
             }
         });
     }
