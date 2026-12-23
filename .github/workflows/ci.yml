@@ -87,7 +87,8 @@ jobs:
   iphone:
     name: iPhone app
     runs-on: macos-26
-    timeout-minutes: 20
+    # The first run has no cache, and took more than 20 minutes.
+    timeout-minutes: 30
     env:
       # The newest iPhone of the runner.
       MIND_SIMULATOR: iPhone 17 Pro Max
@@ -98,6 +99,8 @@ jobs:
         with:
           workspaces: ". -> target/ios"
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The first start of a simulator takes minutes. It goes on while the next steps run.
+      - run: xcrun simctl boot "$MIND_SIMULATOR"
       # The tool must have the version of the crate.
       - run: |
           version=$(grep -A1 '^name = "boltffi"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
