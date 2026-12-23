@@ -27,7 +27,8 @@ use crate::{
         controls::{ShowOnHover as _, icon_button},
         database_cell::cell_content,
         database_table::{
-            CellState, add_row_line, column_header, group_add, group_header, table_cell, table_line,
+            CellState, add_row_line, column_header, group_add, group_header, no_match_line,
+            table_cell, table_line,
         },
         resize_edge::with_trailing_edge,
         shown_title,
@@ -218,6 +219,9 @@ impl DatabaseView {
             .map(|(index, line)| match line {
                 Line::Row(row) => self.row_element(index, row, columns, selected, cx),
                 Line::Group(group) => self.group_element(group, cx),
+                Line::NoMatch => no_match_line("database-no-match", Theme::global(cx).palette())
+                    .test_support()
+                    .into_any_element(),
                 Line::Add(group) => add_row_line("database-add-row", Theme::global(cx).palette())
                     .on_click(
                         cx.listener(move |this, _, window, cx| this.add_row(group, window, cx)),

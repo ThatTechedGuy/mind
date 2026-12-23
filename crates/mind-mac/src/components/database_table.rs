@@ -151,6 +151,14 @@ pub fn group_add(id: impl Into<ElementId>, palette: &Palette) -> Stateful<Div> {
     icon_button(id, IconName::Plus, ICON_BUTTON, palette)
 }
 
+/// The line of a table whose filters hide all the rows.
+pub fn no_match_line(id: impl Into<ElementId>, palette: &Palette) -> Stateful<Div> {
+    table_line(id, palette)
+        .px(SPACE)
+        .text_color(palette.content_tertiary)
+        .child("No row passes the filters")
+}
+
 /// The last line of a table, which adds a row. The caller adds the click.
 pub fn add_row_line(id: impl Into<ElementId>, palette: &Palette) -> Stateful<Div> {
     table_line(id, palette)

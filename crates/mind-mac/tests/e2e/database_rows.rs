@@ -5,6 +5,7 @@
 //! How: the tests open a row from the table, change its fields with the keys only, and read the table and
 //! the file. A trigger in the database file makes a write fail, as a full disk does.
 
+use futures_executor::block_on;
 use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt as _};
 use mind_core::{Change, FieldKind, Value};
 use rusqlite::Connection;
@@ -12,7 +13,7 @@ use rusqlite::Connection;
 use crate::{
     databases::{Sample, click_cell, click_on_hover, labels, open_database, pick, saved, shown},
     slow_writes::close_alert,
-    support::{TempFolder, keys, label, open_app, wait_until},
+    support::{TempFolder, click, keys, label, open_app, wait_until},
 };
 
 #[gpui_kit::test]
@@ -85,7 +86,8 @@ fn a_row_opens_as_a_page_with_its_fields(cx: &mut TestAppContext) {
 fn a_failed_save_and_a_failed_load_tell_the_user(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let rows: [&[&str]; 1] = [&["Dune", "Sand"]];
-    let _sample = Sample::new(&folder, &[FieldKind::Text], &rows);
+    let sample = Sample::new(&folder, &[FieldKind::Text], &rows);
+    block_on(sample.pages.add("Note", Vec::new())).unwrap();
     let file = Connection::open(folder.paths().database).unwrap();
     cx.executor().allow_parking();
     let (window, _) = open_app(folder.paths(), cx);
@@ -110,4 +112,16 @@ fn a_failed_save_and_a_failed_load_tell_the_user(cx: &mut TestAppContext) {
         .unwrap();
     keys(&["cmd-z"], window, cx);
     assert_eq!(shown(window, cx), [["Dune", "Sand"]]);
+
+    // A database that can not load tells it, and the tab does not show an empty table.
+    file.execute_batch("ALTER TABLE field_value RENAME TO away")
+        .unwrap();
+    click(("page-row", 1u32), window, cx);
+    click(("page-row", 0u32), window, cx);
+    close_alert("Mind could not open the database", cx);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("database").is_none());
+    })
+    .unwrap();
 }

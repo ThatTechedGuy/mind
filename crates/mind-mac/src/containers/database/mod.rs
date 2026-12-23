@@ -74,6 +74,8 @@ enum Line {
     Row(PageId),
     /// The line that adds a row at the end of the group at this index.
     Add(usize),
+    /// The line that tells that the filters hide all the rows.
+    NoMatch,
 }
 
 /// A cell: its row and its field. It stays the same cell after a sort.
@@ -212,11 +214,16 @@ impl DatabaseView {
         let groups = content.rows(self.library.read(cx).tree(), view);
         let grouped = content.group_field(view).is_some();
         let is_board = view.layout == Layout::Board;
+        let no_match =
+            !view.settings.filters.is_empty() && groups.iter().all(|group| group.rows.is_empty());
         self.lines.clear();
         self.groups = groups;
         if is_board {
             self.refresh_columns();
             return cx.notify();
+        }
+        if no_match {
+            self.lines.push(Line::NoMatch);
         }
         for (index, group) in self.groups.iter().enumerate() {
             if grouped {

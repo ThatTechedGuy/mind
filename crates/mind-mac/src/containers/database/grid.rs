@@ -63,7 +63,7 @@ impl DatabaseView {
             .iter()
             .filter_map(|line| match line {
                 Line::Row(row) => Some(*row),
-                Line::Group(_) | Line::Add(_) => None,
+                Line::Group(_) | Line::Add(_) | Line::NoMatch => None,
             })
             .collect()
     }
@@ -107,7 +107,7 @@ impl DatabaseView {
         let fields = self.fields(cx);
         let rows = |line: &Line| match line {
             Line::Row(row) => Some(*row),
-            Line::Group(_) | Line::Add(_) => None,
+            Line::Group(_) | Line::Add(_) | Line::NoMatch => None,
         };
         let cell = match self.selected(&fields) {
             Some(SelectedCells {

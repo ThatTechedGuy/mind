@@ -11,6 +11,7 @@ use mind_core::FieldKind;
 
 use crate::{
     databases::{Sample, cells, click_cell, labels, open_database, pick, saved, shown},
+    slow_writes::close_alert,
     support::{TempFolder, click, keys, label, open_app, wait_until},
 };
 
@@ -115,10 +116,25 @@ fn each_view_keeps_its_filter_sort_and_group(cx: &mut TestAppContext) {
     assert_eq!(titles(window, cx).len(), 4);
     keys(&["'7", "enter"], window, cx);
     assert_eq!(titles(window, cx), ["Emma"]);
+    // A filter that no row passes tells it. A new row gets the value of the filter.
+    click(("filter-value", 0u32), window, cx);
+    keys(&["cmd-a", "'50", "enter"], window, cx);
+    cx.update_window(window, |_, window, _| {
+        assert!(window.try_find("database-no-match").is_some());
+    })
+    .unwrap();
+    click(("filter-value", 0u32), window, cx);
+    keys(&["cmd-a", "'7", "enter"], window, cx);
     // "is" changes to "is more than" with the menu of the tests.
     click(("filter-test", 0u32), window, cx);
     pick(2, window, cx);
     assert_eq!(titles(window, cx), ["Dune", "Hamlet"]);
+    // An empty row does not pass this filter, thus Mind tells that the view hides it.
+    click("database-add-row", window, cx);
+    close_alert("Mind added an empty row", cx);
+    assert_eq!(titles(window, cx), ["Dune", "Hamlet"]);
+    click_cell(0, 0, window, cx);
+    keys(&["cmd-z"], window, cx);
 
     // A second view of the same rows starts with no settings.
     click("tab-add", window, cx);

@@ -9,7 +9,7 @@ use gpui_kit::{assets::IconName, component::menu::PopupMenuItem};
 use mind_core::{FieldKind, PageTree};
 use mind_editor::link;
 
-use super::*;
+use super::{grid::tell, *};
 use crate::components::{controls::trash_item, shown_title};
 
 /// The address that the web link in `cell` opens, or `None` when Mind does not open it.
@@ -98,11 +98,21 @@ impl DatabaseView {
                 let _ = window.update(cx, |_, window, cx| {
                     let _ = view.update(cx, |this, cx| {
                         this.refresh(cx);
-                        this.open_cell((row, title), None, window, cx);
+                        if this.shows(row) {
+                            return this.open_cell((row, title), None, window, cx);
+                        }
+                        // Such as a filter for the numbers over 7: the new row has no number.
+                        let detail = "The filters of this view hide it. Another view can show it.";
+                        tell("Mind added an empty row", detail, window, cx);
                     });
                 });
             });
         });
+    }
+
+    /// Whether the view shows the row `row`, on or off the screen.
+    fn shows(&self, row: PageId) -> bool {
+        self.groups.iter().any(|group| group.rows.contains(&row))
     }
 
     /// Asks the tabs to show the row `row` as a page, next to the database.
