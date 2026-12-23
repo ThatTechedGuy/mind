@@ -50,23 +50,27 @@ impl DatabaseHistory {
     }
 
     /// Forgets the steps that restore one of `pages`, because these pages are not in the Trash now.
-    /// Returns whether there was one.
-    pub fn forget_restore(&mut self, pages: &[PageId]) -> bool {
-        let count = self.undo.len() + self.redo.len();
+    /// Returns whether the last one was a step of Redo, or `None` when there was none.
+    pub fn forget_restore(&mut self, pages: &[PageId]) -> Option<bool> {
         let pages: HashSet<&PageId> = pages.iter().collect();
         let keeps = |step: &DatabaseStep| !step.restore.iter().any(|page| pages.contains(page));
+        let redo = [false, true]
+            .into_iter()
+            .rfind(|&redo| !self.list(redo).iter().all(keeps));
         self.undo.retain(keeps);
         self.redo.retain(keeps);
-        count > self.undo.len() + self.redo.len()
+        redo
     }
 
     /// Keeps the restore of `pages`, which are still in the Trash because of an error. The next key then
-    /// tries it again, and the steps under it, such as the title of one of these rows, stay.
-    pub fn keep_restore(&mut self, pages: Vec<PageId>) {
-        // Undo of the restore is in the other list, and has nothing to take back now.
-        let redo = self.undo.iter().any(|step| step.trash == pages);
-        self.undo.retain(|step| step.trash != pages);
-        self.redo.retain(|step| step.trash != pages);
+    /// tries it again, and the steps under it, such as the title of one of these rows, stay. `redo` is
+    /// true when the restore was a step of Redo.
+    pub fn keep_restore(&mut self, redo: bool, pages: Vec<PageId>) {
+        // The step that takes the restore back is in the other list, and has nothing to take back now.
+        let other = self.list(!redo);
+        if let Some(index) = other.iter().rposition(|step| step.trash == pages) {
+            other.remove(index);
+        }
         self.push_back(
             redo,
             DatabaseStep {
@@ -121,11 +125,12 @@ mod tests {
     use super::*;
     use crate::databases::fixtures::Sample;
 
-    /// What the user did: a new title of the page, or a new row.
+    /// What the user did: a new title of the page, a new row, or a move of a row to the Trash.
     #[derive(Debug, Clone, PartialEq)]
     enum Act {
         Title(String),
         Row(PageId),
+        Trash(PageId),
     }
 
     /// The part of an app that the steps change: the title of one page, and the rows on the screen.
@@ -137,10 +142,21 @@ mod tests {
     }
 
     impl App {
-        fn undo(&mut self, redo: bool) {
+        /// Does one step of Undo or Redo. With `fails`, no row comes back from the Trash. Returns
+        /// whether the step is done.
+        fn undo(&mut self, redo: bool, fails: bool) -> bool {
             let Some(step) = self.history.take(redo) else {
-                return;
+                return true;
             };
+            if fails && !step.restore.is_empty() {
+                let back = DatabaseStep {
+                    trash: step.restore.clone(),
+                    ..DatabaseStep::default()
+                };
+                self.history.push_back(!redo, back);
+                self.history.keep_restore(redo, step.restore);
+                return false;
+            }
             let mut back = DatabaseStep::default();
             for (page, title) in step.titles {
                 back.titles
@@ -155,11 +171,12 @@ mod tests {
                 back.trash.push(row);
             }
             self.history.push_back(!redo, back);
+            true
         }
     }
 
-    /// 300 users change a title, add rows, and press Undo and Redo, in a random order. The database can
-    /// fail to make a row at a random later time. The screen always shows what the user did and did not
+    /// 300 users change a title, add rows, move rows to the Trash, and press Undo and Redo, in a random
+    /// order. The database can fail to bring a row back, or to make a row at a random later time. The screen always shows what the user did and did not
     /// take back.
     #[test]
     fn undo_and_redo_follow_the_user_also_when_a_row_fails() {
@@ -175,7 +192,7 @@ mod tests {
             // The rows that can still fail.
             let mut new: Vec<PageId> = Vec::new();
             for act in 0..120 {
-                match random.below(7) {
+                match random.below(8) {
                     0 | 1 => {
                         let title = act.to_string();
                         let old = std::mem::replace(&mut app.title, title.clone());
@@ -207,24 +224,43 @@ mod tests {
                         }
                     }
                     3..=5 => {
-                        app.undo(false);
-                        undone.extend(done.pop());
+                        if app.undo(false, random.below(3) == 0) {
+                            undone.extend(done.pop());
+                        }
+                    }
+                    6 => {
+                        if app.undo(true, random.below(3) == 0) {
+                            done.extend(undone.pop());
+                        }
                     }
                     _ => {
-                        app.undo(true);
-                        done.extend(undone.pop());
+                        // The user sees a row only after the database made it.
+                        let made = |row: &&PageId| !new.contains(row);
+                        if let Some(row) = app.rows.iter().filter(made).min().copied() {
+                            app.rows.remove(&row);
+                            app.history.push(DatabaseStep {
+                                restore: vec![row],
+                                ..DatabaseStep::default()
+                            });
+                            done.push(Act::Trash(row));
+                            undone.clear();
+                        }
                     }
                 }
                 let title = done.iter().rev().find_map(|act| match act {
                     Act::Title(title) => Some(title.clone()),
-                    Act::Row(_) => None,
+                    Act::Row(_) | Act::Trash(_) => None,
                 });
-                let rows = done.iter().filter_map(|act| match act {
-                    Act::Title(_) => None,
-                    Act::Row(row) => Some(*row),
-                });
+                let mut rows = HashSet::new();
+                for act in &done {
+                    match act {
+                        Act::Title(_) => {}
+                        Act::Row(row) => assert!(rows.insert(*row)),
+                        Act::Trash(row) => assert!(rows.remove(row)),
+                    }
+                }
                 assert_eq!(app.title, title.unwrap_or_default(), "seed {seed}: {act}");
-                assert_eq!(app.rows, rows.collect(), "seed {seed}: {act}");
+                assert_eq!(app.rows, rows, "seed {seed}: {act}");
             }
         }
     }

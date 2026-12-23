@@ -35,8 +35,8 @@ impl Library {
             Some(UndoStep::Trash(ids)) => {
                 let databases = self.forget_restore(&ids, cx);
                 self.restore(ids, cx, move |ids, cx| {
-                    for database in databases {
-                        database.update(cx, |database, _| database.keep_restore(ids.clone()));
+                    for (database, redo) in databases {
+                        database.update(cx, |database, _| database.keep_restore(redo, ids.clone()));
                     }
                 });
             }
@@ -66,15 +66,18 @@ impl Library {
 
     /// Takes the restore of the notes `ids` out of the undo history of the open databases, because these
     /// notes are not in the Trash. Else the next ⌘Z in a database would do nothing.
-    /// Returns the databases that had it.
+    /// Returns the databases that had it, and whether it was a step of Redo.
     pub(super) fn forget_restore(
         &self,
         ids: &[PageId],
         cx: &mut Context<Self>,
-    ) -> Vec<Entity<OpenDatabase>> {
+    ) -> Vec<(Entity<OpenDatabase>, bool)> {
         let databases = self.open_databases.values().filter_map(WeakEntity::upgrade);
         databases
-            .filter(|database| database.update(cx, |database, _| database.forget_restore(ids)))
+            .filter_map(|database| {
+                let redo = database.update(cx, |database, _| database.forget_restore(ids))?;
+                Some((database, redo))
+            })
             .collect()
     }
 

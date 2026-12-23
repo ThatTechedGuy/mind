@@ -129,14 +129,14 @@ impl OpenDatabase {
     }
 
     /// Forgets the steps that restore one of `pages`, because these pages are not in the Trash now.
-    /// Returns whether there was one.
-    pub fn forget_restore(&mut self, pages: &[PageId]) -> bool {
+    /// Returns whether the last one was a step of Redo, or `None` when there was none.
+    pub fn forget_restore(&mut self, pages: &[PageId]) -> Option<bool> {
         self.history.forget_restore(pages)
     }
 
-    /// Keeps the restore of `pages` for the next Undo, because it failed.
-    pub fn keep_restore(&mut self, pages: Vec<PageId>) {
-        self.history.keep_restore(pages);
+    /// Keeps the restore of `pages` for the next Undo, or for the next Redo with `redo`, because it failed.
+    pub fn keep_restore(&mut self, redo: bool, pages: Vec<PageId>) {
+        self.history.keep_restore(redo, pages);
     }
 
     /// Moves `rows` to the Trash, in one step that Undo takes back.
@@ -179,7 +179,7 @@ impl OpenDatabase {
             let database = cx.entity();
             self.library.update(cx, |library, cx| {
                 library.restore(step.restore, cx, move |pages, cx| {
-                    database.update(cx, |database, _| database.keep_restore(pages));
+                    database.update(cx, |database, _| database.keep_restore(redo, pages));
                 });
             });
         }

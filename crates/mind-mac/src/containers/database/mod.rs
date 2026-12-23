@@ -8,10 +8,10 @@
 //! view keeps which view of the database shows and which cells are selected. All else is in the content,
 //! thus each change has Undo.
 //!
-//! `cells` turns the values into what a cell draws, `table` draws the table view, `board` draws the board view, `grid` has the
-//! selected cells and their keys, and `editing` opens the editor of a value or a name. `rows` adds,
-//! opens, and removes rows. `row_fields` is the view of the fields of a row that is open as a page. `menus` has the menus of the fields and the views, and `settings` has the
-//! filters, the sort, the group, and the hidden fields.
+//! `table` draws the table view, `board` draws the board view, `grid` has the selected cells and their
+//! keys, and `editing` opens the editor of a value or a name. `rows` adds, opens, and removes rows.
+//! `row_fields` is the view of the fields of a row that is open as a page. `menus` has the menus of the
+//! fields and the views, and `settings` has the filters, the sort, the group, and the hidden fields.
 
 mod board;
 mod editing;
@@ -114,6 +114,8 @@ pub struct DatabaseView {
     /// The drag of the edge of a column, while it goes on: the field, and its width in pixels at 100%
     /// zoom.
     column_drag: Option<(FieldId, f32)>,
+    /// The view of the last `refresh`. Another view starts at its first row and field.
+    shown: Option<ViewId>,
     /// The scroll position of the rows.
     scroll: UniformListScrollHandle,
     /// The scroll position of the columns.
@@ -186,6 +188,7 @@ impl DatabaseView {
             focus: cx.focus_handle(),
             column_drag: None,
             scroll: UniformListScrollHandle::new(),
+            shown: None,
             side_scroll: ScrollHandle::new(),
             page_scroll: ScrollHandle::new(),
             swipe: OngoingScroll::default(),
@@ -224,6 +227,12 @@ impl DatabaseView {
         let is_board = view.layout == Layout::Board;
         let no_match =
             !view.settings.filters.is_empty() && groups.iter().all(|group| group.rows.is_empty());
+        if self.shown.replace(view.id) != Some(view.id) {
+            // The views share these positions.
+            self.scroll = UniformListScrollHandle::new();
+            self.side_scroll = ScrollHandle::new();
+            self.board.clear();
+        }
         self.lines.clear();
         self.groups = groups;
         if is_board {
@@ -262,12 +271,6 @@ impl DatabaseView {
 
     /// Shows the view `id` of the database.
     fn pick_view(&mut self, id: ViewId, cx: &mut Context<Self>) {
-        if self.view(self.database.read(cx).content()).id != id {
-            // The views share these positions, and a new view starts at its first row and field.
-            self.scroll = UniformListScrollHandle::new();
-            self.side_scroll = ScrollHandle::new();
-            self.board.clear();
-        }
         self.picked = Some(id);
         self.selection = None;
         self.refresh(cx);

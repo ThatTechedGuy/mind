@@ -160,7 +160,7 @@ fn each_view_starts_at_its_first_row_and_field(cx: &mut TestAppContext) {
         .unwrap()
     };
     let start = left("database-column", cx);
-    for (kind, first) in [(2, "board-column"), (1, "database-column")] {
+    let scroll = |cx: &mut TestAppContext| {
         cx.update_window(window, |_, window, cx| {
             for delta in [point(px(0.), px(-900.)), point(px(-400.), px(0.))] {
                 window.scroll("database-table", ScrollDelta::Pixels(delta), cx);
@@ -169,6 +169,9 @@ fn each_view_starts_at_its_first_row_and_field(cx: &mut TestAppContext) {
         })
         .unwrap();
         assert!(left("database-column", cx) < start);
+    };
+    for (kind, first) in [(2, "board-column"), (1, "database-column")] {
+        scroll(cx);
         click("tab-add", window, cx);
         pick(kind, window, cx);
         assert_eq!(left(first, cx), start);
@@ -176,4 +179,16 @@ fn each_view_starts_at_its_first_row_and_field(cx: &mut TestAppContext) {
         assert_eq!(left("database-column", cx), start);
         assert_eq!(shown(window, cx)[0][0], "Row 0");
     }
+
+    // The first view takes the place of a view that goes.
+    click(("tab-name", 2u32), window, cx);
+    scroll(cx);
+    cx.update_window(window, |_, window, cx| {
+        window.right_click(("tab-name", 2u32), cx);
+    })
+    .unwrap();
+    pick(1, window, cx);
+    assert_eq!(labels("tab-name", window, cx), ["Table", "Board"]);
+    assert_eq!(left("database-column", cx), start);
+    assert_eq!(shown(window, cx)[0][0], "Row 0");
 }

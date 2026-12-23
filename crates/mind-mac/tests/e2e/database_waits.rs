@@ -22,6 +22,10 @@ use crate::{
 /// The item "Move to trash" of the menu of a row of a table.
 const TRASH_ROW: usize = 3;
 
+/// Makes each move out of the Trash fail.
+const NO_RESTORE: &str = "CREATE TRIGGER no_restore BEFORE UPDATE OF trashed_at ON page \
+                          BEGIN SELECT RAISE(ABORT, 'disk is full'); END;";
+
 /// The text in the place of a database that is not there.
 fn wait_text(window: AnyWindowHandle, cx: &mut TestAppContext) -> Option<String> {
     cx.run_until_parked();
@@ -109,11 +113,7 @@ fn a_row_that_can_not_come_back_keeps_the_steps_of_undo(cx: &mut TestAppContext)
         pick(TRASH_ROW, window, cx);
         wait_until(window, cx, |window| cells(window).is_empty());
 
-        file.execute_batch(
-            "CREATE TRIGGER no_restore BEFORE UPDATE OF trashed_at ON page \
-             BEGIN SELECT RAISE(ABORT, 'disk is full'); END;",
-        )
-        .unwrap();
+        file.execute_batch(NO_RESTORE).unwrap();
         match with_bar {
             true => click("undo", window, cx),
             false => keys(&["cmd-z"], window, cx),
@@ -134,4 +134,30 @@ fn a_row_that_can_not_come_back_keeps_the_steps_of_undo(cx: &mut TestAppContext)
         keys(&["shift-cmd-z"], window, cx);
         wait_until(window, cx, |window| cells(window).is_empty());
     }
+}
+
+/// The user takes a new row and its title back, and the Undo bar can not bring the row out of the Trash. ⇧⌘Z
+/// then still brings back both.
+#[gpui_kit::test]
+fn a_new_row_that_can_not_come_back_keeps_the_steps_of_redo(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let sample = Sample::new(&folder, &[FieldKind::Text], &[&["Dune", "Sand"]]);
+    let file = Connection::open(folder.paths().database).unwrap();
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    open_database(window, cx);
+    click("database-add-row", window, cx);
+    wait_until(window, cx, |window| cells(window).len() == 2);
+    keys(&["'Emma", "enter", "cmd-z", "cmd-z"], window, cx);
+    wait_until(window, cx, |window| cells(window).len() == 1);
+    file.execute_batch(NO_RESTORE).unwrap();
+    click("undo", window, cx);
+    close_alert("Mind could not take the note out of the Trash", cx);
+    click_cell(0, 0, window, cx);
+    keys(&["shift-cmd-z"], window, cx);
+    close_alert("Mind could not take the note out of the Trash", cx);
+    file.execute_batch("DROP TRIGGER no_restore").unwrap();
+    keys(&["shift-cmd-z", "shift-cmd-z"], window, cx);
+    wait_until(window, cx, |window| cells(window).len() == 2);
+    assert_eq!(saved(&sample, window, cx), [["Dune", "Sand"], ["Emma", ""]]);
 }
