@@ -93,12 +93,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - tests: text
-            arguments: -only-testing:MindUITests/EditorTests
+          - tests: text and saves
+            arguments: -only-testing:MindUITests/EditorTests -only-testing:MindUITests/SaveTests
           - tests: blocks
             arguments: -only-testing:MindUITests/BlockTests
           - tests: all the others
-            arguments: -skip-testing:MindUITests/EditorTests -skip-testing:MindUITests/BlockTests
+            arguments: >-
+              -skip-testing:MindUITests/EditorTests -skip-testing:MindUITests/SaveTests
+              -skip-testing:MindUITests/BlockTests
     env:
       # The newest iPhone of the runner.
       MIND_SIMULATOR: iPhone 17 Pro Max
