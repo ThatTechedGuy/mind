@@ -63,6 +63,7 @@ final class BlockTextView: UITextView, UITextViewDelegate {
         guard markedTextRange == nil else { return }
         (self.look, shown) = (look, text)
         autocorrectionType = look.mono ? .no : .default
+        spellCheckingType = look.mono ? .no : .default
         autocapitalizationType = look.mono ? .none : .sentences
         let styled = look.styled(text)
         if self.text == text.text, !text.text.isEmpty {
@@ -129,6 +130,12 @@ final class BlockTextView: UITextView, UITextViewDelegate {
     override func accessibilityActivate() -> Bool {
         host?.activate(self)
         return true
+    }
+
+    /// A view with no touches is not a view that the user cannot edit.
+    override var accessibilityTraits: UIAccessibilityTraits {
+        get { super.accessibilityTraits.subtracting(.notEnabled) }
+        set { super.accessibilityTraits = newValue }
     }
 
     override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {

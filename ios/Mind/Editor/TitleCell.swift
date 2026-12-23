@@ -60,6 +60,9 @@ final class TitleCell: UITableViewCell, UITextViewDelegate {
         placeholder.isHidden = !note.title.isEmpty
     }
 
+    /// Gives the title the keyboard.
+    func focus() { title.becomeFirstResponder() }
+
     func textView(
         _ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String
     ) -> Bool {

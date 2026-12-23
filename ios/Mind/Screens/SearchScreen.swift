@@ -35,8 +35,7 @@ struct SearchScreen: View {
             NoteList(
                 search: search,
                 empty: text.isEmpty ? "No pages yet" : "No pages match “\(text)”",
-                open: open,
-                menu: { NoteCommands(app: app, note: $0) })
+                open: open)
         }
         .background(Color(Palette.page))
         .onAppear { focused = true }

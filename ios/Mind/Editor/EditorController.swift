@@ -120,6 +120,15 @@ final class EditorController: UIViewController, RowHost {
         }
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // The user made this note just now, thus the title is the next thing to type.
+        guard note.title.isEmpty, count == 1, editor.row(row: 0)?.text.text.isEmpty == true else {
+            return
+        }
+        (table.cellForRow(at: IndexPath(row: 0, section: 0)) as? TitleCell)?.focus()
+    }
+
     /// The width of the text column.
     private(set) var pageWidth: CGFloat = 0
 

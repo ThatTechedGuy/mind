@@ -13,7 +13,7 @@ import UIKit
 final class TextCell: RowCell {
     private lazy var text = BlockTextView(host: host)
     private let box = UIView()
-    private let marker = UIButton(type: .system)
+    private let marker = MarkerButton(type: .system)
     private let bar = UIView()
     private let language = UIButton(type: .system)
     private var markerWidth: NSLayoutConstraint!
@@ -79,6 +79,12 @@ final class TextCell: RowCell {
         showBox(row)
         // The line of a divider is in the middle of one line of text.
         divider ? drawDivider(look) : line?.removeFromSuperlayer()
+    }
+
+    override var spoken: [Any]? {
+        [marker, language, artifactBar, text].filter { view in
+            !view.isHidden && (view !== marker || marker.isAccessibilityElement)
+        }
     }
 
     private func showMarker(_ row: Row, _ look: TextLook) {
@@ -229,6 +235,13 @@ final class TextCell: RowCell {
         line.backgroundColor = Palette.divider.resolvedColor(with: traitCollection).cgColor
         line.frame = CGRect(x: 0, y: body.bounds.midY, width: body.bounds.width, height: 1)
         CATransaction.commit()
+    }
+}
+
+/// A checkbox or a chevron. It is as small as the text, but a finger can hit it.
+private final class MarkerButton: UIButton {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.insetBy(dx: -10, dy: -10).contains(point)
     }
 }
 

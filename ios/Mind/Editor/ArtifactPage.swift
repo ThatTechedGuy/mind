@@ -36,6 +36,7 @@ final class ArtifactPage: UIView, WKNavigationDelegate, WKUIDelegate, WKURLSchem
         configuration.websiteDataStore = .nonPersistent()
         configuration.setURLSchemeHandler(self, forURLScheme: "mind-artifact")
         configuration.allowsInlineMediaPlayback = true
+        configuration.userContentController.addUserScript(phoneWidth)
         let web = WKWebView(frame: bounds, configuration: configuration)
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -43,6 +44,17 @@ final class ArtifactPage: UIView, WKNavigationDelegate, WKUIDelegate, WKURLSchem
         fill(with: web)
         return web
     }
+
+    /// Without a viewport, WebKit draws a page as wide as on a desktop, and its text is too small.
+    private let phoneWidth = WKUserScript(
+        source: """
+            if (!document.querySelector('meta[name=viewport]')) {
+                const meta = document.createElement('meta')
+                meta.name = 'viewport'
+                meta.content = 'width=device-width'
+                document.documentElement.append(meta)
+            }
+            """, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient)
 
     /// Turns WebRTC on or off for the next page. False when WebKit has no switch for it.
     private func setWebRTC(_ on: Bool, in web: WKWebView) -> Bool {

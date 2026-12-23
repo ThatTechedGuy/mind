@@ -61,6 +61,7 @@ struct UndoBar: View {
             Button("Undo", action: undo)
                 .fontWeight(.semibold)
                 .frame(minHeight: Metrics.touch)
+                .accessibilityIdentifier("undo-step")
         }
         .uiFont(.body)
         .padding(.horizontal, 16)

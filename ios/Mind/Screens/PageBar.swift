@@ -111,13 +111,21 @@ struct NoteCommands: View {
     let note: Note
 
     var body: some View {
-        Button(
-            note.favourite ? "Remove from favourites" : "Add to favourites",
-            systemImage: note.favourite ? "star.slash" : "star"
-        ) { app.setFavourite([note.id], !note.favourite) }
-        Button("Add a page inside", systemImage: "doc.badge.plus") { app.create(inside: note.id) }
-        Button("Duplicate", systemImage: "doc.on.doc") { app.duplicate(note.id) }
-        Button("Move to Trash", systemImage: "trash", role: .destructive) { app.trash([note.id]) }
+        Group {
+            Button(
+                note.favourite ? "Remove from favourites" : "Add to favourites",
+                systemImage: note.favourite ? "star.slash" : "star"
+            ) { app.setFavourite([note.id], !note.favourite) }
+            Button("Add a page inside", systemImage: "doc.badge.plus") {
+                app.create(inside: note.id)
+            }
+            Button("Duplicate", systemImage: "doc.on.doc") { app.duplicate(note.id) }
+            Button("Move to Trash", systemImage: "trash", role: .destructive) {
+                app.trash([note.id])
+            }
+        }
+        // The icons have the colour of the text, as in the menu of a block.
+        .tint(nil)
     }
 }
 

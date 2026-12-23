@@ -1,0 +1,123 @@
+//! What: This file is responsible for the tests of the sidebar, the Library, the search, and the
+//! settings.
+//! Why: these screens find, move, and remove the notes, and a mistake there loses a note.
+//! How: each test is one flow of the user. The names of the buttons are the names that VoiceOver
+//! reads.
+
+import XCTest
+
+final class NotesTests: MindTest {
+    /// A new note goes into the tree with its title, and a note inside it shows under it.
+    func testTree() {
+        XCTAssert(app.staticTexts["No pages yet"].firstMatch.waitForExistence(timeout: 5))
+        makeNote("Trips")
+        openSidebar()
+        let trips = app.buttons["Trips"]
+        XCTAssert(trips.waitForExistence(timeout: 5))
+        pick("Add a page inside", from: trips)
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        type("Alps")
+        XCTAssert(app.buttons["Pages above this page"].exists)
+        openSidebar()
+        XCTAssert(app.buttons["Alps"].waitForExistence(timeout: 5))
+        app.buttons["Close Trips"].tap()
+        XCTAssert(app.buttons["Alps"].waitForNonExistence(timeout: 5))
+        // The tree is the same after a restart.
+        restart()
+        app.buttons["Open Trips"].tap()
+        pick("Rename", from: app.buttons["Alps"])
+        app.alerts.textFields.firstMatch.typeText(" 2027")
+        app.alerts.buttons["Save"].tap()
+        XCTAssert(app.buttons["Alps 2027"].waitForExistence(timeout: 5))
+    }
+
+    /// A long press and a move takes a note into another one, and Undo takes it back.
+    func testDragInTheTree() {
+        makeNote("Trips")
+        makeNote("Alps")
+        openSidebar()
+        XCTAssert(app.buttons["Alps"].waitForExistence(timeout: 5))
+        app.buttons["Alps"].press(
+            forDuration: 0.55, thenDragTo: app.buttons["Trips"], withVelocity: .slow,
+            thenHoldForDuration: 0.5)
+        XCTAssert(app.staticTexts["Moved"].waitForExistence(timeout: 5))
+        let open = app.buttons["Open Trips"]
+        XCTAssert(open.waitForExistence(timeout: 5))
+        app.buttons["undo-step"].tap()
+        XCTAssert(open.waitForNonExistence(timeout: 5))
+    }
+
+    func testFavourites() {
+        makeNote("Trips")
+        openSidebar()
+        pick("Add to favourites", from: app.buttons["Trips"])
+        XCTAssert(app.staticTexts["Favourites"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "Trips").count, 2)
+        pick("Remove from favourites", from: app.buttons["Trips"].firstMatch)
+        XCTAssert(app.staticTexts["Favourites"].waitForNonExistence(timeout: 5))
+    }
+
+    /// The Trash takes the open note away, and Undo gives it back with its last text.
+    func testTrashAndUndo() {
+        makeNote("Trips")
+        type("\nTickets")
+        app.buttons["Page menu"].tap()
+        choose(["Move to Trash"])
+        XCTAssert(app.staticTexts["Moved to Trash"].waitForExistence(timeout: 5))
+        app.buttons["undo-step"].tap()
+        openNote("Trips")
+        expect([("Text", "Tickets")])
+    }
+
+    func testSearch() {
+        makeNote("Trips")
+        makeNote("Recipes")
+        openSidebar()
+        app.buttons["Search"].tap()
+        XCTAssert(app.textFields["Search pages"].waitForExistence(timeout: 5))
+        type("xyz")
+        XCTAssert(app.staticTexts["No pages match “xyz”"].waitForExistence(timeout: 5))
+        type(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3) + "tri\n")
+        XCTAssert(app.textViews["title"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textViews["title"].value as? String, "Trips")
+        // Back goes to the note before.
+        app.buttons["Back"].tap()
+        let recipes = app.textViews.matching(NSPredicate(format: "value == 'Recipes'"))
+        XCTAssert(recipes.firstMatch.waitForExistence(timeout: 5))
+    }
+
+    /// The Library sorts the notes, and changes many of them in one step.
+    func testLibrary() {
+        for title in ["Alps", "Trips", "Recipes"] { makeNote(title) }
+        openSidebar()
+        app.buttons["Library"].tap()
+        app.buttons["Order and filters"].tap()
+        choose(["Title A → Z"])
+        let rows = app.collectionViews.descendants(matching: .any)
+        let alps = rows.matching(NSPredicate(format: "label BEGINSWITH 'Alps'")).firstMatch
+        let trips = rows.matching(NSPredicate(format: "label BEGINSWITH 'Trips'")).firstMatch
+        XCTAssert(alps.waitForExistence(timeout: 5))
+        XCTAssertLessThan(alps.frame.minY, trips.frame.minY)
+        app.buttons["Select"].tap()
+        alps.tap()
+        trips.tap()
+        app.buttons["Move to Trash"].tap()
+        XCTAssert(app.staticTexts["Moved 2 notes to Trash"].waitForExistence(timeout: 5))
+        XCTAssert(alps.waitForNonExistence(timeout: 5))
+        app.buttons["undo-step"].tap()
+        XCTAssert(alps.waitForExistence(timeout: 5))
+    }
+
+    func testSettings() {
+        app.buttons["Settings"].tap()
+        let name = app.textFields["Your name"]
+        XCTAssert(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Sam Lee")
+        app.buttons["Dark"].tap()
+        app.buttons["Done"].tap()
+        XCTAssert(app.buttons["Sam Lee"].waitForExistence(timeout: 5))
+        restart()
+        XCTAssert(app.buttons["Sam Lee"].waitForExistence(timeout: 5))
+    }
+}

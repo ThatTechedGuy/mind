@@ -77,6 +77,7 @@ class RowCell: UITableViewCell {
         let padding = self.padding(row)
         (top.constant, bottom.constant) = (padding.top, padding.bottom)
         update(row, from: old)
+        accessibilityElements = spoken
     }
 
     /// Forgets the row, thus the next `show` draws it again, such as after a new text size.
@@ -92,6 +93,10 @@ class RowCell: UITableViewCell {
 
     /// Draws `row`. `old` is the row that the cell showed.
     func update(_ row: Row, from old: Row?) {}
+
+    /// The parts that VoiceOver reads, in their order. With `nil`, iOS finds them itself, but it keeps
+    /// the old ones when the kind of the row changes.
+    var spoken: [Any]? { nil }
 
     /// The space around the body of `row`.
     func padding(_ row: Row) -> (top: CGFloat, bottom: CGFloat) {

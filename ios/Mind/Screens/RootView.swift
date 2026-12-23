@@ -44,6 +44,11 @@ struct RootView: View {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: app.showsSidebar)
         }
         .background(Color(Palette.page).ignoresSafeArea())
+        // The keyboard belongs to the page, and would cover half of the sidebar.
+        .onChange(of: app.showsSidebar) {
+            UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
         .overlay(alignment: .bottom) {
             if let text = app.undoText {
                 UndoBar(text: text) { app.undo() }

@@ -54,6 +54,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.thattechedguy.mind.ios.tests
         GENERATE_INFOPLIST_FILE: YES
+        # XCTestCase itself is not on the main actor.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
 schemes:
   Mind:
     build:

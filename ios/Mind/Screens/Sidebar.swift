@@ -1,7 +1,7 @@
 //! What: This file is responsible for the sidebar: the search, the Library, the settings, the
 //! favourites, and the tree of all the notes.
 //! Why: the user finds and moves the notes here, as in the sidebar of the Mac app.
-//! How: a list with one row for each note that shows. The core gives the rows. A tap opens a note, a
+//! How: a stack with one row for each note that shows. The core gives the rows. A tap opens a note, a
 //! tap on the chevron opens the notes inside it, and a long press shows its commands. A long press
 //! and a move drags the row. The place of the finger on a row goes to the core, which tells the place
 //! of the drop.
@@ -55,44 +55,41 @@ struct Sidebar: View {
     }
 
     private var notes: some View {
-        List {
-            if !app.favourites.isEmpty {
-                section("Favourites", app.favourites, favourite: true)
+        ScrollView {
+            // Not a `List`: on iOS, a row of a `List` never gets a drop.
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if !app.favourites.isEmpty {
+                    section("Favourites", app.favourites, favourite: true)
+                }
+                section("Private", app.tree, favourite: false)
+                if app.loaded, app.tree.isEmpty {
+                    EmptyMessage(text: "No pages yet")
+                }
             }
-            section("Private", app.tree, favourite: false)
-            if app.loaded, app.tree.isEmpty {
-                EmptyMessage(text: "No pages yet").sidebarRow()
-            }
+            .padding(.leading, 16)
+            .padding(.trailing, 8)
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .environment(\.defaultMinListRowHeight, Metrics.touch)
     }
 
+    @ViewBuilder
     private func section(_ name: String, _ rows: [SidebarRow], favourite: Bool) -> some View {
-        Section {
-            // A note can show two times in the favourites, thus its place is its identity there.
-            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                NoteRowView(
-                    app: app, row: row, index: index, favourite: favourite, drag: $drag)
-            }
-        } header: {
-            Text(name)
-                .uiFont(.small)
-                .foregroundStyle(Color(Palette.secondary))
-                .padding(.top, 8)
-                .sidebarRow()
+        Text(name)
+            .uiFont(.small)
+            .foregroundStyle(Color(Palette.secondary))
+            .padding(.top, 24)
+            .padding(.bottom, 4)
+            .accessibilityAddTraits(.isHeader)
+        ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+            NoteRowView(app: app, row: row, index: index, favourite: favourite, drag: $drag)
+                .id(RowPlace(favourite: favourite, index: index))
         }
     }
 }
 
-extension View {
-    /// Removes the insets, the line, and the background of a row of a list.
-    fileprivate func sidebarRow() -> some View {
-        listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 8))
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
-    }
+/// The identity of a row. A note can show in both sections, and two times in the favourites.
+private struct RowPlace: Hashable {
+    let favourite: Bool
+    let index: Int
 }
 
 /// A drag of a row of the sidebar.
@@ -151,6 +148,7 @@ private struct NoteRowView: View {
                 name = row.note.title
                 renames = true
             }
+            .tint(nil)
             NoteCommands(app: app, note: row.note)
         }
         .onDrag {
@@ -163,7 +161,6 @@ private struct NoteRowView: View {
             Button("Save") { app.rename(row.note.id, name) }
             Button("Cancel", role: .cancel) {}
         }
-        .sidebarRow()
     }
 
     private var isOpen: Bool { app.place == .page(id: row.note.id) }

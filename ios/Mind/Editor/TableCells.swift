@@ -57,6 +57,8 @@ final class TableRowCell: RowCell, UIScrollViewDelegate {
         syncScroll()
     }
 
+    override var spoken: [Any]? { cells.map(\.text) }
+
     func syncScroll() {
         layoutIfNeeded()
         let offset = host?.sideScroll(of: table) ?? 0

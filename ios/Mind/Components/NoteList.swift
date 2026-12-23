@@ -12,7 +12,8 @@ struct NoteList: View {
     let empty: String
     var selection: Binding<Set<UUID>>?
     let open: (UUID) -> Void
-    let menu: (Note) -> NoteCommands
+    /// The commands of a long press.
+    var menu: ((Note) -> NoteCommands)?
 
     var body: some View {
         if let failure = search.failure {
@@ -52,23 +53,30 @@ struct NoteList: View {
         }
     }
 
-    private func button(_ row: NoteRow) -> some View {
-        Button { open(row.note.id) } label: {
-            HStack {
-                NoteLabel(note: row.note, highlights: row.highlights)
-                Spacer(minLength: 8)
-                if row.note.favourite {
-                    Image(systemName: "star.fill")
-                        .foregroundStyle(Color(Palette.tertiary))
-                        .accessibilityLabel("Favourite")
-                }
-                Text(row.edited).uiFont(.small).foregroundStyle(Color(Palette.secondary))
-            }
-            .frame(minHeight: 32)
-            .contentShape(.rect)
+    @ViewBuilder private func button(_ row: NoteRow) -> some View {
+        if selection == nil {
+            Button { open(row.note.id) } label: { label(row) }
+                .buttonStyle(.plain)
+                .contextMenu { menu?(row.note) }
+        } else {
+            // A button would take the tap that selects the row.
+            label(row).accessibilityElement(children: .combine)
         }
-        .buttonStyle(.plain)
-        .contextMenu { menu(row.note) }
+    }
+
+    private func label(_ row: NoteRow) -> some View {
+        HStack {
+            NoteLabel(note: row.note, highlights: row.highlights)
+            Spacer(minLength: 8)
+            if row.note.favourite {
+                Image(systemName: "star.fill")
+                    .foregroundStyle(Color(Palette.tertiary))
+                    .accessibilityLabel("Favourite")
+            }
+            Text(row.edited).uiFont(.small).foregroundStyle(Color(Palette.secondary))
+        }
+        .frame(minHeight: 32)
+        .contentShape(.rect)
     }
 }
 
