@@ -49,20 +49,13 @@ impl Library {
             Ok(gone) => {
                 let _ = this.update(cx, |library, cx| {
                     library.forget_trashed(&gone, cx);
-                    library.show_deleted(cx);
+                    cx.emit(LibraryEvent::Deleted);
                 });
             }
             Err(error) => {
                 cx.update(|cx| alert::show("Mind could not delete the page", &error, cx));
             }
         });
-    }
-
-    /// Tells the views that pages are gone. The tree loads again, because a page that was inside one of
-    /// them, and that the user restored alone, is now at the top level.
-    fn show_deleted(&mut self, cx: &mut Context<Self>) {
-        self.reload(cx);
-        cx.emit(LibraryEvent::Deleted);
     }
 
     /// Whether the Undo bar has a step to take back.
@@ -90,7 +83,7 @@ impl Library {
                 match removed.await {
                     Ok(0) => {}
                     Ok(_) => {
-                        let _ = this.update(cx, |library, cx| library.show_deleted(cx));
+                        let _ = this.update(cx, |_, cx| cx.emit(LibraryEvent::Deleted));
                     }
                     Err(error) => cx.update(|cx| {
                         alert::show(

@@ -282,6 +282,13 @@ fn a_restore_does_not_start_while_an_earlier_save_can_fail(cx: &mut TestAppConte
     file.execute_batch("DROP TRIGGER no_save").unwrap();
     cx.executor().advance_clock(Duration::from_secs(5));
     wait_for_saved(&service, id, &["one two three"]);
+
+    // Now the database has all the text, and a restore works.
+    open_history(second, cx);
+    click(("version", 1u32), second, cx);
+    wait_until(second, cx, |window| previews(window, "Trip", "one"));
+    click("version-restore", second, cx);
+    wait_for_page("Trip", "one", &[first, second], cx);
 }
 
 /// "Trip" had a link to "Lisbon". A restore of "Trip", which no tab shows, gives "Lisbon" its backlink.

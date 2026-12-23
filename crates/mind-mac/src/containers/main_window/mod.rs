@@ -115,9 +115,10 @@ impl MainWindow {
         window.focus(&focus, cx);
         // A command goes to the focused element and up to its parents. When the focused element
         // goes away, such as a switch in a settings tab that closes, nothing has focus and no
-        // command reaches this view. Thus the view takes the focus back.
+        // command reaches this view. Thus the open panel or the view takes the focus back.
         let focus_lost = cx.on_focus_lost(window, |this, window, cx| {
-            window.focus(&this.focus, cx);
+            let panel = this.panel.as_ref().map(|panel| &panel.focus);
+            window.focus(panel.unwrap_or(&this.focus), cx);
         });
         let sidebar = cx.new(|cx| Sidebar::new(library.clone(), cx));
         let tabs = cx.new(|cx| TabsView::new(library.clone(), SIDEBAR_WIDTH, window, cx));

@@ -208,7 +208,7 @@ fn the_trash_tells_when_it_fails_and_keeps_its_pages(cx: &mut TestAppContext) {
 }
 
 /// A restore that fails keeps the step of the Undo bar. A page that the user restored alone stays when
-/// the page around it is deleted, and it moves and comes back as each other page.
+/// the page around it is deleted. Undo of its move then gives it back to the top level.
 #[gpui_kit::test]
 fn undo_works_after_a_failed_restore_and_after_a_delete(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
@@ -242,21 +242,58 @@ fn undo_works_after_a_failed_restore_and_after_a_delete(cx: &mut TestAppContext)
     wait_for_trash(&[plan_row, goals_row], None, window, cx);
     click(("trash-restore", 1u32), window, cx);
     wait_for_trash(&["Plan, 30 days left"], None, window, cx);
-    let question = "Delete “Plan” for ever?";
-    delete(0, question, "Delete for ever", window, cx);
-    wait_for_trash(&[], Some("The Trash is empty."), window, cx);
     keys(&["escape"], window, cx);
     wait_for_rows(&[("Goals", 0), ("Notes", 0)], window, cx);
     drag(0, 1, Part::Middle, window, cx);
     wait_for_rows(&[("Notes", 0), ("Goals", 1)], window, cx);
-    wait_for_database(
-        &file,
-        "SELECT parent_id IS NOT NULL FROM page WHERE title = 'Goals'",
-    );
+    click("open-trash", window, cx);
+    wait_for_trash(&["Plan, 30 days left"], None, window, cx);
+    let question = "Delete “Plan” for ever?";
+    delete(0, question, "Delete for ever", window, cx);
+    wait_for_trash(&[], Some("The Trash is empty."), window, cx);
+    keys(&["escape"], window, cx);
     click("undo", window, cx);
     wait_for_database(
         &file,
         "SELECT parent_id IS NULL FROM page WHERE title = 'Goals'",
     );
     wait_for_rows(&[("Goals", 0), ("Notes", 0)], window, cx);
+}
+
+/// The button with the focus goes away while its window is not in front. The keys then stay in the panel,
+/// and do not go to the page under it.
+#[gpui_kit::test]
+fn the_trash_keeps_the_keys_when_its_row_goes_away(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let (_, service, [_, _, notes], _) = pages(&folder);
+    block_on(service.trash(vec![notes])).unwrap();
+    cx.executor().allow_parking();
+    let (first, _) = open_app(folder.paths(), cx);
+    wait_for_rows(&[("Plan", 0)], first, cx);
+    cx.update_window(first, |_, window, cx| {
+        window.dispatch_action(Box::new(NewWindow), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let second = *cx.windows().iter().find(|other| **other != first).unwrap();
+    wait_for_rows(&[("Plan", 0)], second, cx);
+    click(("page-row", 0u32), second, cx);
+    wait_until(second, cx, |window| window.try_find("page-title").is_some());
+    for window in [second, first] {
+        click("open-trash", window, cx);
+        wait_for_trash(&["Notes, 30 days left"], None, window, cx);
+    }
+    keys(&["tab"], second, cx);
+    click(("trash-restore", 0u32), first, cx);
+    wait_for_trash(&[], Some("The Trash is empty."), second, cx);
+    cx.update_window(second, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    for _ in 0..20 {
+        keys(&["tab", "'x"], second, cx);
+    }
+    keys(&["escape"], second, cx);
+    wait_until(second, cx, |window| {
+        window.try_find("trash").is_none() && label(window, "page-title").as_deref() == Some("Plan")
+    });
 }
