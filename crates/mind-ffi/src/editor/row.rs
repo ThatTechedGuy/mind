@@ -140,9 +140,7 @@ impl State {
     /// The row at `row`, or `None` after the last row.
     pub(super) fn row(&mut self, row: usize) -> Option<Row> {
         let &(index, id) = self.rows.get(row)?;
-        let selected = self
-            .selected_range()
-            .is_some_and(|range| range.contains(&index));
+        let selected = self.is_selected(index);
         let block = &self.document.blocks()[index];
         let (depth, kind) = (block.depth(), block.kind());
         let mut text = RichText::new(block);

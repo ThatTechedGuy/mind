@@ -1,7 +1,7 @@
 //! What: This file is responsible for the menu of a block and of a cell of a table, and for the
 //! selection of many blocks.
 //! Why: a long press takes the place of the handle that shows on hover on the Mac. A person who uses
-//! VoiceOver has the same commands as actions.
+//! VoiceOver has the moves, the copy, and the removal as actions, and the menu for the others.
 //! How: the list asks for the menu of the row under the finger. The names of the kinds and of the
 //! entries of a table come from the core. "Select" starts the selection: a tap then selects up to that
 //! block, and the bar at the bottom changes all the selected blocks. The core knows which blocks are
@@ -175,6 +175,7 @@ extension EditorController {
 
     // MARK: VoiceOver
 
+    /// The commands on block `id` for VoiceOver.
     func actions(on id: UUID) -> [UIAccessibilityCustomAction] {
         let action = { [weak self] (name: String, action: @escaping (Editor) -> Change) in
             UIAccessibilityCustomAction(name: name) { _ in

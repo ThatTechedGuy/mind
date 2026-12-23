@@ -13,7 +13,7 @@ use std::{ops::Range, sync::Arc, time::Instant};
 use boltffi::*;
 use mind_editor::{
     BlockKind, Caret, InlineStyle, Op, Selection, Spans, block_keys, format, format::Paint, link,
-    shortcut, table, utf16,
+    outline, shortcut, table, utf16,
 };
 use uuid::Uuid;
 
@@ -62,12 +62,17 @@ impl Editor {
         })
     }
 
-    /// Goes from cell `block` to the next cell of its table. After the last cell comes a new row.
-    pub fn next_cell(&self, block: Uuid) -> Change {
+    /// Tab. From a cell, it goes to the next cell of the table, and after the last cell comes a new
+    /// row. Outside of a table, the block goes one level deeper.
+    pub fn tab(&self, block: Uuid) -> Change {
         self.change(|state| {
-            let caret = Caret::new(state.index(block)?, 0);
-            let keys = table::tab(&state.document, caret, false)?;
-            state.edit_to(keys)
+            let index = state.index(block)?;
+            if let Some(keys) = table::tab(&state.document, Caret::new(index, 0), false) {
+                return state.edit_to(keys);
+            }
+            let blocks = state.blocks_of(index);
+            state.edit(outline::indent(&state.document, blocks, 1));
+            None
         })
     }
 

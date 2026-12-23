@@ -32,18 +32,18 @@ pub struct NoteRow {
     pub note: Note,
     /// The time of the last change, such as "5m ago".
     pub edited: String,
-    /// The group of the note in the list of recent notes.
-    pub group: String,
+    /// The group of the note, such as "Today", or `nil` in a list with no groups.
+    pub group: Option<String>,
     /// The parts of the title that match the search text, to show in bold.
     pub highlights: Vec<TextRange>,
 }
 
 impl NoteRow {
-    fn new(row: &PageRow, now: SystemTime) -> Self {
+    fn new(row: &PageRow, now: SystemTime, grouped: bool) -> Self {
         Self {
             note: row.page().into(),
             edited: time_ago(row.edited(), now),
-            group: Recency::of(row.last_visit(), now).name().to_owned(),
+            group: grouped.then(|| Recency::of(row.last_visit(), now).name().to_owned()),
             highlights: row
                 .highlights()
                 .iter()
@@ -155,11 +155,6 @@ impl Search {
 
 #[export]
 impl Search {
-    /// Whether the list shows the rows in groups by their `group`, such as "Today".
-    pub fn grouped(&self) -> bool {
-        self.query.is_grouped()
-    }
-
     /// The next batch of rows. An empty list means that no more rows match. Call it again only
     /// after the last call returned.
     pub async fn next_batch(&self) -> Result<Vec<NoteRow>, MindError> {
@@ -172,7 +167,7 @@ impl Search {
         Ok(batch
             .rows
             .iter()
-            .map(|row| NoteRow::new(row, now))
+            .map(|row| NoteRow::new(row, now, self.query.is_grouped()))
             .collect())
     }
 }

@@ -28,6 +28,8 @@ final class OpenNote {
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var titleChanged = false
     @ObservationIgnored private var failed = false
+    /// The number of pictures that load now.
+    @ObservationIgnored private var pictures = 0
 
     init(id: UUID, editor: Editor, app: AppModel) {
         self.id = id
@@ -47,17 +49,40 @@ final class OpenNote {
         }
     }
 
+    /// Whether the app must keep the note, also when no screen shows it.
+    var isBusy: Bool { pictures > 0 || editor.isUnsaved() }
+
+    /// Saves the picture that `bytes` gives, and shows it in the block `block`. A photo can come from
+    /// iCloud, thus the user can be in another note when it is here. A failure changes no block.
+    func addPicture(to block: UUID, _ bytes: @escaping () async throws -> Data) {
+        pictures += 1
+        app.run("Mind could not add the picture") { [self] in
+            defer {
+                pictures -= 1
+                app.saved(self)
+            }
+            let picture = try await app.pictures.add(try await bytes())
+            if let view {
+                view.act { $0.placePicture(block: block, picture: picture) }
+            } else {
+                _ = editor.placePicture(block: block, picture: picture)
+                changed()
+            }
+        }
+    }
+
     /// Saves the changes now. It returns when the database has them, or when the save failed.
     func save() async {
+        // The user can type during the save, thus the next change sets this again.
+        let newTitle = titleChanged
+        titleChanged = false
         do {
             try await editor.save()
             failed = false
             app.saved(self)
-            if titleChanged {
-                titleChanged = false
-                app.titleSaved(of: self)
-            }
+            if newTitle { app.titleSaved(of: self) }
         } catch {
+            titleChanged = titleChanged || newTitle
             if !failed {
                 Alert.show(error, title: "Mind could not save the note")
             }

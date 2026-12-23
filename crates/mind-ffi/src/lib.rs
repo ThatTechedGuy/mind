@@ -1,6 +1,6 @@
 //! What: This file is responsible for the API of `mind-core` and `mind-editor` for the iPhone
 //! app. The API has the notes, their tree, their search, and the editor of an open note.
-//! Why: the iPhone app draws its own UI in SwiftUI, and gets the same notes, rules, and
+//! Why: the iPhone app draws its own UI in Swift, and gets the same notes, rules, and
 //! database as the Mac app. BoltFFI makes the Swift code from this crate.
 //! How: one file for each job. `store` opens the database and has the calls on one note,
 //! `library` has the sidebar and the Trash, `search` finds notes, `visits` goes back and forward,

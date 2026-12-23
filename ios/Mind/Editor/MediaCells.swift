@@ -102,7 +102,8 @@ final class ImageCell: SizedCell {
     override var size: CGFloat { frameView.bounds.width }
 
     override func resize(to size: CGFloat) {
-        width.constant = size
+        // The smallest width that the core gives after a drag.
+        width.constant = max(size, 48)
         layoutIfNeeded()
     }
 
@@ -144,7 +145,6 @@ final class ImageCell: SizedCell {
             frameView.topAnchor.constraint(equalTo: body.topAnchor),
             frameView.leadingAnchor.constraint(equalTo: body.leadingAnchor),
             frameView.trailingAnchor.constraint(lessThanOrEqualTo: body.trailingAnchor),
-            frameView.widthAnchor.constraint(greaterThanOrEqualToConstant: 48),
         ])
         addHandle("Width of the image")
     }

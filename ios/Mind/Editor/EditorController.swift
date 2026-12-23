@@ -11,7 +11,7 @@
 import MindCore
 import UIKit
 
-final class EditorController: UIViewController, RowHost {
+final class EditorController: UIViewController {
     let app: AppModel
     let note: OpenNote
     var editor: Editor { note.editor }
@@ -55,7 +55,6 @@ final class EditorController: UIViewController, RowHost {
         table.separatorStyle = .none
         table.allowsSelection = false
         table.keyboardDismissMode = .interactive
-        table.rowHeight = UITableView.automaticDimension
         // The editor tells the list each new height itself, with no animation.
         table.selfSizingInvalidation = .disabled
         table.dataSource = self
@@ -153,7 +152,7 @@ final class EditorController: UIViewController, RowHost {
     // MARK: Changes
 
     /// Does one action of the user on the note, and shows what it changed.
-    func act(focus: Bool, _ action: (Editor) -> Change) {
+    func act(focus: Bool = false, _ action: (Editor) -> Change) {
         if let focused, focused.markedTextRange != nil {
             // The input method ends, because the action can move the text that it composes.
             focused.unmarkText()
@@ -161,8 +160,6 @@ final class EditorController: UIViewController, RowHost {
         }
         show(action(editor), focus: focus)
     }
-
-    func act(_ action: (Editor) -> Change) { act(focus: false, action) }
 
     /// The cells that show rows now, with their places. The list keeps the cell of the keyboard, but
     /// `visibleCells` does not have it after the user scrolls away, or before the next layout.
@@ -229,6 +226,7 @@ final class EditorController: UIViewController, RowHost {
         return resized || !other.isEmpty
     }
 
+    /// Gives the rows on the screen the heights that they need now.
     func heightChanged() {
         UIView.performWithoutAnimation { table.performBatchUpdates(nil) }
         for path in table.indexPathsForVisibleRows ?? [] { keepHeight(of: path) }
@@ -285,6 +283,7 @@ final class EditorController: UIViewController, RowHost {
 
     /// Scrolls the caret onto the screen.
     func reveal(_ view: BlockTextView) {
+        (view.rowCell as? TableRowCell)?.reveal(view)
         guard let position = view.selectedTextRange?.end else { return }
         var caret = table.convert(view.caretRect(for: position), from: view)
         guard !caret.isNull, !caret.isInfinite else { return }
@@ -309,6 +308,7 @@ final class EditorController: UIViewController, RowHost {
 
     // MARK: Side scroll of the tables
 
+    /// Keeps the rows of table `id` at the same side scroll.
     func scrolled(table id: UUID, to offset: CGFloat) {
         sideScrolls[id] = offset
         for case let cell as TableRowCell in table.visibleCells where cell.isRow(of: id) {
@@ -355,12 +355,11 @@ extension EditorController: UITableViewDataSource, UITableViewDelegate {
         keepHeight(of: path)
         // The list makes some rows before they show, and a change can come in between.
         if path.section == Self.rows, let cell = cell as? RowCell,
-            let row = editor.row(row: UInt32(path.row)), row != cell.row
+            editor.row(row: UInt32(path.row)) != cell.row
         {
-            if type(of: cell) == Self.cell(for: row.kind) {
-                cell.show(row)
-            } else {
-                Task { if drawVisibleRows() { heightChanged() } }
+            Task {
+                _ = drawVisibleRows()
+                heightChanged()
             }
         }
         (cell as? ArtifactCell)?.showPage()

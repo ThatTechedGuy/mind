@@ -71,7 +71,10 @@ final class Pictures {
         if taken.contains(type), turn == 1 { return bytes }
         let size = size(of: source)
         let upright = picture(in: source, side: max(size.width, size.height), upright: true)
-        return upright.flatMap { UIImage(cgImage: $0).jpegData(compressionQuality: 0.9) } ?? bytes
+        guard let image = upright.map({ UIImage(cgImage: $0) }) else { return bytes }
+        // The core takes at most 20 MB, and a JPEG is larger than its HEIC.
+        let jpegs = [0.9, 0.7, 0.5].lazy.compactMap { image.jpegData(compressionQuality: $0) }
+        return jpegs.first { $0.count <= 20 << 20 } ?? bytes
     }
 
     nonisolated private static func properties(of source: CGImageSource) -> [CFString: Any] {

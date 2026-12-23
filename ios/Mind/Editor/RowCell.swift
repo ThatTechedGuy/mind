@@ -2,32 +2,13 @@
 //! space above and below, and the fill of a selected block.
 //! Why: each kind of row has its own view, and all of them must line up.
 //! How: `RowCell` is the base class. A row draws again only when its values changed, because the
-//! editor shows all the rows on the screen after each action. `RowHost` is the editor, as the rows see
-//! it.
+//! editor shows all the rows on the screen after each action. `host` is the editor that has the row.
 
 import MindCore
 import UIKit
 
-/// What a row asks the editor.
-protocol RowHost: BlockTextViewHost {
-    var pictures: Pictures { get }
-    /// Does one action of the user on the note, and shows what it changed.
-    func act(_ action: (Editor) -> Change)
-    /// Tells the list that the height of a row changed.
-    func heightChanged()
-    func pickPicture(for block: UUID, from view: UIView)
-    func openLink(_ address: String)
-    func openFullPage(of block: UUID)
-    /// The commands on block `id` for VoiceOver, which has no long press and no drag.
-    func actions(on id: UUID) -> [UIAccessibilityCustomAction]
-    /// Keeps the rows of table `table` at the same side scroll.
-    func scrolled(table: UUID, to offset: CGFloat)
-    func sideScroll(of table: UUID) -> CGFloat
-    func askName(title: String, value: String, _ done: @escaping (String) -> Void)
-}
-
 class RowCell: UITableViewCell {
-    weak var host: RowHost?
+    weak var host: EditorController?
     private(set) var row: Row?
     /// The view of the row, inside the side padding of the page.
     let body = UIView()
@@ -70,6 +51,7 @@ class RowCell: UITableViewCell {
     final func show(_ row: Row) {
         guard row != self.row else { return }
         let old = self.row
+        unselect()
         self.row = row
         fill.isHidden = !row.selected
         leading.constant = Metrics.pageSide + indent(row)
@@ -78,11 +60,7 @@ class RowCell: UITableViewCell {
         update(row, from: old)
         accessibilityElements = spoken
         for view in spoken {
-            if row.selected {
-                view.accessibilityTraits.insert(.selected)
-            } else if old?.selected == true {
-                view.accessibilityTraits.subtract(.selected)
-            }
+            if row.selected { view.accessibilityTraits.insert(.selected) }
             view.accessibilityCustomActionsBlock = { [weak self, weak view] in
                 self?.actions(of: view)
             }
@@ -102,7 +80,15 @@ class RowCell: UITableViewCell {
     }
 
     /// Forgets the row, thus the next `show` draws it again, such as after a new text size.
-    final func forget() { row = nil }
+    final func forget() {
+        unselect()
+        row = nil
+    }
+
+    private func unselect() {
+        guard row?.selected == true else { return }
+        for view in spoken { view.accessibilityTraits.subtract(.selected) }
+    }
 
     override func systemLayoutSizeFitting(
         _ size: CGSize, withHorizontalFittingPriority horizontal: UILayoutPriority,

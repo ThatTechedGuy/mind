@@ -67,6 +67,14 @@ final class TableRowCell: RowCell, UIScrollViewDelegate {
         if scroll.contentOffset.x != offset { scroll.contentOffset.x = offset }
     }
 
+    /// Scrolls sideways to the cell of `text`.
+    func reveal(_ text: BlockTextView) {
+        guard let cell = text.superview else { return }
+        layoutIfNeeded()
+        scroll.scrollRectToVisible(cell.frame, animated: false)
+        host?.scrolled(table: table, to: scroll.contentOffset.x)
+    }
+
     func isRow(of table: UUID) -> Bool { self.table == table }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -91,7 +99,7 @@ private final class CellView: UIView {
     private var width: NSLayoutConstraint!
     private var lines: [UIView] = []
 
-    init(host: BlockTextViewHost?) {
+    init(host: EditorController?) {
         text = BlockTextView(host: host)
         super.init(frame: .zero)
         let padding = Metrics.cellPadding

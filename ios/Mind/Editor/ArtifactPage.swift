@@ -22,18 +22,19 @@ final class ArtifactPage: UIView, WKNavigationDelegate, WKUIDelegate {
         guard web == nil || source.html != html || source.internet != internet else { return }
         (source.html, source.internet) = (html, internet)
         let policy = artifactPolicy(internet: internet)
-        web = web ?? makeWebView()
-        guard let web, setWebRTC(policy.webrtc, in: web), let url = URL(string: policy.url) else {
+        guard let url = URL(string: policy.url), let scheme = url.scheme else { return }
+        web = web ?? makeWebView(scheme: scheme)
+        guard let web, setWebRTC(policy.webrtc, in: web) else {
             web?.removeFromSuperview()
             return
         }
         web.load(URLRequest(url: url))
     }
 
-    private func makeWebView() -> WKWebView {
+    private func makeWebView(scheme: String) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
-        configuration.setURLSchemeHandler(source, forURLScheme: "mind-artifact")
+        configuration.setURLSchemeHandler(source, forURLScheme: scheme)
         configuration.allowsInlineMediaPlayback = true
         configuration.userContentController.addUserScript(phoneWidth)
         let web = WKWebView(frame: bounds, configuration: configuration)
@@ -86,6 +87,13 @@ final class ArtifactPage: UIView, WKNavigationDelegate, WKUIDelegate {
         if let url = action.request.url { open(url) }
         return nil
     }
+
+    /// The page asks for a file. As on the Mac, it gets none. The menu of iOS also has the camera, which
+    /// Mind does not use.
+    func webView(
+        _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+        initiatedByFrame frame: WKFrameInfo
+    ) async -> [URL]? { nil }
 
     private func open(_ url: URL) {
         let gap = lastLink.map { Date.now.timeIntervalSince($0) }
@@ -157,7 +165,7 @@ final class ArtifactBar: UIStackView {
 
     @available(*, unavailable) required init(coder: NSCoder) { fatalError() }
 
-    func show(block: UUID, page: Bool, internet on: Bool, host: RowHost?) {
+    func show(block: UUID, page: Bool, internet on: Bool, host: EditorController?) {
         mode.selectedSegmentIndex = page ? 1 : 0
         internet.tintColor = on ? Palette.accent : Palette.tertiary
         internet.accessibilityValue = on ? "On" : "Off"

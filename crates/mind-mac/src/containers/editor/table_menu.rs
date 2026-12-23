@@ -14,7 +14,7 @@
 //! range of cells when the menu opened on a cell of it, and `TableAction::label` tells how many
 //! rows or columns. Fill colour opens the fill menu in the place of this menu. Fit to page width
 //! gives the width of the page to the rules (`fit_table`). To add an entry, add it in
-//! `mind_editor::table`, then give it an icon in `look`.
+//! `mind_editor::table`, then give it an icon in `icon`.
 
 use gpui_kit::{Anchor, assets::IconName, component::menu::PopupMenuItem};
 use mind_editor::table::{self, TableAction, TablePart};

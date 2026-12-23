@@ -1,5 +1,5 @@
 //! What: This file is responsible for the pages of Mind and their storage.
-//! Why: the Mac app, and later the iPhone app and the command line, use the same pages code. It
+//! Why: the Mac app, the iPhone app, and later the command line, use the same pages code. It
 //! has no UI code, thus each app can use it, and the compiler stops UI code from coming in.
 //! How: `Database` owns the database file on its own thread. Each feature folder, `pages`,
 //! `people`, and `assets`, has a service that the apps call, with the SQL of each call. Each call

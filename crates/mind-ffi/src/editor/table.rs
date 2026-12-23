@@ -7,10 +7,7 @@
 //! The width of the page comes from Swift.
 
 use boltffi::*;
-use mind_editor::{
-    Caret,
-    table::{self, TableAction, TablePart},
-};
+use mind_editor::table::{self, TableAction, TablePart};
 use uuid::Uuid;
 
 use super::{Change, Editor, State};
@@ -66,8 +63,7 @@ impl Editor {
                 state.edit(table::fit(&state.document, table, page));
                 return None;
             }
-            let (ops, caret): (_, Option<Caret>) =
-                table::edit(&state.document, TablePart::Cell(index), action, None)?;
+            let (ops, caret) = table::edit(&state.document, TablePart::Cell(index), action, None)?;
             state.edit(ops);
             caret
         })

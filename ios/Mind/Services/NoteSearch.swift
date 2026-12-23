@@ -12,8 +12,6 @@ import SwiftUI
 @Observable
 final class NoteSearch {
     private(set) var rows: [NoteRow] = []
-    /// Whether the rows show in groups, such as "Today".
-    private(set) var grouped = false
     /// False until the first batch comes.
     private(set) var loaded = false
     /// Why the last load failed, or `nil`.
@@ -42,14 +40,18 @@ final class NoteSearch {
             repeat {
                 let batch = try await search.nextBatch()
                 guard self.search === search else { return }
-                rows += batch
+                // A note that moved up in the order can come two times.
+                let shown = Set(rows.map(\.note.id))
+                rows += batch.filter { !shown.contains($0.note.id) }
                 if batch.isEmpty { break }
             } while rows.count < length
             self.rows = rows
-            grouped = search.grouped()
             failure = nil
         } catch {
-            guard self.search === search else { return }
+            // A new letter cancels the search of the letters before it.
+            guard self.search === search, !Task.isCancelled else { return }
+            // The rows of another query do not belong to this one.
+            if rows.isEmpty, length == 0 { self.rows = [] }
             failure = error.reason
         }
         loading = false
@@ -58,7 +60,6 @@ final class NoteSearch {
 
     /// The rows in their groups. A list with no groups has one group with no name.
     var groups: [(name: String?, rows: ArraySlice<NoteRow>)] {
-        guard grouped else { return [(nil, rows[...])] }
         var groups: [(name: String?, rows: ArraySlice<NoteRow>)] = []
         var start = 0
         for index in rows.indices.dropFirst() where rows[index].group != rows[start].group {

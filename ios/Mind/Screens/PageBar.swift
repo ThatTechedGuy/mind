@@ -19,7 +19,8 @@ struct PageBar: View {
                 .disabled(!app.canGo(forward: true))
             path.frame(maxWidth: .infinity, alignment: .leading)
             if case .page(let id) = app.place, let note = app.store.note(id: id) {
-                NoteMenu(app: app, note: note)
+                // A new note gets a new menu, thus the counts of the last one do not show.
+                NoteMenu(app: app, note: note).id(id)
             }
         }
         .padding(.horizontal, 4)
@@ -87,15 +88,16 @@ private struct NoteMenu: View {
             IconFace(icon: "ellipsis")
         }
         .accessibilityLabel("Page menu")
-        // The counts of the note before must not show.
-        .onChange(of: note.id) { stats = nil }
-        .onTapGesture {
-            Task {
-                await app.note?.save()
-                stats = try? await app.store.stats(id: note.id)
-            }
-        }
+        .task { loadStats() }
+        .onTapGesture(perform: loadStats)
         .modifier(IconAlert(app: app, note: note, shows: $editsIcon))
+    }
+
+    private func loadStats() {
+        app.run("Mind could not count the words") {
+            await app.note?.save()
+            stats = try await app.store.stats(id: note.id)
+        }
     }
 
     private func undo(redo: Bool) {

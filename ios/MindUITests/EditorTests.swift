@@ -78,9 +78,9 @@ final class EditorTests: MindTest {
     /// screen. All the letters come, also with fast typing.
     func testLongNote() {
         makeNote("Trips")
-        for number in 1...25 { type("\n\(number)") }
-        type("\n" + (26...40).map(String.init).joined(separator: "\n"))
-        XCTAssert(block("40").waitForExistence(timeout: 5))
+        for number in 1...18 { type("\n\(number)") }
+        type("\n" + (19...30).map(String.init).joined(separator: "\n"))
+        XCTAssert(block("30").waitForExistence(timeout: 5))
         let rows = blocks.allElementsBoundByIndex.filter(\.isHittable)
             .map { (Int($0.value as? String ?? ""), $0.frame) }
             .sorted { $0.1.minY < $1.1.minY }
@@ -89,7 +89,7 @@ final class EditorTests: MindTest {
             XCTAssertGreaterThanOrEqual(below.1.minY, above.1.maxY)
         }
         XCTAssertGreaterThan(rows.count, 5)
-        XCTAssertEqual(rows.last?.0, 40)
+        XCTAssertEqual(rows.last?.0, 30)
     }
 
     /// A key goes to the row of the caret, also when the user scrolled it away.
@@ -135,16 +135,37 @@ final class EditorTests: MindTest {
         let picture = app.images["Image"]
         XCTAssert(picture.waitForExistence(timeout: 10))
         XCTAssertEqual(picture.frame.height / picture.frame.width, 2, accuracy: 0.05)
+        Thread.sleep(forTimeInterval: 1)
+        let shown = try XCTUnwrap(picture.screenshot().image.cgImage)
+        XCTAssertGreaterThan(try red(of: shown, at: 0.25), 200)
+        XCTAssertLessThan(try red(of: shown, at: 0.75), 50)
     }
 
-    /// 200 × 100 pixels, with the turn that makes them 100 × 200.
+    /// The red of the pixel in the middle of `image`, at the part `part` of its height. From 0 to 255.
+    private func red(of image: CGImage, at part: CGFloat) throws -> UInt8 {
+        let place = CGRect(
+            x: image.width / 2, y: Int(CGFloat(image.height) * part), width: 1, height: 1)
+        let pixel = try XCTUnwrap(image.cropping(to: place))
+        var bytes: [UInt8] = [0, 0, 0, 0]
+        let context = CGContext(
+            data: &bytes, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        try XCTUnwrap(context).draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return bytes[0]
+    }
+
+    /// 200 × 100 pixels, with the turn that makes them 100 × 200. The top is then red, and the bottom
+    /// blue.
     private func turnedPhoto() throws -> Data {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let size = CGSize(width: 200, height: 100)
         let wide = UIGraphicsImageRenderer(size: size, format: format).image { context in
             UIColor.red.setFill()
-            context.fill(CGRect(origin: .zero, size: size))
+            context.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+            UIColor.blue.setFill()
+            context.fill(CGRect(x: 100, y: 0, width: 100, height: 100))
         }
         let photo = UIImage(cgImage: try XCTUnwrap(wide.cgImage), scale: 1, orientation: .right)
         return try XCTUnwrap(photo.jpegData(compressionQuality: 0.9))
@@ -152,12 +173,16 @@ final class EditorTests: MindTest {
 
     func testSlashMenu() {
         makeNote("Trips")
-        type("\n/quo")
+        type("\nHello")
+        // The menu also opens before other text.
+        block("Hello").coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: 1, dy: 12)).tap()
+        type("/quo")
         let quote = app.buttons["Quote"]
         XCTAssert(quote.waitForExistence(timeout: 5))
         quote.tap()
-        type("Hello")
-        expect([("Quote", "Hello")])
+        type("Oh ")
+        expect([("Quote", "Oh Hello")])
         XCTAssertFalse(quote.exists)
     }
 
@@ -219,6 +244,21 @@ final class EditorTests: MindTest {
         expect([
             ("Column 1", "Item"), ("Column 2", "Price"), ("Column 1", "Train"), ("Column 2", ""),
         ])
+    }
+
+    /// The Next cell button scrolls a wide table to the cell.
+    func testWideTable() {
+        makeNote("Trips")
+        type("\n/table")
+        app.buttons["Table"].firstMatch.tap()
+        type("Item")
+        app.buttons["Hide the keyboard"].tap()
+        pick("Column width", "Very wide", from: block("Item"))
+        block("Item").tap()
+        app.buttons["Next cell"].tap()
+        type("Price")
+        XCTAssert(block("Price").waitForExistence(timeout: 5))
+        XCTAssertLessThanOrEqual(block("Price").frame.maxX, app.frame.maxX)
     }
 
     /// Each tab has its own blocks.

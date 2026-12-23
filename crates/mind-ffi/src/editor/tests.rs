@@ -217,7 +217,7 @@ fn a_table_gets_a_row_after_its_last_cell_and_its_rows_move() {
     let mut cell = first.caret.unwrap().block;
     editor.typed(cell, "a".to_owned(), 1);
     for _ in 0..6 {
-        cell = editor.next_cell(cell).caret.unwrap().block;
+        cell = editor.tab(cell).caret.unwrap().block;
     }
     assert_eq!(editor.row_count(), 5);
     editor.typed(cell, "last".to_owned(), 4);
@@ -347,7 +347,10 @@ fn the_rows_of_swift_stay_correct_through_random_actions() {
             let row = editor.row(at).unwrap();
             let change = match row.kind {
                 // Typing goes only into a block with text.
-                RowKind::Table | RowKind::Divider => match random.below(3) {
+                RowKind::Table
+                | RowKind::Divider
+                | RowKind::Image { .. }
+                | RowKind::Tabs { .. } => match random.below(3) {
                     0 => editor.duplicate(row.id),
                     1 => editor.remove(row.id),
                     _ => editor.undo(random.below(2) == 0),

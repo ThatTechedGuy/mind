@@ -152,9 +152,24 @@ final class NotesTests: MindTest {
         name.tap()
         name.typeText("Sam Lee")
         app.buttons["Dark"].tap()
+        XCTAssert(app.buttons["Dark"].isSelected)
         app.buttons["Done"].tap()
         XCTAssert(app.buttons["Sam Lee"].waitForExistence(timeout: 5))
         restart()
         XCTAssert(app.buttons["Sam Lee"].waitForExistence(timeout: 5))
+        // The save starts while the sheet closes, and its failure still shows.
+        for event in ["INSERT", "UPDATE"] {
+            run(
+                sql: """
+                    CREATE TRIGGER full_\(event) BEFORE \(event) ON person
+                    BEGIN SELECT RAISE(ABORT, 'disk is full'); END;
+                    """)
+        }
+        app.buttons["Settings"].tap()
+        XCTAssert(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("!")
+        app.buttons["Done"].tap()
+        XCTAssert(app.alerts["Mind could not save your name"].waitForExistence(timeout: 5))
     }
 }

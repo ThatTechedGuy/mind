@@ -15,18 +15,13 @@ pub enum MindError {
         message: String,
     },
     /// A newer version of Mind made this database. This version must not write to it.
-    NewerSchema {
-        /// The schema version in the file.
-        found: u32,
-        /// The newest schema version that this build knows.
-        known: u32,
-    },
+    NewerSchema,
 }
 
 impl From<mind_core::Error> for MindError {
     fn from(error: mind_core::Error) -> Self {
         match error {
-            mind_core::Error::NewerSchema { found, known } => Self::NewerSchema { found, known },
+            mind_core::Error::NewerSchema { .. } => Self::NewerSchema,
             error => Self::Database {
                 message: mind_core::full_message(&error),
             },

@@ -113,14 +113,14 @@ extension EditorController {
             [
                 BarButton(
                     icon: "arrow.right.to.line", label: "Next cell", inCell: true,
-                    action: onText { editor, block, _ in editor.nextCell(block: block) }),
+                    action: onText { editor, block, _ in editor.tab(block: block) }),
                 BarButton(
                     icon: "plus", label: "Add a block",
                     action: onText { editor, block, _ in editor.addBelow(block: block) }),
                 BarButton(
                     icon: "ellipsis.circle", label: "Block menu",
                     menu: { [weak self] in
-                        guard let self, let view = focused, let row = row(of: view) else { return [] }
+                        guard let self, let view = focused, let row = view.rowCell?.row else { return [] }
                         return menu(of: row, cell: row.isTableRow ? view.block : nil)
                     }),
                 mark(.bold, "bold", "Bold"),

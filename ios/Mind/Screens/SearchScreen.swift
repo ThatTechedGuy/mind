@@ -1,4 +1,4 @@
-//! What: This file is responsible for the search: a field, and the notes whose title matches.
+//! What: This file is responsible for the search: a field, and the notes that match.
 //! Why: with many notes, a few letters are faster than the tree.
 //! How: each letter starts a new search in the core. With no text, the list has the last notes that
 //! the user worked with. Return opens the first note, as Enter does on the Mac.

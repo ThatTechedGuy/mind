@@ -3,8 +3,8 @@
 //! save it in the same way.
 //! How: the pickers of iOS give only the picture that the user picked, thus Mind needs no access to
 //! the photos. A paste comes from the menu of the text, which iOS trusts: a button of the app would ask
-//! for a permission each time. The core saves the bytes first. Then the block gets the picture. A failure shows an
-//! alert and changes no block. The full view shows the page of the artifact over the screen.
+//! for a permission each time. The open note saves the picture. The full view shows the page of the
+//! artifact over the screen.
 
 import MindCore
 import PhotosUI
@@ -35,17 +35,17 @@ extension EditorController: PHPickerViewControllerDelegate, UIDocumentPickerDele
 
     func pastePicture(in block: UUID) {
         guard let bytes = Pictures.copied else { return }
-        add(to: block) { bytes }
+        note.addPicture(to: block) { bytes }
     }
 
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
         guard let provider = results.first?.itemProvider, let block = pictureTarget else { return }
-        _ = provider.loadDataRepresentation(for: .image) { [weak self] bytes, error in
-            Task { @MainActor in
-                self?.add(to: block) {
-                    if let bytes { return bytes }
-                    throw error ?? CocoaError(.fileReadUnknown)
+        note.addPicture(to: block) {
+            try await withCheckedThrowingContinuation { done in
+                _ = provider.loadDataRepresentation(for: .image) { bytes, error in
+                    let failure = error ?? CocoaError(.fileReadUnknown)
+                    done.resume(with: bytes.map(Result.success) ?? .failure(failure))
                 }
             }
         }
@@ -53,15 +53,7 @@ extension EditorController: PHPickerViewControllerDelegate, UIDocumentPickerDele
 
     func documentPicker(_ picker: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first, let block = pictureTarget else { return }
-        add(to: block) { try await Pictures.read(url) }
-    }
-
-    /// Saves the picture that `bytes` gives, and shows it in the block `block`.
-    private func add(to block: UUID, _ bytes: @escaping () async throws -> Data) {
-        app.run("Mind could not add the picture") { [self] in
-            let picture = try await pictures.add(try await bytes())
-            act { $0.placePicture(block: block, picture: picture) }
-        }
+        note.addPicture(to: block) { try await Pictures.read(url) }
     }
 
     // MARK: Full view

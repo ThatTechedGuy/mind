@@ -20,7 +20,7 @@ final class AppModel {
     let preferences = Preferences()
     private let visits = Visits()
 
-    /// The place that shows, or `nil` for no page.
+    /// The place that shows.
     private(set) var place: Place = .library
     /// The open note of `place`, or `nil` while it loads and on the Library.
     private(set) var note: OpenNote?
@@ -130,9 +130,10 @@ final class AppModel {
         }
     }
 
-    /// The database has all the text of `note`, thus the app forgets it when no screen shows it.
+    /// The database has a change of `note`. The app forgets a note that no screen shows, when it has
+    /// nothing more to save.
     func saved(_ note: OpenNote) {
-        if self.note !== note, notes[note.id] === note, !note.editor.isUnsaved() {
+        if self.note !== note, notes[note.id] === note, !note.isBusy {
             notes[note.id] = nil
         }
     }

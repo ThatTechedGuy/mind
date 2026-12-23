@@ -1,6 +1,6 @@
 //! What: This file is responsible for the text model of a page. The model has the blocks and their
 //! text.
-//! Why: the Mac app, and later the iPhone app, show and change the same model. It does no I/O
+//! Why: the Mac app and the iPhone app show and change the same model. It does no I/O
 //! and has no UI code, thus the compiler keeps the disk and the screen out of it.
 //! How: the folders are layers, and a higher layer uses only the layers below it. `rules` holds
 //! what a key or a command does, such as Enter, "# ", and ⌘B. `cursor` holds the places in the

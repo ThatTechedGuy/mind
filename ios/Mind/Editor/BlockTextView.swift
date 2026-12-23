@@ -11,28 +11,15 @@
 import MindCore
 import UIKit
 
-/// What a text view tells the editor.
-protocol BlockTextViewHost: AnyObject {
-    func typed(in view: BlockTextView)
-    func enter(in view: BlockTextView)
-    func backspaceAtStart(of view: BlockTextView)
-    func tab(in view: BlockTextView)
-    func paste(_ text: String, in view: BlockTextView)
-    func pastePicture(in block: UUID)
-    func selectionChanged(in view: BlockTextView)
-    func began(_ view: BlockTextView)
-    func ended(_ view: BlockTextView)
-    /// VoiceOver taps on the text.
-    func activate(_ view: BlockTextView)
-}
-
 final class BlockTextView: UITextView, UITextViewDelegate {
     private(set) var block = UUID()
     private var look = TextLook()
     private var shown = RichText(text: "", styles: [], code: [])
-    private weak var host: BlockTextViewHost?
+    /// The size of the letters, which changes with the text size of iOS.
+    private var shownSize: CGFloat = 0
+    private weak var host: EditorController?
 
-    init(host: BlockTextViewHost?) {
+    init(host: EditorController?) {
         self.host = host
         super.init(frame: .zero, textContainer: nil)
         translatesAutoresizingMaskIntoConstraints = false
@@ -44,6 +31,8 @@ final class BlockTextView: UITextView, UITextViewDelegate {
         // "--" and "``" are parts of shortcuts, thus iOS must not change them.
         smartDashesType = .no
         smartQuotesType = .no
+        // A guess of iOS is not text of the note.
+        inlinePredictionType = .no
         delegate = self
         accessibilityIdentifier = "block"
         setContentCompressionResistancePriority(.required, for: .vertical)
@@ -53,12 +42,13 @@ final class BlockTextView: UITextView, UITextViewDelegate {
 
     /// Shows `text` of block `block`. `name` is the kind of the block for VoiceOver.
     func show(_ text: RichText, of block: UUID, look: TextLook, name: String) {
-        let same = self.block == block && self.look == look && shown == text
+        let font = look.font.pointSize
+        let same = self.block == block && self.look == look && shown == text && shownSize == font
         accessibilityLabel = name
         if same, self.text == text.text { return }
         // An input method would lose its text.
         guard markedTextRange == nil else { return }
-        (self.block, self.look, shown) = (block, look, text)
+        (self.block, self.look, shown, shownSize) = (block, look, text, font)
         autocorrectionType = look.mono ? .no : .default
         spellCheckingType = look.mono ? .no : .default
         autocapitalizationType = look.mono ? .none : .sentences
@@ -166,8 +156,9 @@ final class BlockTextView: UITextView, UITextViewDelegate {
     func textViewDidChange(_ textView: UITextView) { host?.typed(in: self) }
 
     func textViewDidChangeSelection(_ textView: UITextView) {
-        // UIKit takes the style of the letter before the caret, but the core has the rule.
-        if isFirstResponder { host?.selectionChanged(in: self) }
+        // At a key, UIKit moves the caret before it tells the new text. The core still has the old text
+        // then, and `typed` comes next.
+        if isFirstResponder, text == shown.text { host?.updateBars() }
     }
 
     func textViewDidBeginEditing(_ textView: UITextView) {

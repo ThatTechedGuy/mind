@@ -25,11 +25,7 @@ extension EditorController {
     }
 
     func tab(in view: BlockTextView) {
-        act { editor in
-            let change = editor.nextCell(block: view.block)
-            // Outside of a table, Tab makes the block one level deeper.
-            return change.caret == nil ? editor.indent(block: view.block, back: false) : change
-        }
+        act { $0.tab(block: view.block) }
     }
 
     func paste(_ text: String, in view: BlockTextView) {
@@ -40,12 +36,9 @@ extension EditorController {
         }
     }
 
-    func selectionChanged(in view: BlockTextView) { updateBars() }
-
-    func goToStart() { act(focus: true) { $0.goToStart() } }
-
+    /// VoiceOver taps on the text.
     func activate(_ view: BlockTextView) {
-        if !selectionBar.isHidden, let row = row(of: view) {
+        if !selectionBar.isHidden, let row = view.rowCell?.row {
             select(row.id, extend: true)
             return
         }
@@ -71,11 +64,6 @@ extension EditorController {
         let style = editor.styleAt(
             block: view.block, start: range.lowerBound, end: range.upperBound)
         keyboardBar.show(style: style, inCell: view.rowCell is TableRowCell)
-    }
-
-    /// The row that has `view` in it.
-    func row(of view: BlockTextView) -> Row? {
-        view.rowCell?.row
     }
 
     func openLink(_ address: String) {
@@ -124,11 +112,6 @@ extension EditorController: UIGestureRecognizerDelegate {
         }
         return true
     }
-
-    func gestureRecognizer(
-        _ gesture: UIGestureRecognizer,
-        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-    ) -> Bool { false }
 }
 
 extension Row {

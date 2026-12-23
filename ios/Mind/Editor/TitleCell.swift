@@ -75,8 +75,10 @@ final class TitleCell: UITableViewCell, UITextViewDelegate {
         _ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String
     ) -> Bool {
         guard text.contains(where: \.isNewline) else { return true }
+        // An input method ends with Return, and stays in the title.
+        guard textView.markedTextRange == nil else { return true }
         if text == "\n" {
-            editor?.goToStart()
+            editor?.act(focus: true) { $0.goToStart() }
         } else {
             // A paste of many lines becomes one line.
             textView.insertText(text.split(whereSeparator: \.isNewline).joined(separator: " "))

@@ -251,7 +251,7 @@ impl Editor {
 
 impl State {
     /// Whether block `index` is one of the selected blocks.
-    fn is_selected(&self, index: usize) -> bool {
+    pub(super) fn is_selected(&self, index: usize) -> bool {
         self.selected_range()
             .is_some_and(|range| range.contains(&index))
     }
