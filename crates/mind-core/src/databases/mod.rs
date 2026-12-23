@@ -20,6 +20,6 @@ pub use model::{
     Cell, Change, Choice, ChoiceId, DatabaseContent, Field, FieldId, FieldKind, Filter, FilterTest,
     Layout, Sort, Value, View, ViewId, ViewSettings,
 };
-pub use rules::{DatabaseHistory, DatabaseStep, FieldEdit, Paste, RowGroup, read_date};
+pub use rules::{DatabaseHistory, DatabaseStep, FieldEdit, Paste, PickOption, RowGroup, read_date};
 pub use service::DatabasesService;
 pub(crate) use storage::copy_fields;

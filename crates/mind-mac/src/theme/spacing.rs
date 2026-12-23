@@ -300,6 +300,22 @@ pub const COLUMN_MIN_WIDTH: Rems = dp(100.);
 /// rows show.
 pub const DATABASE_TITLE_TOP: Rems = dp(48.);
 
+/// The narrowest that the value of a filter gets, thus its input has room for some text.
+pub const FILTER_VALUE_MIN_WIDTH: Rems = dp(120.);
+
+/// The width of the list of the choices or the pages under a value of a database.
+pub const VALUE_PANEL_WIDTH: Rems = dp(280.);
+
+/// The most rows of that list. A longer list scrolls.
+pub const OPTION_LIST_ROWS: usize = 8;
+
+/// The height that the list or the calendar under a value needs: eight rows of the list with its
+/// frame, or a month of six weeks.
+pub const VALUE_PANEL_HEIGHT: Rems = dp(290.);
+
+/// The width of the calendar under a day: seven days of 32 px in 12 px padding.
+pub const CALENDAR_WIDTH: Rems = dp(248.);
+
 /// The height of a chip of a choice in a cell.
 pub const CHIP_HEIGHT: Rems = dp(20.);
 

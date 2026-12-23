@@ -67,6 +67,12 @@ impl DatabaseView {
             .collect()
     }
 
+    /// The rows with a selected cell, in their order.
+    pub(super) fn selected_rows(&self, cx: &App) -> Vec<PageId> {
+        self.selected(&self.fields(cx))
+            .map_or_else(Vec::new, |cells| self.rows_in(cells.lines))
+    }
+
     /// Selects `cell`. With `extend`, the selection goes from its first cell to `cell`.
     pub(super) fn select(
         &mut self,

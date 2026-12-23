@@ -21,6 +21,8 @@ mod clipboard;
 mod code_blocks;
 mod colour_menu;
 mod database_cells;
+mod database_fields;
+mod database_values;
 mod databases;
 mod editor;
 mod favourites;

@@ -4,55 +4,13 @@
 //! How: each test uses only the keys after one click, reads the cells on the screen, and then reads the
 //! same values from the file.
 
-use futures_executor::block_on;
-use gpui_kit::{
-    AnyWindowHandle, AppContext as _, ClipboardItem, SharedString, TestAppContext,
-    test::TestWindowExt as _,
-};
+use gpui_kit::{AppContext as _, ClipboardItem, TestAppContext};
 use mind_core::FieldKind;
 
 use crate::{
-    databases::{Sample, cells, open_database},
-    support::{TempFolder, keys, label, open_app, wait_until},
+    databases::{Sample, click_cell, open_database, saved, shown},
+    support::{TempFolder, keys, label, open_app},
 };
-
-/// Clicks the cell at `line` and `column` of the table.
-fn click_cell(line: usize, column: usize, window: AnyWindowHandle, cx: &mut TestAppContext) {
-    cx.update_window(window, |_, window, cx| {
-        let id = SharedString::from(format!("database-cell-{line}-{column}"));
-        window.click(id, cx);
-    })
-    .unwrap();
-}
-
-/// The cells of the table on the screen.
-fn shown(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<Vec<String>> {
-    cx.run_until_parked();
-    cx.update_window(window, |_, window, cx| {
-        window.render_frame(cx);
-        cells(window)
-    })
-    .unwrap()
-}
-
-/// The cells of the database in the file, after all the writes before this read.
-fn saved(sample: &Sample, window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<Vec<String>> {
-    let screen = shown(window, cx);
-    let read = || -> Vec<Vec<String>> {
-        let (tree, content) = (block_on(sample.pages.tree()).unwrap(), sample.content());
-        tree.children(Some(sample.id))
-            .iter()
-            .map(|&row| {
-                (content.fields().iter())
-                    .map(|field| content.text(&tree, row, field))
-                    .collect()
-            })
-            .collect()
-    };
-    // The app writes on its own database thread.
-    wait_until(window, cx, |_| read() == screen);
-    read()
-}
 
 #[gpui_kit::test]
 fn the_keys_of_a_spreadsheet_edit_the_cells(cx: &mut TestAppContext) {
@@ -80,7 +38,7 @@ fn the_keys_of_a_spreadsheet_edit_the_cells(cx: &mut TestAppContext) {
     // Letters are not a number: the input stays open and tells why. Esc keeps the old value.
     keys(&["'many", "enter"], window, cx);
     cx.update_window(window, |_, window, _| {
-        let problem = label(window, "database-cell-problem").unwrap();
+        let problem = label(window, "value-problem").unwrap();
         assert!(problem.contains("many"), "{problem}");
     })
     .unwrap();

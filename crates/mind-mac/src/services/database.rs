@@ -66,6 +66,13 @@ impl OpenDatabase {
         }
     }
 
+    /// Checks the checkbox `field` of the row `row`, or unchecks it. An empty checkbox is not checked.
+    pub fn toggle_checkbox(&mut self, row: PageId, field: FieldId, cx: &mut Context<Self>) {
+        let checked = self.content.value(row, field).is_some();
+        let value = (!checked).then_some(Value::Checked);
+        self.change(vec![Change::Value(row, field, value)], Vec::new(), cx);
+    }
+
     /// Adds a row with the title `title` and the values `values` at the end, in one step that Undo
     /// takes back. `then` gets the row when the views can show it.
     pub fn add_row(

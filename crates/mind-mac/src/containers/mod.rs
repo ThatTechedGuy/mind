@@ -17,3 +17,4 @@ pub mod search_window;
 pub mod settings;
 pub mod sidebar;
 pub mod tabs;
+pub mod value_editor;

@@ -64,19 +64,28 @@ impl Key<'_> {
 }
 
 impl DatabaseContent {
+    /// The fields that can give the groups of a view with the layout `layout`. A board needs a field of
+    /// one choice, because its columns are the choices.
+    pub fn group_fields(&self, layout: Layout) -> impl Iterator<Item = &Field> {
+        self.fields().iter().filter(move |field| match layout {
+            Layout::Table => field.kind.groups(),
+            Layout::Board => field.kind == FieldKind::Choice,
+        })
+    }
+
     /// The field that gives the groups of `view`: the field of its settings, when it can give groups.
-    /// A board needs a field of one choice, thus it takes the first one when its own does not fit.
+    /// A board always has groups, thus it takes the first field that fits when its own does not.
     pub fn group_field(&self, view: &View) -> Option<&Field> {
-        let set = view.settings.group.and_then(|id| self.field(id));
+        let set = view.settings.group;
+        let mut fields = self.group_fields(view.layout);
         match view.layout {
-            Layout::Table => set.filter(|field| field.kind.groups()),
-            Layout::Board => set
-                .filter(|field| field.kind == FieldKind::Choice)
-                .or_else(|| {
-                    self.fields()
-                        .iter()
-                        .find(|field| field.kind == FieldKind::Choice)
-                }),
+            Layout::Table => fields.find(|field| Some(field.id) == set),
+            Layout::Board => {
+                let first = fields.next();
+                (first.into_iter().chain(fields))
+                    .find(|field| Some(field.id) == set)
+                    .or(first)
+            }
         }
     }
 

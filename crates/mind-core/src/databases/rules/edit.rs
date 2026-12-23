@@ -1,5 +1,4 @@
-//! What: This file is responsible for the changes that a command makes to the fields, the choices, and
-//! the views of a database.
+//! What: This file is responsible for the changes that a command makes to the fields of a database.
 //! Why: each app must change a database in the same way: a new field goes to the end, a field that goes
 //! takes its values with it, and a change of type keeps the values that fit.
 //! How: methods of `DatabaseContent` that read the content and give `Change`s. They change nothing. The
@@ -7,15 +6,10 @@
 
 use std::collections::HashSet;
 
-use mind_editor::Colour;
-
-use super::text::{Reader, new_choice};
+use super::text::Reader;
 use crate::{
     PageId, PageTree,
-    databases::{
-        Change, Choice, ChoiceId, DatabaseContent, Field, FieldId, FieldKind, Layout, Value, View,
-        ViewId, ViewSettings,
-    },
+    databases::{Change, ChoiceId, DatabaseContent, Field, FieldId, FieldKind, Value},
     pages::rules::order_keys::{key_between, keys_after},
 };
 
@@ -43,20 +37,9 @@ pub(in crate::databases) fn new_title_field() -> Field {
     }
 }
 
-/// A new view after the key `last`, with the name of its layout.
-pub(in crate::databases) fn new_view(layout: Layout, last: &str) -> View {
-    View {
-        id: ViewId::new(),
-        name: layout.name().to_owned(),
-        layout,
-        settings: ViewSettings::default(),
-        order_key: key_at_end(last),
-    }
-}
-
 impl DatabaseContent {
     /// The key of the last field, which is never empty: the title is always there.
-    fn last_field_key(&self) -> &str {
+    pub(super) fn last_field_key(&self) -> &str {
         self.fields.last().map_or("", |field| &field.order_key)
     }
 
@@ -83,6 +66,11 @@ impl DatabaseContent {
     /// Changes the field `id` with `edit`, such as its name. Use `change_kind` for its kind.
     pub fn edit_field(&self, id: FieldId, edit: impl FnOnce(&mut Field)) -> Vec<Change> {
         edited(self.field(id), edit, |field| Change::Field(id, Some(field)))
+    }
+
+    /// Gives the field `id` the name `name`. An empty name keeps the old one.
+    pub fn rename_field(&self, id: FieldId, name: &str) -> Vec<Change> {
+        self.edit_field(id, |field| rename(&mut field.name, name))
     }
 
     /// Removes the field `id` with its choices and its values. The title stays: a row always has one.
@@ -217,86 +205,17 @@ impl DatabaseContent {
         edit.changes = first.chain(reader.made()).chain(edit.changes).collect();
         edit
     }
+}
 
-    /// Adds a choice with the name `name` at the end of the choices of the field `field`. Returns its
-    /// id also.
-    pub fn add_choice(&self, field: FieldId, name: &str) -> (ChoiceId, Vec<Change>) {
-        let choices = self.choices(field);
-        let mut last = choices
-            .last()
-            .map_or(String::new(), |choice| choice.order_key.clone());
-        let choice = new_choice(field, name.trim(), &mut last, choices.len());
-        (choice.id, vec![Change::Choice(choice.id, Some(choice))])
-    }
-
-    /// Gives the choice `id` a new name or a new colour.
-    pub fn edit_choice(&self, id: ChoiceId, name: &str, colour: Colour) -> Vec<Change> {
-        let edit = |choice: &mut Choice| {
-            choice.name = name.trim().to_owned();
-            choice.colour = colour;
-        };
-        edited(self.choice(id), edit, |choice| {
-            Change::Choice(id, Some(choice))
-        })
-    }
-
-    /// Removes the choice `id`. The rows keep it in their values, where no view shows it, thus Undo
-    /// brings it back on each row.
-    pub fn remove_choice(&self, id: ChoiceId) -> Vec<Change> {
-        let choice = self.choice(id);
-        choice
-            .map(|_| Change::Choice(id, None))
-            .into_iter()
-            .collect()
-    }
-
-    /// Adds a view with the layout `layout` at the end. Returns its id also. A board needs a field of
-    /// one choice: when the database has none, it gets the field "Status" with three choices.
-    pub fn add_view(&self, layout: Layout) -> (ViewId, Vec<Change>) {
-        let last = self.views.last().map_or("", |view| &view.order_key);
-        let view = new_view(layout, last);
-        let mut changes = Vec::new();
-        let has_choice = |field: &Field| field.kind == FieldKind::Choice;
-        if layout == Layout::Board && !self.fields.iter().any(has_choice) {
-            let field = Field {
-                id: FieldId::new(),
-                name: "Status".to_owned(),
-                kind: FieldKind::Choice,
-                order_key: key_at_end(self.last_field_key()),
-            };
-            let mut last = String::new();
-            let choices = ["Not started", "In progress", "Done"];
-            let choices: Vec<Choice> = (choices.into_iter().enumerate())
-                .map(|(count, name)| new_choice(field.id, name, &mut last, count))
-                .collect();
-            changes.push(Change::Field(field.id, Some(field)));
-            changes.extend(
-                choices
-                    .into_iter()
-                    .map(|choice| Change::Choice(choice.id, Some(choice))),
-            );
-        }
-        let id = view.id;
-        changes.push(Change::View(id, Some(view)));
-        (id, changes)
-    }
-
-    /// Changes the view `id` with `edit`, such as its name or its filters.
-    pub fn edit_view(&self, id: ViewId, edit: impl FnOnce(&mut View)) -> Vec<Change> {
-        edited(self.view(id), edit, |view| Change::View(id, Some(view)))
-    }
-
-    /// Removes the view `id`. The last view stays: with none, the rows would not show.
-    pub fn remove_view(&self, id: ViewId) -> Vec<Change> {
-        match self.view(id).filter(|_| self.views.len() > 1) {
-            Some(_) => vec![Change::View(id, None)],
-            None => Vec::new(),
-        }
+/// Puts the typed name `typed` in `name`, or keeps the old name when it is empty.
+pub(super) fn rename(name: &mut String, typed: &str) {
+    if !typed.trim().is_empty() {
+        *name = typed.trim().to_owned();
     }
 }
 
 /// The change to `item` after `edit`, or none when the item is gone or did not change.
-fn edited<T: Clone + PartialEq>(
+pub(super) fn edited<T: Clone + PartialEq>(
     item: Option<&T>,
     edit: impl FnOnce(&mut T),
     change: impl FnOnce(T) -> Change,

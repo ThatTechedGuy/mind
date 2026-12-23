@@ -6,9 +6,7 @@
 //! group, because the list of the rows needs lines of one height. A cell has the width of its column.
 //! A selected cell has the fill of selected text, and the cell with the keyboard has the focus ring.
 
-use gpui_kit::{
-    AnyElement, Div, ElementId, Rems, SharedString, Stateful, assets::IconName, div, prelude::*,
-};
+use gpui_kit::{AnyElement, Div, ElementId, Rems, Stateful, assets::IconName, div, prelude::*};
 use mind_core::{Direction, FieldKind};
 
 use crate::{
@@ -50,7 +48,7 @@ pub fn table_line(id: impl Into<ElementId>, palette: &Palette) -> Stateful<Div> 
 /// it. The caller adds the click that opens the menu of the field, and the edge that sets the width.
 pub fn column_header(
     id: impl Into<ElementId>,
-    name: SharedString,
+    name: AnyElement,
     kind: FieldKind,
     sort: Option<Direction>,
     width: Rems,
@@ -72,7 +70,7 @@ pub fn column_header(
         .text_color(palette.content_secondary)
         .control_states(palette)
         .child(icon(kind_icon(kind)))
-        .child(div().min_w_0().truncate().child(name))
+        .child(div().min_w_0().flex_shrink_1().child(name))
         .children(sort.map(|direction| {
             icon(match direction {
                 Direction::Ascending => IconName::ArrowUp,

@@ -1,0 +1,189 @@
+//! What: This file is responsible for testing the commands on the fields and the views of a database: add,
+//! rename, change the type, hide, move, and remove a field, and the filter, the sort, and the group of
+//! each view.
+//! Why: these commands change all the rows. A type that loses values must tell the user, and each
+//! command must have Undo. Each view must keep its own settings.
+//! How: the tests click the names of the columns and the items of the menus as the user does. They
+//! read the names and the cells on the screen, and open the app again to read what the file keeps.
+
+use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
+use mind_core::FieldKind;
+
+use crate::{
+    databases::{Sample, cells, click_cell, labels, open_database, pick, saved, shown},
+    support::{TempFolder, click, keys, label, open_app, wait_until},
+};
+
+/// The first items of the menu of a field that can give groups.
+const RENAME: usize = 0;
+const CHANGE_TYPE: usize = 1;
+const SORT_DESCENDING: usize = 4;
+const FILTER: usize = 5;
+const GROUP: usize = 6;
+const MOVE_LEFT: usize = 8;
+const HIDE: usize = 10;
+const DELETE: usize = 11;
+
+/// Clicks the name of the column `column`, and the item at `item` of its menu.
+fn field_menu(column: u32, item: usize, window: AnyWindowHandle, cx: &mut TestAppContext) {
+    click(("database-column", column), window, cx);
+    pick(item, window, cx);
+}
+
+/// The first cell of each row on the screen.
+fn titles(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<String> {
+    let rows = shown(window, cx);
+    rows.into_iter().map(|mut row| row.remove(0)).collect()
+}
+
+#[gpui_kit::test]
+fn a_field_changes_and_each_command_has_undo(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let kinds = [FieldKind::Text, FieldKind::Checkbox];
+    let rows: [&[&str]; 3] = [
+        &["Dune", "12", "Yes"],
+        &["Emma", "many", ""],
+        &["Ulysses", "", ""],
+    ];
+    let sample = Sample::new(&folder, &kinds, &rows);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    open_database(window, cx);
+    let names = |cx: &mut TestAppContext| labels("database-column", window, cx);
+
+    // The name opens in its place. Esc keeps the old name.
+    field_menu(1, RENAME, window, cx);
+    keys(&["'Copies", "enter"], window, cx);
+    field_menu(1, RENAME, window, cx);
+    keys(&["'Other", "escape"], window, cx);
+    assert_eq!(names(cx), ["Name", "Copies", "Checkbox"]);
+
+    // Text to number: "many" goes, and Mind tells it. Undo brings it back.
+    field_menu(1, CHANGE_TYPE, window, cx);
+    pick(2, window, cx);
+    assert!(cx.has_pending_prompt(), "Mind tells that a value went");
+    cx.simulate_prompt_answer("OK");
+    let values = |cx: &mut TestAppContext| -> Vec<String> {
+        let rows = shown(window, cx);
+        rows.into_iter().map(|mut row| row.remove(1)).collect()
+    };
+    assert_eq!(values(cx), ["12", "", ""]);
+    click_cell(0, 1, window, cx);
+    keys(&["cmd-z"], window, cx);
+    assert_eq!(values(cx), ["12", "many", ""]);
+
+    // Move, hide, and delete, and then back with Undo, one step for each.
+    field_menu(2, MOVE_LEFT, window, cx);
+    assert_eq!(names(cx), ["Name", "Checkbox", "Copies"]);
+    field_menu(2, HIDE, window, cx);
+    assert_eq!(names(cx), ["Name", "Checkbox"]);
+    field_menu(1, DELETE, window, cx);
+    assert_eq!(names(cx), ["Name"]);
+    keys(&["cmd-z", "cmd-z", "cmd-z"], window, cx);
+    assert_eq!(names(cx), ["Name", "Copies", "Checkbox"]);
+
+    // The menu of the fields shows a hidden field again.
+    field_menu(1, HIDE, window, cx);
+    assert_eq!(names(cx), ["Name", "Checkbox"]);
+    click("database-fields", window, cx);
+    pick(1, window, cx);
+    let screen = shown(window, cx);
+    assert_eq!(screen[1], ["Emma", "many", ""]);
+    assert_eq!(saved(&sample, window, cx), screen);
+}
+
+#[gpui_kit::test]
+fn each_view_keeps_its_filter_sort_and_group(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let kinds = [FieldKind::Choice, FieldKind::Number];
+    let rows: [&[&str]; 4] = [
+        &["Dune", "Read", "9"],
+        &["Emma", "Next", "7"],
+        &["Ulysses", "", "3"],
+        &["Hamlet", "Read", "8"],
+    ];
+    let _sample = Sample::new(&folder, &kinds, &rows);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    open_database(window, cx);
+
+    field_menu(2, SORT_DESCENDING, window, cx);
+    assert_eq!(titles(window, cx), ["Dune", "Hamlet", "Emma", "Ulysses"]);
+
+    // A filter opens its value at once. With no value yet, all the rows show.
+    field_menu(2, FILTER, window, cx);
+    assert_eq!(titles(window, cx).len(), 4);
+    keys(&["'7", "enter"], window, cx);
+    assert_eq!(titles(window, cx), ["Emma"]);
+    // "is" changes to "is more than" with the menu of the tests.
+    click(("filter-test", 0u32), window, cx);
+    pick(2, window, cx);
+    assert_eq!(titles(window, cx), ["Dune", "Hamlet"]);
+
+    // A second view of the same rows starts with no settings.
+    click("tab-add", window, cx);
+    pick(1, window, cx);
+    assert_eq!(labels("tab-name", window, cx), ["Table", "Table"]);
+    assert_eq!(titles(window, cx), ["Dune", "Emma", "Ulysses", "Hamlet"]);
+    cx.update_window(window, |_, window, cx| {
+        window.double_click(("tab-name", 1u32), cx);
+    })
+    .unwrap();
+    keys(&["cmd-a", "'By status", "enter"], window, cx);
+    field_menu(1, GROUP, window, cx);
+    assert_eq!(labels("tab-name", window, cx), ["Table", "By status"]);
+    // The rows with no choice are first, then the choices in their order.
+    assert_eq!(titles(window, cx), ["Ulysses", "Dune", "Hamlet", "Emma"]);
+    let groups = |cx: &mut TestAppContext| labels("database-group", window, cx);
+    assert_eq!(groups(cx), ["", "Read", "Next"]);
+
+    // A new row in a group gets its value, thus it stays there. Its title is open.
+    click(("database-group-add", 2u32), window, cx);
+    wait_until(window, cx, |window| cells(window).len() == 5);
+    keys(&["'Persuasion", "enter"], window, cx);
+    assert_eq!(shown(window, cx)[4], ["Persuasion", "Next", ""]);
+
+    // The first view still has its settings, also after the app opens again.
+    let check = |window: AnyWindowHandle, cx: &mut TestAppContext| {
+        assert_eq!(titles(window, cx), ["Dune", "Hamlet"]);
+        click(("tab-name", 1u32), window, cx);
+        assert_eq!(groups_of(window, cx), ["", "Read", "Next"]);
+    };
+    click(("tab-name", 0u32), window, cx);
+    check(window, cx);
+    wait_until(window, cx, |_| true);
+    let (window, _) = open_app(folder.paths(), cx);
+    open_database(window, cx);
+    check(window, cx);
+
+    // × takes a setting away, and a view goes with its menu. The last view stays.
+    click("group-remove", window, cx);
+    assert_eq!(groups_of(window, cx), Vec::<String>::new());
+    cx.update_window(window, |_, window, cx| {
+        window.right_click(("tab-name", 1u32), cx);
+    })
+    .unwrap();
+    pick(1, window, cx);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(label(window, ("tab-name", 0u32)).as_deref(), Some("Table"));
+        assert!(window.try_find(("tab-name", 1u32)).is_none());
+    })
+    .unwrap();
+    click(("filter-remove", 0u32), window, cx);
+    click(("sort-remove", 0u32), window, cx);
+    assert_eq!(titles(window, cx).len(), 5);
+}
+
+/// The names of the groups on the screen.
+fn groups_of(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<String> {
+    (0u32..60)
+        .filter_map(|line| {
+            cx.update_window(window, |_, window, cx| {
+                window.render_frame(cx);
+                label(window, ("database-group", line))
+            })
+            .unwrap()
+        })
+        .collect()
+}

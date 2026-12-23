@@ -6,17 +6,20 @@
 //! in the room of the page, thus the columns and their names always line up. The parts that draw are in
 //! `components::database_table`.
 
-use std::ops::Range;
+use std::{ops::Range, rc::Rc};
 
 use gpui_kit::{
-    Div, MouseButton, MouseDownEvent, MouseMoveEvent, Rems, Stateful, assets::IconName,
-    component::scroll::Scrollbar, uniform_list,
+    Axis, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Rems, Stateful,
+    assets::IconName, component::scroll::Scrollbar, uniform_list,
 };
 use mind_core::{FieldKind, PageTree};
 
 use super::{
     cells::{cell_of, group_of},
+    editing::AskFor,
     grid::SelectedCells,
+    menus::KindFor,
+    rows::{linked_pages, web_address},
     *,
 };
 use crate::{
@@ -26,10 +29,16 @@ use crate::{
         database_table::{
             CellState, add_row_line, column_header, group_add, group_header, table_cell, table_line,
         },
+        resize_edge::with_trailing_edge,
         shown_title,
     },
-    theme::{COLUMN_WIDTH, ICON_BUTTON, dp},
+    containers::value_editor::ValueOf,
+    theme::{COLUMN_MIN_WIDTH, COLUMN_WIDTH, ICON_BUTTON, REM_SIZE, TABLE_ROW_HEIGHT, dp},
 };
+
+/// The value that a drag of the edge of a column carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ColumnEdge(FieldId);
 
 /// The columns of the table for one frame: each field with its width.
 type Columns = Vec<(Field, Rems)>;
@@ -42,7 +51,12 @@ impl DatabaseView {
         self.fields(cx)
             .into_iter()
             .map(|field| {
-                let width = settings.width(field.id).map_or(COLUMN_WIDTH, dp);
+                // The column follows the drag of its edge, which saves only at its end.
+                let dragged = self.column_drag.filter(|(id, _)| *id == field.id);
+                let width = dragged
+                    .map(|(_, width)| width)
+                    .or_else(|| settings.width(field.id))
+                    .map_or(COLUMN_WIDTH, dp);
                 (field, width)
             })
             .collect()
@@ -57,7 +71,7 @@ impl DatabaseView {
         let columns = self.columns(cx);
         let width = columns
             .iter()
-            .fold(dp(0.), |width, (_, column)| width + *column);
+            .fold(TABLE_ROW_HEIGHT, |width, (_, column)| width + *column);
         let header = self.header(&columns, cx);
         let fields: Vec<Field> = columns.iter().map(|(field, _)| field.clone()).collect();
         // One search for the selected cells in each frame, and not one for each row.
@@ -99,11 +113,45 @@ impl DatabaseView {
             )
             .child(Scrollbar::vertical(&self.scroll))
             .child(Scrollbar::horizontal(&self.side_scroll));
-        self.listen_keys(table, cx).test_support()
+        self.listen_keys(table, cx)
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| this.end_column_drag(cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| this.end_column_drag(cx)),
+            )
+            .test_support()
     }
 
-    /// The names of the columns.
-    fn header(&self, columns: &Columns, cx: &App) -> Stateful<Div> {
+    /// Follows the drag of the edge of the column `field` to the width `width`.
+    fn drag_column(
+        &mut self,
+        field: FieldId,
+        width: Pixels,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let rems = f32::from(width) / f32::from(window.rem_size());
+        let width = (rems * f32::from(REM_SIZE)).max(COLUMN_MIN_WIDTH.0 * f32::from(REM_SIZE));
+        if self.column_drag != Some((field, width)) {
+            self.column_drag = Some((field, width));
+            cx.notify();
+        }
+    }
+
+    /// Ends the drag of the edge of a column, and saves the width in one step that Undo takes back.
+    fn end_column_drag(&mut self, cx: &mut Context<Self>) {
+        if let Some((field, width)) = self.column_drag.take() {
+            self.change_view(cx, |view| view.settings.set_width(field, width));
+            cx.notify();
+        }
+    }
+
+    /// The names of the columns, and the button that adds a field. A click on a name opens the menu of
+    /// its field.
+    fn header(&self, columns: &Columns, cx: &Context<Self>) -> Stateful<Div> {
         let palette = Theme::global(cx).palette();
         let content = self.database.read(cx).content();
         let sorts = &self.view(content).settings.sorts;
@@ -111,17 +159,50 @@ impl DatabaseView {
             .flex_none()
             .children(columns.iter().enumerate().map(|(index, (field, width))| {
                 let sort = sorts.iter().find(|sort| sort.field == field.id);
-                column_header(
+                let (id, view) = (field.id, cx.weak_entity());
+                let name = match &self.ask {
+                    Some(ask) if ask.what == AskFor::FieldName(id) => self.name_input(ask, cx),
+                    _ => div()
+                        .truncate()
+                        .child(field.name.clone())
+                        .into_any_element(),
+                };
+                let header = column_header(
                     ("database-column", index as u64),
-                    field.name.clone().into(),
+                    name,
                     field.kind,
                     sort.map(|sort| sort.direction),
                     *width,
                     palette,
                 )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_field_menu(id, window, cx);
+                }));
+                with_trailing_edge(
+                    header,
+                    ("database-column-edge", index as u64),
+                    Axis::Horizontal,
+                    ColumnEdge(id),
+                    Rc::new(move |width, window, cx| {
+                        let _ = view.update(cx, |this, cx| this.drag_column(id, width, window, cx));
+                    }),
+                )
                 .test_support()
                 .aria_label(field.name.clone())
             }))
+            .child(
+                icon_button(
+                    "database-add-field",
+                    IconName::Plus,
+                    TABLE_ROW_HEIGHT,
+                    palette,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_kind_menu(KindFor::NewField, window, cx);
+                }))
+                .test_support()
+                .aria_label("Add a field"),
+            )
     }
 
     /// Draws the lines in `range`. The list calls it only for the lines on the screen.
@@ -138,7 +219,9 @@ impl DatabaseView {
                 Line::Row(row) => self.row_element(index, row, columns, selected, cx),
                 Line::Group(group) => self.group_element(group, cx),
                 Line::Add(group) => add_row_line("database-add-row", Theme::global(cx).palette())
-                    .on_click(cx.listener(move |this, _, _, cx| this.add_row(group, cx)))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.add_row(group, window, cx)),
+                    )
                     .test_support()
                     .into_any_element(),
             })
@@ -202,28 +285,17 @@ impl DatabaseView {
         let content = self.database.read(cx).content();
         let tree: &PageTree = self.library.read(cx).tree();
         let label = content.text(tree, row, field);
-        let editing = self.edits(cell);
-        let value = match editing {
-            true => self.edit_view(cx),
-            false => {
+        let editor = self.editor_of(ValueOf::Row(row), field.id);
+        let editing = editor.is_some();
+        let value = match editor {
+            Some(editor) => Some(editor.into_any_element()),
+            None => {
                 cell_of(content, tree, row, field).map(|value| cell_content(value, palette, dark))
             }
         };
-        let open = (kind == FieldKind::Title && !editing).then(|| {
-            div().flex_1().flex().justify_end().child(
-                icon_button(
-                    ("database-row-open", place.0 as u64),
-                    IconName::Maximize2,
-                    ICON_BUTTON,
-                    palette,
-                )
-                .show_on_hover(group.clone())
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |this, _, _, cx| this.open_row(row, cx)))
-                .test_support()
-                .aria_label("Open the row as a page"),
-            )
-        });
+        let open = (!editing)
+            .then(|| self.open_button(place, cell, kind, group, cx))
+            .flatten();
         table_cell(
             SharedString::from(format!("database-cell-{}-{}", place.0, place.1)),
             width,
@@ -257,12 +329,67 @@ impl DatabaseView {
                 },
             ))
         })
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, _, window, cx| {
+                window.prevent_default();
+                this.open_row_menu(cell, window, cx);
+            }),
+        )
         .children(value)
         .children(open)
         .test_support()
         .aria_label(label)
         .aria_selected(state != CellState::Plain)
         .into_any_element()
+    }
+
+    /// The button that shows on hover at the end of a cell: it opens the row of a title, the pages of a
+    /// link to pages, or the address of a web link. `None` when the cell has nothing to open.
+    fn open_button(
+        &self,
+        place: (usize, usize),
+        cell: CellId,
+        kind: FieldKind,
+        group: &SharedString,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        let palette = Theme::global(cx).palette();
+        let content = self.database.read(cx).content();
+        let (icon, label) = match kind {
+            FieldKind::Title => (IconName::Maximize2, "Open the row as a page"),
+            FieldKind::Link => {
+                web_address(content, cell)?;
+                (IconName::ArrowUpRight, "Open the link")
+            }
+            FieldKind::Relation(_) => {
+                let tree = self.library.read(cx).tree();
+                linked_pages(content, tree, cell).next()?;
+                (IconName::ArrowUpRight, "Open the page")
+            }
+            FieldKind::Text
+            | FieldKind::Number
+            | FieldKind::Choice
+            | FieldKind::Choices
+            | FieldKind::Date
+            | FieldKind::Checkbox => return None,
+        };
+        let id = SharedString::from(format!("database-open-{}-{}", place.0, place.1));
+        let button = icon_button(id, icon, ICON_BUTTON, palette)
+            .show_on_hover(group.clone())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, window, cx| match kind {
+                FieldKind::Title => this.open_row(cell.0, cx),
+                FieldKind::Link => {
+                    if let Some(address) = web_address(this.database.read(cx).content(), cell) {
+                        cx.open_url(&address);
+                    }
+                }
+                _ => this.open_linked(cell, window, cx),
+            }))
+            .test_support()
+            .aria_label(label);
+        Some(div().flex_1().flex().justify_end().child(button))
     }
 
     /// The header of the group at `group`.
@@ -281,7 +408,7 @@ impl DatabaseView {
             .as_ref()
             .map_or_else(String::new, |value| content.value_text(tree, value));
         let add = group_add(("database-group-add", group as u64), palette)
-            .on_click(cx.listener(move |this, _, _, cx| this.add_row(group, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| this.add_row(group, window, cx)))
             .test_support()
             .aria_label("Add a row to the group");
         group_header(

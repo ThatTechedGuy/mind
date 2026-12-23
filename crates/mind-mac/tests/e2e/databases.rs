@@ -8,7 +8,7 @@
 
 use futures_executor::block_on;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, SharedString, TestAppContext, Window,
+    AnyWindowHandle, AppContext as _, ElementId, SharedString, TestAppContext, Window,
     test::TestWindowExt as _,
 };
 use mind_core::{
@@ -101,6 +101,84 @@ pub fn open_database(window: AnyWindowHandle, cx: &mut TestAppContext) {
     wait_until(window, cx, |window| window.try_find("database").is_some());
 }
 
+/// Clicks the cell at `line` and `column` of the table.
+pub fn click_cell(line: usize, column: usize, window: AnyWindowHandle, cx: &mut TestAppContext) {
+    cx.update_window(window, |_, window, cx| {
+        let id = SharedString::from(format!("database-cell-{line}-{column}"));
+        window.click(id, cx);
+    })
+    .unwrap();
+}
+
+/// The cells of the table on the screen.
+pub fn shown(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<Vec<String>> {
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        cells(window)
+    })
+    .unwrap()
+}
+
+/// The cells of the database in the file, after all the writes before this read.
+pub fn saved(
+    sample: &Sample,
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+) -> Vec<Vec<String>> {
+    let screen = shown(window, cx);
+    let read = || -> Vec<Vec<String>> {
+        let (tree, content) = (block_on(sample.pages.tree()).unwrap(), sample.content());
+        tree.children(Some(sample.id))
+            .iter()
+            .map(|&row| {
+                (content.fields().iter())
+                    .map(|field| content.text(&tree, row, field))
+                    .collect()
+            })
+            .collect()
+    };
+    // The app writes on its own database thread.
+    wait_until(window, cx, |_| read() == screen);
+    read()
+}
+
+/// Clicks the item at `item` of the open menu. A name or a line of the menu is also an item.
+pub fn pick(item: usize, window: AnyWindowHandle, cx: &mut TestAppContext) {
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.within("popup-menu").click(item, cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+/// Puts the pointer on `over`, and clicks the button `id` that shows only then.
+pub fn click_on_hover(
+    over: impl Into<ElementId>,
+    id: impl Into<ElementId>,
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+) {
+    cx.update_window(window, |_, window, cx| {
+        window.hover(over, cx);
+        window.render_frame(cx);
+        window.click(id, cx);
+    })
+    .unwrap();
+}
+
+/// The labels of the elements `(id, 0)`, `(id, 1)`, and so on, that are on the screen.
+pub fn labels(id: &'static str, window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<String> {
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        (0u32..)
+            .map_while(|index| label(window, (id, index)))
+            .collect()
+    })
+    .unwrap()
+}
+
 #[gpui_kit::test]
 fn a_database_comes_from_the_sidebar_and_from_the_slash_menu(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
@@ -116,7 +194,7 @@ fn a_database_comes_from_the_sidebar_and_from_the_slash_menu(cx: &mut TestAppCon
     });
     click("new-database", window, cx);
     wait_until(window, cx, |window| {
-        label(window, ("database-view", 0u32)).as_deref() == Some("Table")
+        label(window, ("tab-name", 0u32)).as_deref() == Some("Table")
     });
 
     // "/database" makes one inside the note, and removes the typed text from the note.
@@ -156,10 +234,7 @@ fn a_table_shows_a_value_of_each_kind(cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
         assert_eq!(label(window, "database-title").as_deref(), Some("Books"));
-        assert_eq!(
-            label(window, ("database-view", 0u32)).as_deref(),
-            Some("Table")
-        );
+        assert_eq!(label(window, ("tab-name", 0u32)).as_deref(), Some("Table"));
         let shown = cells(window);
         assert_eq!(shown.len(), 2);
         // A day shows as a person writes it. All the other values keep their text.

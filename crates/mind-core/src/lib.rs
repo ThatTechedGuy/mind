@@ -18,7 +18,7 @@ pub use database::Database;
 pub use databases::{
     Cell, Change, Choice, ChoiceId, DatabaseContent, DatabaseHistory, DatabaseStep,
     DatabasesService, Field, FieldEdit, FieldId, FieldKind, Filter, FilterTest, Layout, Paste,
-    RowGroup, Sort, Value, View, ViewId, ViewSettings, read_date,
+    PickOption, RowGroup, Sort, Value, View, ViewId, ViewSettings, read_date,
 };
 pub use error::{Error, Result, full_message};
 pub use pages::{

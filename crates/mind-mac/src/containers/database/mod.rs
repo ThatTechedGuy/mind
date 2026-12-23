@@ -9,11 +9,16 @@
 //! thus each change has Undo.
 //!
 //! `cells` turns the values into what a cell draws, `table` draws the table view, `grid` has the
-//! selected cells and their keys, and `editing` changes a value in its cell.
+//! selected cells and their keys, and `editing` opens the editor of a value or a name. `rows` adds,
+//! opens, and removes rows. `menus` has the menus of the fields and the views, and `settings` has the
+//! filters, the sort, the group, and the hidden fields.
 
 mod cells;
 mod editing;
 mod grid;
+mod menus;
+mod rows;
+mod settings;
 mod table;
 
 use gpui_kit::{
@@ -28,14 +33,14 @@ use mind_core::{
 };
 
 use crate::{
-    components::{UNTITLED, tab_strip::tab_name},
+    components::UNTITLED,
     services::{
         database::OpenDatabase,
         library::{Library, LibraryEvent},
     },
     theme::{
-        BORDER, DATABASE_TITLE_TOP, LINE_TITLE, LINE_UI, PAGE_MIN_SIDE_PADDING, SPACE_M, SPACE_XS,
-        TEXT_TITLE, TEXT_UI, Theme, WEIGHT_BOLD, WEIGHT_REGULAR,
+        DATABASE_TITLE_TOP, LINE_TITLE, LINE_UI, PAGE_MIN_SIDE_PADDING, SPACE_M, TEXT_TITLE,
+        TEXT_UI, Theme, WEIGHT_BOLD, WEIGHT_REGULAR,
     },
 };
 
@@ -81,10 +86,17 @@ pub struct DatabaseView {
     lines: Vec<Line>,
     /// The selected cells, from the cell where the selection started to the cell with the keys.
     selection: Option<(CellId, CellId)>,
-    /// The edit of a cell, while its input is open.
-    cell_edit: Option<editing::CellEdit>,
+    /// The editor of the value of a cell or of a filter, while it is open.
+    editor: Option<editing::OpenEditor>,
+    /// The input of the name of a field or a view, while it is open.
+    ask: Option<editing::Ask>,
+    /// The menu that is open.
+    menu: Option<menus::OpenMenu>,
     /// The keyboard focus of the cells.
     focus: FocusHandle,
+    /// The drag of the edge of a column, while it goes on: the field, and its width in pixels at 100%
+    /// zoom.
+    column_drag: Option<(FieldId, f32)>,
     /// The scroll position of the rows.
     scroll: UniformListScrollHandle,
     /// The scroll position of the columns.
@@ -140,8 +152,11 @@ impl DatabaseView {
             groups: Vec::new(),
             lines: Vec::new(),
             selection: None,
-            cell_edit: None,
+            editor: None,
+            ask: None,
+            menu: None,
             focus: cx.focus_handle(),
+            column_drag: None,
             scroll: UniformListScrollHandle::new(),
             side_scroll: ScrollHandle::new(),
             background,
@@ -199,23 +214,6 @@ impl DatabaseView {
         self.refresh(cx);
     }
 
-    /// Adds an empty row to the group at `group` of the view, with the values that keep it in the view.
-    fn add_row(&mut self, group: usize, cx: &mut Context<Self>) {
-        let group: Option<Value> = self.groups.get(group).and_then(|group| group.value.clone());
-        let content = self.database.read(cx).content();
-        let values = content.new_row_values(self.view(content), group.as_ref());
-        self.database.update(cx, |database, cx| {
-            database.add_row("", values, cx, |_, _| {});
-        });
-    }
-
-    /// Asks the tabs to show the row `row` as a page, next to the database.
-    fn open_row(&mut self, row: PageId, cx: &mut Context<Self>) {
-        if let Some(page) = self.library.read(cx).page(row).cloned() {
-            cx.emit(DatabaseViewEvent::OpenInSidePeek(page));
-        }
-    }
-
     /// Shows `title` in the title input, after a rename in another place. When the input already shows
     /// it, the caret stays.
     fn set_title(&mut self, title: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -249,35 +247,6 @@ impl DatabaseView {
             .test_support()
             .aria_label(self.title.read(cx).value().to_string())
     }
-
-    /// The names of the views of the database. A click shows the view.
-    fn view_names(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let palette = Theme::global(cx).palette();
-        let content = self.database.read(cx).content();
-        let shown = self.view(content).id;
-        let views: Vec<(ViewId, SharedString)> = content
-            .views()
-            .iter()
-            .map(|view| (view.id, view.name.clone().into()))
-            .collect();
-        div()
-            .id("database-views")
-            .flex()
-            .items_center()
-            .gap(SPACE_XS)
-            .overflow_x_scroll()
-            .border_b(BORDER)
-            .border_color(palette.divider)
-            .children(views.into_iter().enumerate().map(|(index, (id, name))| {
-                tab_name(("database-view", index as u64), id == shown, palette)
-                    .whitespace_nowrap()
-                    .on_click(cx.listener(move |this, _, _, cx| this.pick_view(id, cx)))
-                    .child(name.clone())
-                    .test_support()
-                    .aria_label(name)
-                    .aria_selected(id == shown)
-            }))
-    }
 }
 
 // Lets the tabs listen for `DatabaseViewEvent`.
@@ -307,8 +276,10 @@ impl Render for DatabaseView {
             .font_weight(WEIGHT_REGULAR)
             .text_color(palette.content_primary)
             .child(self.title_view(cx))
-            .child(self.view_names(cx))
+            .child(self.views_bar(cx))
+            .children(self.settings_line(cx))
             .child(rows)
+            .children(self.menu_view(cx))
             .test_support()
     }
 }
