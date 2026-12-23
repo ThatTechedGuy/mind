@@ -296,8 +296,8 @@ pub const FADE_HEIGHT: Rems = dp(32.);
 /// The width of the icon picker: one line of ten cells of `ROW_HEIGHT`.
 pub const PICKER_WIDTH: Rems = dp(30. * 10.);
 
-/// The most that the groups of the icon picker take in height: 12 lines of icons with their group names. A longer
-/// tab scrolls.
+/// The most that the groups of the icon picker take in height: 12 lines of icons with their group
+/// names. A longer tab scrolls.
 pub const PICKER_HEIGHT: Rems = dp(360.);
 
 /// The height of a popover with the whole icon picker: the groups, the tabs, and the padding.

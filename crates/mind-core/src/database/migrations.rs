@@ -272,7 +272,8 @@ mod tests {
         .unwrap();
         let titles: Vec<&str> = found.rows.iter().map(|row| row.page().title()).collect();
         assert_eq!(titles, ["Trip"]);
-        // The time of the last change is the time that the page was made. A UUIDv7 holds whole milliseconds, thus the two times are equal.
+        // The time of the last change is the time that the page was made. A UUIDv7 holds whole
+        // milliseconds, thus the two times are equal.
         let trip = found.rows[0].page();
         assert_eq!(
             block_on(pages.stats(trip.id())).unwrap().edited(),

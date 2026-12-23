@@ -7,8 +7,8 @@
 //! block, and the callback of a click on the checkbox of a to-do or on the chevron of a
 //! toggle. It returns the marker, or nothing for a kind with no marker. The marker is as high
 //! as the first line, thus it stays at the first line when the text wraps. The line of a quote
-//! is as high as the whole block. The chevron
-//! points down while the toggle is open: see `chevron`.
+//! is as high as the whole block. The chevron points down while the toggle is open: see
+//! `chevron`.
 
 use gpui_kit::{AnyElement, MouseButton, Rems, Role, TestSupportExt as _, div, prelude::*};
 use mind_editor::BlockKind;
@@ -27,8 +27,8 @@ const BULLETS: [&str; 3] = ["•", "◦", "▪"];
 
 /// The marker of block `block`, which has `kind` at `depth`, and lines of height `line`.
 /// `number` is the number of a numbered item, and `on_click` is called when the user clicks the
-/// checkbox of a to-do or the chevron of a toggle or a toggle heading. `None` for a kind with no marker. The marker
-/// has the id `("block-marker", block)`, and its label is the bullet, the number, the icon,
+/// checkbox of a to-do or the chevron of a toggle or a toggle heading. `None` for a kind with no
+/// marker. The marker has the id `("block-marker", block)`, and its label is the bullet, the number, the icon,
 /// "quote", or "toggle". The chevron tells the tests whether the toggle is open.
 pub fn block_marker(
     block: usize,

@@ -200,8 +200,8 @@ impl<K: 'static> OpenPageMenu<K> {
 }
 
 /// The `…` button of a row, with the id `id`. It shows while the pointer is on the row `group`,
-/// and while `open` has the open menu of the row and its side. A click on it calls `on_open`, or closes the
-/// open menu.
+/// and while `open` has the open menu of the row and its side. A click on it calls `on_open`, or
+/// closes the open menu.
 pub fn menu_button(
     id: impl Into<ElementId>,
     index: usize,
