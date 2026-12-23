@@ -6,7 +6,7 @@
 //! How: `dates` holds the Date filter and the groups of the lists, `order_keys` the keys that
 //! keep the blocks and the pages in order, `time_text` the text of a time, such as "5m ago",
 //! `tree` the rows of the page tree and the drops on them, `favourites` the same for the
-//! favourites, `history` the places that a tab showed, and `words` the words that a typing error
+//! favourites, `history` the places that a tab showed, `trash` the branches of the Trash, and `words` the words that a typing error
 //! changed. These rules use only `model`.
 
 mod dates;
@@ -14,6 +14,7 @@ mod favourites;
 mod history;
 pub(crate) mod order_keys;
 mod time_text;
+pub(super) mod trash;
 mod tree;
 pub(super) mod words;
 

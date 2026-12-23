@@ -2,13 +2,14 @@
 //! Why: the Mac app, and later the iPhone app and the command line, use the same pages code. It
 //! has no UI code, thus each app can use it, and the compiler stops UI code from coming in.
 //! How: `Database` owns the database file on its own thread. Each feature folder, `pages`,
-//! `people`, `databases`, and `assets`, has a service that the apps call, with the SQL of each call. Each call
-//! returns a future at once, thus a UI thread never waits for the disk.
+//! `people`, `databases`, `assets`, and `history`, has a service that the apps call, with the SQL of
+//! each call. Each call returns a future at once, thus a UI thread never waits for the disk.
 
 mod assets;
 mod database;
 mod databases;
 mod error;
+mod history;
 mod pages;
 mod people;
 mod reading;
@@ -21,10 +22,11 @@ pub use databases::{
     PickOption, RowGroup, Sort, Value, View, ViewId, ViewSettings,
 };
 pub use error::{Error, Result, full_message};
+pub use history::{HistoryService, PageVersion, VersionId};
 pub use pages::{
     DateChoice, DateField, DateRange, Direction, DropSpot, Favourite, FavouritePlace,
     FavouriteRows, FoundLine, HistoryStep, Page, PageBatch, PageCopy, PageCursor, PageId,
     PageOrder, PagePlace, PageQuery, PageRow, PageStats, PageTree, PagesService, Recency,
-    TabHistory, TreeRow, Visit, date_time, is_just_now, time_ago,
+    TRASH_DAYS, TabHistory, TrashedPage, TreeRow, Visit, date_time, is_just_now, time_ago,
 };
 pub use people::{PeopleService, Person, PersonId};

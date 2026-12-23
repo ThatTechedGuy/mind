@@ -21,7 +21,7 @@ use super::{
     styles::{decode, encode},
 };
 use crate::{
-    PageId, PagesService, Result,
+    PageId, PagesService, Result, history,
     pages::{
         rules::order_keys::{LONGEST_KEY, key_between, order_key},
         service::now,
@@ -29,7 +29,7 @@ use crate::{
 };
 
 /// Reads the blocks of page `id`, in their order on the page.
-pub(in crate::pages) fn load(db: &Connection, id: PageId) -> rusqlite::Result<Vec<Block>> {
+pub(crate) fn load(db: &Connection, id: PageId) -> rusqlite::Result<Vec<Block>> {
     // The `UNIQUE (page_id, order_key)` index gives the rows in order, with no sort.
     db.prepare_cached(&format!(
         "SELECT {COLUMNS} FROM block WHERE page_id = ?1 ORDER BY order_key"
@@ -42,7 +42,7 @@ pub(in crate::pages) fn load(db: &Connection, id: PageId) -> rusqlite::Result<Ve
 pub(super) const COLUMNS: &str = "id, text, kind, depth, styles, data, asset";
 
 /// Reads a block from a row of `COLUMNS`.
-pub(super) fn read(row: &Row<'_>) -> rusqlite::Result<Block> {
+pub(crate) fn read(row: &Row<'_>) -> rusqlite::Result<Block> {
     let code: u8 = row.get(2)?;
     // Mind refuses a file of a newer schema, thus each code is known, and its values fit it. A
     // kind that does not is damage, and the open fails.
@@ -76,108 +76,16 @@ impl PagesService {
         changed: Vec<(Block, Option<BlockId>)>,
         removed: Vec<BlockId>,
     ) -> impl Future<Output = Result<()>> + use<> {
-        let now = now();
+        let (now, author) = (now(), self.db.author());
         self.db.call(move |db: &mut Connection| {
             // The write lock at the start. A transaction that takes it at its first write
             // fails at once, with no wait, when another program, such as the `mind` command,
             // wrote after the transaction started to read.
             let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let mut long_key = false;
-            {
-                let mut delete = transaction.prepare_cached("DELETE FROM block WHERE id = ?1")?;
-                for block in &removed {
-                    delete.execute([block.uuid()])?;
-                }
-                let mut update = transaction.prepare_cached(
-                    "UPDATE block SET kind = ?2, depth = ?3, styles = ?4, data = ?5, asset = ?6 \
-                     WHERE id = ?1",
-                )?;
-                // The search index changes for each row where the statement sets the text,
-                // also to the same text. An indent or a move of many blocks keeps their text,
-                // thus the text goes in only when it changed.
-                let mut update_text = transaction.prepare_cached(
-                    "UPDATE block SET text = ?2 WHERE id = ?1 AND text IS NOT ?2",
-                )?;
-                let mut key_of =
-                    transaction.prepare_cached("SELECT order_key FROM block WHERE id = ?1")?;
-                let mut next_row = transaction.prepare_cached(
-                    "SELECT order_key, id FROM block WHERE page_id = ?1 AND order_key > ?2 \
-                     ORDER BY order_key LIMIT 1",
-                )?;
-                let mut move_row = transaction.prepare_cached(
-                    "UPDATE block SET order_key = ?2, kind = ?3, depth = ?4, styles = ?5, \
-                     data = ?6, asset = ?7 WHERE id = ?1",
-                )?;
-                let mut insert = transaction.prepare_cached(
-                    "INSERT INTO block \
-                     (id, page_id, order_key, text, kind, depth, styles, data, asset) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                )?;
-                // The key of the last block that the loop saved. Blocks that change together,
-                // such as an indent of many blocks, come one after the other, thus the loop
-                // does not read the key of the block before each one.
-                let mut last: Option<(BlockId, String)> = None;
-                // The number of blocks from each block to the end of its run: the blocks after
-                // it, each after the one before it. A moved block leaves room in the gap for
-                // the rest of its run, thus the keys of a sorted table do not get longer.
-                let mut runs = vec![1; changed.len()];
-                for index in (1..changed.len()).rev() {
-                    if changed[index].1 == Some(changed[index - 1].0.id()) {
-                        runs[index - 1] = runs[index] + 1;
-                    }
-                }
-                // The blocks come in the order of the page, thus the block before a block
-                // already has its row at its place.
-                for ((block, after), run) in changed.iter().zip(runs) {
-                    let (uuid, text) = (block.id().uuid(), block.text());
-                    let (kind, depth) = (block.kind().code(), block.depth());
-                    let styles = encode(block.spans());
-                    let data = kind_data::encode(block.kind());
-                    let asset = kind_data::asset(block.kind());
-                    let before: String = match (after, last.take()) {
-                        (None, _) => String::new(),
-                        (Some(after), Some((id, key))) if id == *after => key,
-                        (Some(after), _) => key_of.query_row([after.uuid()], |row| row.get(0))?,
-                    };
-                    let next: Option<(String, Uuid)> = next_row
-                        .query_row((id.0, &before), |row| Ok((row.get(0)?, row.get(1)?)))
-                        .optional()?;
-                    // The row after the block before is the row of the block: it is at its
-                    // place, and keeps its key.
-                    let key = match next {
-                        Some((key, next)) if next == uuid => {
-                            update.execute((uuid, kind, depth, &styles, &data, asset))?;
-                            update_text.execute((uuid, text))?;
-                            key
-                        }
-                        // A new block, or a block that moved, gets a key between the keys of
-                        // its neighbours. The other rows keep their keys.
-                        next => {
-                            let next = next.map(|(key, _)| key);
-                            let key = key_between(&before, next.as_deref(), run);
-                            long_key |= key.len() > LONGEST_KEY;
-                            let values = (uuid, &key, kind, depth, &styles, &data, asset);
-                            if move_row.execute(values)? == 0 {
-                                insert.execute((
-                                    uuid, id.0, &key, text, kind, depth, &styles, &data, asset,
-                                ))?;
-                            } else {
-                                update_text.execute((uuid, text))?;
-                            }
-                            key
-                        }
-                    };
-                    last = Some((block.id(), key));
-                }
+            // A page that was deleted for ever has no place for its last text.
+            if history::before_change(&transaction, id, author.as_deref(), now)? {
+                write(&transaction, id, &changed, &removed, now)?;
             }
-            // Many new paragraphs at one place, such as Enter again and again in the middle of
-            // a page, make each key a little longer. Then the page gets new short keys.
-            if long_key {
-                renumber(&transaction, id)?;
-            }
-            transaction
-                .prepare_cached("UPDATE page SET edited_at = ?2 WHERE id = ?1")?
-                .execute((id.0, now))?;
             transaction.commit()?;
             Ok(())
         })
@@ -211,6 +119,111 @@ impl PagesService {
         let removed = ids.into_iter().collect();
         self.save_blocks(id, changed, removed)
     }
+}
+
+/// Writes the blocks of `save_blocks` to page `id`, at the time `now`. The caller has the transaction.
+pub(crate) fn write(
+    transaction: &Connection,
+    id: PageId,
+    changed: &[(Block, Option<BlockId>)],
+    removed: &[BlockId],
+    now: i64,
+) -> rusqlite::Result<()> {
+    let mut long_key = false;
+    {
+        let mut delete = transaction.prepare_cached("DELETE FROM block WHERE id = ?1")?;
+        for block in removed {
+            delete.execute([block.uuid()])?;
+        }
+        let mut update = transaction.prepare_cached(
+            "UPDATE block SET kind = ?2, depth = ?3, styles = ?4, data = ?5, asset = ?6 \
+             WHERE id = ?1",
+        )?;
+        // The search index changes for each row where the statement sets the text,
+        // also to the same text. An indent or a move of many blocks keeps their text,
+        // thus the text goes in only when it changed.
+        let mut update_text = transaction
+            .prepare_cached("UPDATE block SET text = ?2 WHERE id = ?1 AND text IS NOT ?2")?;
+        let mut key_of = transaction.prepare_cached("SELECT order_key FROM block WHERE id = ?1")?;
+        let mut next_row = transaction.prepare_cached(
+            "SELECT order_key, id FROM block WHERE page_id = ?1 AND order_key > ?2 \
+             ORDER BY order_key LIMIT 1",
+        )?;
+        let mut move_row = transaction.prepare_cached(
+            "UPDATE block SET order_key = ?2, kind = ?3, depth = ?4, styles = ?5, \
+             data = ?6, asset = ?7 WHERE id = ?1",
+        )?;
+        let mut insert = transaction.prepare_cached(
+            "INSERT INTO block \
+             (id, page_id, order_key, text, kind, depth, styles, data, asset) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        )?;
+        // The key of the last block that the loop saved. Blocks that change together,
+        // such as an indent of many blocks, come one after the other, thus the loop
+        // does not read the key of the block before each one.
+        let mut last: Option<(BlockId, String)> = None;
+        // The number of blocks from each block to the end of its run: the blocks after
+        // it, each after the one before it. A moved block leaves room in the gap for
+        // the rest of its run, thus the keys of a sorted table do not get longer.
+        let mut runs = vec![1; changed.len()];
+        for index in (1..changed.len()).rev() {
+            if changed[index].1 == Some(changed[index - 1].0.id()) {
+                runs[index - 1] = runs[index] + 1;
+            }
+        }
+        // The blocks come in the order of the page, thus the block before a block
+        // already has its row at its place.
+        for ((block, after), run) in changed.iter().zip(runs) {
+            let (uuid, text) = (block.id().uuid(), block.text());
+            let (kind, depth) = (block.kind().code(), block.depth());
+            let styles = encode(block.spans());
+            let data = kind_data::encode(block.kind());
+            let asset = kind_data::asset(block.kind());
+            let before: String = match (after, last.take()) {
+                (None, _) => String::new(),
+                (Some(after), Some((id, key))) if id == *after => key,
+                (Some(after), _) => key_of.query_row([after.uuid()], |row| row.get(0))?,
+            };
+            let next: Option<(String, Uuid)> = next_row
+                .query_row((id.0, &before), |row| Ok((row.get(0)?, row.get(1)?)))
+                .optional()?;
+            // The row after the block before is the row of the block: it is at its
+            // place, and keeps its key.
+            let key = match next {
+                Some((key, next)) if next == uuid => {
+                    update.execute((uuid, kind, depth, &styles, &data, asset))?;
+                    update_text.execute((uuid, text))?;
+                    key
+                }
+                // A new block, or a block that moved, gets a key between the keys of
+                // its neighbours. The other rows keep their keys.
+                next => {
+                    let next = next.map(|(key, _)| key);
+                    let key = key_between(&before, next.as_deref(), run);
+                    long_key |= key.len() > LONGEST_KEY;
+                    let values = (uuid, &key, kind, depth, &styles, &data, asset);
+                    if move_row.execute(values)? == 0 {
+                        insert.execute((
+                            uuid, id.0, &key, text, kind, depth, &styles, &data, asset,
+                        ))?;
+                    } else {
+                        update_text.execute((uuid, text))?;
+                    }
+                    key
+                }
+            };
+            last = Some((block.id(), key));
+        }
+    }
+    // Many new paragraphs at one place, such as Enter again and again in the middle of
+    // a page, make each key a little longer. Then the page gets new short keys.
+    if long_key {
+        renumber(transaction, id)?;
+    }
+    transaction
+        .prepare_cached("UPDATE page SET edited_at = ?2 WHERE id = ?1")?
+        .execute((id.0, now))?;
+    Ok(())
 }
 
 /// Gives the blocks of page `id` the keys of a new page, `order_key(0)` and on, in their order.

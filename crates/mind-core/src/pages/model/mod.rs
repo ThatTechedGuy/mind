@@ -4,10 +4,12 @@
 //! I/O, thus they are the lowest layer of the feature.
 //! How: `entity` holds a page, its id, and its counts. `query` holds the question of a list,
 //! one batch of rows, and the change between a time and the milliseconds that the database
-//! keeps. `tree` holds the pages as a tree.
+//! keeps. `trash` holds a page in the Trash, and `tree` holds the
+//! pages as a tree.
 
 mod entity;
 mod query;
+mod trash;
 mod tree;
 
 pub use entity::{Favourite, FavouritePlace, Page, PageCopy, PageId, PagePlace, PageStats};
@@ -16,4 +18,6 @@ pub use query::{
     PageRow,
 };
 pub(crate) use query::{milliseconds, time};
+pub(crate) use trash::TRASH_TIME;
+pub use trash::{TRASH_DAYS, TrashedPage};
 pub use tree::PageTree;

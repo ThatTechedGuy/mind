@@ -4,7 +4,11 @@
 //! How: `old_file` runs only the first scripts, as the older version of Mind did. The test adds rows
 //! with SQL, and then opens the file.
 
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    path::PathBuf,
+    time::{Duration, UNIX_EPOCH},
+};
 
 use futures_executor::block_on;
 use mind_editor::{BlockKind, page_links};
@@ -13,8 +17,8 @@ use uuid::Uuid;
 
 use super::{STEPS, VERSION};
 use crate::{
-    Database, DatabasesService, PageId, PageQuery, PageTree, PagesService, PeopleService,
-    database::add_functions,
+    Database, DatabasesService, HistoryService, PageId, PageQuery, PageTree, PagesService,
+    PeopleService, database::add_functions,
 };
 
 /// Makes a file of the schema `version` in a new folder, as an older Mind left it. Returns
@@ -259,5 +263,39 @@ fn a_version_11_database_opens_with_its_words_and_takes_links() {
     assert_eq!(backlinks.len(), 1);
     assert_eq!(backlinks[0].title(), "Plans");
     drop(pages);
+    let _ = fs::remove_dir_all(folder);
+}
+
+/// Opens a file of schema version 12 with a page and its text, and a page in the Trash. The first change
+/// keeps the text from before it as a version, and the page in the Trash keeps its days.
+#[test]
+fn a_version_12_database_opens_and_keeps_the_old_text_as_a_version() {
+    let (folder, path, db) = old_file(12);
+    let (trip, gone) = (PageId(Uuid::now_v7()), PageId(Uuid::now_v7()));
+    db.execute(
+        "INSERT INTO page (id, title, tree_key, edited_at, trashed_at) \
+         VALUES (?1, 'Trip', '00000001', 5, NULL), (?2, 'Gone', '00000002', 6, 7)",
+        (trip.0, gone.0),
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO block (id, page_id, order_key, text) VALUES (?1, ?2, '00000001', 'Tent')",
+        (Uuid::now_v7(), trip.0),
+    )
+    .unwrap();
+    drop(db);
+
+    let db = Database::open(&path).unwrap();
+    let (pages, history) = (PagesService::new(&db), HistoryService::new(&db));
+    assert_eq!(block_on(history.list(trip)).unwrap().len(), 1);
+    block_on(pages.rename(trip, "Holiday")).unwrap();
+    let versions = block_on(history.list(trip)).unwrap();
+    assert_eq!(versions.len(), 2);
+    assert_eq!(versions[1].edited(), UNIX_EPOCH + Duration::from_millis(5));
+    let (title, text) = block_on(history.restore(trip, versions[1].id().unwrap())).unwrap();
+    assert_eq!((title.as_str(), text.blocks()[0].text()), ("Trip", "Tent"));
+    let trashed = block_on(pages.trashed("")).unwrap();
+    assert_eq!(trashed[0].page().title(), "Gone");
+    drop((pages, history, db));
     let _ = fs::remove_dir_all(folder);
 }
