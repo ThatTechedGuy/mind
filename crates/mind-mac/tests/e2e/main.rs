@@ -8,6 +8,7 @@ mod accents;
 mod artifact_full_view;
 mod artifact_internet;
 mod artifacts;
+mod back_forward;
 mod block_drag;
 mod block_handle;
 mod block_kinds;

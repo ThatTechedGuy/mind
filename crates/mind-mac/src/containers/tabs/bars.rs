@@ -57,8 +57,8 @@ impl TabsView {
         }
     }
 
-    /// The bar of the active tab, `width` wide. The tab of the Library shows only "Library". A tab
-    /// with no note has an empty bar.
+    /// The bar of the active tab, `width` wide. The tab of the Library shows only the arrows and
+    /// "Library". A tab with no note shows only the arrows.
     pub(super) fn page_bar(&self, width: Pixels, cx: &mut Context<Self>) -> PageBar {
         let tab = &self.tabs[self.active];
         let content = match (&tab.library_screen, &tab.page) {
@@ -66,11 +66,17 @@ impl TabsView {
             (None, Some(_)) => PageBarContent::Page(tab.path.clone(), tab.edited),
             (None, None) => PageBarContent::Empty,
         };
-        // The menu calls back into this view. A weak handle does not keep the view alive.
-        let view = cx.entity().downgrade();
+        // The arrows and the menu call back into this view. A weak handle does not keep the view
+        // alive.
+        let (view, arrows) = (cx.entity().downgrade(), cx.entity().downgrade());
         PageBar {
             content,
             width,
+            can_go_back: tab.history.can_go(HistoryStep::Back),
+            can_go_forward: tab.history.can_go(HistoryStep::Forward),
+            on_go: Rc::new(move |step, window, cx| {
+                let _ = arrows.update(cx, |this, cx| this.go(step, window, cx));
+            }),
             on_open: Self::on_open_in_path(Self::open, cx),
             on_trash: Rc::new(move |_, cx| {
                 let _ = view.update(cx, |this, cx| this.trash_active(cx));
