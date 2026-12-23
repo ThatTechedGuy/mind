@@ -394,19 +394,22 @@ impl SearchWindow {
                     && !self.list.is_loading()
                     && (self.list.failed() || !self.query.text.trim().is_empty()),
                 |list| {
+                    let message = match self.list.failed() {
+                        true => LOAD_FAILED,
+                        false => "No results",
+                    };
                     list.child(
                         div()
+                            .id("search-message")
                             .absolute()
                             .w_full()
                             .top(SPACE_2XL)
                             .flex()
                             .justify_center()
                             .text_color(Theme::global(cx).palette().content_tertiary)
-                            .child(if self.list.failed() {
-                                LOAD_FAILED
-                            } else {
-                                "No results"
-                            }),
+                            .child(message)
+                            .test_support()
+                            .aria_label(message),
                     )
                 },
             )

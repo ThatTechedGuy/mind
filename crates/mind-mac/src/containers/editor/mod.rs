@@ -72,7 +72,8 @@
 //! a block by its handle, `block_select` selects whole blocks, `block_view` draws one block,
 //! `caret` draws the caret, `caret_moves` moves the caret, `code_block` colours code, `code_parts`
 //! draws the text of a code block in parts of lines, `editing` does the edits, `fill_menu` gives a
-//! callout or cells a fill, `format` does the style keys, such as ⌘B, `format_bar` shows the format
+//! callout or cells a fill, `find` is ⌘F, `page_link` is the menu of "[[" and opens a clicked link to
+//! a page, `format` does the style keys, such as ⌘B, `format_bar` shows the format
 //! toolbar over the selected text, `handle_menu` is the menu of the block handle, `image` adds
 //! pictures and sets their width, `link` is the link field and opens a clicked link, `items` draws
 //! each item of the list, `keys` sends the keys to their methods, `kinds` holds the look of each

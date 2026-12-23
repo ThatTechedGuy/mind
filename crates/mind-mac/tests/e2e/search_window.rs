@@ -275,6 +275,14 @@ fn command_p_finds_titles_and_text_with_a_typing_error(cx: &mut TestAppContext) 
         }) && label(window, ("search-item", 2u32)).is_none()
     });
 
+    // A text that no page has. Three letters are too few for a near match.
+    press("cmd-a", window, cx);
+    type_text("zzz", window, cx);
+    wait_until(window, cx, |window| {
+        label(window, "search-message").as_deref() == Some("No results")
+            && label(window, ("search-item", 1u32)).is_none()
+    });
+
     // A near title has no line. Enter opens it in the tab that is active.
     press("escape", window, cx);
     press("cmd-p", window, cx);

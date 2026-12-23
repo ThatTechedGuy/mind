@@ -8,7 +8,8 @@
 //! changed. The first change after a save starts a timer of 300 ms. Then one transaction saves
 //! all the blocks that changed, came, or went in that time. When a view closes, or the app quits,
 //! the changes that wait go to the database at once. The note also keeps the undo history, thus ⌘Z
-//! in any view of the note undoes the last change to it.
+//! in any view of the note undoes the last change to it. A rename of a page changes the links to it
+//! here also, but it is no change of the user: ⌘Z does not take it back.
 //!
 //! A save holds the note until the database answers. When a save fails, the note tries again each
 //! 5 s, and stays in the memory until the database has all its text. Thus the text of a closed note
