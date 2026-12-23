@@ -17,7 +17,7 @@ use mind_core::{
 
 use crate::{
     row_menu::{OPEN_IN_SIDE_PEEK, menu_item},
-    support::{TempFolder, click, label, open_app, wait_until},
+    support::{TempFolder, click, keys, label, open_app, wait_for_saved, wait_until},
 };
 
 /// A database in the file of a test.
@@ -99,6 +99,41 @@ pub fn open_database(window: AnyWindowHandle, cx: &mut TestAppContext) {
     });
     click(("page-row", 0u32), window, cx);
     wait_until(window, cx, |window| window.try_find("database").is_some());
+}
+
+#[gpui_kit::test]
+fn a_database_comes_from_the_sidebar_and_from_the_slash_menu(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let db = Database::open(folder.paths().database).unwrap();
+    let pages = PagesService::new(&db);
+    let note = block_on(pages.add("Trips", vec!["Plans".into()])).unwrap();
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+
+    // The button next to the `+` makes a database and opens it, with one table.
+    wait_until(window, cx, |window| {
+        window.try_find("new-database").is_some()
+    });
+    click("new-database", window, cx);
+    wait_until(window, cx, |window| {
+        label(window, ("database-view", 0u32)).as_deref() == Some("Table")
+    });
+
+    // "/database" makes one inside the note, and removes the typed text from the note.
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find(("block", 0u32)).is_some()
+    });
+    click(("block", 0u32), window, cx);
+    keys(&["end", "' /data", "enter"], window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find("database").is_some() && window.try_find("editor").is_none()
+    });
+    let tree = block_on(pages.tree()).unwrap();
+    let inside = tree.children(Some(note));
+    assert_eq!(inside.len(), 1);
+    assert!(tree.page(inside[0]).unwrap().is_database());
+    wait_for_saved(&pages, note, &["Plans "]);
 }
 
 #[gpui_kit::test]

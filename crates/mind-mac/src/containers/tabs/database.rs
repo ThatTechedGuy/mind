@@ -7,7 +7,10 @@
 //! the load of a note has. A row opens where its database is: in the tab, or in the side peek.
 
 use super::*;
-use crate::containers::database::{DatabaseView, DatabaseViewEvent};
+use crate::{
+    containers::database::{DatabaseView, DatabaseViewEvent},
+    services::library::Section,
+};
 
 impl TabsView {
     /// Makes a tab, or a side peek, that shows the database `page` on the background that `background`
@@ -82,6 +85,28 @@ impl TabsView {
             _loading: Some(loading),
             ..Tab::default()
         }
+    }
+
+    /// Makes a database inside the note `note`, after "/database" in the note of the load `load`, and
+    /// opens it in the place of the note.
+    pub(super) fn create_database(
+        &mut self,
+        note: PageId,
+        load: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (tabs, window) = (cx.weak_entity(), window.window_handle());
+        self.library.update(cx, |library, cx| {
+            library.create_database(Some(note), Section::Private, cx, move |page, cx| {
+                // This fails only when the window is gone. The database stays in the tree.
+                let _ = window.update(cx, |_, window, cx| {
+                    let _ = tabs.update(cx, |this, cx| {
+                        this.open_row(load, DatabaseViewEvent::Open(page), window, cx);
+                    });
+                });
+            });
+        });
     }
 
     /// Opens a row of the database of the load `load`. In the side peek, it takes the place of the

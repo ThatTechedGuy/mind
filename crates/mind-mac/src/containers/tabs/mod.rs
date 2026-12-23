@@ -48,7 +48,7 @@ use crate::{
     },
     containers::{
         database::DatabaseView,
-        editor::{EditorView, TitleEdited},
+        editor::{EditorView, MakeDatabase, TitleEdited},
         library_screen::{LibraryScreen, LibraryScreenEvent},
     },
     services::{
@@ -96,7 +96,7 @@ struct Tab {
     _note_edits: Option<Subscription>,
     /// The view of the database, when the page is a database and has loaded.
     database: Option<Entity<DatabaseView>>,
-    /// The listener for the rows that the database opens.
+    /// The listener for the rows that the database opens, or for "/database" in a note.
     _database_events: Option<Subscription>,
     /// The Library screen, when the tab shows it in place of a note.
     library_screen: Option<Entity<LibraryScreen>>,

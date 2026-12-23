@@ -87,9 +87,17 @@ impl TabsView {
                                 this.library
                                     .update(cx, |library, cx| library.rename(id, title, cx));
                             });
+                        let databases = cx.subscribe_in(
+                            &editor,
+                            window,
+                            move |this, _, _: &MakeDatabase, window, cx| {
+                                this.create_database(id, load, window, cx);
+                            },
+                        );
                         let Some(tab) = this.loading_tab(load) else {
                             return;
                         };
+                        tab._database_events = Some(databases);
                         tab.page = Some(page);
                         tab.editor = Some(editor);
                         tab._title_edits = Some(title_edits);

@@ -13,6 +13,7 @@ use gpui_kit::{
     Rems, Role, SharedString, TestSupportExt as _, Window,
     assets::IconName,
     base::input::{Escape, InputState},
+    component::tooltip::Tooltip,
     div,
     prelude::*,
 };
@@ -77,12 +78,21 @@ pub fn favourites_header(palette: &Palette) -> impl IntoElement {
         .test_support()
 }
 
-/// The "Private" header with its `+` button, which makes a note. As in Notion, the `+` button
-/// shows only while the pointer is on this row.
+/// The "Private" header with its two buttons: the first makes a database, and the `+` makes a note. As
+/// in Notion, the buttons show only while the pointer is on this row.
 pub fn private_header(
     palette: &'static Palette,
     on_create: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    on_create_database: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
+    // A clear colour, not `invisible`, keeps a button in its place and lets it get the click.
+    let button = |id: &'static str, icon| {
+        icon_button(id, icon, ICON_BUTTON, palette)
+            .text_color(palette.content_secondary.alpha(0.))
+            .group_hover("private-header", |style| {
+                style.text_color(palette.content_secondary)
+            })
+    };
     section_header("Private", palette)
         // The list does not limit the width of an item, thus the header sets it.
         .w_full()
@@ -91,15 +101,22 @@ pub fn private_header(
         .pr(SPACE_XS)
         .justify_between()
         .child(
-            icon_button("new-page", IconName::Plus, ICON_BUTTON, palette)
-                // A clear colour, not `invisible`, keeps the button in its place and lets it
-                // get the click.
-                .text_color(palette.content_secondary.alpha(0.))
-                .group_hover("private-header", |style| {
-                    style.text_color(palette.content_secondary)
-                })
-                .on_click(on_create)
-                .test_support(),
+            div()
+                .flex()
+                .gap(SPACE_2XS)
+                .child(
+                    button("new-database", IconName::Database)
+                        .tooltip(|window, cx| Tooltip::new("New database").build(window, cx))
+                        .on_click(on_create_database)
+                        .test_support()
+                        .role(Role::Button)
+                        .aria_label("New database"),
+                )
+                .child(
+                    button("new-page", IconName::Plus)
+                        .on_click(on_create)
+                        .test_support(),
+                ),
         )
 }
 

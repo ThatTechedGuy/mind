@@ -80,6 +80,11 @@ impl EditorView {
                 .into_iter()
                 .filter(|kind| kind.matches(query))
                 .map(SlashItem::Kind)
+                .chain(
+                    [SlashItem::Database]
+                        .into_iter()
+                        .filter(|item| item.name().to_lowercase().contains(&query.to_lowercase())),
+                )
                 .collect(),
         };
         (!items.is_empty()).then_some((items, typed))
@@ -132,18 +137,16 @@ impl EditorView {
         let document = self.note.read(cx).document();
         let kind = match item {
             SlashItem::Kind(kind) => kind,
+            SlashItem::Database => {
+                self.remove_typed(caret.block, typed, cx);
+                cx.emit(MakeDatabase);
+                return;
+            }
             SlashItem::Table(action) => {
                 // The typed text goes first, thus a copy of the row does not copy it.
-                let block = &document.blocks()[caret.block];
-                let op = Op::DeleteText {
-                    block: block.id(),
-                    at: typed.start,
-                    text: block.text()[typed.clone()].to_owned(),
-                    spans: block.spans().slice(typed.clone()),
-                };
-                self.apply(vec![op], cx);
-                self.move_to(Caret::new(caret.block, typed.start), false, false, cx);
-                let place = self.slash_place(caret.block, typed.start);
+                let start = typed.start;
+                self.remove_typed(caret.block, typed, cx);
+                let place = self.slash_place(caret.block, start);
                 self.run_table_action(TablePart::Cell(caret.block), action, place, cx);
                 return;
             }
@@ -151,6 +154,19 @@ impl EditorView {
         let (ops, caret) = shortcut::turn_into(document, caret.block, typed, kind);
         self.apply(ops, cx);
         self.move_to(caret, false, false, cx);
+    }
+
+    /// Removes the "/" and the text after it, which are the bytes `typed` of block `block`.
+    fn remove_typed(&mut self, block: usize, typed: Range<usize>, cx: &mut Context<Self>) {
+        let data = &self.note.read(cx).document().blocks()[block];
+        let op = Op::DeleteText {
+            block: data.id(),
+            at: typed.start,
+            text: data.text()[typed.clone()].to_owned(),
+            spans: data.spans().slice(typed.clone()),
+        };
+        self.apply(vec![op], cx);
+        self.move_to(Caret::new(block, typed.start), false, false, cx);
     }
 
     /// The place below the "/" at `offset` of block `block`, where a menu that a pick opens goes.

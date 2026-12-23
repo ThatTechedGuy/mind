@@ -200,6 +200,11 @@ const INPUT_CONTEXT: &str = "Input";
 #[derive(Debug, Clone)]
 pub struct TitleEdited(pub String);
 
+/// The event of a pick of "Database" in the slash menu. The tabs view makes the database inside the
+/// note and opens it, because the editor knows only the text of its note.
+#[derive(Debug, Clone, Copy)]
+pub struct MakeDatabase;
+
 /// The view of one open note. The tabs view makes a new one for each note that opens.
 pub struct EditorView {
     /// The title of the note, as the user edits it.
@@ -455,3 +460,6 @@ impl EditorView {
 
 // Lets the tabs view listen for `TitleEdited`.
 impl EventEmitter<TitleEdited> for EditorView {}
+
+// Lets the tabs view listen for `MakeDatabase`.
+impl EventEmitter<MakeDatabase> for EditorView {}

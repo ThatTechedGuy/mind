@@ -52,9 +52,10 @@ fn slash_menu_filters_picks_with_the_keys_and_closes_with_escape(cx: &mut TestAp
     });
     click(("block", 0u32), window, cx);
 
-    // "/" shows all the kinds, in the order of the menus.
+    // "/" shows all the kinds, in the order of the menus, and then the database.
     keys(&["'/"], window, cx);
-    let all: Vec<_> = BlockKind::ALL.map(|kind| kind.name().to_owned()).to_vec();
+    let mut all: Vec<_> = BlockKind::ALL.map(|kind| kind.name().to_owned()).to_vec();
+    all.push("Database".to_owned());
     assert_eq!(items(window, cx), all);
 
     // "/hea" shows only the four headings and the four toggle headings.
