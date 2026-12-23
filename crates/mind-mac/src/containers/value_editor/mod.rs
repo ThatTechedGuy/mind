@@ -162,7 +162,8 @@ impl ValueEditor {
             ValueOf::Row(row) => content.value(row, self.field),
             ValueOf::Filter(view, index) => {
                 let filters = &content.view(view)?.settings.filters;
-                filters.get(index)?.value.as_ref()
+                let filter = filters.get(index)?;
+                (filter.field == self.field).then_some(filter.value.as_ref()?)
             }
         }
     }
@@ -200,7 +201,10 @@ impl ValueEditor {
                 (ValueOf::Row(row), value) => changes.push(Change::Value(row, field, value)),
                 (ValueOf::Filter(view, index), value) => {
                     changes.extend(content.edit_view(view, |view| {
-                        if let Some(filter) = view.settings.filters.get_mut(index) {
+                        // An Undo from another view can put a filter of another field in this place.
+                        if let Some(filter) = view.settings.filters.get_mut(index)
+                            && filter.field == field
+                        {
                             filter.value = value;
                         }
                     }));
