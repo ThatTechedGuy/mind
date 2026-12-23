@@ -296,6 +296,15 @@ pub const COLUMN_WIDTH: Rems = dp(200.);
 /// The narrowest that a drag makes a column of a table view.
 pub const COLUMN_MIN_WIDTH: Rems = dp(100.);
 
+/// The width of a column of a board.
+pub const BOARD_COLUMN_WIDTH: Rems = dp(260.);
+
+/// The space between two columns of a board.
+pub const BOARD_COLUMN_GAP: Rems = dp(16.);
+
+/// The padding of a card of a board.
+pub const CARD_PADDING: Rems = dp(10.);
+
 /// The space between the top bar and the title of a database. It is less than on a page, thus more
 /// rows show.
 pub const DATABASE_TITLE_TOP: Rems = dp(48.);

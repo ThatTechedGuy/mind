@@ -66,6 +66,7 @@ impl DatabaseView {
             Some(FieldKind::Checkbox) | None => {}
             Some(_) => {
                 self.selection = Some((cell, cell));
+                self.reveal(cx);
                 self.open_editor(ValueOf::Row(row), id, typed, window, cx);
             }
         }

@@ -20,6 +20,7 @@ mod caret;
 mod clipboard;
 mod code_blocks;
 mod colour_menu;
+mod database_board;
 mod database_cells;
 mod database_fields;
 mod database_values;

@@ -8,11 +8,12 @@
 //! view keeps which view of the database shows and which cells are selected. All else is in the content,
 //! thus each change has Undo.
 //!
-//! `cells` turns the values into what a cell draws, `table` draws the table view, `grid` has the
+//! `cells` turns the values into what a cell draws, `table` draws the table view, `board` draws the board view, `grid` has the
 //! selected cells and their keys, and `editing` opens the editor of a value or a name. `rows` adds,
 //! opens, and removes rows. `menus` has the menus of the fields and the views, and `settings` has the
 //! filters, the sort, the group, and the hidden fields.
 
+mod board;
 mod cells;
 mod editing;
 mod grid;
@@ -21,15 +22,19 @@ mod rows;
 mod settings;
 mod table;
 
+use std::collections::HashMap;
+
 use gpui_kit::{
-    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Rgba, ScrollHandle, SharedString,
-    Subscription, TestSupportExt as _, UniformListScrollHandle, Window,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, ListAlignment, ListState, Pixels,
+    Rgba, ScrollHandle, SharedString, Subscription, TestSupportExt as _, UniformListScrollHandle,
+    Window,
     base::input::{InputEvent, TextareaState},
     div,
     prelude::*,
+    px,
 };
 use mind_core::{
-    DatabaseContent, Field, FieldId, Layout, Page, PageId, RowGroup, Value, View, ViewId,
+    ChoiceId, DatabaseContent, Field, FieldId, Layout, Page, PageId, RowGroup, Value, View, ViewId,
 };
 
 use crate::{
@@ -82,7 +87,11 @@ pub struct DatabaseView {
     picked: Option<ViewId>,
     /// The groups of the view that shows, from the last `refresh`.
     groups: Vec<RowGroup>,
-    /// The lines of the table, from the last `refresh`.
+    /// The columns of the board, by their choice: the scroll position and the heights of the cards.
+    board: HashMap<Option<ChoiceId>, ListState>,
+    /// The x of the pointer of a drag of a card, while it goes on.
+    card_drag: Option<Pixels>,
+    /// The lines of the table, from the last `refresh`. A board has none.
     lines: Vec<Line>,
     /// The selected cells, from the cell where the selection started to the cell with the keys.
     selection: Option<(CellId, CellId)>,
@@ -150,6 +159,8 @@ impl DatabaseView {
             title,
             picked: None,
             groups: Vec::new(),
+            board: HashMap::new(),
+            card_drag: None,
             lines: Vec::new(),
             selection: None,
             editor: None,
@@ -173,6 +184,11 @@ impl DatabaseView {
             .unwrap_or(&content.views()[0])
     }
 
+    /// Whether the view that shows is a board.
+    fn is_board(&self, cx: &App) -> bool {
+        self.view(self.database.read(cx).content()).layout == Layout::Board
+    }
+
     /// The fields that the view shows, in their order.
     fn fields(&self, cx: &App) -> Vec<Field> {
         let content = self.database.read(cx).content();
@@ -191,8 +207,14 @@ impl DatabaseView {
         let view = self.view(content);
         let groups = content.rows(self.library.read(cx).tree(), view);
         let grouped = content.group_field(view).is_some();
+        let is_board = view.layout == Layout::Board;
         self.lines.clear();
-        for (index, group) in groups.iter().enumerate() {
+        self.groups = groups;
+        if is_board {
+            self.refresh_columns();
+            return cx.notify();
+        }
+        for (index, group) in self.groups.iter().enumerate() {
             if grouped {
                 self.lines.push(Line::Group(index));
             } else {
@@ -203,7 +225,6 @@ impl DatabaseView {
                 self.lines.push(Line::Add(index));
             }
         }
-        self.groups = groups;
         cx.notify();
     }
 
@@ -261,8 +282,8 @@ impl Render for DatabaseView {
             .update(cx, |input, _| input.set_editor_style(palette.input_style()));
         let layout = self.view(self.database.read(cx).content()).layout;
         let rows: AnyElement = match layout {
-            // shortcut: a board shows as a table until the board view is in this folder.
-            Layout::Table | Layout::Board => self.table(window, cx).into_any_element(),
+            Layout::Table => self.table(window, cx).into_any_element(),
+            Layout::Board => self.board(window, cx).into_any_element(),
         };
         div()
             .id("database")

@@ -1,4 +1,5 @@
-//! What: This file is responsible for the selected cells of a table view, and for the keys on them. The
+//! What: This file is responsible for the selected cells of a table view, and for the keys on them. A board
+//! has the same keys for its cards, and `board` moves between them. The
 //! arrows move the selection, ⇧ with an arrow makes it larger, ⌘C, ⌘X, and ⌘V copy and paste the
 //! values, Backspace clears them, and ⌘Z takes the last change back.
 //! Why: the user works in a table with the keys of a spreadsheet, with no mouse.
@@ -100,6 +101,9 @@ impl DatabaseView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_board(cx) {
+            return self.step_card((lines, columns), extend, window, cx);
+        }
         let fields = self.fields(cx);
         let rows = |line: &Line| match line {
             Line::Row(row) => Some(*row),
@@ -133,7 +137,10 @@ impl DatabaseView {
 
     /// Scrolls the cell with the keys onto the screen: up or down by its line, and to the side by its
     /// column. A column that is wider than the room shows its left part.
-    fn reveal(&self, cx: &App) {
+    pub(super) fn reveal(&self, cx: &App) {
+        if self.is_board(cx) {
+            return self.reveal_card(cx);
+        }
         let columns = self.columns(cx);
         let fields: Vec<Field> = columns.iter().map(|(field, _)| field.clone()).collect();
         let Some((line, column)) = self.selected(&fields).map(|cells| cells.active) else {
@@ -146,8 +153,11 @@ impl DatabaseView {
                 .iter()
                 .fold(px(0.), |sum, (_, width)| sum + theme.to_px(*width))
         };
-        let left = width(&columns[..column]);
-        let right = width(&columns[..=column]);
+        self.reveal_side(width(&columns[..column]), width(&columns[..=column]));
+    }
+
+    /// Scrolls the columns to the side until the part from `left` to `right` is on the screen.
+    pub(super) fn reveal_side(&self, left: Pixels, right: Pixels) {
         let old = -self.side_scroll.offset().x;
         let room = self.side_scroll.bounds().size.width;
         let new = old.max(right - room).min(left);
@@ -158,6 +168,9 @@ impl DatabaseView {
 
     /// Selects all the cells of the view.
     fn select_all(&mut self, cx: &mut Context<Self>) {
+        if self.is_board(cx) {
+            return;
+        }
         let fields = self.fields(cx);
         let rows: Vec<PageId> = self
             .groups
@@ -314,8 +327,10 @@ impl DatabaseView {
             }))
             .on_action(Self::in_grid::<Redo>(cx, |this, _, cx| this.undo(true, cx)))
             .on_action(Self::in_grid::<Enter>(cx, |this, window, cx| {
-                if let Some((_, cell)) = this.selection {
-                    this.open_cell(cell, None, window, cx);
+                match this.selection {
+                    Some((_, (row, _))) if this.is_board(cx) => this.open_row(row, cx),
+                    Some((_, cell)) => this.open_cell(cell, None, window, cx),
+                    None => {}
                 }
             }))
             .on_action(Self::in_grid::<Escape>(cx, |this, _, cx| {
@@ -337,6 +352,7 @@ impl DatabaseView {
                     .filter(|text| !command && !text.chars().any(char::is_control));
                 if let (Some(typed), Some((_, cell))) = (typed, this.selection)
                     && this.focus.is_focused(window)
+                    && !this.is_board(cx)
                 {
                     cx.stop_propagation();
                     this.open_cell(cell, Some(typed), window, cx);
