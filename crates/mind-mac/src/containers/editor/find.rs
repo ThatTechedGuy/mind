@@ -131,13 +131,27 @@ impl EditorView {
         cx.notify();
     }
 
-    /// Goes to the next match, or to the one before, and around at the ends.
+    /// Goes to the next match, or to the one before, and around at the ends. After a click or an
+    /// edit in the text, it goes from the caret.
     fn find_step(&mut self, next: bool, cx: &mut Context<Self>) {
-        if let Some(find) = self.find.as_mut().filter(|find| !find.matches.is_empty()) {
-            let count = find.matches.len();
-            find.current = (find.current + if next { 1 } else { count - 1 }) % count;
-            self.show_match(cx);
+        let Some(find) = self.find.as_mut().filter(|find| !find.matches.is_empty()) else {
+            return;
+        };
+        let count = find.matches.len();
+        let mut step = if next { 1 } else { count - 1 };
+        let found = &find.matches[find.current];
+        let shown = Selection {
+            anchor: Caret::new(found.block, found.range.start),
+            head: Caret::new(found.block, found.range.end),
+        };
+        if let Some(selection) = self.selection.filter(|&selection| selection != shown) {
+            find.start = selection.ordered().0;
+            find.current = find.first();
+            // The first match after the caret is the next one.
+            step = if next { 0 } else { step };
         }
+        find.current = (find.current + step) % count;
+        self.show_match(cx);
     }
 
     /// Selects the current match, opens the toggles and the tabs that hide it, and scrolls to it.

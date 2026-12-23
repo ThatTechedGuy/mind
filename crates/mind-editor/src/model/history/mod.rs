@@ -103,6 +103,15 @@ impl History {
         });
     }
 
+    /// Ends the current action at `now`, and also the fast typing. Thus the next action is a group
+    /// of its own, also when it only puts text in the same block, such as a link to a page.
+    pub fn end_typing(&mut self, now: Instant) {
+        self.close(now);
+        if let Some(last) = self.done.last_mut() {
+            last.typing = None;
+        }
+    }
+
     /// Adds `ops`, which `rename` made in the document. Undo does not take them back alone.
     pub fn push_rename(&mut self, rename: Rename, ops: Vec<Op>) {
         self.close_for_undo();

@@ -42,7 +42,8 @@ pub fn typed_name(block: &Block, start: usize, caret: usize) -> Option<&str> {
 }
 
 /// The ops that put a link to `page`, which has the title `title`, in the place of the bytes
-/// `typed` of block `block`. A caret after `typed` goes after the link with `Caret::after`.
+/// `typed` of block `block`. The typed text goes out first, thus an undo ends with it, and
+/// `Caret::end_of` puts the caret after it. After the last op, it puts the caret after the link.
 pub fn insert(
     document: &Document,
     block: usize,
@@ -55,7 +56,21 @@ pub fn insert(
         link: Some(Arc::from(page_address(page))),
         ..data.spans().style_before(typed.end)
     };
-    replace(data, typed, text_of(title), style).into()
+    let text = text_of(title);
+    vec![
+        Op::DeleteText {
+            block: data.id(),
+            at: typed.start,
+            text: data.text()[typed.clone()].to_owned(),
+            spans: data.spans().slice(typed.clone()),
+        },
+        Op::InsertText {
+            block: data.id(),
+            at: typed.start,
+            text: text.to_owned(),
+            spans: Spans::whole(text.len(), style),
+        },
+    ]
 }
 
 /// The ops that give each link to the page of `rename` the new title, when its text is the old
@@ -182,12 +197,15 @@ mod tests {
             (0, 2..6, page, "Plan"),
             (1, 0..2, other, ""),
         ] {
-            let mut caret = Caret::new(block, typed.end);
-            for op in insert(&document, block, typed.clone(), page, title) {
-                document.apply(&op);
-                caret = caret.after(&op, block, &document);
-            }
-            assert_eq!(caret.offset, typed.start + text_of(title).len());
+            let ops = insert(&document, block, typed.clone(), page, title);
+            apply(&mut document, &ops);
+            // The caret goes after the link, and an undo puts it after the typed text again.
+            let after = Caret::end_of(&ops[1], block, &document).offset;
+            assert_eq!(after, typed.start + text_of(title).len());
+            let mut before = document.clone();
+            let undo: Vec<Op> = ops.iter().rev().map(Op::inverse).collect();
+            apply(&mut before, &undo);
+            assert_eq!(Caret::end_of(&undo[1], block, &before).offset, typed.end);
         }
         assert_eq!(
             shown(&document, page),

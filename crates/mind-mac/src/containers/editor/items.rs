@@ -243,7 +243,9 @@ impl EditorView {
                 .text_size(TEXT_TITLE)
                 .line_height(LINE_TITLE)
                 .font_weight(WEIGHT_BOLD)
-                .child(self.title.clone())
+                // The box is necessary: with two views next to each other, GPUI drew the second
+                // one below its place, and the first block covered the backlinks.
+                .child(div().child(self.title.clone()))
                 .child(self.backlinks.clone())
                 .test_support()
                 // The tests read the title from the label. An empty label means no title.

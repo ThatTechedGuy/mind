@@ -333,8 +333,7 @@ pub struct EditorView {
     _note_edits: Subscription,
     /// The listener for the pictures that finished their load.
     _picture_loads: Subscription,
-    /// The listeners for the backlinks that the user opens, and for the notes that a link shows as
-    /// gone.
+    /// The listeners for the backlinks, and for the notes that a link shows as gone.
     _links: [Subscription; 2],
 }
 

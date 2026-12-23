@@ -251,13 +251,18 @@ impl EditorView {
         let title = self.library.read(cx).page(page.id()).unwrap_or(page);
         let title = title.title().to_owned();
         self.note.update(cx, |note, cx| note.end_action(cx));
+        let at_end = self.caret() == Some(Caret::new(block, typed.end));
         let document = self.note.read(cx).document();
         for op in page_links::insert(document, block, typed, page.id().into(), &title) {
             self.apply(vec![op.clone()], cx);
             let document = self.note.read(cx).document();
-            let after = |selection: Selection| selection.after(&op, block, document);
-            self.selection = self.selection.map(after);
+            self.selection = match at_end {
+                true => Some(Selection::caret(Caret::end_of(&op, block, document))),
+                false => self.selection.map(|it| it.after(&op, block, document)),
+            };
         }
+        // The text that the user types after the link is its own undo step also.
+        self.note.update(cx, |note, cx| note.end_action(cx));
         self.typed_style = None;
         cx.notify();
     }

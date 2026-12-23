@@ -103,7 +103,7 @@ impl Note {
     /// Ends the current user action now, thus the next op starts a new undo group. A typed
     /// shortcut uses it: ⌘Z then takes back the shortcut, and the typed prefix stays.
     pub fn end_action(&mut self, cx: &Context<Self>) {
-        self.history.close(cx.background_executor().now());
+        self.history.end_typing(cx.background_executor().now());
     }
 
     /// Undoes the last undo group, or with `redo`, does the last undone group again. Returns
