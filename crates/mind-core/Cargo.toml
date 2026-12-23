@@ -11,12 +11,15 @@ publish.workspace = true
 # full-text search of FTS5. `functions` and `collation` let the database add SQL functions, such
 # as `uuid7_ms` and `uuid_v7`, and orders of text, such as `reading`.
 rusqlite = { version = "0.44.0", features = ["bundled", "collation", "functions", "uuid"] }
-uuid = { workspace = true, features = ["v7"] }
+uuid = { workspace = true, features = ["serde", "v7"] }
 mind-editor.workspace = true
 thiserror = "2.0.21"
 # The calendar days of the Date filter and of the groups of recent pages, in the time zone of
 # the device.
-jiff = "1.1.1"
+jiff = { version = "1.1.1", features = ["serde"] }
+# The settings of a view of a database, which are JSON text in the file.
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 # The characters that a person sees, to put the bold of a search match on the right letters.
 unicode-segmentation = "1.14.0"
 # The one-shot channel that gives each result of the database thread back as a future.

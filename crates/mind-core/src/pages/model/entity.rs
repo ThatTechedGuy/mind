@@ -13,8 +13,13 @@ use std::{
 
 use uuid::Uuid;
 
+use crate::databases::Change;
+
 /// The id of a page. It does not change for the life of the page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(transparent)]
 pub struct PageId(pub(crate) Uuid);
 
 // An app that keeps ids in its own types, such as the iPhone app, turns them into UUIDs and
@@ -92,6 +97,32 @@ pub struct PagePlace {
     pub(crate) tree_key: String,
 }
 
+/// A copy of a page, with all that an app must show in place of a new load.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageCopy {
+    /// The copy.
+    pub page: Page,
+    /// The copies of the rows, when the page is a database.
+    pub rows: Vec<Page>,
+    /// The new places of the pages after the copy, when they moved to make room.
+    pub moved: Vec<PagePlace>,
+    /// The values of the copy, when the page is a row, as changes to the content of its database. They
+    /// are in the file already.
+    pub values: Vec<Change>,
+}
+
+impl From<Page> for PageCopy {
+    /// A new page, which has only itself.
+    fn from(page: Page) -> Self {
+        Self {
+            page,
+            rows: Vec::new(),
+            moved: Vec::new(),
+            values: Vec::new(),
+        }
+    }
+}
+
 /// The order key of a favourite, as the database keeps it. `PageTree::favourites_after_drop` gives
 /// the new keys of a move, and `PageTree::set_favourite_places` gives the old ones back, for Undo.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,12 +146,20 @@ pub struct Page {
     pub(crate) parent: Option<PageId>,
     /// The order key of the page among the pages of the same parent.
     pub(crate) tree_key: String,
+    /// Whether the page is a database: the pages inside it are its rows.
+    pub(crate) is_database: bool,
 }
 
 impl Page {
     /// The id of the page.
     pub fn id(&self) -> PageId {
         self.id
+    }
+
+    /// Whether the page is a database. Then the pages inside it are its rows, and the sidebar does
+    /// not show them.
+    pub fn is_database(&self) -> bool {
+        self.is_database
     }
 
     /// The title of the page. It can be empty.
@@ -204,6 +243,7 @@ mod tests {
             }),
             parent: None,
             tree_key: String::new(),
+            is_database: false,
         }
     }
 

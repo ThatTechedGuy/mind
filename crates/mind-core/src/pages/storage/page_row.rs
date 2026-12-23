@@ -10,10 +10,10 @@ use crate::{Favourite, Page, PageId, pages::model::time};
 
 /// The columns that `read` reads, for the start of a SELECT.
 pub(in crate::pages) const COLUMNS: &str =
-    "id, title, icon, parent_id, tree_key, favourite_at, favourite_key";
+    "id, title, icon, parent_id, tree_key, favourite_at, favourite_key, is_database";
 
 /// The number of the columns in `COLUMNS`: the index of the next column of the query.
-pub(in crate::pages) const COUNT: usize = 7;
+pub(in crate::pages) const COUNT: usize = 8;
 
 /// Reads the page from the first columns of `row`.
 pub(in crate::pages) fn read(row: &Row<'_>) -> rusqlite::Result<Page> {
@@ -32,5 +32,6 @@ pub(in crate::pages) fn read(row: &Row<'_>) -> rusqlite::Result<Page> {
         parent: row.get::<_, Option<_>>(3)?.map(PageId),
         tree_key: row.get(4)?,
         favourite,
+        is_database: row.get(7)?,
     })
 }

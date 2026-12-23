@@ -1,6 +1,6 @@
 //! What: This file is responsible for the slash menu. The menu shows the kinds of block that the
-//! user can pick after typing "/", or in a cell of a table, the actions of the table menu. The
-//! active item has the hover fill.
+//! user can pick after typing "/", and "Database", or in a cell of a table, the actions of the table
+//! menu. The active item has the hover fill.
 //! Why: as in Notion, the user turns a block into each kind with the keyboard, and sees the
 //! names of the kinds. A kind would break a table, thus in a cell "/" gives the table actions
 //! (step 5.3 of Slice 5). The editor keeps the state of the menu, thus this part only draws.
@@ -26,15 +26,18 @@ use crate::{
 pub enum SlashItem {
     /// Turn the block into this kind.
     Kind(BlockKind),
+    /// Make a database inside the page.
+    Database,
     /// Do this action of the table menu on the cell.
     Table(TableAction),
 }
 
 impl SlashItem {
     /// The name of the item.
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Kind(kind) => kind.name(),
+            Self::Database => "Database",
             Self::Table(action) => action.name(),
         }
     }
@@ -105,6 +108,7 @@ impl RenderOnce for SlashMenu {
 fn sign(item: SlashItem, palette: &Palette) -> impl IntoElement {
     let kind = match item {
         SlashItem::Kind(kind) => kind,
+        SlashItem::Database => return sign_box("⊞", palette),
         SlashItem::Table(action) => return sign_box(action_sign(action), palette),
     };
     let sign = match kind {

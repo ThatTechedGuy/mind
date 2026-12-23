@@ -12,7 +12,8 @@
 //! fails, an alert tells the user, and the tree loads again from the database. A change that came
 //! during that load is not in it. Thus the library counts the writes, and then loads one more time.
 //! `tree` keeps the rows that the sidebars show and moves a note in the tree or in the favourites,
-//! and `undo` takes back the last move or the last move to the Trash.
+//! `undo` takes back the last move or the last move to the Trash, and `databases` keeps the open
+//! databases and puts their rows in the tree.
 //!
 //! At the start, the library removes the files that no block uses, such as the picture of a
 //! removed block. It also keeps the pictures, which all the views share, and the maker of the
@@ -23,29 +24,38 @@
 //! also stays after its last view closed. When the app quits, each note saves its changes, and the
 //! app waits for all the writes.
 
+mod databases;
 mod tree;
 mod undo;
 
 use std::{
     collections::{HashMap, HashSet},
     mem,
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 use mind_core::{
-    AssetsService, Database, FavouriteRows, Page, PageBatch, PageCursor, PageId, PagePlace,
-    PageQuery, PageStats, PageTree, PagesService, PeopleService, TreeRow,
+    AssetsService, Database, DatabasesService, FavouriteRows, Page, PageBatch, PageCopy,
+    PageCursor, PageId, PageQuery, PageStats, PageTree, PagesService, PeopleService, TreeRow,
 };
 use mind_editor::Document;
 
 pub use tree::Section;
 use undo::UndoStep;
 
-use crate::services::{alert, note::Note, pictures::Pictures, web_views::MakeWebView};
+use crate::services::{
+    alert, database::OpenDatabase, note::Note, pictures::Pictures, web_views::MakeWebView,
+};
 
 /// The message of the alert when the files that no block uses stay in the database.
 const PICTURES_NOT_REMOVED: &str = "Mind could not remove the pictures that no note uses";
+
+/// The longest that the app waits for the database before it stops. SQLite also waits this long for a
+/// file that another program keeps busy.
+// shortcut: after this limit, the last changes are lost and only the error output tells it. Show an alert
+// when a program can keep the file busy for so long.
+const QUIT_LIMIT: Duration = Duration::from_secs(5);
 
 /// A change that the views must show.
 #[derive(Debug, Clone)]
@@ -67,6 +77,8 @@ pub enum LibraryEvent {
 pub struct Library {
     /// The pages of the database.
     pages_service: PagesService,
+    /// The databases of the user, whose rows are pages.
+    databases_service: DatabasesService,
     /// The people of the database.
     people_service: PeopleService,
     /// The notes that are not in the Trash, and the favourites. It is empty until the database
@@ -80,10 +92,16 @@ pub struct Library {
     last_step: Option<UndoStep>,
     /// The number of writes that the database got from here: see `write`.
     writes: u64,
+    /// The number of changes that a view of a database can show: see `row_changes`.
+    row_changes: u64,
+    /// The number of restores from the Trash that the database did not answer yet.
+    pub(in crate::services) restores: usize,
     /// The work that waits for the last answer of the database: see `when_answered`.
     answers: Task<()>,
     /// The notes that a view shows, and the closed notes with text that is not saved yet.
     open_notes: HashMap<PageId, WeakEntity<Note>>,
+    /// The databases that a view shows.
+    open_databases: HashMap<PageId, WeakEntity<OpenDatabase>>,
     /// The pictures of the notes, which all the views share.
     pictures: Entity<Pictures>,
     /// Makes the web views of the artifacts.
@@ -106,25 +124,34 @@ impl Library {
         .detach();
         let mut library = Self {
             pages_service: PagesService::new(db),
+            databases_service: DatabasesService::new(db),
             people_service: PeopleService::new(db),
             tree: PageTree::default(),
             rows: Vec::new(),
             favourite_rows: FavouriteRows::default(),
             last_step: None,
             writes: 0,
+            row_changes: 0,
+            restores: 0,
             answers: Task::ready(()),
             open_notes: HashMap::new(),
+            open_databases: HashMap::new(),
             pictures: cx.new(|_| Pictures::new(assets)),
             web_views,
         };
         library.reload(cx);
         // Before the app stops, it saves the text that waits, and waits for all the writes on the
-        // way: the end of the app ends the database thread. GPUI waits 200 ms at most. The strong
-        // handle keeps the library after the last window closed, for the notes that the database
-        // refused before.
+        // way: the end of the app ends the database thread. It waits here, because GPUI waits 200 ms
+        // at most, and another program can keep the file busy for longer. The strong handle keeps the
+        // library after the last window closed, for the notes that the database refused before.
         let this = cx.entity();
         App::on_app_quit(cx, move |cx| {
-            this.update(cx, |library, cx| library.save_notes(cx))
+            let saved = this.update(cx, |library, cx| library.save_notes(cx));
+            let executor = cx.foreground_executor();
+            if executor.block_with_timeout(QUIT_LIMIT, saved).is_err() {
+                eprintln!("mind: the database was busy, thus the last changes were not saved");
+            }
+            async {}
         })
         .detach();
         library
@@ -159,7 +186,7 @@ impl Library {
     /// Runs `work`, which waits for an answer of the database and changes the tree. The works run in
     /// the order of their calls, as the jobs of the database, thus the tree gets the changes in the
     /// order that the database did them. GPUI alone can run a new work before an older one.
-    fn when_answered(
+    pub(in crate::services) fn when_answered(
         &mut self,
         cx: &mut Context<Self>,
         work: impl AsyncFnOnce(WeakEntity<Self>, &mut AsyncApp) + 'static,
@@ -174,7 +201,7 @@ impl Library {
     /// Loads the notes from the database and shows them in place of the tree now. The database
     /// thread reads them and builds the tree, thus the window shows at once, and the rows come
     /// when the tree is ready. A note with a new title also gets it in its tabs.
-    fn reload(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::services) fn reload(&mut self, cx: &mut Context<Self>) {
         let (tree, writes) = (self.pages_service.tree(), self.writes);
         self.when_answered(cx, async move |this, cx| match tree.await {
             Ok(tree) => {
@@ -316,13 +343,13 @@ impl Library {
         then: impl FnOnce(Page, &mut App) + 'static,
     ) {
         let page = self.write().create(parent);
-        let page = async move { Ok((page.await?, Vec::new())) };
+        let page = async move { Ok(page.await?.into()) };
         self.add_when_made(page, section, cx, then);
     }
 
-    /// Makes a copy of the note `id` next to it, without the notes inside it. When the database
-    /// has made it, the copy goes into the tree and `then` gets it. The pages above it open in
-    /// `section`.
+    /// Makes a copy of the note `id` next to it, without the notes inside it. A copy of a database
+    /// has copies of its rows. When the database file has the copy, it goes into the tree and `then`
+    /// gets it. The pages above it open in `section`.
     pub fn duplicate(
         &mut self,
         id: PageId,
@@ -335,18 +362,22 @@ impl Library {
     }
 
     /// Waits for the database to make a page, then adds it to the tree, opens the pages above it in
-    /// `section`, and gives it to `then`. The places are the new places of the pages after it, when
-    /// they moved to make room.
+    /// `section`, and gives it to `then`. A copy of a row also gets its values in the open database.
     fn add_when_made(
         &mut self,
-        made: impl Future<Output = mind_core::Result<(Page, Vec<PagePlace>)>> + 'static,
+        made: impl Future<Output = mind_core::Result<PageCopy>> + 'static,
         section: Section,
         cx: &mut Context<Self>,
         then: impl FnOnce(Page, &mut App) + 'static,
     ) {
         let writes = self.writes;
         self.when_answered(cx, async move |this, cx| match made.await {
-            Ok((page, moved)) => {
+            Ok(PageCopy {
+                page,
+                rows,
+                moved,
+                values,
+            }) => {
                 let _ = this.update(cx, |library, cx| {
                     // The user can have moved one of these pages since. Only the database knows
                     // its place then.
@@ -356,6 +387,13 @@ impl Library {
                         library.reload(cx);
                     }
                     library.tree.insert(page.clone());
+                    if !rows.is_empty() {
+                        library.tree.restore(rows);
+                    }
+                    let database = library.database_of(page.id());
+                    if let Some(database) = database.and_then(|id| library.open_database(id)) {
+                        database.update(cx, |database, cx| database.show_saved(values, cx));
+                    }
                     library.reveal(page.id(), section, cx);
                 });
                 cx.update(|cx| then(page, cx));
@@ -372,6 +410,10 @@ impl Library {
         if let Some(page) = self.tree.page_mut(id) {
             page.set_title(title);
         }
+        // shortcut: each key in the title of a row sorts the rows of an open view again. The whole key
+        // then takes 12 ms with 10,000 rows by title. Wait for a pause in the typing when a database is
+        // larger.
+        self.row_changes += u64::from(self.database_of(id).is_some());
         cx.emit(LibraryEvent::Renamed(id, title.to_owned()));
         cx.notify();
     }
@@ -409,7 +451,7 @@ impl Library {
     /// database has done it, the notes go out of the tree, the views close their tabs, and `undo`
     /// can take the step back.
     pub fn trash(&mut self, ids: Vec<PageId>, cx: &mut Context<Self>) {
-        let trashed = self.write().trash(ids);
+        let trashed = self.write().trash(ids.clone());
         self.when_answered(cx, async move |this, cx| match trashed.await {
             // The notes were already in the Trash, such as after a second click before the first
             // answer. Undo must still take back the step that moved them.
@@ -424,9 +466,12 @@ impl Library {
                     library.tree_changed(cx);
                 });
             }
-            Err(error) => cx.update(|cx| {
-                alert::show("Mind could not move the note to the Trash", &error, cx);
-            }),
+            Err(error) => {
+                cx.update(|cx| {
+                    alert::show("Mind could not move the note to the Trash", &error, cx);
+                });
+                let _ = this.update(cx, |library, cx| drop(library.forget_restore(&ids, cx)));
+            }
         });
     }
 }

@@ -133,10 +133,10 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyElement, App, Bounds, ClipboardEntry, ClipboardItem, Context, ElementInputHandler, Entity,
-    EventEmitter, FocusHandle, KeyContext, ListAlignment, ListOffset, ListState, MouseButton,
-    MouseDownEvent, MouseMoveEvent, Pixels, Point, Rems, Rgba, SharedString, Subscription,
-    TestSupportExt as _, Window,
+    AnyElement, AnyView, App, Bounds, ClipboardEntry, ClipboardItem, Context, ElementInputHandler,
+    Entity, EventEmitter, FocusHandle, KeyContext, ListAlignment, ListOffset, ListState,
+    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Rems, Rgba, SharedString,
+    Subscription, TestSupportExt as _, Window,
     base::{
         actions::{SelectDown, SelectLeft, SelectRight, SelectUp},
         input::{
@@ -200,10 +200,18 @@ const INPUT_CONTEXT: &str = "Input";
 #[derive(Debug, Clone)]
 pub struct TitleEdited(pub String);
 
+/// The event of a pick of "Database" in the slash menu. The tabs view makes the database inside the
+/// note and opens it, because the editor knows only the text of its note.
+#[derive(Debug, Clone, Copy)]
+pub struct MakeDatabase;
+
 /// The view of one open note. The tabs view makes a new one for each note that opens.
 pub struct EditorView {
     /// The title of the note, as the user edits it.
     title: Entity<TextareaState>,
+    /// The part between the title and the text, with its keyboard focus: the fields of a row of a
+    /// database.
+    under_title: Option<(AnyView, FocusHandle)>,
     /// The text of the note. All the views of the note share it.
     note: Entity<Note>,
     /// The selected text, when the user clicked in the text. Its head is the caret, where
@@ -370,6 +378,7 @@ impl EditorView {
         let full_view_focus = Self::close_full_view_on_focus_out(&focus, window, cx);
         Self {
             title,
+            under_title: None,
             note,
             selection: None,
             marked: None,
@@ -415,6 +424,12 @@ impl EditorView {
         }
     }
 
+    /// Shows `view` between the title and the text. Tab in the title gives the keyboard to `focus`.
+    pub fn set_under_title(&mut self, view: AnyView, focus: FocusHandle, cx: &mut Context<Self>) {
+        self.under_title = Some((view, focus));
+        cx.notify();
+    }
+
     /// The caret: the head of the selection.
     fn caret(&self) -> Option<Caret> {
         self.selection.map(|selection| selection.head)
@@ -455,3 +470,6 @@ impl EditorView {
 
 // Lets the tabs view listen for `TitleEdited`.
 impl EventEmitter<TitleEdited> for EditorView {}
+
+// Lets the tabs view listen for `MakeDatabase`.
+impl EventEmitter<MakeDatabase> for EditorView {}
