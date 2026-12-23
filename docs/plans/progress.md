@@ -6,11 +6,11 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
 | Slice | Status | Branch | PR | Last step done | Next step |
 |---|---|---|---|---|---|
 | 7 Find and link | Merged | `slice7` | #166 | Merged as `91a5e1b`. Schema version 12. The full suite passes on main: 217 tests | Done |
-| 8 Safe and open | Running | `slice8` | | Thread `T-01a2a516-1839-7766-b7ad-54b59a03d769` started | Wait for its reply. Its schema is version 13 |
+| 8 Safe and open | Waits for CI | `slice8` | #169 | Built and reviewed, head `31e153f`. 148 e2e tests pass on the Mac. No test lost. Thread `T-01a2a516-1839-7766-b7ad-54b59a03d769` | Look at the pictures. When Test is green, squash-merge, run the full suite on main, then start 10 |
 | 9 Databases | Merged | `slice9` | #168 | Merged as `9d9efb8`. Schema version 11. The full suite passes on main: 194 tests | Done |
 | 10 AI assistants | Waits for 7, 8, 9 | `slice10` | | | |
 | 11 Sync | Waits for 10 | `slice11` | | | |
-| 12a iPhone base | Waits for CI | `slice12a` | #167 | Both points are fixed, and the new commits are checked, at `c1738e7`. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | When all 7 checks of `c1738e7` are green, squash-merge it, then run the full suite on main |
+| 12a iPhone base | CI failed | `slice12a` | #167 | The CI job "iPhone app (blocks)" failed at `c1738e7`. The same job passed at `bd28d1e`. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Find the cause and fix it. Merge only when all 7 checks are green |
 | 12b iPhone features | Waits for 11, 12a | `slice12b` | | | |
 
 ## State of the run
