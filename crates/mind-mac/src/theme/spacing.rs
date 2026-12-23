@@ -312,6 +312,12 @@ pub const CARD_PADDING: Rems = dp(10.);
 /// rows show.
 pub const DATABASE_TITLE_TOP: Rems = dp(48.);
 
+/// The least height of the rows of a database. In a lower window, all of the view scrolls.
+pub const DATABASE_ROWS_MIN_HEIGHT: Rems = dp(200.);
+
+/// The least width of the names of the views. With less room, the buttons go under the names.
+pub const VIEW_NAMES_MIN_WIDTH: Rems = dp(160.);
+
 /// The narrowest that the value of a filter gets, thus its input has room for some text.
 pub const FILTER_VALUE_MIN_WIDTH: Rems = dp(120.);
 

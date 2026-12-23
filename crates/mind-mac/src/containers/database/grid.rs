@@ -99,6 +99,8 @@ impl DatabaseView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The rows are at the end of the view, thus in a low window the keys show all of them.
+        self.page_scroll.scroll_to_bottom();
         if self.is_board(cx) {
             return self.step_card((lines, columns), extend, window, cx);
         }

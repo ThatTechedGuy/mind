@@ -25,7 +25,7 @@ use crate::{
         shown_title,
     },
     containers::{drag_scroll::drag_scroll_step, value_editor::ValueOf},
-    theme::{BOARD_COLUMN_GAP, BOARD_COLUMN_WIDTH, SPACE, SPACE_XS},
+    theme::{BOARD_COLUMN_GAP, BOARD_COLUMN_WIDTH, DATABASE_ROWS_MIN_HEIGHT, SPACE, SPACE_XS},
 };
 
 /// The height above and below the screen that a column also lays out, thus a card is ready before it
@@ -85,7 +85,7 @@ impl DatabaseView {
         let board = div()
             .id("database-board")
             .flex_1()
-            .min_h_0()
+            .min_h(DATABASE_ROWS_MIN_HEIGHT)
             .relative()
             .on_drag_move(
                 cx.listener(|this, event: &DragMoveEvent<DraggedCard>, _, cx| {

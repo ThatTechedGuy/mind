@@ -21,7 +21,7 @@ use crate::{
         tab_strip::TabStrip,
     },
     containers::value_editor::ValueOf,
-    theme::{BORDER, CONTROL_HEIGHT, SPACE, SPACE_2XS},
+    theme::{BORDER, CONTROL_HEIGHT, SPACE, SPACE_2XS, VIEW_NAMES_MIN_WIDTH},
 };
 
 impl DatabaseView {
@@ -87,7 +87,15 @@ impl DatabaseView {
         div()
             .flex_none()
             .flex()
-            .child(strip)
+            // In a narrow window, the buttons go under the names.
+            .flex_wrap()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(VIEW_NAMES_MIN_WIDTH)
+                    .flex()
+                    .child(strip),
+            )
             // The line under the names goes on under the buttons.
             .child(
                 div()

@@ -34,7 +34,10 @@ use crate::{
         shown_title,
     },
     containers::value_editor::ValueOf,
-    theme::{COLUMN_MIN_WIDTH, COLUMN_WIDTH, ICON_BUTTON, REM_SIZE, SPACE, TABLE_ROW_HEIGHT, dp},
+    theme::{
+        COLUMN_MIN_WIDTH, COLUMN_WIDTH, DATABASE_ROWS_MIN_HEIGHT, ICON_BUTTON, REM_SIZE, SPACE,
+        TABLE_ROW_HEIGHT, dp,
+    },
 };
 
 /// The value that a drag of the edge of a column carries.
@@ -76,7 +79,7 @@ impl DatabaseView {
         let table = div()
             .id("database-table")
             .flex_1()
-            .min_h_0()
+            .min_h(DATABASE_ROWS_MIN_HEIGHT)
             .relative()
             .child(
                 div()

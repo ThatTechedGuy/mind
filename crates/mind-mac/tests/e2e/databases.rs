@@ -1,5 +1,6 @@
 //! What: This file is responsible for testing the view of a database. The tests check that a tab and
-//! the side peek show the rows with a value of each kind of field, and that a new row shows.
+//! the side peek show the rows with a value of each kind of field, that a new row shows, and that the
+//! smallest window at 150% zoom has room for the rows.
 //! Why: the values are ids and numbers in the file. The user must see names, days, and checkboxes, in
 //! the order of the fields, and the rows must not show in the sidebar.
 //! How: `Sample` puts a database with one field of each kind in the file with the services of
@@ -8,12 +9,14 @@
 
 use futures_executor::block_on;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, ElementId, SharedString, TestAppContext, Window,
-    test::TestWindowExt as _,
+    AnyWindowHandle, AppContext as _, ElementId, ScrollDelta, SharedString, TestAppContext, Window,
+    point, px, test::TestWindowExt as _,
 };
 use mind_core::{
     Change, Database, DatabaseContent, DatabasesService, FieldKind, PageId, PagesService,
 };
+
+use mind_mac::theme::WINDOW_MIN_SIZE;
 
 use crate::{
     row_menu::{OPEN_IN_SIDE_PEEK, menu_item},
@@ -265,4 +268,47 @@ fn a_table_shows_a_value_of_each_kind(cx: &mut TestAppContext) {
                 .try_find("database-title")
                 .is_some()
     });
+}
+
+#[gpui_kit::test]
+fn the_smallest_window_at_the_largest_zoom_shows_the_rows(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let titles: Vec<[String; 1]> = (0..20).map(|row| [format!("Book {row}")]).collect();
+    let rows: Vec<[&str; 1]> = titles.iter().map(|row| [row[0].as_str()]).collect();
+    let rows: Vec<&[&str]> = rows.iter().map(|row| row.as_slice()).collect();
+    let _sample = Sample::new(&folder, &[], &rows);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    open_database(window, cx);
+    keys(&["cmd-="; 10], window, cx);
+    cx.simulate_window_resize(window, WINDOW_MIN_SIZE);
+    let scroll = |y: f32, cx: &mut TestAppContext| {
+        let delta = ScrollDelta::Pixels(point(px(0.), px(y)));
+        cx.update_window(window, |_, window, cx| window.scroll("database", delta, cx))
+            .unwrap();
+        shown(window, cx);
+    };
+
+    // A click fails when its target is not on the screen. The buttons do not cover the names.
+    click(("tab-name", 0u32), window, cx);
+    click("database-fields", window, cx);
+    keys(&["escape"], window, cx);
+    let (name, button) = cx
+        .update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            let bounds = |id: ElementId| window.find(id).bounds();
+            (bounds("tab-add".into()), bounds("database-filter".into()))
+        })
+        .unwrap();
+    assert!(name.bottom() <= button.top() || name.right() <= button.left());
+
+    // The view scrolls to its rows. After that, the keys bring the rows back onto the screen.
+    scroll(-1000., cx);
+    scroll(1000., cx);
+    scroll(-250., cx);
+    click_cell(1, 0, window, cx);
+    scroll(1000., cx);
+    keys(&["down"], window, cx);
+    shown(window, cx);
+    click_cell(2, 0, window, cx);
 }

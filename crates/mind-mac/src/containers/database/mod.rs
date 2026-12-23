@@ -119,6 +119,8 @@ pub struct DatabaseView {
     scroll: UniformListScrollHandle,
     /// The scroll position of the columns.
     side_scroll: ScrollHandle,
+    /// The scroll position of the whole view, when the window is too low for the title and the rows.
+    page_scroll: ScrollHandle,
     /// Gives the background behind the view. The tabs and the side peek can have different ones.
     background: fn(&Theme) -> Rgba,
     /// The listeners for the title, the content, the tree, and the renames.
@@ -184,6 +186,7 @@ impl DatabaseView {
             column_drag: None,
             scroll: UniformListScrollHandle::new(),
             side_scroll: ScrollHandle::new(),
+            page_scroll: ScrollHandle::new(),
             background,
             _listeners: listeners,
         };
@@ -285,6 +288,7 @@ impl DatabaseView {
         let palette = Theme::global(cx).palette();
         div()
             .id("database-title")
+            .flex_none()
             .pt(DATABASE_TITLE_TOP)
             .pb(SPACE_M)
             .text_size(TEXT_TITLE)
@@ -325,6 +329,10 @@ impl Render for DatabaseView {
             .px(PAGE_MIN_SIDE_PADDING)
             .flex()
             .flex_col()
+            // In a low window, the rows keep their least height, and all of the view scrolls.
+            .overflow_y_scroll()
+            .restrict_scroll_to_axis()
+            .track_scroll(&self.page_scroll)
             .bg(background)
             .text_size(TEXT_UI)
             .line_height(LINE_UI)
