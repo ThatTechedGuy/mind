@@ -164,6 +164,14 @@ final class NotesTests: MindTest {
         let row = app.collectionViews.buttons["Alps"]
         XCTAssert(row.waitForExistence(timeout: 5))
         XCTAssertFalse(app.textViews["title"].exists)
+        // The database is now the last opened page, thus Return in the empty search opens it.
+        openSidebar()
+        app.buttons["Search"].tap()
+        XCTAssert(app.textFields["Search pages"].waitForExistence(timeout: 5))
+        type("\n")
+        XCTAssert(app.textFields["Search pages"].waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.textViews["title"].waitForExistence(timeout: 2))
+        XCTAssert(row.waitForExistence(timeout: 5))
         app.buttons["Page menu"].tap()
         app.buttons["Duplicate"].tap()
         XCTAssert(app.staticTexts["Trips (1)"].firstMatch.waitForExistence(timeout: 5))

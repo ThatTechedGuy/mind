@@ -111,8 +111,13 @@ final class AppModel {
             await old?.save()
             loadTitles()
         }
-        // A database has no text, thus it needs no editor.
-        guard case .page(let id) = new, store.note(id: id)?.database != true else { return }
+        guard case .page(let id) = new else { return }
+        if store.note(id: id)?.database == true {
+            // A database has no text, thus no screen keeps its editor. The call makes it one of the
+            // last opened pages.
+            run("Mind could not open the database") { _ = try await self.store.openNote(id: id) }
+            return
+        }
         if let open = notes[id] {
             note = open
             return
