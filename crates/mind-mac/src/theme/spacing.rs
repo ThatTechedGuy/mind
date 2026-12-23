@@ -290,6 +290,19 @@ pub const TABLE_DATE_WIDTH: Rems = dp(140.);
 /// The narrowest that the Title column of the Library table gets before a time column folds.
 pub const TABLE_TITLE_MIN_WIDTH: Rems = dp(160.);
 
+/// The width of a column of a table view before the user drags its edge.
+pub const COLUMN_WIDTH: Rems = dp(200.);
+
+/// The narrowest that a drag makes a column of a table view.
+pub const COLUMN_MIN_WIDTH: Rems = dp(100.);
+
+/// The space between the top bar and the title of a database. It is less than on a page, thus more
+/// rows show.
+pub const DATABASE_TITLE_TOP: Rems = dp(48.);
+
+/// The height of a chip of a choice in a cell.
+pub const CHIP_HEIGHT: Rems = dp(20.);
+
 /// The height of the fade at the top or the bottom of a list that scrolls.
 pub const FADE_HEIGHT: Rems = dp(32.);
 

@@ -1,0 +1,158 @@
+//! What: This file is responsible for testing the view of a database. The tests check that a tab and
+//! the side peek show the rows with a value of each kind of field, and that a new row shows.
+//! Why: the values are ids and numbers in the file. The user must see names, days, and checkboxes, in
+//! the order of the fields, and the rows must not show in the sidebar.
+//! How: `Sample` puts a database with one field of each kind in the file with the services of
+//! `mind-core`, as an assistant does. The tests open it from the sidebar, and read the label of each
+//! cell, which is the text of its value.
+
+use futures_executor::block_on;
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, SharedString, TestAppContext, Window,
+    test::TestWindowExt as _,
+};
+use mind_core::{
+    Change, Database, DatabaseContent, DatabasesService, FieldKind, PageId, PagesService,
+};
+
+use crate::{
+    row_menu::{OPEN_IN_SIDE_PEEK, menu_item},
+    support::{TempFolder, click, label, open_app, wait_until},
+};
+
+/// A database in the file of a test.
+pub struct Sample {
+    /// The pages of the file.
+    pub pages: PagesService,
+    /// The databases of the file.
+    pub databases: DatabasesService,
+    /// The page of the database.
+    pub id: PageId,
+    /// The rows, in their order.
+    pub rows: Vec<PageId>,
+}
+
+impl Sample {
+    /// Makes the database "Books" with a field for each of `kinds` after the title, and a row for each
+    /// of `rows`: its title and the text of its values, as the user types them.
+    pub fn new(folder: &TempFolder, kinds: &[FieldKind], rows: &[&[&str]]) -> Self {
+        let db = Database::open(folder.paths().database).unwrap();
+        let (pages, databases) = (PagesService::new(&db), DatabasesService::new(&db));
+        let id = block_on(databases.create(None)).unwrap().id();
+        block_on(pages.rename(id, "Books")).unwrap();
+        let mut sample = Self {
+            pages,
+            databases,
+            id,
+            rows: Vec::new(),
+        };
+        for &kind in kinds {
+            let changes = sample.content().add_field(kind).1;
+            sample.save(changes);
+        }
+        for row in rows {
+            let page = block_on(sample.databases.add_row(id, row[0], Vec::new())).unwrap();
+            sample.rows.push(page.id());
+        }
+        // A paste gives each text the type of its field, and makes the choices.
+        let (tree, content) = (block_on(sample.pages.tree()).unwrap(), sample.content());
+        let text: Vec<String> = rows.iter().map(|row| row.join("\t")).collect();
+        let size = (rows.len(), content.fields().len());
+        let cells = (&sample.rows[..], content.fields());
+        let paste = content.paste(&tree, cells, size, &text.join("\n"));
+        assert_eq!(paste.misfits, 0, "each text fits its field");
+        sample.save(paste.changes);
+        sample
+    }
+
+    /// The content of the database in the file.
+    pub fn content(&self) -> DatabaseContent {
+        block_on(self.databases.load(self.id)).unwrap()
+    }
+
+    /// Writes `changes` to the file.
+    pub fn save(&self, changes: Vec<Change>) {
+        block_on(self.databases.save(self.id, changes, Vec::new())).unwrap();
+    }
+}
+
+/// The labels of the cells of the table, one list for each line on the screen that is a row. The header
+/// of a group and the line that adds a row are also lines.
+pub fn cells(window: &Window) -> Vec<Vec<String>> {
+    (0u32..60)
+        .filter(|line| window.try_find(("database-row", *line)).is_some())
+        .map(|line| {
+            (0..)
+                .map_while(|column| {
+                    let id = SharedString::from(format!("database-cell-{line}-{column}"));
+                    label(window, id)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Opens the database in the first row of the sidebar, and waits for its rows.
+pub fn open_database(window: AnyWindowHandle, cx: &mut TestAppContext) {
+    wait_until(window, cx, |window| {
+        window.try_find(("page-row", 0u32)).is_some()
+    });
+    click(("page-row", 0u32), window, cx);
+    wait_until(window, cx, |window| window.try_find("database").is_some());
+}
+
+#[gpui_kit::test]
+fn a_table_shows_a_value_of_each_kind(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let row: &[&str] = &[
+        "Dune",
+        "Sand",
+        "9.5",
+        "Read",
+        "Old, Long",
+        "2026-12-23",
+        "Yes",
+        "https://example.com",
+    ];
+    let sample = Sample::new(&folder, &FieldKind::SIMPLE, &[row, &["Emma"]]);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    open_database(window, cx);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(label(window, "database-title").as_deref(), Some("Books"));
+        assert_eq!(
+            label(window, ("database-view", 0u32)).as_deref(),
+            Some("Table")
+        );
+        let shown = cells(window);
+        assert_eq!(shown.len(), 2);
+        // A day shows as a person writes it. All the other values keep their text.
+        let mut first = row.to_vec();
+        first[5] = "Dec 23, 2026";
+        assert_eq!(shown[0], first);
+        assert_eq!(shown[1], ["Emma", "", "", "", "", "", "", ""]);
+        // The sidebar shows the database, and not its rows.
+        assert_eq!(label(window, ("page-row", 0u32)).as_deref(), Some("Books"));
+        assert!(window.try_find(("page-row", 1u32)).is_none());
+    })
+    .unwrap();
+
+    // A new row goes at the end, and is in the file.
+    click("database-add-row", window, cx);
+    wait_until(window, cx, |window| cells(window).len() == 3);
+    let rows = block_on(sample.pages.tree()).unwrap();
+    let rows = rows.children(Some(sample.id));
+    assert_eq!(rows[..2], sample.rows);
+    assert_eq!(rows.len(), 3);
+
+    // The side peek shows the same database.
+    menu_item(0, OPEN_IN_SIDE_PEEK, window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find("side-peek").is_some()
+            && window
+                .within("side-peek")
+                .try_find("database-title")
+                .is_some()
+    });
+}

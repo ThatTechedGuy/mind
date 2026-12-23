@@ -20,6 +20,8 @@ mod caret;
 mod clipboard;
 mod code_blocks;
 mod colour_menu;
+mod database_cells;
+mod databases;
 mod editor;
 mod favourites;
 mod format_toolbar;

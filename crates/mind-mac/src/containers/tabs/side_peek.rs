@@ -166,7 +166,13 @@ impl TabsView {
                         }),
                 )
                 // The database answers in about a millisecond, thus a loading note shows nothing.
-                .child(div().flex_1().min_h_0().children(peek.editor.clone()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .children(peek.editor.clone())
+                        .children(peek.database.clone()),
+                )
                 // The edge draws the line between the note and the side peek. It is the last
                 // child, thus it is on top of the bar and the note.
                 .child(resize_edge(

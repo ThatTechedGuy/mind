@@ -5,6 +5,7 @@
 //! How: one module for each view. `main_window` is the root, and it places the others.
 //! `drag_scroll` is not a view: the views that scroll during a drag use it.
 
+pub mod database;
 mod drag_scroll;
 pub mod editor;
 pub mod library_screen;

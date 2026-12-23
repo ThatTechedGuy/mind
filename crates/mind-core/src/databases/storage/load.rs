@@ -4,8 +4,8 @@
 //! have them fast, also with 10,000 rows.
 //! How: one query for each table. The key of `field_value` starts with the field, thus the values come
 //! from one part of the file for each field. A field or a layout with a code that is not known, such as
-//! in a damaged file, does not stop the load: the field does not show, and the view is a table. The
-//! titles and the order of the rows are in the `PageTree`.
+//! in a damaged file, does not stop the load: the field does not show, and the view is a table. A
+//! database with no view gets a table. The titles and the order of the rows are in the `PageTree`.
 
 use std::collections::HashMap;
 
@@ -17,6 +17,7 @@ use crate::{
     PageId,
     databases::{
         Choice, ChoiceId, DatabaseContent, Field, FieldId, FieldKind, Layout, Value, View, ViewId,
+        rules::new_view,
     },
 };
 
@@ -61,7 +62,7 @@ pub(in crate::databases) fn load(db: &Connection, id: PageId) -> rusqlite::Resul
         })?
         .collect::<rusqlite::Result<_>>()?;
 
-    let views = db
+    let mut views: Vec<View> = db
         .prepare_cached(
             "SELECT id, name, layout, settings, order_key FROM database_view \
              WHERE database_id = ?1 ORDER BY order_key, id",
@@ -76,6 +77,12 @@ pub(in crate::databases) fn load(db: &Connection, id: PageId) -> rusqlite::Resul
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
+
+    // A view always shows the rows, also when the file lost its views. The file gets this one with its
+    // first change.
+    if views.is_empty() {
+        views.push(new_view(Layout::Table, ""));
+    }
 
     let mut values: HashMap<PageId, Vec<(FieldId, Value)>> = HashMap::new();
     let mut query =

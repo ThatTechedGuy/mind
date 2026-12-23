@@ -17,6 +17,8 @@ pub mod chevron;
 pub mod code_language;
 pub mod colour_menu;
 pub mod controls;
+pub mod database_cell;
+pub mod database_table;
 pub mod drop_line;
 pub mod format_toolbar;
 pub mod icon_picker;

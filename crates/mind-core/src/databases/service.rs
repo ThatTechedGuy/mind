@@ -333,6 +333,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(block_on(databases.load(id)).unwrap(), content);
+
+        // With no view in the file, a table shows the rows, and its first change puts it in the file.
+        file.execute_batch("DELETE FROM database_view").unwrap();
+        let mut content = block_on(databases.load(id)).unwrap();
+        assert_eq!(content.views().len(), 1);
+        let changes = content.edit_view(content.views()[0].id, |view| view.name = "Rows".into());
+        content.apply(changes.clone());
+        block_on(databases.save(id, changes, Vec::new())).unwrap();
+        assert_eq!(block_on(databases.load(id)).unwrap(), content);
         fs::remove_dir_all(folder).unwrap();
     }
 }

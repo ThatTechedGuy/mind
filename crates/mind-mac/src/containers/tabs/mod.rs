@@ -17,6 +17,7 @@
 
 mod bars;
 mod closing;
+mod database;
 mod history;
 mod opening;
 mod path;
@@ -46,6 +47,7 @@ use crate::{
         tab_bar::{OnTabCommand, TabBar, TabCommand, TabItem, tab_menu},
     },
     containers::{
+        database::DatabaseView,
         editor::{EditorView, TitleEdited},
         library_screen::{LibraryScreen, LibraryScreenEvent},
     },
@@ -92,6 +94,10 @@ struct Tab {
     edited: Option<SystemTime>,
     /// The listener for edits of the text of the note.
     _note_edits: Option<Subscription>,
+    /// The view of the database, when the page is a database and has loaded.
+    database: Option<Entity<DatabaseView>>,
+    /// The listener for the rows that the database opens.
+    _database_events: Option<Subscription>,
     /// The Library screen, when the tab shows it in place of a note.
     library_screen: Option<Entity<LibraryScreen>>,
     /// The listener for the notes that the Library screen opens.
@@ -219,6 +225,9 @@ impl TabsView {
     pub fn rename_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(editor) = &self.tabs[self.active].editor {
             editor.update(cx, |editor, cx| editor.rename(window, cx));
+        }
+        if let Some(database) = &self.tabs[self.active].database {
+            database.update(cx, |database, cx| database.rename(window, cx));
         }
     }
 

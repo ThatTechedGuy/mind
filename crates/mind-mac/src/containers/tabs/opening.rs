@@ -47,6 +47,9 @@ impl TabsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Tab {
+        if page.is_database() {
+            return self.load_database(page, background, window, cx);
+        }
         self.loads += 1;
         let (id, load) = (page.id(), self.loads);
         let library = self.library.read(cx);
