@@ -85,7 +85,7 @@ struct Sidebar: View {
             .frame(minHeight: Metrics.touch * 2)
             .contentShape(.rect)
             .onDrop(
-                of: [.text],
+                of: [.mindNote],
                 delegate: RowDrop(
                     app: app, index: app.tree.count, favourite: false, height: .infinity,
                     drag: $drag))
@@ -111,6 +111,11 @@ struct Sidebar: View {
 private struct RowPlace: Hashable {
     let favourite: Bool
     let index: Int
+}
+
+extension UTType {
+    /// A note that the finger drags. Text from another app must not move a note.
+    fileprivate static let mindNote = UTType(exportedAs: "com.thattechedguy.mind.note")
 }
 
 /// A drag of a row of the sidebar.
@@ -167,10 +172,16 @@ private struct NoteRowView: View {
         }
         .onDrag {
             drag = RowDrag(note: row.note.id, favourite: favourite)
-            return NSItemProvider(object: row.note.id.uuidString as NSString)
+            let item = NSItemProvider()
+            // `drag` has the note, thus the item needs no data.
+            item.registerDataRepresentation(for: .mindNote, visibility: .ownProcess) { done in
+                done(Data(), nil)
+                return nil
+            }
+            return item
         }
         .onDrop(
-            of: [.text],
+            of: [.mindNote],
             delegate: RowDrop(
                 app: app, index: index, favourite: favourite, height: height, drag: $drag))
         .alert("Rename", isPresented: $renames) {

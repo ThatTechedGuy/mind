@@ -67,8 +67,12 @@ struct RootView: View {
         switch app.place {
         case .library:
             LibraryScreen(app: app)
-        case .page:
-            if let note = app.note {
+        case .page(let id):
+            // The title and the rows change with the tree.
+            let _ = app.version
+            if let database = app.store.note(id: id), database.database {
+                DatabaseScreen(app: app, database: database)
+            } else if let note = app.note {
                 PageView(app: app, note: note).id(note.id).ignoresSafeArea(edges: .bottom)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -74,9 +74,11 @@ private struct NoteMenu: View {
 
     var body: some View {
         Menu {
-            ControlGroup {
-                Button("Undo", systemImage: "arrow.uturn.backward") { undo(redo: false) }
-                Button("Redo", systemImage: "arrow.uturn.forward") { undo(redo: true) }
+            if !note.database {
+                ControlGroup {
+                    Button("Undo", systemImage: "arrow.uturn.backward") { undo(redo: false) }
+                    Button("Redo", systemImage: "arrow.uturn.forward") { undo(redo: true) }
+                }
             }
             NoteCommands(app: app, note: note)
             Button("Change icon", systemImage: "face.smiling") { editsIcon = true }
@@ -87,7 +89,8 @@ private struct NoteMenu: View {
             // The menu opened. SwiftUI keeps the entries of a menu that opened before, and a new
             // identity makes them appear again.
             .onAppear(perform: loadStats)
-            .id(app.note?.saves)
+            // A new icon also changes the time of the last edit.
+            .id("\(app.note?.saves ?? 0) \(note.icon ?? "")")
         } label: {
             IconFace(icon: "ellipsis")
         }

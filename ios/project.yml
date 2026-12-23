@@ -40,6 +40,11 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        # The type of a note that the user drags in the sidebar.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.thattechedguy.mind.note
+            UTTypeDescription: Mind note
+            UTTypeConformsTo: [public.data]
         # A long press on a picture in an artifact has "Save to Photos".
         NSPhotoLibraryAddUsageDescription: Mind saves a picture to your photos only when you ask for it.
         UISupportedInterfaceOrientations:

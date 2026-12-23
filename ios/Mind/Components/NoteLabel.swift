@@ -1,6 +1,6 @@
 //! What: This file is responsible for the icon and the title of a note in a list.
 //! Why: the sidebar, the Library, and the search show a note in the same way.
-//! How: a note with no icon shows a page, and a note with no title shows "Untitled" in a paler
+//! How: a note with no icon shows a page or a table, and a note with no title shows "Untitled" in a paler
 //! colour. The search gives the parts of the title to show in bold.
 
 import MindCore
@@ -21,7 +21,8 @@ struct NoteLabel: View {
                 if let icon = note.icon {
                     Text(icon)
                 } else {
-                    Image(systemName: "doc.text").foregroundStyle(Color(Palette.secondary))
+                    Image(systemName: note.database ? "tablecells" : "doc.text")
+                        .foregroundStyle(Color(Palette.secondary))
                 }
             }
             .uiFont(.body)

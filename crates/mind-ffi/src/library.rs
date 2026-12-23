@@ -118,6 +118,14 @@ impl Store {
         lock(&self.library).tree.page(id.into()).map(Note::from)
     }
 
+    /// The rows of the database `id`, in the order of the tree. The sidebar does not show them.
+    pub fn database_rows(&self, id: Uuid) -> Vec<Note> {
+        let library = lock(&self.library);
+        let rows = library.tree.children(Some(id.into())).iter();
+        rows.filter_map(|&row| library.tree.page(row).map(Note::from))
+            .collect()
+    }
+
     /// The path of the note `id`: the note at the top level first, and the note itself last.
     pub fn path(&self, id: Uuid) -> Vec<Note> {
         let library = lock(&self.library);

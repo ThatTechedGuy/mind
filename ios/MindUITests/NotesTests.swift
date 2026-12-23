@@ -54,7 +54,9 @@ final class NotesTests: MindTest {
         makeNote("Trips")
         app.buttons["Page menu"].tap()
         app.buttons["Add a page inside"].tap()
-        XCTAssert(app.textViews["title"].waitForExistence(timeout: 5))
+        // Only the new page has a page above it.
+        XCTAssert(app.buttons["Pages above this page"].waitForExistence(timeout: 5))
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         type("Alps")
         makeNote("Work")
         openSidebar()
@@ -136,6 +138,38 @@ final class NotesTests: MindTest {
         let title = app.textViews["title"]
         XCTAssert(title.waitForExistence(timeout: 5))
         XCTAssertEqual(title.value as? String, "Trips")
+    }
+
+    /// A database shows its rows and no text to edit. A copy keeps the rows.
+    func testDatabase() {
+        makeNote("Trips")
+        app.buttons["Page menu"].tap()
+        app.buttons["Add a page inside"].tap()
+        XCTAssert(app.buttons["Pages above this page"].waitForExistence(timeout: 5))
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        type("Alps")
+        Thread.sleep(forTimeInterval: 1)
+        // Each database has a field for the titles, with the kind 0.
+        run(
+            sql: """
+                UPDATE page SET is_database = 1 WHERE title = 'Trips';
+                INSERT INTO database_field (id, database_id, name, kind, order_key)
+                SELECT randomblob(16), id, 'Title', 0, '1' FROM page WHERE title = 'Trips';
+                """)
+        restart()
+        XCTAssert(app.buttons["Trips"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Open Trips"].exists)
+        app.buttons["Trips"].tap()
+        let row = app.collectionViews.buttons["Alps"]
+        XCTAssert(row.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textViews["title"].exists)
+        app.buttons["Page menu"].tap()
+        app.buttons["Duplicate"].tap()
+        XCTAssert(app.staticTexts["Trips (1)"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssert(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssert(app.textViews["title"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textViews["title"].value as? String, "Alps")
     }
 
     func testSearch() {

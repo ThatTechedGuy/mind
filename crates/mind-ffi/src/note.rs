@@ -19,6 +19,8 @@ pub struct Note {
     pub favourite: bool,
     /// The icon, such as an emoji, or `nil` for the page icon.
     pub icon: Option<String>,
+    /// Whether the note is a database. The notes inside it are its rows.
+    pub database: bool,
 }
 
 impl From<&Page> for Note {
@@ -28,6 +30,7 @@ impl From<&Page> for Note {
             title: page.title().to_owned(),
             favourite: page.favourite().is_some(),
             icon: page.icon().map(str::to_owned),
+            database: page.is_database(),
         }
     }
 }

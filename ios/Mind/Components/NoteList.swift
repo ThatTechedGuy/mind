@@ -84,7 +84,8 @@ struct NoteList: View {
 }
 
 extension View {
-    fileprivate func noteListStyle() -> some View {
+    /// The look of a list of notes.
+    func noteListStyle() -> some View {
         listStyle(.plain).scrollContentBackground(.hidden)
     }
 }

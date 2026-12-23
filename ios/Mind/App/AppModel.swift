@@ -111,7 +111,8 @@ final class AppModel {
             await old?.save()
             loadTitles()
         }
-        guard case .page(let id) = new else { return }
+        // A database has no text, thus it needs no editor.
+        guard case .page(let id) = new, store.note(id: id)?.database != true else { return }
         if let open = notes[id] {
             note = open
             return
