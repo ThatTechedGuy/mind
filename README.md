@@ -109,7 +109,7 @@ name of another iPhone.
 
 ```sh
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-cargo install boltffi_cli --version 0.32.1 --locked
+cargo install boltffi_cli --version 0.33.1 --locked
 ios/build.sh test
 ```
 
