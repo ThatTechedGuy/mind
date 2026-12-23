@@ -1,10 +1,10 @@
-//! What: This file is responsible for testing the Library screen and the slash menu at 150% zoom in
-//! the smallest window.
+//! What: This file is responsible for testing the Library screen, the slash menu, and the find bar at
+//! 150% zoom in the smallest window.
 //! Why: at this size, the Library column went over the sidebar, its right end went out of the
-//! window, and the slash menu went over the tab bar.
+//! window, the slash menu went over the tab bar, and the find bar went over the sidebar.
 //! How: it zooms to 150% and makes the window 720 × 480, as the user can. Then it opens the
 //! Library, and later types "/" at the end of a long note, where the menu opens above the
-//! "/". It compares the bounds of the parts on the screen.
+//! "/". Last, it opens the find bar. It compares the bounds of the parts on the screen.
 
 use futures_executor::block_on;
 use gpui_kit::{AppContext as _, ElementId, TestAppContext, test::TestWindowExt as _};
@@ -14,7 +14,7 @@ use mind_mac::theme::WINDOW_MIN_SIZE;
 use crate::support::{TempFolder, click, keys, open_app, wait_until};
 
 #[gpui_kit::test]
-fn library_and_slash_menu_stay_in_their_place_at_150_percent(cx: &mut TestAppContext) {
+fn the_parts_of_the_window_stay_in_their_place_at_150_percent(cx: &mut TestAppContext) {
     let folder = TempFolder::new();
     let paths = folder.paths();
     let service = PagesService::new(&Database::open(&paths.database).unwrap());
@@ -78,6 +78,20 @@ fn library_and_slash_menu_stay_in_their_place_at_150_percent(cx: &mut TestAppCon
         assert!(
             menu.top() >= content.top(),
             "the slash menu is over the tab bar: {menu:?} {content:?}"
+        );
+    })
+    .unwrap();
+
+    // The find bar gets as narrow as the page.
+    keys(&["escape", "cmd-f"], window, cx);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let sidebar = window.find("sidebar").bounds();
+        let bar = window.find("find-bar").bounds();
+        let close = window.find("find-close").bounds();
+        assert!(
+            bar.left() >= sidebar.right() && close.right() <= window.viewport_size().width,
+            "the find bar is not in the page: {bar:?} {close:?} {sidebar:?}"
         );
     })
     .unwrap();

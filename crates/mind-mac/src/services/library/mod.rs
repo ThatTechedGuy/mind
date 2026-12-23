@@ -12,19 +12,20 @@
 //! fails, an alert tells the user, and the tree loads again from the database. A change that came
 //! during that load is not in it. Thus the library counts the writes, and then loads one more time.
 //! `tree` keeps the rows that the sidebars show and moves a note in the tree or in the favourites,
-//! `undo` takes back the last move or the last move to the Trash, and `databases` keeps the open
-//! databases and puts their rows in the tree.
+//! `undo` takes back the last move or the last move to the Trash, `links` gives the links to a
+//! renamed note its new title, and `databases` keeps the open databases and puts their rows in the
+//! tree.
 //!
 //! At the start, the library removes the files that no block uses, such as the picture of a
 //! removed block. It also keeps the pictures, which all the views share, and the maker of the
 //! web views of the artifacts.
 //!
-//! The library also keeps the open notes. Each note has one `Note` while a view shows it, thus
-//! all the views of a note edit the same text. A `Note` with text that the database does not have
-//! also stays after its last view closed. When the app quits, each note saves its changes, and the
-//! app waits for all the writes.
+//! `notes` keeps the open notes. When the app quits, each note saves its changes, and the app waits
+//! for all the writes.
 
 mod databases;
+mod links;
+mod notes;
 mod tree;
 mod undo;
 
@@ -39,7 +40,7 @@ use mind_core::{
     AssetsService, Database, DatabasesService, FavouriteRows, Page, PageBatch, PageCopy,
     PageCursor, PageId, PageQuery, PageStats, PageTree, PagesService, PeopleService, TreeRow,
 };
-use mind_editor::Document;
+use mind_editor::Rename;
 
 pub use tree::Section;
 use undo::UndoStep;
@@ -71,6 +72,8 @@ pub enum LibraryEvent {
     Moved,
     /// A favourite moved to a new place in the favourites, in one step that Undo takes back.
     FavouriteMoved,
+    /// The database has new text of a note, thus the links in it can be new.
+    NoteSaved,
 }
 
 /// The notes of the app.
@@ -100,6 +103,14 @@ pub struct Library {
     answers: Task<()>,
     /// The notes that a view shows, and the closed notes with text that is not saved yet.
     open_notes: HashMap<PageId, WeakEntity<Note>>,
+    /// The renamed notes whose links wait for the new title, with the title of the links and the new
+    /// title: see `links`.
+    renamed: HashMap<PageId, (String, String)>,
+    /// The renames that the open notes have, and the database not yet, in their order: see
+    /// `update_links`.
+    renames: Vec<Rename>,
+    /// The timer of the change of those links.
+    links_timer: Task<()>,
     /// The databases that a view shows.
     open_databases: HashMap<PageId, WeakEntity<OpenDatabase>>,
     /// The pictures of the notes, which all the views share.
@@ -135,11 +146,16 @@ impl Library {
             restores: 0,
             answers: Task::ready(()),
             open_notes: HashMap::new(),
+            renamed: HashMap::new(),
+            renames: Vec::new(),
+            links_timer: Task::ready(()),
             open_databases: HashMap::new(),
             pictures: cx.new(|_| Pictures::new(assets)),
             web_views,
         };
         library.reload(cx);
+        // Mind can have stopped between a rename and the change of its links.
+        library.update_links(cx);
         // Before the app stops, it saves the text that waits, and waits for all the writes on the
         // way: the end of the app ends the database thread. It waits here, because GPUI waits 200 ms
         // at most, and another program can keep the file busy for longer. The strong handle keeps the
@@ -164,25 +180,6 @@ impl Library {
         &self.pages_service
     }
 
-    /// Saves the text of all the open notes, and waits for all the writes before it also.
-    fn save_notes(&self, cx: &mut App) -> impl Future<Output = ()> + use<> {
-        let saves: Vec<_> = self
-            .open_notes
-            .values()
-            .filter_map(WeakEntity::upgrade)
-            .filter_map(|note| note.update(cx, |note, _| note.save()))
-            .collect();
-        let written = self.pages_service.written();
-        async move {
-            for (saved, _) in saves {
-                if let Err(error) = saved.await {
-                    eprintln!("mind: the note was not saved: {error}");
-                }
-            }
-            let _ = written.await;
-        }
-    }
-
     /// Runs `work`, which waits for an answer of the database and changes the tree. The works run in
     /// the order of their calls, as the jobs of the database, thus the tree gets the changes in the
     /// order that the database did them. GPUI alone can run a new work before an older one.
@@ -200,7 +197,8 @@ impl Library {
 
     /// Loads the notes from the database and shows them in place of the tree now. The database
     /// thread reads them and builds the tree, thus the window shows at once, and the rows come
-    /// when the tree is ready. A note with a new title also gets it in its tabs.
+    /// when the tree is ready. A note with a new title, such as the old one after a write that failed,
+    /// also gets it in its tabs and in its links.
     pub(in crate::services) fn reload(&mut self, cx: &mut Context<Self>) {
         let (tree, writes) = (self.pages_service.tree(), self.writes);
         self.when_answered(cx, async move |this, cx| match tree.await {
@@ -213,11 +211,11 @@ impl Library {
                         return library.reload(cx);
                     }
                     for page in tree.pages() {
-                        if library
-                            .page(page.id())
-                            .is_some_and(|old| old.title() != page.title())
-                        {
-                            cx.emit(LibraryEvent::Renamed(page.id(), page.title().to_owned()));
+                        let (id, title) = (page.id(), page.title());
+                        let old = library.page(id).map(|old| old.title().to_owned());
+                        if let Some(old) = old.filter(|old| old != title) {
+                            library.update_links_soon(id, old, title, cx);
+                            cx.emit(LibraryEvent::Renamed(id, title.to_owned()));
                         }
                     }
                     library.show_tree(tree, cx);
@@ -260,34 +258,6 @@ impl Library {
         count: usize,
     ) -> impl Future<Output = mind_core::Result<Vec<String>>> + use<> {
         self.pages_service.preview(id, count)
-    }
-
-    /// Loads the note `id` with its text, for a tab. The note counts as opened now.
-    pub fn open(
-        &self,
-        id: PageId,
-    ) -> impl Future<Output = mind_core::Result<(Page, Document)>> + use<> {
-        self.pages_service.open(id)
-    }
-
-    /// Returns the open note `id`, for a view. When the note is not open, it is made from
-    /// `document`, which the database gave. Else `document` is older than the open note, and
-    /// the open note stays.
-    pub fn note(&mut self, id: PageId, document: Document, cx: &mut Context<Self>) -> Entity<Note> {
-        if let Some(note) = self.open_note(id) {
-            return note;
-        }
-        // Forget the notes that closed.
-        self.open_notes.retain(|_, note| note.upgrade().is_some());
-        let pages_service = self.pages_service.clone();
-        let note = cx.new(|_| Note::new(id, document, pages_service));
-        self.open_notes.insert(id, note.downgrade());
-        note
-    }
-
-    /// Returns the note `id` when a view shows it, or when it has text that is not saved yet.
-    pub fn open_note(&self, id: PageId) -> Option<Entity<Note>> {
-        self.open_notes.get(&id).and_then(WeakEntity::upgrade)
     }
 
     /// Returns the time of the last change of the note `id`, for the bar of its tab.
@@ -408,7 +378,9 @@ impl Library {
         let saved = self.write().rename(id, title);
         self.save(saved, "Mind could not save the title", cx);
         if let Some(page) = self.tree.page_mut(id) {
+            let old = page.title().to_owned();
             page.set_title(title);
+            self.update_links_soon(id, old, title, cx);
         }
         // shortcut: each key in the title of a row sorts the rows of an open view again. The whole key
         // then takes 12 ms with 10,000 rows by title. Wait for a pause in the typing when a database is

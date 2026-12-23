@@ -155,7 +155,7 @@ impl MainWindow {
                 LibraryEvent::FavouriteMoved => {
                     this.show_undo("Moved the favourite".to_owned(), window, cx);
                 }
-                LibraryEvent::Renamed(..) | LibraryEvent::Restored => {}
+                LibraryEvent::Renamed(..) | LibraryEvent::Restored | LibraryEvent::NoteSaved => {}
             });
         if let Some(note) = page {
             tabs.update(cx, |view, cx| view.open(note, window, cx));

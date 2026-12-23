@@ -14,6 +14,6 @@ mod style;
 
 pub use block::{Artifact, AssetId, Block, BlockId, BlockKind, Picture, Table};
 pub use document::Document;
-pub use history::History;
+pub use history::{History, Rename};
 pub use op::Op;
 pub use style::{Colour, InlineStyle, Mark, Marks, Span, Spans, link};

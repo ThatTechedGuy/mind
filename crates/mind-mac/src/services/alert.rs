@@ -5,7 +5,8 @@
 //! A Mac app from Finder has no visible error output, thus only an alert reaches the user.
 //! How: a native alert on the active window, with the error and its causes. While one alert
 //! is open, the next failures go only to the error output, thus a failed save at each key
-//! press shows one alert, not one for each key.
+//! press shows one alert, not one for each key. `tell` shows an alert that is no failure, such as
+//! for a link to a page in the Trash.
 
 use std::error::Error;
 
@@ -20,6 +21,18 @@ impl Global for AlertOpen {}
 pub fn show(message: &str, error: &dyn Error, cx: &mut App) {
     let detail = mind_core::full_message(error);
     eprintln!("mind: {message}: {detail}");
+    tell(PromptLevel::Critical, message, &detail, cx);
+}
+
+/// Shows `message` with `detail` under it, and an OK button, when no other alert is open. It shows
+/// after the current update, because a click handler already updates its window.
+pub fn tell(level: PromptLevel, message: &str, detail: &str, cx: &mut App) {
+    let (message, detail) = (message.to_owned(), detail.to_owned());
+    cx.defer(move |cx| prompt(level, &message, &detail, cx));
+}
+
+/// Shows the alert now.
+fn prompt(level: PromptLevel, message: &str, detail: &str, cx: &mut App) {
     if cx.has_global::<AlertOpen>() {
         return;
     }
@@ -27,7 +40,7 @@ pub fn show(message: &str, error: &dyn Error, cx: &mut App) {
         return;
     };
     let Ok(answer) = window.update(cx, |_, window, cx| {
-        window.prompt(PromptLevel::Critical, message, Some(&detail), &["OK"], cx)
+        window.prompt(level, message, Some(detail), &["OK"], cx)
     }) else {
         return;
     };

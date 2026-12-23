@@ -34,7 +34,7 @@ use super::{
     table_drag::{DragPart, DraggedTablePart},
     table_scroll::cells_width,
     text_layout::BlockLayout,
-    text_runs::{InlineCode, Over, over_highlight, styled_text},
+    text_runs::{InlineCode, Over, TextMarks, over_highlights, styled_text},
     *,
 };
 use crate::{
@@ -71,6 +71,8 @@ pub(super) struct CellProps {
     pub spans: Spans,
     /// The marked text or the selected text in the cell.
     pub over: Option<Over>,
+    /// The matches of ⌘F and the links that do not work.
+    pub marks: TextMarks,
     /// The offset of the caret when it is in the cell, and its side of a soft wrap.
     pub caret: Option<(usize, bool)>,
     /// True while the pointer is on a link in the cell.
@@ -144,6 +146,7 @@ impl EditorView {
                         Some(_) => None,
                         None => self.over(cell, data.text().len()),
                     },
+                    marks: self.text_marks(cell, data.spans(), cx),
                     caret: self.caret_props(cell, window),
                     hand: self.links.hand(cell),
                     styles: self.block_styles(data).map(Shared),
@@ -223,7 +226,7 @@ impl BlockView {
         for (column, cell) in props.cells.iter().enumerate() {
             let none = InlineCode::default();
             let code = cell.styles.as_ref().map_or(&none, |styles| &styles.0.code);
-            let over = over_highlight(&cell.over, palette.text_selection, border);
+            let over = over_highlights(&cell.over, &cell.marks, palette, dark, border);
             let styled = styled_text(cell.text.clone(), &cell.spans, code, over, dark, border);
             let layout = BlockLayout::one(styled.layout().clone());
             let text = style

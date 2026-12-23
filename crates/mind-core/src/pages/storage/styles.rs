@@ -6,10 +6,11 @@
 //! and its length, as LEB128 numbers; the byte of its marks; the codes of its text colour and
 //! of its highlight; and the length of its link and the UTF-8 bytes of the link, with length 0
 //! for no link. `decode` refuses bytes that do not fit the text, because they are damage.
+//! `linked_pages` reads only the links, for the trigger that keeps the `link` table.
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
-use mind_editor::{Colour, InlineStyle, Marks, Span, Spans};
+use mind_editor::{Colour, InlineStyle, Marks, Span, Spans, link::page_of};
 
 /// The bytes of `spans` for the database. Empty for a block with no styles.
 pub(super) fn encode(spans: &Spans) -> Vec<u8> {
@@ -62,6 +63,22 @@ pub(super) fn decode(mut bytes: &[u8], text: &str) -> Option<Spans> {
         });
     }
     Spans::from_spans(spans)
+}
+
+/// The ids of the pages that the links in the bytes of the database point to, each one time, as
+/// JSON with the hexadecimal digits of each id. Damaged bytes give the links before the damage.
+pub(crate) fn linked_pages(mut bytes: &[u8]) -> String {
+    let mut next = || {
+        let (_gap, _len) = (read_number(&mut bytes)?, read_number(&mut bytes)?);
+        let _marks_and_colours = read(&mut bytes, 3)?;
+        let len = read_number(&mut bytes)?;
+        read(&mut bytes, len)
+    };
+    let pages: BTreeSet<String> = std::iter::from_fn(&mut next)
+        .filter_map(|link| page_of(str::from_utf8(link).ok()?))
+        .map(|page| format!("\"{}\"", page.simple()))
+        .collect();
+    format!("[{}]", Vec::from_iter(pages).join(","))
 }
 
 /// Writes `number` as LEB128: 7 bits in each byte, and the high bit when more bytes come.

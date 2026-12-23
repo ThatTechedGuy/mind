@@ -95,6 +95,9 @@ impl Library {
             Ok(pages) => {
                 let _ = this.update(cx, |library, cx| {
                     library.restores -= 1;
+                    // shortcut: when the database refuses a title and the page goes to the Trash before
+                    // `reload` answers, the links keep the refused title after this; keep the titles of
+                    // the removed pages and compare them here if a user finds such a link.
                     library.tree.restore(pages);
                     cx.emit(LibraryEvent::Restored);
                     library.tree_changed(cx);

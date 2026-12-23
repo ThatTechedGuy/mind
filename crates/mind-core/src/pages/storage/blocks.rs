@@ -13,7 +13,7 @@
 use std::collections::HashSet;
 
 use mind_editor::{Block, BlockId, Document, Spans};
-use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension as _, Row, TransactionBehavior};
 use uuid::Uuid;
 
 use super::{
@@ -31,29 +31,34 @@ use crate::{
 /// Reads the blocks of page `id`, in their order on the page.
 pub(in crate::pages) fn load(db: &Connection, id: PageId) -> rusqlite::Result<Vec<Block>> {
     // The `UNIQUE (page_id, order_key)` index gives the rows in order, with no sort.
-    db.prepare_cached(
-        "SELECT id, text, kind, depth, styles, data, asset FROM block WHERE page_id = ?1 \
-         ORDER BY order_key",
-    )?
-    .query_map([id.0], |row| {
-        let code: u8 = row.get(2)?;
-        // Mind refuses a file of a newer schema, thus each code is known, and its values fit
-        // it. A kind that does not is damage, and the open fails.
-        let kind = kind_data::decode(code, row.get_ref(5)?.as_blob()?, row.get(6)?)
-            .ok_or(rusqlite::Error::IntegralValueOutOfRange(2, code.into()))?;
-        let text: String = row.get(1)?;
-        let id = BlockId::from_uuid(row.get(0)?);
-        // Damaged styles must not stop the note. The block opens as plain text, and the next
-        // save of it writes new bytes.
-        let spans = decode(row.get_ref(4)?.as_blob()?, &text).unwrap_or_else(|| {
-            eprintln!("mind: the styles of block {id:?} are damaged, so it shows plain text");
-            Spans::default()
-        });
-        Ok(Block::new(id, text)
-            .with_spans(spans)
-            .with_kind(kind, row.get(3)?))
-    })?
+    db.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM block WHERE page_id = ?1 ORDER BY order_key"
+    ))?
+    .query_map([id.0], read)?
     .collect()
+}
+
+/// The columns that `read` reads.
+pub(super) const COLUMNS: &str = "id, text, kind, depth, styles, data, asset";
+
+/// Reads a block from a row of `COLUMNS`.
+pub(super) fn read(row: &Row<'_>) -> rusqlite::Result<Block> {
+    let code: u8 = row.get(2)?;
+    // Mind refuses a file of a newer schema, thus each code is known, and its values fit it. A
+    // kind that does not is damage, and the open fails.
+    let kind = kind_data::decode(code, row.get_ref(5)?.as_blob()?, row.get(6)?)
+        .ok_or(rusqlite::Error::IntegralValueOutOfRange(2, code.into()))?;
+    let text: String = row.get(1)?;
+    let id = BlockId::from_uuid(row.get(0)?);
+    // Damaged styles must not stop the note. The block opens as plain text, and the next save of it
+    // writes new bytes.
+    let spans = decode(row.get_ref(4)?.as_blob()?, &text).unwrap_or_else(|| {
+        eprintln!("mind: the styles of block {id:?} are damaged, so it shows plain text");
+        Spans::default()
+    });
+    Ok(Block::new(id, text)
+        .with_spans(spans)
+        .with_kind(kind, row.get(3)?))
 }
 
 impl PagesService {

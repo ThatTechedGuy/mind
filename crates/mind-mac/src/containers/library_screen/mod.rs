@@ -217,7 +217,10 @@ impl LibraryScreen {
                 cx.notify();
             }
             LibraryEvent::Restored => this.find(cx),
-            LibraryEvent::Renamed(..) | LibraryEvent::Moved | LibraryEvent::FavouriteMoved => {}
+            LibraryEvent::Renamed(..)
+            | LibraryEvent::Moved
+            | LibraryEvent::FavouriteMoved
+            | LibraryEvent::NoteSaved => {}
         });
         let mut this = Self {
             library,
@@ -257,6 +260,7 @@ impl LibraryScreen {
             text,
             date: self.date.map(|choice| choice.range(SystemTime::now())),
             favourites_only: self.section == Section::Favorites,
+            titles_only: false,
         }
     }
 
