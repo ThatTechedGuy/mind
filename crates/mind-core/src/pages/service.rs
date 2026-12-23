@@ -6,8 +6,9 @@
 //! future does not borrow the service, thus a view can keep it in a background task. A job
 //! that writes uses one transaction, thus a crash leaves all of the change or none of it.
 //! `prepare_cached` parses each SQL text one time for the life of the connection. The search
-//! is in `storage/search.rs`, the load and the save of the blocks are in `storage/blocks.rs`,
-//! the tree and the favourites are in `storage/tree.rs`, and the Trash is in `storage/trash.rs`.
+//! is in `storage/search`, the load and the save of the blocks are in `storage/blocks.rs`, the
+//! links between the pages are in `storage/links.rs`, the tree and the favourites are in
+//! `storage/tree.rs`, and the Trash is in `storage/trash.rs`.
 
 use std::time::SystemTime;
 
@@ -60,12 +61,18 @@ impl PagesService {
     }
 
     /// Gives the page a new title. An empty title is correct: the apps show "Untitled" for it.
-    /// The database does the calls in the order that they come, thus the last title stays.
+    /// The database does the calls in the order that they come, thus the last title stays. The
+    /// links to the page keep the old title until `update_links`, thus an app can rename at each
+    /// key.
     pub fn rename(&self, id: PageId, title: &str) -> impl Future<Output = Result<()>> + use<> {
         let title = title.to_owned();
         self.db.call(move |db: &mut Connection| {
-            db.prepare_cached("UPDATE page SET title = ?2, edited_at = ?3 WHERE id = ?1")?
-                .execute((id.0, &title, now()))?;
+            // The right sides are the values from before the update, also `title`.
+            db.prepare_cached(
+                "UPDATE page SET title = ?2, edited_at = ?3, \
+                 links_title = coalesce(links_title, title) WHERE id = ?1",
+            )?
+            .execute((id.0, &title, now()))?;
             Ok(())
         })
     }
@@ -379,12 +386,13 @@ mod tests {
         let path = folder.join("mind.db");
         let pages = PagesService::new(&Database::open(&path).unwrap());
         let id = block_on(pages.add("Damage", vec!["abc".into(), "def".into()])).unwrap();
-        // A span of 9 bytes on a text of 3 bytes.
+        // A span of 9 bytes on a text of 3 bytes. The trigger of the links needs a function that
+        // this connection does not have.
         rusqlite::Connection::open(&path)
             .unwrap()
-            .execute(
-                "UPDATE block SET styles = x'00090000000000' WHERE text = 'abc'",
-                [],
+            .execute_batch(
+                "DROP TRIGGER link_update; \
+                 UPDATE block SET styles = x'00090000000000' WHERE text = 'abc'",
             )
             .unwrap();
         let (_, document) = block_on(pages.open(id)).unwrap();

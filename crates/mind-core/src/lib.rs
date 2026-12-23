@@ -16,8 +16,8 @@ pub use database::Database;
 pub use error::{Error, Result, full_message};
 pub use pages::{
     DateChoice, DateField, DateRange, Direction, DropSpot, Favourite, FavouritePlace,
-    FavouriteRows, HistoryStep, Page, PageBatch, PageCursor, PageId, PageOrder, PagePlace,
-    PageQuery, PageRow, PageStats, PageTree, PagesService, Recency, TabHistory, TreeRow, Visit,
-    date_time, is_just_now, time_ago,
+    FavouriteRows, FoundLine, HistoryStep, Page, PageBatch, PageCursor, PageId, PageOrder,
+    PagePlace, PageQuery, PageRow, PageStats, PageTree, PagesService, Recency, TabHistory, TreeRow,
+    Visit, date_time, is_just_now, time_ago,
 };
 pub use people::{PeopleService, Person, PersonId};

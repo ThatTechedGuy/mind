@@ -18,7 +18,7 @@ use std::{collections::HashSet, time::Duration};
 
 use gpui_kit::{Context, EntityId, EventEmitter, Task};
 use mind_core::{PageId, PagesService};
-use mind_editor::{BlockId, Document, History, Op};
+use mind_editor::{BlockId, Document, History, Op, page_links};
 
 use crate::services::alert;
 
@@ -102,17 +102,17 @@ impl Note {
     }
 
     /// Undoes the last undo group, or with `redo`, does the last undone group again. Returns
-    /// each op that it did, with the index of the block that the op changed.
+    /// each op of the group, with the index of the block that the op changed. The links to a page
+    /// keep its new title, and their ops are not in the result, because the caret does not go there.
     pub fn undo(&mut self, redo: bool, by: EntityId, cx: &mut Context<Self>) -> Vec<(Op, usize)> {
-        let ops = if redo {
-            self.history.redo()
-        } else {
-            self.history.undo()
-        };
-        ops.unwrap_or_default()
+        let undone = page_links::undo(&self.document, &mut self.history, redo);
+        let (ops, users) = undone.unwrap_or_default();
+        let mut done: Vec<_> = ops
             .into_iter()
             .map(|op| (op.clone(), self.apply(op, by, cx)))
-            .collect()
+            .collect();
+        done.truncate(users);
+        done
     }
 
     /// Does `op`, tells the views, and saves the change within 300 ms. Returns the index of the

@@ -257,6 +257,7 @@ impl LibraryScreen {
             text,
             date: self.date.map(|choice| choice.range(SystemTime::now())),
             favourites_only: self.section == Section::Favorites,
+            titles_only: false,
         }
     }
 

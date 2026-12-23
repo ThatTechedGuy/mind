@@ -182,6 +182,60 @@ const STEPS: &[&str] = &[
     CREATE INDEX page_tree ON page (parent_id, tree_key);
     CREATE INDEX page_favourite ON page (favourite_key) WHERE favourite_key IS NOT NULL;
     ",
+    // Version 11: the links between the pages, and the words of the text (Slice 7).
+    //
+    // `link` has a row for each page that a block links to. The styles of the block hold the
+    // links, and the triggers keep the table the same as them, whatever writes the block.
+    // `page_id` has no `REFERENCES`, because a link can point to a page that is deleted. An older
+    // version of Mind made no links to pages, thus the table starts empty.
+    //
+    // `links_title` is the title that the links to the page show, while it is not the title of the
+    // page. A rename writes the title at each key and the links later, and the column keeps that work
+    // for the next start when Mind stops between the two. It is NULL when the links are correct.
+    //
+    // `search_word` has each word of four letters or more that a block had, in small letters with
+    // no accents. The search reads it to find the words that are one typing error away. Such a
+    // word starts or ends as the typed word does, thus `reversed` has the letters in the opposite
+    // order, and each of the two reads only a small part of the table.
+    // shortcut: a word stays when the last block with it goes, and then finds no block; make the
+    // table again from `block` if it gets much larger than the words in use.
+    "
+    CREATE TABLE link (
+        block_id BLOB NOT NULL REFERENCES block (id) ON DELETE CASCADE,
+        page_id  BLOB NOT NULL,
+        PRIMARY KEY (block_id, page_id)
+    ) STRICT, WITHOUT ROWID;
+    CREATE INDEX link_page ON link (page_id);
+    ALTER TABLE page ADD COLUMN links_title TEXT;
+    CREATE INDEX page_links_title ON page (id) WHERE links_title IS NOT NULL;
+    CREATE TRIGGER link_insert AFTER INSERT ON block WHEN new.styles <> x'' BEGIN
+        INSERT INTO link (block_id, page_id)
+            SELECT new.id, unhex(value) FROM json_each(linked_pages(new.styles));
+    END;
+    CREATE TRIGGER link_update AFTER UPDATE OF styles ON block
+        WHEN new.styles <> old.styles BEGIN
+        DELETE FROM link WHERE block_id = new.id;
+        INSERT INTO link (block_id, page_id)
+            SELECT new.id, unhex(value) FROM json_each(linked_pages(new.styles));
+    END;
+
+    CREATE TABLE search_word (
+        word     TEXT PRIMARY KEY NOT NULL,
+        reversed TEXT NOT NULL
+    ) STRICT, WITHOUT ROWID;
+    INSERT INTO search_word (word, reversed)
+        SELECT DISTINCT words.value ->> 0, words.value ->> 1
+        FROM block, json_each(search_words(block.text)) AS words;
+    CREATE INDEX search_word_reversed ON search_word (reversed);
+    CREATE TRIGGER search_word_insert AFTER INSERT ON block WHEN new.text <> '' BEGIN
+        INSERT OR IGNORE INTO search_word (word, reversed)
+            SELECT value ->> 0, value ->> 1 FROM json_each(search_words(new.text));
+    END;
+    CREATE TRIGGER search_word_update AFTER UPDATE OF text ON block BEGIN
+        INSERT OR IGNORE INTO search_word (word, reversed)
+            SELECT value ->> 0, value ->> 1 FROM json_each(search_words(new.text));
+    END;
+    ",
 ];
 
 /// The schema version that this build writes.
@@ -215,7 +269,7 @@ mod tests {
     use std::{env, fs, path::PathBuf};
 
     use futures_executor::block_on;
-    use mind_editor::BlockKind;
+    use mind_editor::{BlockKind, page_links};
     use rusqlite::Connection;
     use uuid::Uuid;
 
@@ -387,6 +441,48 @@ mod tests {
                 .unwrap()
         );
         drop((pages, db));
+        let _ = fs::remove_dir_all(folder);
+    }
+
+    /// Opens a file of schema version 10 with a page and its text. The text is in the table of the
+    /// words, thus a search with a typing error finds it, and the link of a new block is in the
+    /// table of the links.
+    #[test]
+    fn a_version_10_database_opens_with_its_words_and_takes_links() {
+        let (folder, path, db) = old_file(10);
+        let (trip, plans) = (Uuid::now_v7(), Uuid::now_v7());
+        db.execute(
+            "INSERT INTO page (id, title, tree_key, edited_at) \
+             VALUES (?1, 'Trip', '00000001', 5), (?2, 'Plans', '00000002', 6)",
+            (trip, plans),
+        )
+        .unwrap();
+        for (page, text) in [(trip, "Pack the Tent"), (plans, "")] {
+            db.execute(
+                "INSERT INTO block (id, page_id, order_key, text) VALUES (?1, ?2, '00000001', ?3)",
+                (Uuid::now_v7(), page, text),
+            )
+            .unwrap();
+        }
+        drop(db);
+
+        let pages = PagesService::new(&Database::open(&path).unwrap());
+        let query = PageQuery {
+            text: "tnet".into(),
+            ..PageQuery::default()
+        };
+        let found = block_on(pages.find(query, None)).unwrap().rows;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].line().unwrap().text, "Pack the Tent");
+        let (_, mut document) = block_on(pages.open(PageId(plans))).unwrap();
+        let (ops, _) = page_links::insert(&document, 0, 0..0, trip, "Trip");
+        ops.iter().for_each(|op| _ = document.apply(op));
+        let ids = vec![document.blocks()[0].id()];
+        block_on(pages.save_changes(PageId(plans), &document, ids)).unwrap();
+        let backlinks = block_on(pages.backlinks(PageId(trip))).unwrap();
+        assert_eq!(backlinks.len(), 1);
+        assert_eq!(backlinks[0].title(), "Plans");
+        drop(pages);
         let _ = fs::remove_dir_all(folder);
     }
 }

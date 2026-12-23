@@ -12,7 +12,8 @@ mod tree;
 
 pub use entity::{Favourite, FavouritePlace, Page, PageId, PagePlace, PageStats};
 pub use query::{
-    DateField, DateRange, Direction, PageBatch, PageCursor, PageOrder, PageQuery, PageRow,
+    DateField, DateRange, Direction, FoundLine, PageBatch, PageCursor, PageOrder, PageQuery,
+    PageRow,
 };
 pub(crate) use query::{milliseconds, time};
 pub use tree::PageTree;
