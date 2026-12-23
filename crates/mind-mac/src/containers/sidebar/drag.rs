@@ -5,9 +5,9 @@
 //! How: a row starts a GPUI drag that carries a `DraggedPage`. The box around the list follows it
 //! with `on_drag_move`. All the rows have one height, thus the row under the pointer comes from
 //! arithmetic, with no search. `DropSpot::at` and `FavouriteRows::gap_at` in `mind-core` give the
-//! spot, and only a new spot asks the tree whether the row can go there. A line shows a drop between two rows, at the depth
-//! of the page after the drop. A fill on a row shows a drop into its page. At the mouse up, the
-//! library moves the page, and opens the page that it went into.
+//! spot, and only a new spot asks the tree whether the row can go there. A line shows a drop between
+//! two rows, at the depth of the page after the drop. A fill on a row shows a drop into its page. At
+//! the mouse up, the library moves the page, and opens the page that it went into.
 //!
 //! A row drops only in its own section. A favourite is a second way to a page and not its place,
 //! thus a drag to the other section would have no clear result. There, and out of the box, no drop

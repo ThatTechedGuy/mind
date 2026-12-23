@@ -267,7 +267,7 @@ impl Store {
         Ok(self.pages.list().await?.iter().map(Note::from).collect())
     }
 
-    /// The favourite notes, in the order that the user added them.
+    /// The favourite notes, in the order that the user gave them.
     pub async fn favourites(&self) -> Result<Vec<Note>, MindError> {
         let pages = self.pages.list().await?;
         Ok(Page::favourites(&pages)

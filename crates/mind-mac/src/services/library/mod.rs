@@ -286,8 +286,8 @@ impl Library {
     }
 
     /// Waits for the database to make a page, then adds it to the tree, opens the pages above it in
-    /// `section`, and gives it to `then`. The places are the new places of the pages after it, when they moved
-    /// to make room.
+    /// `section`, and gives it to `then`. The places are the new places of the pages after it, when
+    /// they moved to make room.
     fn add_when_made(
         made: impl Future<Output = mind_core::Result<(Page, Vec<PagePlace>)>> + 'static,
         section: Section,

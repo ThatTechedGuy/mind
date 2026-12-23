@@ -2,11 +2,12 @@
 //! and "Library" rows, the two sections of notes, and the settings row.
 //! Why: the places and the sizes of the parts are in one file, thus a change to the look of the
 //! sidebar does not touch its state.
-//! How: the `Render` of the sidebar. One list has the rows of the two sections with their headers, and
-//! draws only the rows on the screen, thus many notes and many favourites stay fast. When the rows do not fit, a scrollbar shows while the pointer is on the
-//! list. A line separates the list from the settings row. The rows fade out at the top and at the
-//! bottom of the list while more rows are past that edge. The box of the list and the settings row
-//! follows the drag of a page or of a favourite, and the drop line shows over the list.
+//! How: the `Render` of the sidebar. One list has the rows of the two sections with their headers,
+//! and draws only the rows on the screen, thus many notes and many favourites stay fast. When the
+//! rows do not fit, a scrollbar shows while the pointer is on the list. A line separates the list
+//! from the settings row. The rows fade out at the top and at the bottom of the list while more
+//! rows are past that edge. The box of the list and the settings row follows the drag of a page or
+//! of a favourite, and the drop line shows over the list.
 
 use std::ops::Range;
 
