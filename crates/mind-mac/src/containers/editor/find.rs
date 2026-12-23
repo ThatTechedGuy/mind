@@ -11,8 +11,6 @@
 //! brings the line of the match onto the screen after the layout, because a long code block is
 //! higher than the screen.
 
-use std::mem;
-
 use gpui_kit::base::input::InputState;
 use mind_editor::{find::Match, fold};
 
@@ -40,8 +38,6 @@ pub(super) struct Find {
     old: bool,
     /// The index of the current match.
     current: usize,
-    /// True when the current match is hidden, and the next Enter must show it.
-    hidden: bool,
     /// Where the search starts: the caret from before the bar opened, or the current match.
     start: Caret,
     /// The element that had the focus before the bar opened.
@@ -91,7 +87,6 @@ impl EditorView {
                     matches: Vec::new(),
                     old: false,
                     current: 0,
-                    hidden: false,
                     start,
                     focus: window.focused(cx),
                     _events: events,
@@ -123,20 +118,21 @@ impl EditorView {
     /// it scrolls to the closed toggle or the tabs around it.
     fn find_typed(&mut self, cx: &mut Context<Self>) {
         self.find_again(cx);
-        let Some(find) = &mut self.find else {
+        let Some(find) = &self.find else {
             return;
         };
         let Some(block) = find.matches.get(find.current).map(|found| found.block) else {
             return;
         };
         let document = self.note.read(cx).document();
-        find.hidden = !fold::reveal(document, block).is_empty();
-        if find.hidden {
-            let shown = document.shown_block(block);
-            self.reveal.set(Some(self.shown.borrow().item(shown)));
-        } else {
-            self.show_match(cx);
+        if fold::reveal(document, block).is_empty() {
+            return self.show_match(cx);
         }
+        let shown = document.shown_block(block);
+        self.reveal.set(Some(self.shown.borrow().item(shown)));
+        // The match before is not the current one, thus the text typed after Esc must not replace it.
+        let start = |selection: Selection| Selection::caret(selection.ordered().0);
+        self.selection = self.selection.map(start);
     }
 
     /// Finds the matches in the text of now. The current match stays the first one after the start.
@@ -147,13 +143,13 @@ impl EditorView {
         let text = find.input.read(cx).value();
         find.matches = mind_editor::find::find(self.note.read(cx).document(), &text);
         find.old = false;
-        find.hidden = false;
         find.current = find.first();
         cx.notify();
     }
 
     /// Goes to the next match, or to the one before, and around at the ends. After a click or an
-    /// edit in the text, it goes from the caret.
+    /// edit in the text, it goes from the caret. When typing did not show the current match, because
+    /// it is hidden, it goes to that match.
     fn find_step(&mut self, next: bool, cx: &mut Context<Self>) {
         let Some(find) = self.find.as_mut().filter(|find| !find.matches.is_empty()) else {
             return;
@@ -165,10 +161,9 @@ impl EditorView {
             anchor: Caret::new(found.block, found.range.start),
             head: Caret::new(found.block, found.range.end),
         };
-        if mem::take(&mut find.hidden) {
-            step = 0;
-        } else if let Some(selection) = self.selection.filter(|&selection| selection != shown) {
-            find.start = selection.ordered().0;
+        if self.selection != Some(shown) {
+            let caret = self.selection.map(|selection| selection.ordered().0);
+            find.start = caret.unwrap_or(find.start);
             find.current = find.first();
             // The first match after the caret is the next one.
             step = if next { 0 } else { step };

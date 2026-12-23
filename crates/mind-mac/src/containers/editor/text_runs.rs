@@ -91,7 +91,7 @@ pub(super) fn over_highlights(
 /// `base` with `top` over it. Both are in order with no overlap, and so is the result. Where both have
 /// a value, such as a fill, `top` wins. `combine_highlights` of GPUI does not promise that: the fill of
 /// a match of ⌘F could hide the selection.
-pub(super) fn overlay(
+fn overlay(
     base: &[(Range<usize>, HighlightStyle)],
     top: &[(Range<usize>, HighlightStyle)],
 ) -> Vec<(Range<usize>, HighlightStyle)> {

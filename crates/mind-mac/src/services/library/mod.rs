@@ -39,7 +39,7 @@ use mind_core::{
     AssetsService, Database, FavouriteRows, Page, PageBatch, PageCursor, PageId, PagePlace,
     PageQuery, PageStats, PageTree, PagesService, PeopleService, TreeRow,
 };
-use mind_editor::Document;
+use mind_editor::{Document, Rename};
 
 pub use tree::Section;
 use undo::UndoStep;
@@ -96,6 +96,10 @@ pub struct Library {
     /// The renamed notes whose links wait for the new title, with the title of the links and the new
     /// title: see `links`.
     renamed: HashMap<PageId, (String, String)>,
+    /// The renames that the open notes have, and the database not yet, in their order. And the count
+    /// of all the renames: see `update_links`.
+    renames: Vec<Rename>,
+    renames_made: usize,
     /// The timer of the change of those links.
     links_timer: Task<()>,
     /// The pictures of the notes, which all the views share.
@@ -129,6 +133,8 @@ impl Library {
             answers: Task::ready(()),
             open_notes: HashMap::new(),
             renamed: HashMap::new(),
+            renames: Vec::new(),
+            renames_made: 0,
             links_timer: Task::ready(()),
             pictures: cx.new(|_| Pictures::new(assets)),
             web_views,
@@ -164,7 +170,7 @@ impl Library {
             .filter_map(|note| note.update(cx, |note, _| note.save()))
             .collect();
         // The links get the new title after the saves, which can have the old one.
-        let links = self.pages_service.update_links();
+        let links = self.pages_service.update_links(self.renames.clone());
         async move {
             for (saved, _) in saves {
                 if let Err(error) = saved.await {
@@ -280,7 +286,14 @@ impl Library {
         // Forget the notes that closed.
         self.open_notes.retain(|_, note| note.upgrade().is_some());
         let pages_service = self.pages_service.clone();
-        let note = cx.new(|_| Note::new(id, document, pages_service));
+        let note = cx.new(|cx| {
+            let mut note = Note::new(id, document, pages_service);
+            // The database can still have an old title, after a job that failed.
+            for rename in &self.renames {
+                note.rename_links(rename.clone(), cx);
+            }
+            note
+        });
         cx.subscribe(&note, |_, _, _: &Saved, cx| {
             cx.emit(LibraryEvent::NoteSaved)
         })

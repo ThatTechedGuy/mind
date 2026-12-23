@@ -20,7 +20,8 @@ use rusqlite::Connection;
 use crate::{
     links::click_text,
     page_tree::{name, wait_for_rows},
-    row_menu::{MOVE_TO_TRASH, OPEN_IN_SIDE_PEEK, RENAME, menu_item},
+    rename_popover::open_popover,
+    row_menu::{MOVE_TO_TRASH, OPEN_IN_SIDE_PEEK, menu_item},
     styles::styles,
     support::{TempFolder, click, keys, label, open_app, wait_for_saved, wait_until},
 };
@@ -58,10 +59,7 @@ fn wait_for_title(title: &str, window: AnyWindowHandle, cx: &mut TestAppContext)
 
 /// Renames the first page of the sidebar from its menu, which leaves the open note as it is.
 fn rename(title: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
-    menu_item(0, RENAME, window, cx);
-    wait_until(window, cx, |window| {
-        window.try_find("rename-title").is_some() && window.try_find("popup-menu").is_none()
-    });
+    open_popover(window, cx);
     keys(&["cmd-a", &format!("'{title}"), "enter"], window, cx);
 }
 
@@ -390,15 +388,19 @@ fn a_write_that_fails_tells_the_user_and_the_next_start_does_it(cx: &mut TestApp
     wait_for_rows(&[("Goal", 0), ("Trip", 0)], window, cx);
     wait_for_saved(&service, ids[1], &["Plan"]);
 
-    // A note that opens now has the old title. The next rename also does the work that failed, in
-    // the open note and in the database.
+    // A note that opens now has the new title, and an edit saves it. The next rename also does the
+    // work that failed.
     open(1, "Trip", window, cx);
-    wait_for_text(0, "Plan", window, cx);
+    wait_for_text(0, "Goal", window, cx);
     other.execute_batch("DROP TRIGGER no_text;").unwrap();
+    click(("block", 0u32), window, cx);
+    keys(&["cmd-right", "'!"], window, cx);
+    cx.executor().advance_clock(Duration::from_millis(300));
+    wait_for_saved(&service, ids[1], &["Goal!"]);
     rename("Way", window, cx);
     cx.executor().advance_clock(Duration::from_secs(1));
-    wait_for_text(0, "Way", window, cx);
-    wait_for_saved(&service, ids[1], &["Way"]);
+    wait_for_text(0, "Way!", window, cx);
+    wait_for_saved(&service, ids[1], &["Way!"]);
 
     // A new page that fails keeps the typed text.
     open(0, "Way", window, cx);
@@ -413,7 +415,7 @@ fn a_write_that_fails_tells_the_user_and_the_next_start_does_it(cx: &mut TestApp
     // The next start of Mind changes the links of a rename that failed.
     other
         .execute_batch(
-            "CREATE TRIGGER no_text BEFORE UPDATE OF text ON block WHEN old.text = 'Way' \
+            "CREATE TRIGGER no_text BEFORE UPDATE OF text ON block WHEN old.text = 'Way!' \
              BEGIN SELECT RAISE(ABORT, 'disk is full'); END;",
         )
         .unwrap();
@@ -423,5 +425,5 @@ fn a_write_that_fails_tells_the_user_and_the_next_start_does_it(cx: &mut TestApp
     other.execute_batch("DROP TRIGGER no_text;").unwrap();
     let (window, _) = open_app(folder.paths(), cx);
     wait_for_rows(&[("Goal", 0), ("Trip", 0)], window, cx);
-    wait_for_saved(&service, ids[1], &["Goal"]);
+    wait_for_saved(&service, ids[1], &["Goal!"]);
 }

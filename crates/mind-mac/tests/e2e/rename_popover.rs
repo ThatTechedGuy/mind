@@ -54,7 +54,7 @@ fn wait_for_icon(icon: Option<&str>, window: AnyWindowHandle, cx: &mut TestAppCo
 }
 
 /// Opens the menu of the first row with its `…` button, and clicks "Rename".
-fn open_popover(window: AnyWindowHandle, cx: &mut TestAppContext) {
+pub fn open_popover(window: AnyWindowHandle, cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, cx| {
         window.click(("row-menu", 0u32), cx);
         window.render_frame(cx);

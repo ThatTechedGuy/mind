@@ -6,8 +6,8 @@
 //! Why: these calls need much more code than the other calls, thus each has its own file, and
 //! `service.rs` stays short.
 //! How: `search`, `blocks`, `links`, `tree`, and `trash` add their methods to `PagesService` with
-//! their own `impl` blocks. `service.rs` uses `blocks::load`, and the places of a new page and of a copy from
-//! `tree`. `page_row` reads a page. `styles` gives the bytes of the `styles` column, and
+//! their own `impl` blocks. `service.rs` uses `blocks::load`, and the places of a new page and of a
+//! copy from `tree`. `page_row` reads a page. `styles` gives the bytes of the `styles` column, and
 //! `kind_data` the bytes of the `data` column. These files use `model` and `rules`.
 
 pub(super) mod blocks;

@@ -1,7 +1,8 @@
 //! What: This file is responsible for the links of the editor. It has the link field of ⌘K and of
 //! the Link button, a click that opens a link, and the hand pointer over a link.
 //! Why: as in Notion, the user gives the selected text a link in a small field below it, and a
-//! click on a link opens it in the browser, or in Mind when it is a page. A link must not open a file or run a script.
+//! click on a link opens it in the browser, or in Mind when it is a page. A link must not open a
+//! file or run a script.
 //! How: the field holds a GPUI Kit input with the address of the selected text. Enter gives the
 //! text the address from `mind_editor::link::address`, and an empty address removes the link.
 //! "Remove link" removes it, and Esc or a click outside closes the field. The field stays open

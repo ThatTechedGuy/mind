@@ -138,7 +138,7 @@ fn add_functions(db: &Connection) -> Result<()> {
 
 /// Compares two titles as a person reads them: with no difference between capital and small
 /// letters, and each run of digits as one number, thus "Note 2" comes before "Note 10".
-fn reading(a: &str, b: &str) -> Ordering {
+pub(crate) fn reading(a: &str, b: &str) -> Ordering {
     let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
     loop {
         let (x, y) = match (a.peek().copied(), b.peek().copied()) {

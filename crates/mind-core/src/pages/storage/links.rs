@@ -39,13 +39,14 @@ impl PagesService {
 
     /// Gives the links to each page that has a new title the text of that title, in one
     /// transaction. A link whose text the user changed stays. The text of an open note is also in
-    /// the memory of the app, which does the same with `mind_editor::page_links::rename`. Returns the
-    /// renames, because a note that opened after a failed job still has the old title.
-    pub fn update_links(&self) -> impl Future<Output = Result<Vec<Rename>>> + use<> {
-        self.db.call(|db: &mut Connection| {
+    /// the memory of the app, which does the same with `mind_editor::page_links::rename`. `done` has
+    /// the renames that the app did there. After a job that failed, a save can have written the title
+    /// of one of them, which is not the title that this job knows as the old one.
+    pub fn update_links(&self, done: Vec<Rename>) -> impl Future<Output = Result<()>> + use<> {
+        self.db.call(move |db: &mut Connection| {
             // `Immediate`, because the job reads before it writes: see `save_blocks`.
             let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let renames = transaction
+            let mut renames = transaction
                 .prepare_cached(
                     "SELECT id, links_title, title FROM page WHERE links_title IS NOT NULL",
                 )?
@@ -57,9 +58,11 @@ impl PagesService {
                     })
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
+            renames.extend(done);
             {
                 let mut links = transaction.prepare_cached(&format!(
-                    "SELECT {} FROM block WHERE id IN (SELECT block_id FROM link WHERE page_id = ?1)",
+                    "SELECT {} FROM block \
+                     WHERE id IN (SELECT block_id FROM link WHERE page_id = ?1)",
                     blocks::COLUMNS
                 ))?;
                 let mut update = transaction
@@ -87,7 +90,7 @@ impl PagesService {
                 [],
             )?;
             transaction.commit()?;
-            Ok(renames)
+            Ok(())
         })
     }
 }
@@ -165,7 +168,7 @@ mod tests {
         assert_eq!(text(&pages, trip)[0], "See Plan and Plan.");
         drop(pages);
         let pages = PagesService::new(&Database::open(&path).unwrap());
-        block_on(pages.update_links()).unwrap();
+        block_on(pages.update_links(Vec::new())).unwrap();
         assert_eq!(text(&pages, trip), ["See Goals é and Goals é.", "Plan"]);
         assert_eq!(text(&pages, own), ["My words: the plan"]);
         assert_eq!(text(&pages, plan), ["TentGoals é"]);

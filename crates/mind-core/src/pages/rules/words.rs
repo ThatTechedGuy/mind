@@ -20,7 +20,7 @@ const LONGEST: usize = 32;
 
 /// `letter` as the search compares it: small, with no accent.
 pub(in crate::pages) fn letter(letter: char) -> char {
-    // `normalize` knows only some of the capital letters with an accent, thus this makes it small first.
+    // `normalize` does not know all the capital letters with an accent, such as "Č".
     normalize(to_lower_case(letter))
 }
 

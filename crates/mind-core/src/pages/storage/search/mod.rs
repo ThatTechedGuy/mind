@@ -19,6 +19,7 @@ use rusqlite::{Connection, ToSql, types::Value};
 use crate::{
     DateField, Direction, PageBatch, PageCursor, PageId, PageOrder, PageQuery, PageRow,
     PagesService, Result,
+    database::reading,
     pages::{
         model::milliseconds,
         storage::page_row::{self, COLUMNS},
@@ -201,27 +202,43 @@ fn matched(
     end: usize,
 ) -> Result<Vec<PageRow>> {
     let best_first = query.order == PageOrder::BestMatch;
+    let title_order = match query.order {
+        PageOrder::Title(direction) => Some(direction),
+        _ => None,
+    };
     let (filters, values) = filters(query);
-    // The best match first needs a sort by the score, thus SQL does not sort.
-    let order = match best_first {
+    // The best match first needs a sort by the score, thus SQL does not sort. The order of the
+    // titles is a function of Rust, and a call of it from SQLite takes much more time than from here.
+    let order = match best_first || title_order.is_some() {
         true => String::new(),
         false => order_by(query.order),
     };
     let sql = format!("SELECT id, title, {RECENT} FROM page WHERE {filters}{order}");
-    let pages = rows(db, &sql, &values, |row| {
+    let mut pages = rows(db, &sql, &values, |row| {
         Ok(Candidate {
             id: PageId(row.get(0)?),
             title: row.get(1)?,
             recent: row.get(2)?,
         })
     })?;
-    let mut titles = TitleSearch::new(text);
+    if let Some(direction) = title_order {
+        // The same order as `order_by` gives.
+        pages.sort_unstable_by(|a, b| {
+            let order = reading(&a.title, &b.title).then(a.id.cmp(&b.id));
+            let order = match direction {
+                Direction::Ascending => order,
+                Direction::Descending => order.reverse(),
+            };
+            a.title.is_empty().cmp(&b.title.is_empty()).then(order)
+        });
+    }
+    let scores = scores(&pages, text);
     let mut texts = None;
     // The indexes of the matches in `pages`. A match in the title has its score.
     let mut found: Vec<(usize, Option<u32>)> = Vec::new();
     if best_first {
         let mut rest = Vec::new();
-        for (index, score) in scores(&pages, text).into_iter().enumerate() {
+        for (index, score) in scores.into_iter().enumerate() {
             match score {
                 Ok(score) => found.push((index, Some(score))),
                 Err(words) => rest.push((index, words)),
@@ -252,8 +269,7 @@ fn matched(
         if !query.titles_only {
             texts = Some(TextSearch::new(db, text, true)?);
         }
-        for (index, page) in pages.iter().enumerate() {
-            let score = titles.score(&page.title);
+        for (index, (page, score)) in pages.iter().zip(scores).enumerate() {
             let matches = match (score, &texts) {
                 (Err(words), Some(texts)) => texts.matches(page.id, words)?,
                 (score, _) => score.is_ok(),
@@ -268,6 +284,7 @@ fn matched(
     }
     let sql = format!("SELECT {COLUMNS}, edited_at, opened_at FROM page WHERE id = ?1");
     let mut full = db.prepare_cached(&sql)?;
+    let mut titles = TitleSearch::new(text);
     found
         .into_iter()
         .take(end)
@@ -296,7 +313,34 @@ mod tests {
     use futures_executor::block_on;
     use uuid::Uuid;
 
-    use crate::{Database, PageQuery, PagesService};
+    use crate::{Database, Direction, PageOrder, PageQuery, PagesService};
+
+    /// SQL sorts the pages with no search text, and Rust sorts them with a text.
+    #[test]
+    fn a_search_gives_the_titles_in_the_order_of_the_list() {
+        let folder = env::temp_dir().join(format!("mind-order-{}", Uuid::now_v7()));
+        let pages = PagesService::new(&Database::open(folder.join("mind.db").as_path()).unwrap());
+        for title in ["Note 10", "", "note 2", "Note 2", "Apple", ""] {
+            block_on(pages.add(title, vec!["word".into()])).unwrap();
+        }
+        for (direction, last) in [
+            (Direction::Ascending, "Note 10"),
+            (Direction::Descending, "Apple"),
+        ] {
+            let ids = |text: &str| -> Vec<_> {
+                let query = PageQuery {
+                    text: text.into(),
+                    order: PageOrder::Title(direction),
+                    ..PageQuery::default()
+                };
+                let rows = block_on(pages.find(query, None)).unwrap().rows;
+                assert_eq!(rows[3].page().title(), last);
+                rows.iter().map(|row| row.page().id()).collect()
+            };
+            assert_eq!(ids("word"), ids(""));
+        }
+        fs::remove_dir_all(folder).unwrap();
+    }
 
     /// Each search gives the titles in this order, and the line of each text match. The words that
     /// match are in brackets.

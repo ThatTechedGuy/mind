@@ -4,9 +4,10 @@
 //! milliseconds. Thus it must not read the page of each block that matches.
 //! How: the full-text index gives the rowids of the blocks with each word, in their order. When few
 //! blocks have a word, one join gives their pages. The search examines the pages in the order of the
-//! answer. For a common word, a binary search finds the blocks of a page in its rowids. When even the
-//! rarest word is common, the pages with it come soon, thus the search stops early. The words with one typing error come from the table
-//! `search_word`: an error is in one half of the word, thus the other half finds the word.
+//! answer. For a common word, a binary search finds the blocks of a page in its rowids. When even
+//! the rarest word is common, the pages with it come soon, thus the search stops early. The words
+//! with one typing error come from the table `search_word`: an error is in one half of the word,
+//! thus the other half finds the word.
 
 use std::{collections::HashMap, iter, ops::Range};
 
