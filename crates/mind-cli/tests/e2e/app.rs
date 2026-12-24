@@ -57,8 +57,8 @@ fn the_open_app_shows_each_command(cx: &mut TestAppContext) {
 }
 
 /// The user types in a block, and the text is not saved. The program changes the same block and adds one.
-/// Both changes stay, the caret stays, the block has the mark of the assistant, and Undo takes back only
-/// what the assistant did.
+/// Both changes stay, the caret stays, and the block has the mark of the assistant. Undo of the new block takes back
+/// only that block, and Undo of the text in which the user wrote changes nothing.
 #[gpui_kit::test]
 fn a_command_during_typing_keeps_both(cx: &mut TestAppContext) {
     let home = Home::new();
@@ -87,8 +87,10 @@ fn a_command_during_typing_keeps_both(cx: &mut TestAppContext) {
         label(window, "undo-toast").as_deref() == Some("Claude Code changed “Trip”")
     });
     let changes = all(&home.json(&["change", "list"]), "changes", "id");
-    home.mind(&["change", "undo", &changes[1]]);
-    shows("block", &["one", "two typed!", "three"], window, cx);
+    let error = home.error(&["change", "undo", &changes[1]]);
+    assert!(error.contains("Nothing was taken back"), "{error}");
+    home.mind(&["change", "undo", &changes[0]]);
+    shows("block", &["one", "good two typed!"], window, cx);
 }
 
 /// The program adds a row and a filter to the database that the app shows.

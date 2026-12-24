@@ -18,7 +18,7 @@ use crate::{
     databases::{Sample, click_cell, open_database, saved},
     page_links,
     page_tree::wait_for_rows,
-    support::{TempFolder, click, keys, label, open_app, wait_until},
+    support::{TempFolder, click, keys, label, open_app, wait_for_prompt, wait_until},
 };
 
 /// The time until the app looks for changes, until the save of a note, and until a new title goes to the
@@ -75,8 +75,9 @@ fn open_page(
 
 /// The user types in the middle block, and the text is not saved yet. The assistant writes a block above
 /// it, a word in the same block, and a word below it. The page has all of it, the next key goes to the
-/// place of the caret, and Undo takes only the change of the assistant back. The app finds the change
-/// first, or its save comes first.
+/// place of the caret, and Undo changes nothing, because the user wrote in a line that the assistant changed. After a
+/// change of another line, Undo takes only the change of the assistant back. The app finds the change first, or its
+/// save comes first.
 #[gpui_kit::test]
 fn typing_and_a_change_of_an_assistant_both_stay(cx: &mut TestAppContext) {
     for time in [LOOK, SAVE] {
@@ -106,7 +107,30 @@ fn typing_and_a_change_of_an_assistant_both_stay(cx: &mut TestAppContext) {
             label(window, "undo-toast").as_deref() == Some("Claude Code changed “Trip”")
         });
         click("undo", window, cx);
-        let undone = ["one", "two typed!", "three"];
+        wait_until(window, cx, |_| true);
+        wait_for_prompt(cx);
+        let (title, detail) = cx.pending_prompt().unwrap();
+        assert_eq!(title, "Mind could not undo the change");
+        assert!(detail.contains("Nothing was taken back"), "{detail}");
+        cx.simulate_prompt_answer("OK");
+        wait_until(window, cx, |window| texts(window) == typed);
+        wait_for_saved(&claude, id, &typed, window, cx);
+
+        let base = block_on(claude.text(id)).unwrap();
+        let mut blocks = base.blocks().to_vec();
+        blocks[3] = Block::new(blocks[3].id(), "four".into());
+        block_on(claude.save_merged(id, base, Document::new(blocks))).unwrap();
+        click(("block", 2u32), window, cx);
+        keys(&["cmd-right", "' now"], window, cx);
+        cx.executor().advance_clock(time);
+        let next = ["above", "one", "good two typed! now", "four"];
+        wait_until(window, cx, |window| texts(window) == next);
+        cx.executor().advance_clock(SAVE);
+        wait_for_saved(&claude, id, &next, window, cx);
+        cx.executor().advance_clock(LOOK);
+        wait_until(window, cx, |window| label(window, "undo-toast").is_some());
+        click("undo", window, cx);
+        let undone = ["above", "one", "good two typed! now", "three more"];
         wait_until(window, cx, |window| texts(window) == undone);
         wait_for_saved(&claude, id, &undone, window, cx);
         // The save after Undo writes nothing over it.

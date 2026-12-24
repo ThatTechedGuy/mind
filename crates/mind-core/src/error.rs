@@ -75,13 +75,13 @@ pub enum Error {
     )]
     Changed,
 
-    /// The user changed a table after the change of an assistant, and its rows or columns are not the same. Undo
-    /// cannot tell which cell is which one, thus it changes nothing.
+    /// The page changed after the change of an assistant, at the same place or in its blocks. Undo is not certain what
+    /// goes, thus it changes nothing.
     #[error(
-        "a table on the page changed after this change. Nothing was taken back. The page history can have an \
+        "the page changed after this change. Nothing was taken back. The page history can have an \
          older version, and Restore there also takes back the later changes"
     )]
-    TableChanged,
+    PageChanged,
 
     /// Only the user can do this, such as to delete a page for ever.
     #[error("only the user can do this, in Mind")]

@@ -24,7 +24,7 @@ use std::{
 };
 
 use crate::{Block, BlockId, BlockKind, Document, Spans};
-use repair::{is_part, repair};
+use repair::{OwnTabs, is_part, repair};
 
 /// A block, or a table with all its rows and cells.
 type Unit<'a> = &'a [Block];
@@ -45,10 +45,10 @@ pub fn try_merge(base: &Document, mine: &Document, theirs: &Document) -> Option<
 /// The merged page, and whether each table that both sides changed has the same rows and columns.
 fn merge_units(base: &Document, mine: &Document, theirs: &Document) -> (Document, bool) {
     if mine == base || mine == theirs {
-        return (whole(theirs.blocks().to_vec()), true);
+        return (whole(theirs.blocks().to_vec(), None), true);
     }
     if theirs == base {
-        return (whole(mine.blocks().to_vec()), true);
+        return (whole(mine.blocks().to_vec(), None), true);
     }
     let [base_of, mine_of, theirs_of] = [base, mine, theirs].map(by_id);
     let my_changes = changed(mine, &base_of, &theirs_of);
@@ -66,7 +66,14 @@ fn merge_units(base: &Document, mine: &Document, theirs: &Document) -> (Document
         })
         .collect()
     };
-    let i_moved = in_all(mine) != in_all(base);
+    let places = |document: &Document| -> Vec<_> {
+        let blocks = document.blocks().iter();
+        blocks
+            .map(|block| (block.id(), block.kind().code(), block.depth()))
+            .collect()
+    };
+    // The other side can also change only texts. A new parent does not always change the order.
+    let i_moved = in_all(mine) != in_all(base) || places(theirs) == places(base);
     let (first, second) = match i_moved {
         true => (mine, theirs),
         false => (theirs, mine),
@@ -136,7 +143,28 @@ fn merge_units(base: &Document, mine: &Document, theirs: &Document) -> (Document
             *block = copy(block);
         }
     }
-    (whole(blocks), is_clear)
+    // Each tab goes to the tabs block of the side that moved it, or else to the one that it has in `first`.
+    // shortcut: when both sides move blocks and one of them is a tab, a line near it can leave its tab. A new tab becomes
+    // a line when the other side moves the tab before it to other tabs. Merge the parent of each block when users and
+    // assistants often do this in the same second.
+    let [old_tabs, first_tabs, mut second_tabs] = [base, first, second].map(tabs_of);
+    second_tabs.retain(|tab, _| {
+        let tabs = first_tabs.get(tab);
+        tabs.is_none() || tabs == old_tabs.get(tab)
+    });
+    (whole(blocks, Some([&second_tabs, &first_tabs])), is_clear)
+}
+
+/// The tabs block of each tab of `document`.
+fn tabs_of(document: &Document) -> HashMap<BlockId, BlockId> {
+    let blocks = document.blocks();
+    let tabs = (0..blocks.len()).filter(|&at| blocks[at].kind().active_tab().is_some());
+    let tabs = tabs.flat_map(|at| {
+        let inside = blocks[at..document.children_end(at)].iter();
+        let own = inside.filter(move |own| own.depth() == blocks[at].depth() + 1);
+        own.map(move |own| (own.id(), blocks[at].id()))
+    });
+    tabs.collect()
 }
 
 /// The blocks of `document`, with each table as one unit.
@@ -156,8 +184,8 @@ fn copy(block: &Block) -> Block {
         .with_kind(block.kind(), block.depth())
 }
 
-/// The page with `blocks`, which the editor can show.
-fn whole(blocks: Vec<Block>) -> Document {
+/// The page with `blocks`, which the editor can show. `own_tabs` is for `repair`.
+fn whole(blocks: Vec<Block>, own_tabs: Option<OwnTabs<'_>>) -> Document {
     // One side made a divider of a text, and the other side wrote in it. The text stays in its block, thus the caret
     // stays in it, and a new divider comes after it.
     let blocks = blocks.into_iter().flat_map(|block| {
@@ -172,7 +200,7 @@ fn whole(blocks: Vec<Block>) -> Document {
         ]
     });
     let mut blocks = blocks.flatten().collect();
-    repair(&mut blocks);
+    repair(&mut blocks, own_tabs);
     if blocks.is_empty() {
         // Each side removed the blocks that the other side kept. A page always has a block.
         blocks.push(Block::new(BlockId::new(), String::new()));
@@ -212,8 +240,8 @@ fn changed(
 }
 
 /// The block with the changes of both sides. With no `base`, both sides brought the same block back, each with its
-/// own Undo, and possibly wrote in it: both texts stay. Undo of a change of an assistant gives the same block on both
-/// sides then: see `undo_text` in `mind-core`.
+/// own Undo, and possibly wrote in it: both texts stay. When one side made tabs of the block and the other side wrote in
+/// it, the block keeps the text and the kind that shows it, thus the lines inside it stay inside it.
 fn merge_block(base: Option<&Block>, mine: &Block, theirs: &Block) -> Block {
     let none = Block::new(mine.id(), String::new()).with_kind(theirs.kind(), theirs.depth());
     let base = base.unwrap_or(&none);
@@ -237,6 +265,12 @@ fn merge_block(base: Option<&Block>, mine: &Block, theirs: &Block) -> Block {
             (_, true) => mine,
             _ => merge_text(base.text(), &mine, &theirs),
         }
+    };
+    let hides = kind.active_tab().is_some() && !text.text().is_empty();
+    let kind = match hides {
+        true if mine.kind().hides_text() => theirs.kind(),
+        true => mine.kind(),
+        false => kind,
     };
     text.with_kind(kind, depth)
 }
@@ -321,5 +355,7 @@ fn difference(old: &str, new: &str) -> (Range<usize>, Range<usize>) {
 
 #[cfg(test)]
 mod table_tests;
+#[cfg(test)]
+mod tabs_tests;
 #[cfg(test)]
 mod tests;

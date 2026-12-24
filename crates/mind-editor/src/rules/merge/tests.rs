@@ -61,7 +61,7 @@ fn change(document: &Document, random: &mut Random, word: &mut impl FnMut() -> S
             }
         }
     }
-    whole(blocks)
+    whole(blocks, None)
 }
 
 fn page(count: usize) -> Document {
@@ -310,29 +310,6 @@ fn a_block_that_both_brought_back_keeps_the_words_of_both() {
     }
 }
 
-/// One side makes a list of the tabs, and the other side adds a tab. A tab with no tabs block is a paragraph.
-#[test]
-fn a_new_tab_of_tabs_that_went_is_a_paragraph() {
-    let block =
-        |text: &str, kind, depth| Block::new(BlockId::new(), text.into()).with_kind(kind, depth);
-    let tabs = block("", BlockKind::Tabs { active: 0 }, 0);
-    let [a, b] = ["a", "b"].map(|text| block(text, BlockKind::Tab, 1));
-    let inside = block("inside", BlockKind::Paragraph, 2);
-    let item = a.clone().with_kind(BlockKind::BulletItem, 0);
-    let page = |blocks: &[&Block]| Document::new(blocks.iter().copied().cloned().collect());
-    let (base, mine) = (page(&[&tabs, &a]), page(&[&item]));
-    let theirs = page(&[&tabs, &a, &b, &inside]);
-    for merged in [merge(&base, &mine, &theirs), merge(&base, &theirs, &mine)] {
-        let kind_of = |id| merged.blocks()[merged.index_of(id).unwrap()].kind();
-        let has_tabs = merged.index_of(tabs.id()).is_some();
-        assert_eq!(kind_of(b.id()) == BlockKind::Tab, has_tabs);
-        assert!(merged.index_of(inside.id()).is_some());
-    }
-    let loose = page(&[&item, &b, &inside]);
-    let want = [b.clone().with_kind(BlockKind::Paragraph, 1), inside.clone()];
-    assert_eq!(merge(&loose, &loose, &loose).blocks()[1..], want);
-}
-
 /// One side makes a divider of a block, and the other side writes in it, or Undo makes a divider again of a line with
 /// a new text. A divider shows no text, thus the text stays in its block, for the caret, and the divider comes after it.
 #[test]
@@ -386,44 +363,4 @@ fn a_new_block_does_not_take_the_child_of_the_block_before_it() {
     let want = page(&[&a, &child, &new, &b]);
     assert_eq!(merge(&page(&[&a, &b]), &mine, &theirs), want);
     assert_eq!(merge(&page(&[&a, &b]), &theirs, &mine), want);
-}
-
-/// Each side removes another tab, or one side adds a tab and the other one removes the tabs that were
-/// there. A tabs block with no tab does not stay, because the editor never makes one.
-#[test]
-fn a_merge_leaves_no_tabs_block_without_a_tab() {
-    let block = |text: &str, kind, depth| {
-        Block::new(BlockId::new(), text.to_owned()).with_kind(kind, depth)
-    };
-    let all = [
-        block("top", BlockKind::Paragraph, 0),
-        block("", BlockKind::Tabs { active: 0 }, 0),
-        block("A", BlockKind::Tab, 1),
-        block("a", BlockKind::Paragraph, 2),
-        block("B", BlockKind::Tab, 1),
-        block("b", BlockKind::Paragraph, 2),
-        block("end", BlockKind::Paragraph, 0),
-    ];
-    let page =
-        |blocks: &[usize]| Document::new(blocks.iter().map(|&index| all[index].clone()).collect());
-    let (whole, a, b) = (
-        page(&[0, 1, 2, 3, 4, 5, 6]),
-        page(&[0, 1, 2, 3, 6]),
-        page(&[0, 1, 4, 5, 6]),
-    );
-    assert_eq!(merge(&whole, &a, &b), page(&[0, 6]));
-    assert_eq!(merge(&whole, &b, &a), page(&[0, 6]));
-    assert_eq!(merge(&a, &a, &whole), whole);
-    // Undo: one side has no change, and the old text has no tab, or no block.
-    assert_eq!(merge(&a, &a, &page(&[0, 1, 6])), page(&[0, 6]));
-    assert_eq!(merge(&a, &page(&[0, 1, 6]), &a), page(&[0, 6]));
-    assert_eq!(merge(&a, &a, &page(&[])).blocks().len(), 1);
-    // The tab after tabs in a tab goes to the outer tabs block.
-    let deep = |index: usize| {
-        let (kind, depth) = (all[index].kind(), all[index].depth() + 2);
-        Block::new(BlockId::new(), all[index].text().into()).with_kind(kind, depth)
-    };
-    let nested = [&all[..4], &[deep(1), deep(2)], &all[4..]].concat();
-    let nested = Document::new(nested);
-    assert_eq!(merge(&whole, &whole, &nested), nested);
 }

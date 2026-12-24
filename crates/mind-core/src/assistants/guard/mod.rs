@@ -122,9 +122,9 @@ pub(super) const TABLES: &[Table] = &[
     },
 ];
 
-/// The columns of a block that make one value together: styles are places in the text, and the data fits the
-/// kind.
-const TOGETHER: [&[&str]; 2] = [&["text", "styles"], &["kind", "data", "asset"]];
+/// The columns of a block that make one value together: styles are places in the text, the data fits the kind, and a
+/// kind can hide a text.
+const TOGETHER: [&str; 6] = ["text", "styles", "kind", "data", "asset", "depth"];
 
 /// The changes of a row that have a trigger.
 const EVENTS: [&str; 3] = ["INSERT", "UPDATE", "DELETE"];
@@ -285,20 +285,18 @@ fn keep(db: &Connection, author: &str, summary: &str) -> rusqlite::Result<()> {
                  WHERE kind = 'page' AND name = 'id' AND before IS NULL))",
         [id],
     )?;
-    for columns in TOGETHER {
-        let names = format!("'{}'", columns.join("', '"));
-        for column in columns {
-            db.prepare_cached(&format!(
-                "INSERT OR IGNORE INTO assistant_cell (change_id, kind, row, name, page_id, before, after) \
-                 SELECT ?1, 'block', cell.row, '{column}', cell.page_id, block.{column}, block.{column} \
-                 FROM assistant_cell AS cell JOIN block ON block.id = unhex(cell.row) \
-                 WHERE cell.change_id = ?1 AND cell.kind = 'block' AND cell.name IN ({names})"
-            ))?
-            .execute([id])?;
-        }
+    let names = format!("'{}'", TOGETHER.join("', '"));
+    for column in TOGETHER {
+        db.prepare_cached(&format!(
+            "INSERT OR IGNORE INTO assistant_cell (change_id, kind, row, name, page_id, before, after) \
+             SELECT ?1, 'block', cell.row, '{column}', cell.page_id, block.{column}, block.{column} \
+             FROM assistant_cell AS cell JOIN block ON block.id = unhex(cell.row) \
+             WHERE cell.change_id = ?1 AND cell.kind = 'block' AND cell.name IN ({names})"
+        ))?
+        .execute([id])?;
     }
-    // Undo needs the page as it was when a block came, went, or moved: the user can change the page since, and then
-    // nothing else tells the place of a block, such as the row and the column of a cell. One value has all of it.
+    // Undo of a block that came, went, moved, or got another kind or depth works only when the page still has the same
+    // blocks as after the change. One value has all of them, with their places.
     // shortcut: 300 new blocks, one by one, in a page of 1,400 blocks keep about 24 MB for 30 days. Keep only the
     // difference from the change before if assistants write long logs.
     db.prepare_cached(
@@ -306,7 +304,7 @@ fn keep(db: &Connection, author: &str, summary: &str) -> rusqlite::Result<()> {
          SELECT ?1, 'page_blocks', hex(page_id), 'places', page_id, \
              json_group_array(json_array(hex(id), order_key, kind, depth)) FROM block \
          WHERE page_id IN (SELECT page_id FROM touched \
-                 WHERE kind = 'block' AND name = 'order_key') \
+                 WHERE kind = 'block' AND name IN ('order_key', 'kind', 'depth') AND before IS NOT after) \
              AND page_id NOT IN (SELECT page_id FROM touched \
                  WHERE kind = 'page' AND name = 'id' AND before IS NULL) \
          GROUP BY page_id",

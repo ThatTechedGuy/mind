@@ -248,8 +248,8 @@ pub static ACTIONS: &[Action] = &[
     ], settings::set),
 
     reads("change list", "Lists the changes that assistants made, the last one first.", &[LIMIT, SKIP], settings::changes),
-    writes("change undo", "Takes one change of an assistant back. What the user changed since stays. When a table changed since in its \
-         rows or columns, nothing is taken back. The page history can have an older version.", &[
+    writes("change undo", "Takes one change of an assistant back. Later text in other lines stays. When the page changed since \
+         in the same lines, or in its structure, nothing is taken back. The page history can have an older version.", &[
         need("change", Text, "The id from `change list`."),
     ], settings::undo),
 ];
