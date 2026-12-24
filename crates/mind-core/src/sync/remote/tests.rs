@@ -101,6 +101,8 @@ fn a_wrong_setup_tells_what_is_wrong() {
         };
         let answer = Remote::new(&other).unwrap().get(&new_name());
         assert!(matches!(answer, Err(SyncError::NoBucket)), "{answer:?}");
+        let answer = first(&|storage| storage.region = String::new());
+        assert!(matches!(answer, Err(SyncError::WrongRegion)), "{answer:?}");
         for address in ["", "mind", "ftp://127.0.0.1", "http://example.com"] {
             let answer = first(&|storage| storage.address = address.into());
             assert!(matches!(answer, Err(SyncError::BadAddress)), "{address}");
@@ -219,12 +221,29 @@ fn a_wrong_clock_does_not_stop_the_sync() {
                 });
             }
         });
-        // A proxy with no time in its answer does not change the clock.
-        server.fail([Fault::Answer(502, "")]);
-        assert!(remote.get(&new_name()).unwrap_err().passes());
         let off = remote.now().duration_since(Timestamp::now() + ahead);
         assert!(off.abs() < SignedDuration::from_secs(5), "{off:?}");
     }
+}
+
+/// One thread corrects the clock while the answer to another one is on its way. That answer comes from a proxy and
+/// has no time. The clock stays correct.
+#[test]
+fn an_answer_with_no_time_keeps_the_clock() {
+    let server = TestServer::start();
+    let ahead = SignedDuration::from_hours(24);
+    server.set_ahead(ahead);
+    let remote = Remote::new(&server.storage()).unwrap();
+    server.fail([Fault::Answer(502, "")]);
+    let action = remote.bucket.get_object(Some(&remote.credentials), "x");
+    let answer = remote.send(&action, |url| {
+        let answer = remote.agent.get(url).call();
+        assert_eq!(remote.get(&new_name()).unwrap(), None);
+        answer
+    });
+    assert_eq!(answer.unwrap().status().as_u16(), 502);
+    let off = remote.now().duration_since(Timestamp::now() + ahead);
+    assert!(off.abs() < SignedDuration::from_secs(5), "{off:?}");
 }
 
 /// The user took a right away from the key. A large upload tells it, and does not look like a lost connection.
@@ -232,7 +251,12 @@ fn a_wrong_clock_does_not_stop_the_sync() {
 fn a_refused_large_upload_tells_why() {
     let server = TestServer::start();
     let remote = Remote::new(&server.storage()).unwrap();
-    server.fail([Fault::Answer(403, "AccessDenied")]);
+    // On a slow line, the refusal takes more than a second.
+    server.fail([Fault::SlowAnswer(
+        Duration::from_millis(1500),
+        403,
+        "AccessDenied",
+    )]);
     let answer = remote.make(&new_name(), &vec![0; 20 * 1024 * 1024]);
     assert!(matches!(answer, Err(SyncError::NotAllowed)), "{answer:?}");
 }

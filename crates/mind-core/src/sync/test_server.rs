@@ -23,6 +23,8 @@ use super::remote::Storage;
 pub(super) enum Fault {
     /// The server answers with this status and this error, and does nothing.
     Answer(u16, &'static str),
+    /// As `Answer`, after this time.
+    SlowAnswer(Duration, u16, &'static str),
     /// The connection stops before the server does the request.
     CutBefore,
     /// The server does the request, and the connection stops in the answer.
@@ -144,24 +146,25 @@ fn answer(
     };
     match fault {
         Some(Fault::CutBefore) => return Ok(false),
-        Some(Fault::Wait(time)) => thread::sleep(time),
+        Some(Fault::Wait(time) | Fault::SlowAnswer(time, ..)) => thread::sleep(time),
         _ => {}
     }
     let now = Timestamp::now() + ahead;
     let is_now = DateTime::strptime("%Y%m%dT%H%M%SZ", parameter("X-Amz-Date"))
         .and_then(|time| TimeZone::UTC.to_timestamp(time))
         .is_ok_and(|time| now.duration_since(time).abs().as_mins() < 15);
-    let refusal = if let Some(Fault::Answer(status, code)) = fault {
-        Some((status, error(code)))
-    } else if !parameter("X-Amz-Credential").starts_with("mind%2F") {
-        Some((403, error("InvalidAccessKeyId")))
-    } else if !is_now {
-        Some((403, error("AccessDenied")))
-    } else if bucket != "mind" {
-        Some((404, error("NoSuchBucket")))
-    } else {
-        None
-    };
+    let refusal =
+        if let Some(Fault::Answer(status, code) | Fault::SlowAnswer(_, status, code)) = fault {
+            Some((status, error(code)))
+        } else if !parameter("X-Amz-Credential").starts_with("mind%2F") {
+            Some((403, error("InvalidAccessKeyId")))
+        } else if !is_now {
+            Some((403, error("AccessDenied")))
+        } else if bucket != "mind" {
+            Some((404, error("NoSuchBucket")))
+        } else {
+            None
+        };
 
     let length = header("content-length").map_or(0, |length| length.parse().unwrap());
     // As S3, the server refuses a large upload before it reads it, and closes the connection.

@@ -87,6 +87,10 @@ pub(super) struct Remote {
 impl Remote {
     /// Makes a client. It sends nothing.
     pub(super) fn new(storage: &Storage) -> Result<Self, SyncError> {
+        // S3 answers to an empty region as to a wrong key.
+        if storage.region.is_empty() {
+            return Err(SyncError::WrongRegion);
+        }
         let address = storage.address.parse();
         let address = address.map_err(|_| SyncError::BadAddress)?;
         // The name of the bucket is in the path, thus a bucket with a dot in its name works with TLS.
@@ -135,8 +139,13 @@ impl Remote {
             if bytes.len() <= LARGE {
                 return request.send(bytes);
             }
+            // shortcut: when the storage refuses and keeps a new connection open, `ureq` 3.6.0 misses the answer
+            // and ends with a timeout. S3 closes it after the refusals that we saw. Update `ureq` when a version
+            // after 3.6.0 is out, and before Mind supports Cloudflare R2.
             let request = request.header("expect", "100-continue").config();
-            let request = request.timeout_per_read(Some(SILENCE_AFTER_LARGE));
+            let request = request
+                .timeout_await_100(Some(CONNECT))
+                .timeout_per_read(Some(SILENCE_AFTER_LARGE));
             request.build().send(bytes)
         })?;
         if answer.status().is_success() {
