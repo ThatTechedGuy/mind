@@ -26,6 +26,8 @@ unicode-segmentation = "1.14.0"
 futures-channel = "0.3.34"
 # The fuzzy match of the titles in a search, as in the file finders of Helix and fzf.
 nucleo-matcher = "0.3.1"
+# The parser of the Markdown that the AI assistants write.
+pulldown-cmark = { version = "0.13.6", default-features = false }
 
 [dev-dependencies]
 # `block_on` lets the seed example wait for the database without an app.
