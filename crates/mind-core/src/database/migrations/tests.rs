@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::{STEPS, VERSION};
 use crate::{
     AccessMode, AssistantsService, Database, DatabasesService, HistoryService, PageId, PageQuery,
-    PageTree, PagesService, PeopleService, database::add_functions,
+    PageTree, PagesService, PeopleService, SyncService, database::add_functions,
 };
 
 /// Makes a file of the schema `version` in a new folder, as an older Mind left it. Returns
@@ -349,5 +349,37 @@ fn a_version_13_database_opens_and_lets_assistants_write() {
         .unwrap();
     assert_eq!(kept, ("title".into(), "Trip".into(), "Holiday".into()));
     drop((pages, new, db));
+    let _ = fs::remove_dir_all(folder);
+}
+
+/// Opens a file of schema version 14 with a page. Sync is off and marks nothing, and turning it on marks
+/// the page and its text.
+#[test]
+fn a_version_14_database_opens_with_sync_off() {
+    let (folder, path, db) = old_file(14);
+    let trip = PageId(Uuid::now_v7());
+    db.execute(
+        "INSERT INTO page (id, title, tree_key, edited_at) VALUES (?1, 'Trip', '00000001', 5)",
+        [trip.0],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO block (id, page_id, order_key, text) VALUES (?1, ?2, '00000001', 'Tent')",
+        (Uuid::now_v7(), trip.0),
+    )
+    .unwrap();
+
+    let new = Database::open(&path).unwrap();
+    let sync = SyncService::new(&new);
+    assert!(!block_on(sync.is_on()).unwrap());
+    block_on(PagesService::new(&new).rename(trip, "Holiday")).unwrap();
+    let marks = |kind: &str| -> i64 {
+        let sql = "SELECT count(*) FROM sync_row WHERE kind = ?1 AND existed = 0";
+        db.query_row(sql, [kind], |row| row.get(0)).unwrap()
+    };
+    assert_eq!(marks("page"), 0);
+    block_on(sync.turn_on()).unwrap();
+    assert_eq!((marks("page"), marks("block"), marks("person")), (1, 1, 1));
+    drop((sync, new, db));
     let _ = fs::remove_dir_all(folder);
 }

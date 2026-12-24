@@ -1,22 +1,23 @@
 # Morning report: slices 7 to 12
 
-Slices 7, 8, 9, and 10 are on main. Slice 10 has four known faults in Undo and in the merge of tabs, and
-their fix comes in the next PR. You put slices 11 and 12 on hold.
+Slices 7, 8, 9, and 10 are on main. The four known faults of slice 10 in Undo and in the merge of tabs are
+fixed in [#172](https://github.com/ThatTechedGuy/mind/pull/172). You put slices 11 and 12 on hold.
 
 | Slice | Status | PR | Tests | Audit and review |
 |---|---|---|---|---|
 | 7 Find and link | Merged, `91a5e1b` | [#166](https://github.com/ThatTechedGuy/mind/pull/166) | 217 pass on main | Clean |
 | 8 Safe and open | Merged, `15a79ec` | [#169](https://github.com/ThatTechedGuy/mind/pull/169) | 238 pass on main | Clean. The last commit, one line for the focus and its test, had no second review |
 | 9 Databases | Merged, `9d9efb8` | [#168](https://github.com/ThatTechedGuy/mind/pull/168) | 194 pass on main | Clean |
-| 10 AI assistants | Merged, `11543f8` | [#170](https://github.com/ThatTechedGuy/mind/pull/170) | 330 pass on main | **Not clean.** You decided to merge with four known faults and to fix them after |
+| 10 AI assistants | Merged, `11543f8` and `6ee9bcc` | [#170](https://github.com/ThatTechedGuy/mind/pull/170), [#172](https://github.com/ThatTechedGuy/mind/pull/172) | 333 pass on main | No open fault in Undo. You decided to merge with one rare limit in the merge of tabs. It is below |
 | 11 Sync | On hold, not started | none | none | none |
 | 12a iPhone base | On hold, draft | [#167](https://github.com/ThatTechedGuy/mind/pull/167) | 2 iPhone tests fail in CI | Not finished |
 | 12b iPhone features | On hold, not started | none | none | none |
 
 ## What needs you
 
-1. **Do not make a release before the Undo fix is on main.** The faults are below. A merge to main does not
-   change your installed app: only a version tag makes a release.
+1. **Check the next draft release before you publish it.** The steps that put the new `mind` program into the
+   app and sign it run only for a version tag, thus they have not run yet. A merge to main does not change your
+   installed app.
 2. **Choose the access of AI assistants before you connect one.** The default is "Change freely", so an
    assistant can change each note with no question. Settings → Assistants has "Only read", "Ask before each
    change", and a limit to some pages. The same screen has the commands for Claude Code and Amp.
@@ -52,6 +53,8 @@ All numbers are medians of release builds on this Mac, if the text does not say 
 | Save on the UI thread, 10,000 blocks | 0.06 ms | 0.48 ms |
 | First save of a page of 10,000 blocks, database thread | 220 ms | 360 to 580 ms |
 | Restore of an old version, 10,000 blocks, database thread | none | 40 ms |
+| Undo of a new text in a page of 10,000 lines, the whole command | 40 ms | 34 ms |
+| Live merge of a page of 10,000 lines | 4.3 ms | 5.0 ms |
 | Change of an assistant until it shows | none | 0.1 to 0.35 s |
 
 - The first start after the update changes the file one time. With 50,000 pages this took 2.6 to 3.5 s.
@@ -59,19 +62,15 @@ All numbers are medians of release builds on this Mac, if the text does not say 
 
 ## Known issues
 
-**Faults of slice 10 that can harm notes, until the next PR.** They occur when you change the same part of a
-page as an assistant. Until then, use Restore in the page history, not Undo, in these cases:
+**Limits of slice 10:**
 
-- Undo can bring a table back as loose rows, when you deleted the line that replaced it.
-- Undo can write a text two times, when you took the assistant's change back with ⌘Z and then typed.
-- Undo can move a line back to its old place, when you brought it back with ⌘Z and moved it.
-- A tabs block can fall apart into indented lines, when you type in a line that an assistant makes into tabs.
-
-**Limits that stay:**
-
+- **A new tab can become plain lines in another place.** You add a tab, and in the same second an assistant moves
+  the tab before it to other tabs. No word is lost.
+- **A line near a moved tab can leave its tab** when you and an assistant both move blocks in the same second.
+  No word is lost.
 - **Only the last change of an assistant has the bar with Undo.** A change while Mind is closed has no bar.
   Use the page history, or `mind change list` and `mind change undo ID`.
-- **With the fix, Undo says no** when you changed the same lines after the assistant, or added, removed, or
+- **Undo says no** when you changed the same lines after the assistant, or added, removed, or
   moved lines after a change that did the same. It then changes nothing, and the page history can bring back an older
   version.
 - **The file grows with the changes of assistants.** 300 new blocks, one by one, in a page of 1,400 blocks

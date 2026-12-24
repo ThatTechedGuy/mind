@@ -1,6 +1,6 @@
 # Progress of slices 7 to 12
 
-The orchestrator has finished. The thread of Slice 10 updates this file on main until its Undo fix is merged.
+The run has finished: slices 7 to 10 are on main, and slices 11 and 12 are on hold.
 To resume: read this file, then `slices-7-12.md`. Do not start finished work again.
 
 | Slice | Status | Branch | PR | Last step done | Next step |
@@ -8,15 +8,15 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
 | 7 Find and link | Merged | `slice7` | #166 | Merged as `91a5e1b`. Schema version 12. The full suite passes on main: 217 tests | Done |
 | 8 Safe and open | Merged | `slice8` | #169 | Merged as `15a79ec`. Schema version 13. The full suite passes on main: 238 tests | Done |
 | 9 Databases | Merged | `slice9` | #168 | Merged as `9d9efb8`. Schema version 11. The full suite passes on main: 194 tests | Done |
-| 10 AI assistants | Merged, a fix follows | `slice10`, then `slice10-undo` | #170 | Merged as `11543f8` by decision of the owner, with four known faults. Schema version 14. The full suite passes on main: 330 tests | The thread `T-01a2a651-287c-7686-bc58-f2b162e14274` fixes Undo and the tabs merge in a new PR, merges it, and updates this file |
+| 10 AI assistants | Merged | `slice10`, then `slice10-undo` | #170, #172 | Merged as `11543f8`. The fix of Undo and tabs is merged as `6ee9bcc`. Schema version 14. The full suite passes on main: 333 tests | Done |
 | 11 Sync | **On hold** | | | Not started | Do not start until the owner says so |
 | 12a iPhone base | **On hold** | `slice12a` | #167, draft | Stopped at `c1738e7`. The CI jobs "iPhone app (blocks)" and "iPhone app (all the others)" failed there. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Keep the branch. Do not merge, change, or delete it until the owner starts Slice 12 again |
 | 12b iPhone features | **On hold** | | | Not started | Do not start |
 
 ## Hold on Slice 11
 
-On Dec 24 at about 18:15 the owner said: "Pause after slice 10, and do not start sync yet". Slice 10 is
-merged, and only its Undo fix is still in work. Start Slice 11 only when the owner says so.
+On Dec 24 at about 18:15 the owner said: "Pause after slice 10, and do not start sync yet". Slice 10 and
+its Undo fix are merged. Start Slice 11 only when the owner says so.
 
 ## Hold on Slice 12
 
@@ -35,8 +35,7 @@ says so. Slice 10 goes on, and uses nothing from `slice12a`.
 
 - Orchestrator: worktree `mind-overnight`, branch `slices-7-12-docs`. Each slice has its own Amp
   thread and worktree. The orchestrator merges.
-- The Mac stays awake with `caffeinate`; its process number is in `.amp/in/caffeinate.pid` of the main
-  checkout. Stop it at the end.
+- The Mac stayed awake with `caffeinate`. It was stopped at the end of the run.
 - Usage resets: the owner allows only the one that expires on Dec 25. When a limit is reached, first
   look at the time of its normal reset. About one hour or less: wait. Much longer: use that one reset,
   but only when its date shows that it is the correct one. Write the choice and the wait here.
@@ -71,7 +70,11 @@ says so. Slice 10 goes on, and uses nothing from `slice12a`.
   still as it left them, and, for a change of the structure, when the page still has the same blocks in the
   same places. Else it changes nothing and points to the page history. Three reviews each found a new way in
   which the merge in Undo harmed a page.
-- Slice 10, live merge: a line in which the user writes does not become a tabs block.
+- Slice 10, live merge: a line in which the user writes does not become a tabs block. A tab goes to the tabs
+  block of the side that moved it.
+- Slice 10, the last limit: a new tab of the user becomes plain lines in another place when an assistant moves
+  the tab before it to other tabs in the same second. No word is lost, and there is no safe small fix. The owner
+  decided on Dec 24 to merge #172 with this limit. A real fix merges the parent of each block.
 - Slice 10, the lost word: with two apps open on one file, one word was lost in a random test. `6e90999`
   fixes the cause in the merge. The last review repeated the
   sequence and 4,000 others with two apps, and no word was lost.

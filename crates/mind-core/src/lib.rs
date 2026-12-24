@@ -2,10 +2,9 @@
 //! Why: the Mac app, and later the iPhone app and the command line, use the same pages code. It
 //! has no UI code, thus each app can use it, and the compiler stops UI code from coming in.
 //! How: `Database` owns the database file on its own thread. Each feature folder, `pages`,
-//! `people`, `databases`, `assets`, `history`, `settings`, and `assistants`, has a service that the
+//! `people`, `databases`, `assets`, `history`, `settings`, `assistants`, and `sync`, has a service that the
 //! apps call, with the SQL of each call. Each call returns a future at once, thus a UI thread never waits
-//! for the disk. `markdown` has the Markdown of a note, with no storage. `sync` has the encryption and the
-//! storage client of the sync.
+//! for the disk. `markdown` has the Markdown of a note, with no storage.
 
 mod assets;
 mod assistants;
@@ -41,4 +40,4 @@ pub use pages::{
 };
 pub use people::{PeopleService, Person, PersonId};
 pub use settings::{Setting, SettingsService};
-pub use sync::SyncError;
+pub use sync::{SyncError, SyncService};
