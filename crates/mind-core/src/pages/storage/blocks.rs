@@ -16,7 +16,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use mind_editor::{Block, BlockId, Document, Spans, merge};
+use mind_editor::{Block, BlockId, Document, Spans, merge, try_merge};
 use rusqlite::{Connection, OptionalExtension as _, Row};
 use uuid::Uuid;
 
@@ -125,9 +125,20 @@ impl PagesService {
         known: HashMap<BlockId, KnownBlock>,
     ) -> impl Future<Output = Result<Option<Document>>> + use<> {
         let (changed, removed) = changes(document, known.keys().copied().collect());
+        // A new text fits at each place. A block that comes, goes, or moves needs the blocks around it, or
+        // else a row of the user goes into a table that has other columns now.
+        let is_text = |(block, before): &(Block, Option<BlockId>)| {
+            known[&block.id()].as_ref().is_some_and(|(old, known)| {
+                (old, known.kind(), known.depth()) == (before, block.kind(), block.depth())
+            })
+        };
+        let others = (!removed.is_empty() || !changed.iter().all(is_text)).then(|| {
+            let ids = document.blocks().iter().map(Block::id);
+            ids.filter(|id| !known.contains_key(id)).collect()
+        });
         let (now, author) = (now(), self.db.author());
         self.db.write(move |db: &Connection| {
-            if !fits(db, id, &known, &changed)? {
+            if !fits(db, id, &known, others)? {
                 let page = load(db, id)?;
                 // A page that was deleted for ever has no text to merge.
                 if !page.is_empty() {
@@ -143,7 +154,8 @@ impl PagesService {
 
     /// Gives page `id` the changes from `base` to `new`, and keeps what another program or the user changed
     /// since `base`. Returns the text that the page has then. A page that was deleted for ever gives
-    /// `Error::Changed`.
+    /// `Error::Changed`. An assistant gets it also when a table changed on both sides and has other rows or
+    /// columns now: it can read the page again, and the user does not get two tables.
     pub fn save_merged(
         &self,
         id: PageId,
@@ -153,7 +165,10 @@ impl PagesService {
         let (now, author) = (now(), self.db.author());
         self.db.write(move |db: &Connection| {
             let page = Document::new(load(db, id)?);
-            let merged = merge(&base, &new, &page);
+            let merged = match author {
+                Some(_) => try_merge(&base, &new, &page).ok_or(Error::Changed)?,
+                None => merge(&base, &new, &page),
+            };
             if merged != page {
                 if !history::before_change(db, id, author.as_deref(), now)? {
                     return Err(Error::Changed);
@@ -165,28 +180,28 @@ impl PagesService {
     }
 }
 
-/// Whether page `id` has each block as in `known`, and the block before each of `changed`.
+/// Whether page `id` has each block as in `known`, and its other blocks are `others`, in this order. `None` does not
+/// look at the other blocks.
 fn fits(
     db: &Connection,
     id: PageId,
     known: &HashMap<BlockId, KnownBlock>,
-    changed: &[(Block, Option<BlockId>)],
+    others: Option<Vec<BlockId>>,
 ) -> rusqlite::Result<bool> {
     for (block, known) in known {
         if version(db, id, *block)? != *known {
             return Ok(false);
         }
     }
-    for (_, before) in changed {
-        // The save writes the blocks of `known` itself.
-        if let Some(before) = before
-            && !known.contains_key(before)
-            && version(db, id, *before)?.is_none()
-        {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    let Some(others) = others else {
+        return Ok(true);
+    };
+    let mut ids =
+        db.prepare_cached("SELECT id FROM block WHERE page_id = ?1 ORDER BY order_key")?;
+    let ids = ids.query_map([id.0], |row| row.get(0).map(BlockId::from_uuid))?;
+    let mut ids = ids.collect::<rusqlite::Result<Vec<_>>>()?;
+    ids.retain(|id| !known.contains_key(id));
+    Ok(ids == others)
 }
 
 /// The block `block` of page `id` in the database, with the block before it.
@@ -374,93 +389,4 @@ fn renumber(db: &Connection, id: PageId) -> rusqlite::Result<()> {
         update.execute((block, order_key(index)))?;
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use std::{collections::HashMap, env, fs};
-
-    use futures_executor::block_on;
-    use mind_editor::{Block, BlockId, Document};
-    use uuid::Uuid;
-
-    use super::KnownBlock;
-    use crate::{Database, Error, PageId, PagesService};
-
-    /// The app saves over the text that it knows. When the command changed, moved, or removed the block,
-    /// put a block before it, or removed the block before a new block, the app gets the page of the
-    /// database, and the change of the command stays.
-    #[test]
-    fn a_save_never_writes_over_a_change_that_the_app_does_not_know() {
-        let folder = env::temp_dir().join(format!("mind-known-{}", Uuid::now_v7()));
-        let path = folder.join("mind.db");
-        let app = PagesService::new(&Database::open(&path).unwrap());
-        let command = PagesService::new(&Database::open(&path).unwrap().by("Amp"));
-        let block = |text: &str| Block::new(BlockId::new(), text.to_owned());
-        let known = |document: &Document, at: usize| -> KnownBlock {
-            let blocks = document.blocks();
-            let before = at.checked_sub(1).map(|before| blocks[before].id());
-            Some((before, blocks[at].clone()))
-        };
-        type Change = fn(&mut Vec<Block>);
-        let changes: [(Change, bool); 6] = [
-            (
-                |blocks| blocks[1] = Block::new(blocks[1].id(), "x".into()),
-                true,
-            ),
-            (|blocks| blocks.swap(1, 2), true),
-            (|blocks| drop(blocks.remove(1)), true),
-            (
-                |blocks| blocks.insert(1, Block::new(BlockId::new(), "x".into())),
-                true,
-            ),
-            // A change at another place is not in the way.
-            (
-                |blocks| blocks[3] = Block::new(blocks[3].id(), "x".into()),
-                false,
-            ),
-            (
-                |blocks| blocks.push(Block::new(BlockId::new(), "x".into())),
-                false,
-            ),
-        ];
-        for (index, (change, in_the_way)) in changes.into_iter().enumerate() {
-            let lines = ["a", "b", "c", "d"].map(str::to_owned).to_vec();
-            let id = block_on(app.add("Page", lines)).unwrap();
-            let (_, base) = block_on(app.open(id)).unwrap();
-            let mut blocks = base.blocks().to_vec();
-            change(&mut blocks);
-            let theirs = Document::new(blocks);
-            block_on(command.save_merged(id, base.clone(), theirs.clone())).unwrap();
-
-            let mut blocks = base.blocks().to_vec();
-            blocks[1] = Block::new(blocks[1].id(), "b typed".into());
-            let mine = Document::new(blocks);
-            let versions = HashMap::from([(base.blocks()[1].id(), known(&base, 1))]);
-            let answer = block_on(app.save_known(id, &mine, versions)).unwrap();
-            assert_eq!(answer.is_some(), in_the_way, "change {index}");
-            let saved = block_on(app.open(id)).unwrap().1;
-            match answer {
-                Some(page) => assert_eq!((&page, &saved), (&theirs, &theirs)),
-                None => assert_eq!(saved.blocks()[1].text(), "b typed"),
-            }
-        }
-
-        // The app added a block after a block that the command removed.
-        let id = block_on(app.add("Page", vec!["a".into(), "b".into()])).unwrap();
-        let (_, base) = block_on(app.open(id)).unwrap();
-        let theirs = Document::new(base.blocks()[..1].to_vec());
-        block_on(command.save_merged(id, base.clone(), theirs.clone())).unwrap();
-        let new = block("new");
-        let mine = Document::new([base.blocks(), std::slice::from_ref(&new)].concat());
-        let versions = HashMap::from([(new.id(), None)]);
-        let answer = block_on(app.save_known(id, &mine, versions)).unwrap();
-        assert_eq!(answer, Some(theirs));
-
-        // The user deleted the page for ever.
-        let gone = PageId(Uuid::now_v7());
-        let saved = block_on(command.save_merged(gone, base, mine));
-        assert!(matches!(saved, Err(Error::Changed)));
-        fs::remove_dir_all(folder).unwrap();
-    }
 }

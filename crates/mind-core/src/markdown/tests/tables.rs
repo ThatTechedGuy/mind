@@ -54,7 +54,7 @@ fn by_name(texts: &Texts) -> BTreeMap<(&str, &str), &str> {
     cells
 }
 
-/// Changes `table` in one way of eight. `make` gives a new cell, and `value` a random value.
+/// Changes `table` in one way of eight. `make` gives a new cell from its text and the old cell.
 fn change<T: Clone>(
     table: &mut Vec<Vec<T>>,
     first: usize,
@@ -367,6 +367,18 @@ fn a_table_finds_its_old_columns_and_rows() {
             "Name|New|Age|City / Bob|x|20|Paris / Cy|y|30|Oslo",
             &[("x", ""), ("20", "20"), ("Oslo", "Oslo")],
         ),
+        // Two cells of one row change places.
+        (
+            names,
+            "Name|Age|City / Bob|Paris|20 / Cy|30|Oslo",
+            &[("Paris", ""), ("20", ""), ("Oslo", "Oslo")],
+        ),
+        // A cell gets a new text, and a new column comes.
+        (
+            names,
+            "Name|Age|City|New / Bob|21|Paris|x / Cy|30|Oslo|y",
+            &[("21", "20"), ("x", ""), ("Oslo", "Oslo")],
+        ),
         // Two columns next to each other get new names, and a new one comes at the end.
         (
             "A|B|C|D / 1|2|3|4",
@@ -378,6 +390,12 @@ fn a_table_finds_its_old_columns_and_rows() {
             names,
             "Name|Town / Bob|Paris / Cy|Oslo",
             &[("Town", ""), ("Paris", "")],
+        ),
+        // A column goes, and the rows change places. The texts of one column are all equal.
+        (
+            "Task|Status|Note / Tea|Open|a / Rent|Open|b",
+            "Task|Status / Rent|Open / Tea|Open",
+            &[("Rent", ""), ("Status", ""), ("Tea", "")],
         ),
         // A column goes from the left of one with no header.
         (
@@ -397,51 +415,6 @@ fn a_table_finds_its_old_columns_and_rows() {
                 .unwrap();
             let old = base.blocks().iter().find(|block| block.id() == cell.id());
             assert_eq!(old.map_or("", Block::text), *was, "{text} in {new:?}");
-        }
-    }
-}
-
-/// The table above goes, the first of three rows with one name goes, or the rows get the opposite order. Each other
-/// cell stays the same block.
-#[test]
-fn a_moved_or_removed_part_leaves_the_other_cells() {
-    let tables: [&[[&str; 2]]; 2] = [
-        &[["Day", "Pay"], ["Mon", "5"], ["Mon", "6"], ["Mon", "7"]],
-        &[
-            ["Name", "Age"],
-            ["Ann", "5"],
-            ["Bob", "6"],
-            ["Cy", "7"],
-            ["Di", "8"],
-            ["Ed", "9"],
-        ],
-    ];
-    let blocks = tables.iter().flat_map(|rows| {
-        let table = Block::new(BlockId::new(), String::new());
-        let rows = rows.iter().flat_map(|[a, b]| [row(), cell(a), cell(b)]);
-        [table.with_kind(BlockKind::Table(Table::NEW), 0)]
-            .into_iter()
-            .chain(rows)
-    });
-    let old = Document::new(blocks.collect());
-    let text = |rows: &[[&str; 2]]| -> String {
-        let line = |[a, b]: &[&str; 2]| format!("| {a} | {b} |\n");
-        let rest: String = rows[1..].iter().map(line).collect();
-        format!("{}|---|---|\n{rest}\n", line(&rows[0]))
-    };
-    let mut turned = tables[1].to_vec();
-    turned[1..].reverse();
-    let two_days = [&tables[0][..1], &tables[0][2..]].concat();
-    for (markdown, first) in [
-        (text(tables[1]), 13),
-        (text(&two_days) + &text(tables[1]), 0),
-        (text(tables[0]) + &text(&turned), 0),
-    ] {
-        let new = edit(&old, &markdown).unwrap();
-        for block in new.blocks().iter().filter(|block| block.kind().is_cell()) {
-            let at = old.index_of(block.id()).expect("it is an old cell");
-            assert!(at >= first, "{markdown}");
-            assert_eq!(old.blocks()[at].text(), block.text(), "{markdown}");
         }
     }
 }

@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 use mind_core::{Database, PageId, PagesService};
 
-use crate::support::{TempFolder, click, label, open_app, wait_until};
+use crate::support::{TempFolder, click, label, open_app, wait_for_prompt, wait_until};
 
 /// The text of each block of the note `id` in the database.
 fn saved(service: &PagesService, id: PageId) -> Vec<String> {
@@ -118,13 +118,7 @@ fn a_failed_save_keeps_the_text_for_the_next_save(cx: &mut TestAppContext) {
     })
     .unwrap();
     cx.executor().advance_clock(Duration::from_secs(1));
-    for _ in 0..200 {
-        cx.run_until_parked();
-        if cx.has_pending_prompt() {
-            break;
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
+    wait_for_prompt(cx);
     assert_eq!(
         cx.pending_prompt().unwrap().0,
         "Mind could not save the note"

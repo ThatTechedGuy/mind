@@ -114,7 +114,8 @@ fn merge_units(base: &Document, mine: &Document, theirs: &Document) -> (Document
             (Some(mine), Some(theirs)) if base == Some(*mine) => blocks.extend_from_slice(theirs),
             (Some(mine), Some(theirs)) if base == Some(*theirs) => blocks.extend_from_slice(mine),
             // shortcut: nobody can tell which row or column of one side is which one of the other side, thus both
-            // tables stay, and the user picks. Match the rows and the columns only with ids that all sides keep.
+            // tables stay, and the user picks. Each such change of an assistant during the typing adds a table. Match the rows
+            // and the columns only with ids that all sides keep.
             (Some(mine), Some(theirs)) => {
                 is_clear = false;
                 blocks.extend_from_slice(mine);
@@ -125,6 +126,14 @@ fn merge_units(base: &Document, mine: &Document, theirs: &Document) -> (Document
                 is_clear &= base.is_none() || unit[0].kind().table().is_none();
                 blocks.extend_from_slice(unit);
             }
+        }
+    }
+    // Each side moved one row to another table. Both rows stay, and an id is there once.
+    let mut ids = HashSet::with_capacity(blocks.len());
+    for block in &mut blocks {
+        if !ids.insert(block.id()) {
+            is_clear = false;
+            *block = copy(block);
         }
     }
     (whole(blocks), is_clear)

@@ -1,9 +1,9 @@
-//! What: This file is responsible for the structure of a merged page. It takes a block out of a table or of a tabs
-//! block when it is not a part of it.
-//! Why: one side can move a table or tabs, and the other side can change the depth of a block near it. Then the
-//! block is inside the table, where it does not show.
-//! How: the block goes with its children to the place after the table or the tabs, at their depth. A tabs block
-//! with no tab goes.
+//! What: This file is responsible for the structure of a merged page. Each block gets a parent that can hold it.
+//! Why: one side can move a table, tabs, or a parent, and the other side can add or remove a block near it. Then a
+//! row is outside of its table, or a block is inside a table, where it does not show.
+//! How: a row, a cell, and a tab go under the table, the row, or the tabs above them. Each other block goes one
+//! level under the last block above it that is less deep and no part of a table. A block between two tabs goes
+//! with its children to the place after the tabs. A tabs block with no tab goes.
 
 use crate::{Block, BlockKind};
 
@@ -12,47 +12,58 @@ pub(super) fn is_part(block: &Block) -> bool {
     block.kind() == BlockKind::TableRow || block.kind().is_cell()
 }
 
-/// Repairs the tables and the tabs of `blocks`.
+/// Repairs the depths and the tabs of `blocks`.
 pub(super) fn repair(blocks: &mut Vec<Block>) {
+    // The old depth and the kind of the parents of the next block.
+    let mut above: Vec<(u8, BlockKind)> = Vec::new();
+    for block in &mut *blocks {
+        let (old, kind) = (block.depth(), block.kind());
+        let parent = |holds: &dyn Fn(u8, BlockKind) -> bool| {
+            above.iter().rposition(|&(depth, kind)| holds(depth, kind))
+        };
+        let parent = match kind {
+            BlockKind::TableRow => parent(&|_, kind| kind.table().is_some()),
+            kind if kind.is_cell() => parent(&|_, kind| kind == BlockKind::TableRow),
+            BlockKind::Tab => parent(&|depth, kind| depth < old && kind.active_tab().is_some())
+                .or_else(|| parent(&|_, kind| kind.active_tab().is_some())),
+            _ => parent(&|depth, kind| depth < old && !kind.is_table()),
+        };
+        above.truncate(parent.map_or(0, |at| at + 1));
+        let depth = above.len() as u8;
+        above.push((old, kind));
+        if depth != old {
+            *block = block.clone().with_kind(kind, depth);
+        }
+    }
     for at in (0..blocks.len()).rev() {
-        let (is_tabs, depth) = (blocks[at].kind().active_tab().is_some(), blocks[at].depth());
-        if !is_tabs && blocks[at].kind().table().is_none() {
+        if blocks[at].kind().active_tab().is_none() {
             continue;
         }
+        let depth = blocks[at].depth();
+        let is_tab = |block: &Block| block.kind() == BlockKind::Tab;
         let inside = blocks[at + 1..].iter();
         let inside = inside.take_while(|block| block.depth() > depth).count();
-        // The depth of the last part of the table or the tabs, or of the last block that goes out.
-        let (mut top, mut goes) = (u8::MAX, false);
-        let goes: Vec<bool> = blocks[at + 1..=at + inside]
-            .iter()
-            .map(|block| {
-                if is_tabs && block.depth() <= top {
-                    (top, goes) = (block.depth(), block.kind() != BlockKind::Tab);
-                } else if !is_tabs {
-                    goes |= !is_part(block);
-                }
-                goes
-            })
-            .collect();
-        if goes.contains(&true) {
-            let (mut own, mut out) = (Vec::new(), Vec::new());
-            let mut from = u8::MAX;
-            for (block, goes) in blocks.drain(at + 1..=at + inside).zip(goes) {
-                if !goes {
-                    own.push(block);
-                    continue;
-                }
-                from = from.min(block.depth());
-                let (kind, new) = (block.kind(), depth + (block.depth() - from));
-                out.push(block.with_kind(kind, new));
-            }
-            own.append(&mut out);
-            blocks.splice(at + 1..at + 1, own);
+        let mut parts = blocks[at + 1..=at + inside].iter();
+        if inside > 0 && parts.all(|block| block.depth() > depth + 1 || is_tab(block)) {
+            continue;
         }
-        let has_tab = blocks
-            .get(at + 1)
-            .is_some_and(|next| next.kind() == BlockKind::Tab && next.depth() > depth);
-        if is_tabs && !has_tab {
+        let (mut own, mut out) = (Vec::new(), Vec::new());
+        let mut goes = false;
+        for block in blocks.drain(at + 1..=at + inside) {
+            if block.depth() == depth + 1 {
+                goes = !is_tab(&block);
+            }
+            if goes {
+                let (kind, depth) = (block.kind(), block.depth() - 1);
+                out.push(block.with_kind(kind, depth));
+            } else {
+                own.push(block);
+            }
+        }
+        let has_tab = !own.is_empty();
+        own.append(&mut out);
+        blocks.splice(at + 1..at + 1, own);
+        if !has_tab {
             blocks.remove(at);
         }
     }

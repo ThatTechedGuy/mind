@@ -6,7 +6,7 @@
 //! How: each test types and clicks as the user does. The description of a row has the address of its
 //! links. A second connection refuses a write, as a full disk does, or reads the saved text.
 
-use std::{path::Path, thread, time::Duration};
+use std::{path::Path, time::Duration};
 
 use futures_executor::block_on;
 use gpui_kit::{
@@ -23,7 +23,9 @@ use crate::{
     rename_popover::open_popover,
     row_menu::{MOVE_TO_TRASH, OPEN_IN_SIDE_PEEK, menu_item},
     styles::styles,
-    support::{TempFolder, click, keys, label, open_app, wait_for_saved, wait_until},
+    support::{
+        TempFolder, click, keys, label, open_app, wait_for_prompt, wait_for_saved, wait_until,
+    },
 };
 
 /// Makes a page for each title and text. A "@" in a text becomes a link to the first page.
@@ -79,13 +81,7 @@ pub fn wait_for_text(block: u32, text: &str, window: AnyWindowHandle, cx: &mut T
 
 /// Waits for the alert `message`, and closes it.
 fn close_alert(message: &str, cx: &mut TestAppContext) {
-    for _ in 0..1000 {
-        cx.run_until_parked();
-        if cx.has_pending_prompt() {
-            break;
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
+    wait_for_prompt(cx);
     assert_eq!(cx.pending_prompt().unwrap().0, message);
     cx.simulate_prompt_answer("OK");
     cx.run_until_parked();

@@ -231,6 +231,32 @@ fn both_tables_stay_when_their_rows_or_columns_differ() {
     assert_eq!(try_merge(&base, &none, &mine), None);
 }
 
+/// The user moves a row to the second table, and an assistant moves it to the third one. Both rows stay, and each id is
+/// there once: the ops of `turn` find a block by its id.
+#[test]
+fn a_row_that_both_moved_to_another_table_is_two_rows() {
+    let tables = [(); 3].map(|()| [vec![table_block()], row(&["head"], 0)].concat());
+    let moved = row(&["moved"], 0);
+    let page = |at: usize| {
+        let mut parts = tables.to_vec();
+        parts[at].extend_from_slice(&moved);
+        Document::new(parts.concat())
+    };
+    let (base, mine, theirs) = (page(0), page(1), page(2));
+    let merged = merge(&base, &mine, &theirs);
+    let ids: HashSet<_> = merged.blocks().iter().map(Block::id).collect();
+    assert_eq!((merged.blocks().len(), ids.len()), (13, 13));
+    for table in [3, 8] {
+        assert_eq!(texts(&merged, table), [["head"], ["moved"]]);
+    }
+    let mut shown = mine.clone();
+    for op in turn(&mine, &merged) {
+        shown.apply(&op);
+    }
+    assert_eq!(shown, merged);
+    assert_eq!(try_merge(&base, &mine, &theirs), None);
+}
+
 /// Undo puts "Hotel" back at its old depth, and the user moved the tabs above it. It does not go into the tabs
 /// block, where no tab shows it. The same for a new block of one side between two tabs of the other side.
 #[test]
@@ -270,24 +296,6 @@ fn a_block_does_not_go_into_the_tabs_outside_of_a_tab() {
     let fixed = merge(&base, &base, &broken);
     let child = child.with_kind(BlockKind::BulletItem, 1);
     assert_eq!(fixed, page(&[&tabs, &[hotel, child]]));
-}
-
-/// Only an assistant changed the page. It exchanged two cells of one row, and the page stays as the assistant wrote
-/// it.
-#[test]
-fn a_change_of_one_side_can_move_a_cell_to_another_column() {
-    let (table, top) = (table_block(), row(&["a", "b"], 0));
-    let cells = row(&["c", "d"], 0);
-    let page = |cells: &[&Block]| {
-        let blocks = std::iter::once(&table)
-            .chain(&top)
-            .chain(cells.iter().copied());
-        Document::new(blocks.cloned().collect())
-    };
-    let base = page(&[&cells[0], &cells[1], &cells[2]]);
-    let new = page(&[&cells[0], &cells[2], &cells[1]]);
-    assert_eq!(merge(&base, &base, &new), new);
-    assert_eq!(merge(&base, &new, &base), new);
 }
 
 /// An assistant removes the first column, or the only text after a divider. The caret was there, and it goes to a

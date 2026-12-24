@@ -95,8 +95,8 @@ into Terminal. There you also choose what assistants can do:
   the first setting.
 
 Mind does not guess in a table. When an assistant added, removed, or moved a row or a column and you changed the
-same table after it, Undo can tell you that it changed nothing. Then open the page history and restore the version
-before the change.
+same table after it, Undo can tell you that it changed nothing. The page history can have an older version.
+Restore there also takes back the changes after that version.
 
 You can also pick the pages in which they can write. An assistant can move a note to the Trash, but only
 you can delete it for ever. These rules are for the assistants that use Mind through its own program. A

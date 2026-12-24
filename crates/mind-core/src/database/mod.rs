@@ -13,6 +13,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
     thread,
+    time::Duration,
 };
 
 use futures_channel::oneshot;
@@ -204,6 +205,8 @@ fn connect(path: &Path) -> Result<Connection> {
         fs::create_dir_all(folder)?;
     }
     let mut db = Connection::open(path)?;
+    // Undo in a table of thousands of rows can hold the lock for some seconds. The other programs wait for it.
+    db.busy_timeout(Duration::from_secs(60))?;
     // SQLite checks the `REFERENCES` rules only when this is on, and only for this connection.
     db.pragma_update(None, "foreign_keys", true)?;
     // With the write-ahead log, a commit appends to one file and does not wait for readers,

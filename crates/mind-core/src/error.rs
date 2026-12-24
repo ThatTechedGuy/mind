@@ -78,8 +78,8 @@ pub enum Error {
     /// The user changed a table after the change of an assistant, and its rows or columns are not the same. Undo
     /// cannot tell which cell is which one, thus it changes nothing.
     #[error(
-        "a table on the page changed after this change. Nothing was taken back. To go back, open the page \
-         history, select the version before the change, and click Restore"
+        "a table on the page changed after this change. Nothing was taken back. The page history can have an \
+         older version, and Restore there also takes back the later changes"
     )]
     TableChanged,
 

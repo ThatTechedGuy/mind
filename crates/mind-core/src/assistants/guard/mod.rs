@@ -306,7 +306,7 @@ fn keep(db: &Connection, author: &str, summary: &str) -> rusqlite::Result<()> {
          SELECT ?1, 'page_blocks', hex(page_id), 'places', page_id, \
              json_group_array(json_array(hex(id), order_key, kind, depth)) FROM block \
          WHERE page_id IN (SELECT page_id FROM touched \
-                 WHERE kind = 'block' AND name IN ('id', 'order_key')) \
+                 WHERE kind = 'block' AND name = 'order_key') \
              AND page_id NOT IN (SELECT page_id FROM touched \
                  WHERE kind = 'page' AND name = 'id' AND before IS NULL) \
          GROUP BY page_id",

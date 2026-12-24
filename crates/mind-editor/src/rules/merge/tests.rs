@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use super::{merge, turn};
+use super::{merge, turn, whole};
 use crate::{Block, BlockId, BlockKind, Caret, Document, InlineStyle, Mark, Marks, Span, Spans};
 
 /// Random numbers that are the same in each run.
@@ -59,7 +59,7 @@ fn change(document: &Document, random: &mut Random, word: &mut impl FnMut() -> S
             }
         }
     }
-    Document::new(blocks)
+    whole(blocks)
 }
 
 fn page(count: usize) -> Document {
@@ -111,7 +111,11 @@ fn a_merge_keeps_each_new_word_of_both_sides() {
         let ids: HashSet<_> = merged.blocks().iter().map(Block::id).collect();
         assert_eq!(ids.len(), merged.blocks().len());
         for block in base.blocks() {
-            let same = |document: &Document| document.blocks().contains(block);
+            // The depth can change when the parent went.
+            let same = |document: &Document| {
+                let mut blocks = document.blocks().iter();
+                blocks.any(|own| own.clone().with_kind(own.kind(), block.depth()) == *block)
+            };
             assert!(!(same(&mine) && same(&theirs)) || same(&merged));
         }
 
@@ -255,6 +259,13 @@ fn a_page_in_a_new_order_gets_few_ops() {
         let caret = Caret::new(block, offset).after_turn(&old, &ops, &new);
         assert_eq!(caret, Caret::new(999 - block, want));
     }
+    // No block stays, and a caret has a block after each op.
+    let other = page(3);
+    for op in turn(&new, &other) {
+        document.apply(&op);
+        assert!(!document.blocks().is_empty());
+    }
+    assert_eq!(document, other);
 }
 
 /// Both sides change the same word, or write at the same place. The block has both texts as whole
@@ -273,6 +284,19 @@ fn two_changes_of_one_word_both_stay() {
         let merged = merge(&page(base), &page(mine), &page(theirs));
         assert_eq!(merged.blocks()[0].text(), want);
     }
+}
+
+/// One side adds a child to a block, and the other side adds a block after that block. The child stays with its
+/// parent.
+#[test]
+fn a_new_block_does_not_take_the_child_of_the_block_before_it() {
+    let [a, b, new] = ["a", "b", "new"].map(|text| Block::new(BlockId::new(), text.into()));
+    let child = Block::new(BlockId::new(), "child".into()).with_kind(BlockKind::Paragraph, 1);
+    let page = |blocks: &[&Block]| Document::new(blocks.iter().copied().cloned().collect());
+    let (mine, theirs) = (page(&[&a, &new, &b]), page(&[&a, &child, &b]));
+    let want = page(&[&a, &child, &new, &b]);
+    assert_eq!(merge(&page(&[&a, &b]), &mine, &theirs), want);
+    assert_eq!(merge(&page(&[&a, &b]), &theirs, &mine), want);
 }
 
 /// Each side removes another tab, or one side adds a tab and the other one removes the tabs that were

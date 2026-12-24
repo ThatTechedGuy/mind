@@ -17,7 +17,7 @@ use mind_core::{
 use mind_editor::{Block, BlockId, Document};
 use mind_mac::theme::{Theme, ThemeMode};
 
-use crate::support::{TempFolder, click, keys, label, open_app, wait_until};
+use crate::support::{TempFolder, click, keys, label, open_app, wait_for_prompt, wait_until};
 
 /// The time until the app looks for changes, until the save of a note, and between two looks at a mark.
 const LOOK: Duration = Duration::from_millis(250);
@@ -203,16 +203,10 @@ fn a_table_that_both_changed_loses_no_text(cx: &mut TestAppContext) {
             keys(&["cmd-right", "' paid"], window, cx);
             click("undo", window, cx);
             wait_until(window, cx, |_| true);
-            for _ in 0..200 {
-                if cx.has_pending_prompt() {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(10));
-                wait_until(window, cx, |_| true);
-            }
+            wait_for_prompt(cx);
             let (title, detail) = cx.pending_prompt().unwrap();
             assert_eq!(title, "Mind could not undo the change");
-            assert!(detail.contains("Nothing was taken back") && detail.contains("click Restore"));
+            assert!(detail.contains("Nothing was taken back") && detail.contains("page history"));
             cx.simulate_prompt_answer("OK");
             wait_until(window, cx, |_| {
                 text() == ["Item", "Price", "Tent", "95 paid"]
@@ -249,13 +243,7 @@ fn the_user_answers_each_question(cx: &mut TestAppContext) {
     wait_until(window, cx, |_| state(no) == RequestState::Seen);
     let question = "Let Claude Code change your notes?".to_owned();
     for (summary, answer) in [("one", "Allow"), ("two", "Don’t allow")] {
-        for _ in 0..200 {
-            if cx.has_pending_prompt() {
-                break;
-            }
-            wait_until(window, cx, |_| true);
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        wait_for_prompt(cx);
         assert_eq!(
             cx.pending_prompt(),
             Some((question.clone(), summary.to_owned()))

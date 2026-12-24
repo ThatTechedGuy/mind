@@ -137,6 +137,23 @@ fn an_edit_gives_no_block_the_id_of_another_one() {
             .all(|block| old.index_of(block.id()).is_none())
     );
 
+    // One of two lines or rows with the same text goes. The depth, the kind, or the style tells which one stays.
+    for (text, count) in [
+        ("- Buy\n  - Tea\n- Tea\n", 1),
+        ("Buy\n\n# Tea\n\nTea\n", 1),
+        ("Buy\n\n**Tea**\n\nTea\n", 1),
+        ("| Buy |\n| --- |\n| **Tea** |\n| Tea |\n", 2),
+    ] {
+        let old = Document::new(crate::markdown::read(text));
+        let last = old.blocks().len() - count;
+        for goes in [last - count, last] {
+            let mut short = old.blocks().to_vec();
+            short.drain(goes..goes + count);
+            let new = edit(&old, &write(&short)).unwrap();
+            assert_eq!(new.blocks(), short, "{text}");
+        }
+    }
+
     let old = Document::new(["top", "a", "b", "c", "end"].map(line).to_vec());
     let new = edit(&old, "top\n\nx\n\ny\n\nend\n").unwrap();
     let kept: Vec<bool> = new

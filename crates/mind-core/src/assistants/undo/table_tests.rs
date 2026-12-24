@@ -248,9 +248,18 @@ fn undo_leaves_no_loose_part_of_a_table() {
         Block::new(BlockId::new(), text.to_owned()).with_kind(kind, depth)
     });
     let last_tab = [&tabs[..1], &tabs[2..]].concat();
+    let deep = |blocks: &[Block]| -> Vec<Block> {
+        let blocks = blocks.iter().cloned();
+        blocks
+            .map(|block| {
+                let (kind, depth) = (block.kind(), block.depth() + 1);
+                block.with_kind(kind, depth)
+            })
+            .collect()
+    };
     // The page, the page of the assistant, the page of the user after it, and the page after Undo. It is empty when
     // Undo changes nothing.
-    let cases: [[Vec<Block>; 4]; 8] = [
+    let cases: [[Vec<Block>; 4]; 11] = [
         [
             [&one, &end[..]].concat(),
             [short, &end].concat(),
@@ -300,6 +309,26 @@ fn undo_leaves_no_loose_part_of_a_table() {
             [&top, &end[..]].concat(),
             [&top, &one[..], &end].concat(),
             [&top, &one[..], &tabs, &end].concat(),
+        ],
+        // The user moves the block with the parts one level deeper. The part comes back at the new depth.
+        [
+            [&top, &one[..], &end].concat(),
+            [&top, &narrow[..], &end].concat(),
+            [&top, &deep(&narrow)[..], &end].concat(),
+            [&top, &deep(&one)[..], &end].concat(),
+        ],
+        [
+            [&top, &tabs[..], &end].concat(),
+            [&top, &tabs[..2], &end].concat(),
+            [&top, &deep(&tabs[..2])[..], &end].concat(),
+            [&top, &deep(&tabs)[..], &end].concat(),
+        ],
+        // The parent goes, and its child is then at the top level.
+        [
+            end.to_vec(),
+            [&top[..], &end].concat(),
+            [&top[..], &deep(&end)].concat(),
+            end.to_vec(),
         ],
     ];
     for (step, [base, theirs, mine, want]) in cases.into_iter().enumerate() {

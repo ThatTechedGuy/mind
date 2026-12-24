@@ -9,91 +9,75 @@
 // lose the colours of their cells. Two rows next to each other that changed are new also. Keep the ids in the
 // Markdown of `page read` if a user sees it.
 
-use std::ops::Range;
-
 use mind_editor::Spans;
 
 use super::{pairs::Pairs, read::Draft};
 
-/// The places of the cells of each row of the table `table`, whose first block is at `start`.
-fn rows_of(table: &[Draft], start: usize) -> Vec<Range<usize>> {
-    let mut rows: Vec<Range<usize>> = Vec::new();
-    for (at, block) in table.iter().enumerate().skip(1) {
-        match rows.last_mut() {
-            Some(cells) if block.kind.is_cell() => cells.end = start + at + 1,
-            _ => rows.push(start + at + 1..start + at + 1),
-        }
-    }
-    rows
-}
-
 /// The text and the styles of a cell.
 type Key<'a> = (&'a str, &'a Spans);
+
+/// The cells of each row of the table `table`. The reader gives each row the same number of cells.
+fn rows_of(table: &[Draft]) -> Vec<Vec<Key<'_>>> {
+    let rows = table[1..].chunk_by(|_, next| next.kind.is_cell());
+    let cells = rows.map(|row| row[1..].iter().map(|cell| (&*cell.text, &cell.spans)));
+    cells.map(Iterator::collect).collect()
+}
+
+/// The columns of `rows`.
+fn columns_of<'a>(rows: &[Vec<Key<'a>>]) -> Vec<Vec<Key<'a>>> {
+    let columns = 0..rows[0].len();
+    let cells = columns.map(|column| rows.iter().map(move |row| row[column]));
+    cells.map(Iterator::collect).collect()
+}
 
 /// Whether a text of the first line of the table `old` is at another place of the first line of `new`. The first row
 /// has the headers, and the first column the names. Then the columns or the rows moved, and an empty cell does not
 /// show it.
 fn has_moved(old: &[Vec<Key<'_>>], new: &[Vec<Key<'_>>]) -> bool {
-    let (Some(old), Some(new)) = (old.first(), new.first()) else {
-        return false;
-    };
-    let mut changed = old.iter().zip(new).filter(|(old, new)| old != new);
-    changed.any(|(_, new)| !new.0.is_empty() && old.contains(new))
+    let mut changed = old[0].iter().zip(&new[0]).filter(|(old, new)| old != new);
+    changed.any(|(_, new)| !new.0.is_empty() && old[0].contains(new))
 }
 
 /// Gives each certain row and cell of the table `new`, at the place `.1` of the new note, its place in the old note.
 pub(super) fn match_table(
-    old: (&[Draft], usize),
-    new: (&[Draft], usize),
+    (old, old_start): (&[Draft], usize),
+    (new, new_start): (&[Draft], usize),
     places: &mut [Option<usize>],
 ) {
-    let [old_rows, new_rows] = [old, new].map(|(table, start)| rows_of(table, start));
-    let width = |rows: &[Range<usize>]| rows.first().map_or(0, Range::len);
-    let [old_width, new_width] = [&old_rows, &new_rows].map(|rows| width(rows));
-    let (mut rows, mut columns) = (
-        Pairs::new(old_rows.len(), new_rows.len()),
-        Pairs::new(old_width, new_width),
-    );
-    fn key((table, start): (&[Draft], usize), at: usize) -> Key<'_> {
-        let cell = &table[at - start];
-        (&cell.text, &cell.spans)
+    let (old, new) = (rows_of(old), rows_of(new));
+    let [old_width, new_width] = [&old, &new].map(|rows| rows.first().map_or(0, Vec::len));
+    let is_by_row = old_width == new_width;
+    if !is_by_row && old.len() != new.len() {
+        return;
     }
-    if old_width == new_width {
-        let keys = |side, rows: &[Range<usize>]| -> Vec<Vec<_>> {
-            let row = |cells: &Range<usize>| cells.clone().map(|at| key(side, at)).collect();
-            rows.iter().map(row).collect()
-        };
-        let (old_keys, new_keys) = (keys(old, &old_rows), keys(new, &new_rows));
-        if has_moved(&old_keys, &new_keys) {
-            return;
-        }
-        rows.equal(&old_keys, &new_keys);
-        rows.between(1);
-        columns.between(usize::MAX);
-    } else if old_rows.len() == new_rows.len() {
-        let keys = |side, rows: &[Range<usize>], width| -> Vec<Vec<_>> {
-            let cell = |column| {
-                rows.iter()
-                    .map(move |cells| key(side, cells.start + column))
-            };
-            (0..width).map(|column| cell(column).collect()).collect()
-        };
-        let old_keys = keys(old, &old_rows, old_width);
-        let new_keys = keys(new, &new_rows, new_width);
-        if has_moved(&old_keys, &new_keys) {
-            return;
-        }
-        columns.equal(&old_keys, &new_keys);
-        columns.between(1);
-        rows.between(usize::MAX);
+    let height = new.len();
+    let [old, new] = [old, new].map(|rows| match is_by_row {
+        true => rows,
+        false => columns_of(&rows),
+    });
+    if has_moved(&old, &new) {
+        return;
     }
-    for (cells, row) in new_rows.into_iter().zip(rows.of_new) {
-        let Some(old_cells) = row.map(|row| &old_rows[row]) else {
-            continue;
-        };
-        places[cells.start - 1] = Some(old_cells.start - 1);
-        for (cell, column) in cells.zip(&columns.of_new) {
-            places[cell] = column.map(|column| old_cells.start + column);
+    let mut pairs = Pairs::new(old.len(), new.len());
+    pairs.equal(&old, &new);
+    pairs.between(1);
+    // A changed row with its texts at other places is a new row. Two equal rows are not moved.
+    for (at, place) in pairs.of_new.iter_mut().enumerate() {
+        *place = place.filter(|&place| !has_moved(&old[place..], &new[at..]));
+    }
+    let (rows, columns) = match is_by_row {
+        true => (pairs.of_new, (0..new_width).map(Some).collect()),
+        false => ((0..height).map(Some).collect(), pairs.of_new),
+    };
+    for (at, row) in rows.into_iter().enumerate() {
+        let Some(row) = row else { continue };
+        let (old_row, new_row) = (
+            old_start + 1 + row * (old_width + 1),
+            new_start + 1 + at * (new_width + 1),
+        );
+        places[new_row] = Some(old_row);
+        for (at, column) in columns.iter().enumerate() {
+            places[new_row + 1 + at] = column.map(|column| old_row + 1 + column);
         }
     }
 }
