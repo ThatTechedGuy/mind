@@ -217,8 +217,10 @@ impl Caret {
     }
 
     /// The caret at the start of block `block`, or of the nearest block with text before it or else after it.
-    /// A row of a table and a divider show no text, thus typed text would be lost there.
+    /// A row of a table and a divider show no text, thus typed text would be lost there. A second view gets
+    /// its ops after all of them ran, thus the document can be shorter than after one op.
     fn near(block: usize, document: &Document) -> Self {
+        let block = block.min(document.blocks().len().saturating_sub(1));
         let near = document
             .text_block_before(block + 1)
             .or_else(|| document.text_block_after(block));

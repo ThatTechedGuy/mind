@@ -306,8 +306,10 @@ fn undo_gives_a_database_its_fields_and_values_back() {
     undo_last(&db, &file);
     assert_eq!(load(), before);
 
-    // The user gives the new view another name, thus it stays.
-    let (view, changes) = before.add_view(Layout::Table);
+    // The user gives the new view another name, thus it stays with the field for its columns.
+    let mut changes = before.add_status();
+    let (view, new_view) = before.add_view(Layout::Board);
+    changes.extend(new_view);
     save(&databases, changes.clone());
     undo_last(&db, &file);
     assert_eq!(load(), before);
@@ -317,6 +319,9 @@ fn undo_gives_a_database_its_fields_and_values_back() {
     undo_last(&db, &file);
     assert_eq!(load(), mine);
     save(&user, mine.remove_view(view));
+    let field = mine.fields().last().unwrap();
+    assert_eq!(field.name, "Status");
+    save(&user, load().remove_field(field.id));
 
     // A link to pages has one more column than the other types.
     let (link, changes) = before.add_field(FieldKind::Relation(id));

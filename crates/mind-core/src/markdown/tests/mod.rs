@@ -8,6 +8,7 @@
 mod cases;
 mod edits;
 mod random;
+mod tables;
 
 use std::collections::HashSet;
 

@@ -14,6 +14,7 @@
 mod edit;
 mod language;
 mod read;
+mod tables;
 #[cfg(test)]
 mod tests;
 mod text;

@@ -66,8 +66,13 @@ fn differing_words(old: &str, new: &str) -> Vec<[String; 3]> {
     parts.collect()
 }
 
-/// The first of `parts`, and the number of the others.
-fn cut(mut parts: Vec<String>, between: &str) -> String {
+/// The first of `parts`, and the number of the others. The parts that take a word away, those with `true`, come
+/// before the others when not all of them fit.
+fn cut(mut parts: Vec<(bool, String)>, between: &str) -> String {
+    if parts.len() > PARTS {
+        parts.sort_by_key(|(takes_away, _)| !takes_away);
+    }
+    let mut parts: Vec<String> = parts.into_iter().map(|(_, part)| part).collect();
     if parts.len() > PARTS {
         let more = parts.split_off(PARTS - 1).len();
         parts.push(format!("change {more} other parts"));
@@ -99,10 +104,8 @@ pub fn text_change(old: &str, new: &str) -> String {
         // The same lines before this part. With no empty line between them, two paragraphs become one.
         for (line, at) in (a..gone.start).zip(b..) {
             if line > 0 && at > 0 && was[line] != is[at] && (line > a || is[at] == 0) {
-                parts.push(format!(
-                    "change the empty lines before {}",
-                    quoted(old[line])
-                ));
+                let part = format!("change the empty lines before {}", quoted(old[line]));
+                parts.push((false, part));
             }
         }
         (a, b) = (gone.end, came.end);
@@ -111,7 +114,8 @@ pub fn text_change(old: &str, new: &str) -> String {
             let words =
                 differing_words(&old[gone.clone()].join("\n"), &new[came.clone()].join("\n"));
             let has_new_words = words.iter().any(|[gone, came, _]| gone != came);
-            parts.extend(words.iter().map(|words| part(words, before)));
+            let texts = words.iter().map(|words| part(words, before));
+            parts.extend(words.iter().map(|[gone, ..]| has_word(gone)).zip(texts));
             // The words do not tell that a line goes into another one, or that two paragraphs become one.
             let shape = |lines: &[&str], empty: &[usize]| -> Vec<_> {
                 let indent = |line: &str| line.len() - line.trim_start().len();
@@ -122,14 +126,19 @@ pub fn text_change(old: &str, new: &str) -> String {
             };
             let is_other = !gone.is_empty()
                 && !came.is_empty()
-                && shape(&old[gone.clone()], &was[gone]) != shape(&new[came.clone()], &is[came]);
-            if let Some(last) = parts.last_mut().filter(|_| has_new_words && is_other) {
-                *last += " with other spaces or lines";
+                && shape(&old[gone.clone()], &was[gone])
+                    != shape(&new[came.clone()], &is[came.clone()]);
+            if has_new_words && is_other {
+                let part = format!(
+                    "change the spaces or the lines of {}",
+                    quoted(new[came].join("\n"))
+                );
+                parts.push((false, part));
             }
         }
     }
     if parts.is_empty() {
-        parts.push("change only the empty lines".to_owned());
+        parts.push((false, "change only the empty lines".to_owned()));
     }
     let text = cut(parts, "; ");
     text[..1].to_uppercase() + &text[1..]
@@ -154,6 +163,11 @@ fn part([gone, came, before]: &[String; 3], line: &str) -> String {
         (gone, "") => format!("remove {}{after}", quoted(gone)),
         (gone, came) => format!("change {} to {}{after}", quoted(gone), quoted(came)),
     }
+}
+
+/// Whether `text` has a letter or a digit, and not only the marks of Markdown.
+fn has_word(text: &str) -> bool {
+    text.chars().any(char::is_alphanumeric)
 }
 
 /// The last words of `words`, which show a place.
@@ -215,13 +229,16 @@ fn value_change(old: &str, new: &str) -> Option<String> {
         return None;
     }
     let words = differing_words(old, new).into_iter();
-    let parts = words.map(|[gone, came, _]| match (&*gone, &*came) {
-        _ if old.is_empty() => format!("from nothing to {}", quoted(new)),
-        _ if new.is_empty() => format!("from {} to nothing", quoted(old)),
-        (gone, came) if gone == came => "with other spaces".to_owned(),
-        ("", came) => format!("with the new part {}", quoted(came)),
-        (gone, "") => format!("without the part {}", quoted(gone)),
-        (gone, came) => format!("from {} to {}", quoted(gone), quoted(came)),
+    let parts = words.map(|[gone, came, _]| {
+        let text = match (&*gone, &*came) {
+            _ if old.is_empty() => format!("from nothing to {}", quoted(new)),
+            _ if new.is_empty() => format!("from {} to nothing", quoted(old)),
+            (gone, came) if gone == came => "with other spaces".to_owned(),
+            ("", came) => format!("with the new part {}", quoted(came)),
+            (gone, "") => format!("without the part {}", quoted(gone)),
+            (gone, came) => format!("from {} to {}", quoted(gone), quoted(came)),
+        };
+        (has_word(&gone), text)
     });
     Some(cut(parts.collect(), " and "))
 }
@@ -248,7 +265,7 @@ mod tests {
         let long = "word ".repeat(100);
         assert_eq!(
             text_change("a", "b\n\nc"),
-            "Change “a” to “b c” with other spaces or lines"
+            "Change “a” to “b c”; change the spaces or the lines of “b c”"
         );
         let (old, new) = (format!("{long} old {long}"), format!("{long} new {long}"));
         let place = "after “word word word”";
@@ -270,8 +287,8 @@ mod tests {
             (
                 "a\n\nPay 100\n\nb\n\nDo not sign.\n",
                 "a\n\nPay 101\n\nb\n\nDo now sign.\n\nc\n",
-                "Change “Pay 100” to “Pay 101”; change “Do not sign.” to “Do now sign. c” \
-                 with other spaces or lines",
+                "Change “Pay 100” to “Pay 101”; change “Do not sign.” to “Do now sign. c”; \
+                 change the spaces or the lines of “Do now sign. c”",
             ),
             (
                 "one\n\ntwo\n\nthree\n",
@@ -287,12 +304,12 @@ mod tests {
             (
                 "- a\n  - b",
                 "- a\n- c",
-                "Change “- b” to “- c” with other spaces or lines",
+                "Change “- b” to “- c”; change the spaces or the lines of “- c”",
             ),
             (
                 "a\n\nb",
                 "a\nc",
-                "Change “b” to “c” with other spaces or lines",
+                "Change “b” to “c”; change the spaces or the lines of “c”",
             ),
             ("a\n\nb", "a\nb", "Change the empty lines before “b”"),
             (
@@ -317,6 +334,19 @@ mod tests {
         ] {
             assert_eq!(text_change(old, new), change);
         }
+        // A new column in a long table, and one new price in it.
+        let table = |end: &str, price: u32| -> String {
+            let rows = (0..12).map(|n| {
+                let price = if n == 9 { price } else { 100 + n };
+                format!("| Thing {n} | {price} |{end}\n")
+            });
+            rows.collect()
+        };
+        let change = text_change(&table("", 109), &table(" Sam |", 900));
+        assert!(
+            change.starts_with("Change “109 | |” to “900 | Sam | |” after “Thing 9 |”; "),
+            "{change}"
+        );
         // 40 new days at the top move all the lines that repeat.
         let log = |days: std::ops::Range<u32>, pay: &str| -> String {
             let days = days.map(|day| format!("day {day}\n---\n"));

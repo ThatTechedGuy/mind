@@ -12,6 +12,7 @@ mod tests;
 
 use std::fmt::Write as _;
 
+use mind_editor::BlockKind;
 use rusqlite::{Connection, OptionalExtension as _};
 use uuid::Uuid;
 
@@ -297,6 +298,21 @@ fn keep(db: &Connection, author: &str, summary: &str) -> rusqlite::Result<()> {
             .execute([id])?;
         }
     }
+    // Undo needs the whole table when a row or a cell came, went, or moved: the user can change its columns since,
+    // and then nothing else tells the column of a cell. One value has all of it, because a table can be large.
+    let [row, cell] = [BlockKind::TableRow, BlockKind::CELL].map(BlockKind::code);
+    db.prepare_cached(
+        "INSERT INTO assistant_cell (change_id, kind, row, name, page_id, before) \
+         SELECT ?1, 'table', hex(page_id), 'parts', page_id, \
+             json_group_array(json_array(hex(id), order_key, kind = ?2, depth)) FROM block \
+         WHERE kind IN (?2, ?3) AND page_id IN ( \
+             SELECT page_id FROM touched WHERE kind = 'block' AND name = 'kind' \
+                 AND (before IN (?2, ?3) OR after IN (?2, ?3)) \
+             UNION SELECT moved.page_id FROM touched JOIN block AS moved ON moved.id = unhex(row) \
+                 WHERE touched.kind = 'block' AND name = 'order_key' AND moved.kind IN (?2, ?3)) \
+         GROUP BY page_id",
+    )?
+    .execute((id, row, cell))?;
     // A new order key alone, such as after a move of another block, shows nothing new in the block.
     db.execute(
         "INSERT OR REPLACE INTO assistant_mark (block_id, author) \

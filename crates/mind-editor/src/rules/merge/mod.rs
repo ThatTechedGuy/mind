@@ -28,13 +28,13 @@ use crate::{Block, BlockId, BlockKind, Document, Spans};
 /// The page with the changes from `base` to `mine` and the changes from `base` to `theirs`. When both
 /// changed the same value, such as the kind of a block, `mine` stays.
 pub fn merge(base: &Document, mine: &Document, theirs: &Document) -> Document {
-    // Undo merges with an old text, which can be less than a page now.
-    let sides = [mine, theirs, base];
+    // With a change of one side only, no other page has a column or a row for this one. Undo merges with an old
+    // text, which can be less than a page now.
     if mine == base || mine == theirs {
-        return whole(theirs.blocks().to_vec(), sides);
+        return whole(theirs.blocks().to_vec(), [theirs; 3]);
     }
     if theirs == base {
-        return whole(mine.blocks().to_vec(), sides);
+        return whole(mine.blocks().to_vec(), [mine; 3]);
     }
     let [base_of, mine_of, theirs_of] = [base, mine, theirs].map(by_id);
     let my_changes = changed(mine, &base_of, &theirs_of);
@@ -101,7 +101,7 @@ pub fn merge(base: &Document, mine: &Document, theirs: &Document) -> Document {
             },
         );
     }
-    whole(blocks, sides)
+    whole(blocks, [mine, theirs, base])
 }
 
 /// The page with `blocks`, which the editor can show: the tables and the tabs have all their parts. `sides`

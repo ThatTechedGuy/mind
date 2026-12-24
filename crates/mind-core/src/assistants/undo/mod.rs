@@ -9,16 +9,20 @@
 //! it a value since. A new type of a field stays when the user used it since: see `keep_used_kinds`.
 
 #[cfg(test)]
+mod table_tests;
+#[cfg(test)]
 mod tests;
+mod text;
 
 use std::collections::{HashMap, HashSet};
 
-use mind_editor::{Block, BlockId, Document, merge};
 use rusqlite::{
     Connection, OptionalExtension as _, Row,
     types::{Value, ValueRef},
 };
 use uuid::Uuid;
+
+use text::undo_text;
 
 use super::{
     ChangeId,
@@ -27,11 +31,9 @@ use super::{
 use crate::{
     PageId, PagePlace, Result,
     databases::{FieldKind, Value as FieldValue, from_sql},
-    history,
     pages::{
         service::{now, write_title},
         storage::{
-            blocks,
             trash::trash_pages,
             tree::{last_tree_key, move_pages},
         },
@@ -194,68 +196,6 @@ fn undo_pages(db: &Connection, id: ChangeId, author: Option<&str>) -> Result<()>
         }
     }
     move_pages(db, &places)
-}
-
-/// Takes back the changed blocks of page `page`. The new text of the user stays.
-fn undo_text(
-    db: &Connection,
-    id: ChangeId,
-    page: PageId,
-    author: Option<&str>,
-    now: i64,
-) -> Result<()> {
-    if !history::before_change(db, page, author, now)? {
-        return Ok(());
-    }
-    let mut query = db.prepare_cached(&format!(
-        "SELECT {}, order_key FROM block WHERE page_id = ?1 ORDER BY order_key",
-        blocks::COLUMNS
-    ))?;
-    let rows: Vec<(Block, String)> = query
-        .query_map([page.0], |row| {
-            Ok((blocks::read(row)?, row.get("order_key")?))
-        })?
-        .collect::<rusqlite::Result<_>>()?;
-    let touched: HashSet<BlockId> = db
-        .prepare_cached(
-            "SELECT DISTINCT unhex(row) FROM assistant_cell \
-             WHERE change_id = ?1 AND kind = 'block' AND page_id = ?2",
-        )?
-        .query_map((id.0, page.0), |row| row.get(0).map(BlockId::from_uuid))?
-        .collect::<rusqlite::Result<_>>()?;
-    // The page before or after the change. A block that the assistant did not touch is as it is now.
-    // shortcut: when the page got new order keys since, the blocks that come back can be at another
-    // place. Keep the order in the change if a user sees it.
-    let side = |side: &str| -> rusqlite::Result<Document> {
-        let mut blocks: Vec<(Block, String)> = rows.clone();
-        blocks.retain(|(block, _)| !touched.contains(&block.id()));
-        let columns = blocks::COLUMNS.split(", ").chain(["order_key"]);
-        let columns = columns.map(|column| {
-            format!("iif(max(name = '{column}'), max(iif(name = '{column}', cell.{side}, NULL)), block.{column}) AS {column}")
-        });
-        let columns = columns.collect::<Vec<_>>().join(", ");
-        // A block that the user removed since has no `id`, thus it does not come back.
-        let mut query = db.prepare_cached(&format!(
-            "SELECT * FROM (SELECT {columns} FROM assistant_cell AS cell \
-             LEFT JOIN block ON block.id = unhex(cell.row) \
-             WHERE change_id = ?1 AND cell.kind = 'block' AND cell.page_id = ?2 \
-             GROUP BY cell.row) WHERE id IS NOT NULL"
-        ))?;
-        let changed = query.query_map((id.0, page.0), |row| {
-            Ok((blocks::read(row)?, row.get("order_key")?))
-        })?;
-        for block in changed {
-            blocks.push(block?);
-        }
-        blocks.sort_by(|(_, a), (_, b)| a.cmp(b));
-        Ok(Document::new(
-            blocks.into_iter().map(|(block, _)| block).collect(),
-        ))
-    };
-    let (before, after) = (side("before")?, side("after")?);
-    let text = Document::new(rows.into_iter().map(|(block, _)| block).collect());
-    blocks::replace(db, page, &merge(&after, &text, &before), now)?;
-    Ok(())
 }
 
 /// Forgets the new type and the values of each field that must keep its type: the user gave it one more type
@@ -428,13 +368,22 @@ fn undo_databases(db: &Connection, id: ChangeId) -> rusqlite::Result<()> {
             // A view that the user changed since stays.
             _ => &view_is_left,
         };
+        // A board that the user kept needs its new field with its choices. The views go before them.
+        let no_view = match name {
+            "database_choice" | "database_field" => {
+                "NOT EXISTS (SELECT 1 FROM assistant_cell AS made JOIN database_view \
+                     ON database_view.id = unhex(made.row) WHERE made.change_id = ?1 \
+                     AND made.kind = 'database_view' AND made.name = 'id' AND made.before IS NULL)"
+            }
+            _ => "1",
+        };
         let last = table.columns[table.columns.len() - 1];
         let column = if name == "field_value" { last } else { "id" };
         db.prepare_cached(&format!(
             "DELETE FROM {name} WHERE EXISTS (SELECT 1 FROM assistant_cell AS cell \
              WHERE cell.change_id = ?1 AND cell.kind = '{name}' AND cell.name = '{column}' \
              AND cell.before IS NULL AND cell.row = {} \
-             AND cell.page_id NOT IN ({MADE_PAGES}) AND {unused})",
+             AND cell.page_id NOT IN ({MADE_PAGES}) AND {unused} AND {no_view})",
             table
                 .key
                 .iter()

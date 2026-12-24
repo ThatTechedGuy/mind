@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{merge, tests::Random, turn};
-use crate::{Block, BlockId, BlockKind, Caret, Document, Selection, Table, table};
+use crate::{Block, BlockId, BlockKind, Caret, Document, Op, Selection, Table, table};
 
 /// A new row of cells with the texts `texts`, at the depths of a table at the depth `depth`.
 fn row(texts: &[&str], depth: u8) -> Vec<Block> {
@@ -173,7 +173,7 @@ fn a_merge_keeps_each_cell_in_its_column() {
 }
 
 /// Undo of a removed column, and Undo of a new one, after the user added the row "Cy". A column that comes back
-/// is empty in the new row, and a column that goes takes only empty cells with it.
+/// is empty in the new row. A column in which the user wrote stays with all its cells.
 #[test]
 fn undo_of_a_column_keeps_the_new_row_of_the_user() {
     let table = table_block();
@@ -194,9 +194,8 @@ fn undo_of_a_column_keeps_the_new_row_of_the_user() {
         row
     });
     let cy = row(&["Cy", "Oslo"], 0);
-    // The old text of Undo also has the row of the user.
-    let [after, before] = [&short, &full].map(|rows| page(&[&rows[0], &rows[1], &cy]));
-    let undone = merge(&after, &after, &before);
+    let [after, before] = [&short, &full].map(|rows| page(&[&rows[0], &rows[1]]));
+    let undone = merge(&after, &page(&[&short[0], &short[1], &cy]), &before);
     assert_eq!(
         texts(&undone, 0),
         [
@@ -217,16 +216,35 @@ fn undo_of_a_column_keeps_the_new_row_of_the_user() {
         (
             "7",
             vec![
-                vec!["Name", "", "City"],
-                vec!["Ann", "", "Rome"],
+                vec!["Name", "Price", "City"],
+                vec!["Ann", "5", "Rome"],
                 vec!["Cy", "7", "Oslo"],
             ],
         ),
     ] {
         let cy = row(&["Cy", price, "Oslo"], 0);
-        let [after, before] = [&full, &short].map(|rows| page(&[&rows[0], &rows[1], &cy]));
-        assert_eq!(texts(&merge(&after, &after, &before), 0), want);
+        let [after, before] = [&full, &short].map(|rows| page(&[&rows[0], &rows[1]]));
+        let mine = page(&[&full[0], &full[1], &cy]);
+        assert_eq!(texts(&merge(&after, &mine, &before), 0), want);
     }
+}
+
+/// Only an assistant changed the page. It exchanged two cells of one row, and the page stays as the assistant wrote
+/// it.
+#[test]
+fn a_change_of_one_side_can_move_a_cell_to_another_column() {
+    let (table, top) = (table_block(), row(&["a", "b"], 0));
+    let cells = row(&["c", "d"], 0);
+    let page = |cells: &[&Block]| {
+        let blocks = std::iter::once(&table)
+            .chain(&top)
+            .chain(cells.iter().copied());
+        Document::new(blocks.cloned().collect())
+    };
+    let base = page(&[&cells[0], &cells[1], &cells[2]]);
+    let new = page(&[&cells[0], &cells[2], &cells[1]]);
+    assert_eq!(merge(&base, &base, &new), new);
+    assert_eq!(merge(&base, &new, &base), new);
 }
 
 /// An assistant removes the first column, or the only text after a divider. The caret was there, and it goes to a
@@ -269,6 +287,14 @@ fn the_caret_stays_in_a_block_that_shows_text() {
     let caret = Selection::caret(Caret::new(2, 1));
     let old = Document::new(page.to_vec());
     assert_eq!(after(&old, page[..2].to_vec(), caret), ("one".into(), true));
+
+    // ⌘Z in one view removes the last two blocks with two ops. Another view gets the ops when both are done.
+    let short = Document::new(page[..1].to_vec());
+    let op = Op::RemoveBlocks {
+        after: Some(page[1].id()),
+        blocks: vec![page[2].clone()],
+    };
+    assert_eq!(Caret::new(2, 1).after(&op, 2, &short), Caret::new(0, 0));
 }
 
 /// One side moves the table to another depth, and the other side adds a row in the middle and a list after the

@@ -6,7 +6,8 @@
 //! the shadow stands for block i of the old note. First the equal blocks at the start and at the
 //! end match, then the other equal blocks, and then those that are equal but at another depth. A
 //! map from each block to its places makes this fast on a long page. A new block that is still
-//! alone takes the id of the old block after the last match, when no other block has it.
+//! alone takes the id of the old block after the last match, when no other block has it. The rows and
+//! the cells of a table match by their place in it: see `tables`.
 
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
@@ -14,6 +15,7 @@ use std::ops::Range;
 use mind_editor::{Block, BlockId, BlockKind, Document, Span, Spans};
 
 use super::read::{Draft, read};
+use super::tables::match_tables;
 use super::text::is_space;
 use super::write::write;
 
@@ -29,7 +31,8 @@ pub(super) fn edit(old: &Document, markdown: &str) -> Option<Document> {
     if new.is_empty() {
         new.push(Draft::default());
     }
-    let places = places(&shadow, &new);
+    let mut places = places(&shadow, &new);
+    match_tables(&shadow, &new, &mut places);
     let block = |(draft, place): (Draft, Option<usize>)| match place {
         Some(at) => change(&blocks[at], &shadow[at], draft),
         None => Block::new(BlockId::new(), draft.text)

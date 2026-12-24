@@ -35,7 +35,8 @@ fn common_between<T: Eq + Hash>(old: &[T], new: &[T]) -> Vec<(usize, usize)> {
     // list of `n + 1` pairs.
     let (mut pairs, mut ends) = (Vec::with_capacity(old.len()), Vec::<usize>::new());
     let most = (PAIRS / old.len().max(1)).max(8);
-    // The items are as far from their old places as the last pair.
+    // The items are as far from their old places as the last item that is in the new list one time. Lines
+    // that repeat can pair up wrong at first.
     let mut moved = 0;
     for (at, item) in old.iter().enumerate() {
         let Some(places) = places.get(item) else {
@@ -56,7 +57,7 @@ fn common_between<T: Eq + Hash>(old: &[T], new: &[T]) -> Vec<(usize, usize)> {
             }
             pairs.push((at, place, before));
         }
-        if let Some(&(at, place, _)) = ends.last().map(|&end| &pairs[end]) {
+        if let [place] = places[..] {
             moved = place.cast_signed() - at.cast_signed();
         }
     }
@@ -112,5 +113,11 @@ mod tests {
         let mut new: Vec<u32> = lines(0..13_000).collect();
         new[25_000] = u32::MAX - 1;
         assert_eq!(common(&old, &new).len(), old.len() - 1);
+        // Two of three lines repeat, and the first days go.
+        let days = |range: std::ops::Range<u32>| range.flat_map(|n| [n, u32::MAX, u32::MAX - 1]);
+        let old: Vec<u32> = days(0..9_000).collect();
+        let mut new: Vec<u32> = days(4_000..9_000).collect();
+        new[14_000] = u32::MAX - 2;
+        assert_eq!(common(&old, &new).len(), new.len() - 1);
     }
 }
