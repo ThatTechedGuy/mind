@@ -172,8 +172,10 @@ fn widths_change_with_a_drag_a_fit_and_a_scroll_with_an_undo(cx: &mut TestAppCon
     for _ in 0..1000 {
         cx.run_until_parked();
         let (_, document) = block_on(service.open(id)).unwrap();
-        let values = document.blocks()[0].kind().table().unwrap();
-        saved = values.widths[..2].to_vec();
+        // Before the save, the page has no table.
+        if let Some(values) = document.blocks()[0].kind().table() {
+            saved = values.widths[..2].to_vec();
+        }
         if saved == want_widths {
             break;
         }
