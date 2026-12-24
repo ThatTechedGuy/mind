@@ -142,6 +142,9 @@ The base unit is 1 px. The steps are 0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 
 | Panel row | 48 px high, 8 px side padding, 6 px radius. The first line is UI text, and the second line is UI small text in `content-secondary`. |
 | Page history | The preview of the version is at the left, on `bg-elevated`, only to read. The list of versions is at the right on `bg-chrome`, 260 px wide, and at most 47% of the panel. A row has the time and the author. The first row is "Now". ↑ and ↓ select. The button "Restore" is under the list, in `accent`, disabled for "Now". |
 | Trash | It opens from the row "Trash" of the sidebar, above "Settings". A search field, then a panel row for each page: its icon, its title, the days that are left, and the number of pages inside it. At the right end, two icon buttons: Restore, and "Delete for ever" in red, which asks first. The line at the bottom tells the 30 days. |
+| Change bar | An `accent` line, 2 px wide, 4 px left of a block that an assistant changed, as high as the row of the block. The text does not move. It goes away after the user looked at the block for some seconds. |
+| Assistants | A tab of the settings: the three modes with a hint, a switch with the pages in which assistants can write, and one command for each assistant in `font-mono` with a copy button. |
+| Question of an assistant | A native alert: "Let Claude Code change your notes?", what it wants to do, and the buttons "Allow" and "Don’t allow". The Dock icon asks for attention. |
 | Keyboard shortcuts | The commands in groups, in UI text, with their keys at the right end in small `content-secondary` text on `bg-hover`. |
 
 ### 3.4 Radius
