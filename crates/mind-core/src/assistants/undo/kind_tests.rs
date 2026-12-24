@@ -388,18 +388,25 @@ fn a_merge_loses_doubles_and_hides_no_word_of_any_kind() {
                 );
             }
             // A block that both sides keep in the same block stays in it. Only a tab can stay in a tabs block. When a
-            // line with blocks in it became a divider and keeps its text, they stay in the new divider.
+            // line with blocks in it became a divider or an image and keeps its text, they stay in the new divider or
+            // image after it.
             let [my, their, now] = [&mine, &theirs, &merged].map(parents);
-            let kind_of = |id| merged.index_of(id).map(|at| merged.blocks()[at].kind());
             for (block, parent) in now {
                 let parents = [&my, &their].map(|own| own.get(&block).copied().flatten());
                 let [Some(my), Some(their)] = parents else {
                     continue;
                 };
-                let is_free = kind_of(my).is_none_or(|kind| kind.active_tab().is_some())
-                    || parent.and_then(kind_of) == Some(BlockKind::Divider);
+                let Some(place) = merged.index_of(my).filter(|_| my == their) else {
+                    continue;
+                };
+                let is_tabs = merged.blocks()[place].kind().active_tab().is_some();
+                let next = merged.blocks().get(place + 1);
+                let is_split = next.is_some_and(|next| {
+                    matches!(next.kind(), BlockKind::Divider | BlockKind::Image(_))
+                        && parent == Some(next.id())
+                });
                 assert!(
-                    my != their || is_free || parent == Some(my),
+                    is_tabs || is_split || parent == Some(my),
                     "{}",
                     at("parent")
                 );

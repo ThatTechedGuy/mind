@@ -136,31 +136,58 @@ fn merge_units(base: &Document, mine: &Document, theirs: &Document) -> (Document
             *block = copy(block);
         }
     }
-    let tabs = tabs_of_lines(&blocks, [mine, theirs]);
-    for block in blocks.iter_mut().filter(|block| tabs.contains(&block.id())) {
-        *block = block.clone().with_kind(BlockKind::Paragraph, block.depth());
+    if blocks.iter().any(|block| block.kind() == BlockKind::Tab) {
+        lines_of_loose_tabs(&mut blocks, [mine, theirs]);
     }
     (whole(blocks), is_clear)
 }
 
-/// The tabs of each tabs block of `sides` that is a line in the merged `blocks`. The line can be in other tabs, and these
-/// tabs must not go to them.
-fn tabs_of_lines(blocks: &[Block], sides: [&Document; 2]) -> HashSet<BlockId> {
+/// Makes a line of each tab whose tabs block is a line in the merged `blocks`, and of each tab that the other side has as
+/// a line at another place. Such a tab can be in other tabs, and it must not go to them.
+fn lines_of_loose_tabs(blocks: &mut [Block], sides: [&Document; 2]) {
     let kinds: HashMap<_, _> = blocks.iter().map(|own| (own.id(), own.kind())).collect();
-    let is_tabs = |kind: BlockKind| kind.active_tab().is_some();
-    let mut tabs = HashSet::new();
-    for side in sides {
-        for (at, block) in side.blocks().iter().enumerate() {
-            let is_line = |kind: &BlockKind| !is_tabs(*kind);
-            if is_tabs(block.kind()) && kinds.get(&block.id()).is_some_and(is_line) {
-                let inside = side.blocks()[at..side.children_end(at)].iter();
-                let own = inside.filter(|own| own.depth() == block.depth() + 1);
-                let own = own.filter(|own| kinds.get(&own.id()) == Some(&BlockKind::Tab));
-                tabs.extend(own.map(Block::id));
-            }
+    let is_tabs = |id: &BlockId| {
+        kinds
+            .get(id)
+            .is_some_and(|kind| kind.active_tab().is_some())
+    };
+    let [mine, theirs] = sides.map(places);
+    for block in blocks.iter_mut().filter(|own| own.kind() == BlockKind::Tab) {
+        let places = [&mine, &theirs].map(|side| side.get(&block.id()).copied());
+        let is_line = |place: Option<Place>, tabs| {
+            place.is_some_and(|(kind, parent)| kind != BlockKind::Tab && parent != tabs)
+        };
+        let is_tab = |own: Option<Place>, other| {
+            own.is_some_and(|(kind, tabs)| {
+                kind == BlockKind::Tab
+                    && tabs.as_ref().is_some_and(is_tabs)
+                    && !is_line(other, tabs)
+            })
+        };
+        if !is_tab(places[0], places[1]) && !is_tab(places[1], places[0]) {
+            *block = block.clone().with_kind(BlockKind::Paragraph, block.depth());
         }
     }
-    tabs
+}
+
+/// The kind of a block, and the block that it is in.
+type Place = (BlockKind, Option<BlockId>);
+
+/// The place of each block of `document`.
+fn places(document: &Document) -> HashMap<BlockId, Place> {
+    let mut above: Vec<&Block> = Vec::new();
+    let blocks = document.blocks().iter().map(|block| {
+        while above
+            .last()
+            .is_some_and(|last| last.depth() >= block.depth())
+        {
+            above.pop();
+        }
+        let parent = above.last().map(|parent| parent.id());
+        above.push(block);
+        (block.id(), (block.kind(), parent))
+    });
+    blocks.collect()
 }
 
 /// The blocks of `document`, with each table as one unit.
@@ -351,5 +378,7 @@ fn difference(old: &str, new: &str) -> (Range<usize>, Range<usize>) {
 
 #[cfg(test)]
 mod table_tests;
+#[cfg(test)]
+mod tabs_tests;
 #[cfg(test)]
 mod tests;
