@@ -380,14 +380,14 @@ impl EditorView {
         }
     }
 
-    /// Backspace: clears a range of cells, or removes the selected text, or else the character
+    /// Backspace: removes or clears a range of cells, or removes the selected text, or else the character
     /// before the caret. At the
     /// start of a block, the rules are in `mind_editor::block_keys::backspace_at_start`.
     pub(super) fn backspace(&mut self, _: &Backspace, _: &mut Window, cx: &mut Context<Self>) {
         let Some(selection) = self.selection else {
             return;
         };
-        if self.clear_cells(cx) {
+        if self.delete_cells(cx) {
             return;
         }
         if !selection.is_empty() {

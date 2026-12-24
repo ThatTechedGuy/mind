@@ -14,7 +14,7 @@ use crate::{BlockKind, Caret, Document, Op, Selection, outline};
 use super::{
     cells::clear,
     columns::{delete_columns, duplicate_columns, insert_column},
-    grid::{column_cells, row_of},
+    grid::{column_cells, columns_of, row_of, rows_of},
     range::{CellRange, cells_of},
     rows::{delete_rows, duplicate_rows, insert_row},
     sort::sort_column,
@@ -327,6 +327,26 @@ pub fn edit(
         }
     };
     Some((ops, Some(caret)))
+}
+
+/// The ops of Backspace and Delete on `selection` when it is a range of cells that holds whole
+/// rows or whole columns, and the caret after them: the same ops as Delete row and Delete column
+/// in the menu. A range of whole rows and whole columns removes the table. `None` for a smaller
+/// range, which only has its text cleared.
+pub fn remove_whole(document: &Document, selection: Selection) -> Option<(Vec<Op>, Caret)> {
+    let range = CellRange::of(document, selection)?;
+    let (first, last) = (range.rows.0, range.rows.1);
+    let whole_rows = range.columns == (0, columns_of(document, first) - 1);
+    let whole_columns = rows_of(document, range.table).next() == Some(first)
+        && rows_of(document, range.table).last() == Some(last);
+    let action = match (whole_rows, whole_columns) {
+        (true, _) => TableAction::DeleteRow,
+        (false, true) => TableAction::DeleteColumn,
+        (false, false) => return None,
+    };
+    let part = TablePart::Cell(selection.anchor.block);
+    let (ops, caret) = edit(document, part, action, Some(selection))?;
+    Some((ops, caret?))
 }
 
 /// The ops that remove table `table` with all its rows, and the caret after them: at the start
