@@ -21,7 +21,7 @@ use super::{
     model::{milliseconds, time},
     rules::order_keys::order_key,
     storage::{
-        blocks::load,
+        blocks::{self, load},
         page_row::{COLUMNS, read},
         tree::{last_tree_key, list, places_after, write_places},
     },
@@ -176,6 +176,22 @@ impl PagesService {
         let author = self.db.author();
         self.db.write(move |db: &Connection| {
             insert(db, String::new(), &[String::new()], parent, author)
+        })
+    }
+
+    /// Makes a page with the title `title` and the text `text` at the end of the pages inside `parent`, or
+    /// at the end of the top level for `None`, in one transaction.
+    pub fn add_text(
+        &self,
+        title: &str,
+        text: Document,
+        parent: Option<PageId>,
+    ) -> impl Future<Output = Result<Page>> + use<> {
+        let (title, author) = (title.to_owned(), self.db.author());
+        self.db.write(move |db: &Connection| {
+            let page = insert(db, title, &[], parent, author)?;
+            blocks::replace(db, page.id, &text, now())?;
+            Ok(page)
         })
     }
 

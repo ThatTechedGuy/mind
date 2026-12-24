@@ -8,11 +8,14 @@
 //! that Mind refuses costs no write. `remove_unused` runs when the app starts, before any edit,
 //! thus the undo history of a page cannot need a file that it removes.
 
-use mind_editor::AssetId;
-use rusqlite::Connection;
+use mind_editor::{AssetId, Block, BlockId, BlockKind, Document, Picture};
+use rusqlite::{Connection, OptionalExtension as _};
 
 use super::{Asset, AssetFormat, MAX_ASSET_BYTES, header};
-use crate::{Database, Error, Result};
+use crate::{
+    Database, Error, PageId, Result, history,
+    pages::{service::now, storage::blocks},
+};
 
 /// The assets API. A clone is cheap and uses the same database thread.
 #[derive(Debug, Clone)]
@@ -30,21 +33,11 @@ impl AssetsService {
     /// refuses a file larger than `MAX_ASSET_BYTES`, and a file that is not a PNG, a JPEG, a
     /// GIF, or a WebP.
     pub fn add(&self, bytes: Vec<u8>) -> impl Future<Output = Result<Asset>> + use<> {
-        let checked = if bytes.len() > MAX_ASSET_BYTES {
-            Err(Error::TooLarge {
-                size: bytes.len(),
-                limit: MAX_ASSET_BYTES,
-            })
-        } else {
-            header::read(&bytes).ok_or(Error::NotAPicture)
-        };
         let id = AssetId::new();
-        let saved = checked.map(|(format, size)| {
-            let saved = self.db.write(move |db: &Connection| {
-                db.prepare_cached("INSERT INTO asset (id, format, bytes) VALUES (?1, ?2, ?3)")?
-                    .execute((id.uuid(), format.code(), bytes))?;
-                Ok(())
-            });
+        let saved = checked(&bytes).map(|(format, size)| {
+            let saved = self
+                .db
+                .write(move |db: &Connection| Ok(insert(db, id, format, &bytes)?));
             (saved, Asset { id, format, size })
         });
         async move {
@@ -52,6 +45,53 @@ impl AssetsService {
             saved.await?;
             Ok(asset)
         }
+    }
+
+    /// Adds the picture in `bytes` at the end of page `page`, in one transaction. It refuses the files that
+    /// `add` refuses.
+    pub fn add_to_page(
+        &self,
+        page: PageId,
+        bytes: Vec<u8>,
+    ) -> impl Future<Output = Result<Asset>> + use<> {
+        let (id, author) = (AssetId::new(), self.db.author());
+        self.db.write(move |db: &Connection| {
+            let (format, size) = checked(&bytes)?;
+            insert(db, id, format, &bytes)?;
+            let now = now();
+            if history::before_change(db, page, author.as_deref(), now)? {
+                let mut text = blocks::load(db, page)?;
+                let picture = BlockKind::Image(Picture::new(id, size));
+                text.push(Block::new(BlockId::new(), String::new()).with_kind(picture, 0));
+                blocks::replace(db, page, &Document::new(text), now)?;
+            }
+            Ok(Asset { id, format, size })
+        })
+    }
+
+    /// Gives each new picture of `document` its size in pixels, which its Markdown does not have. The id
+    /// of a file that Mind does not have is an error.
+    pub fn fill_sizes(&self, document: Document) -> impl Future<Output = Result<Document>> + use<> {
+        self.db.call(move |db: &mut Connection| {
+            let mut read = db.prepare_cached("SELECT bytes FROM asset WHERE id = ?1")?;
+            let mut blocks = document.blocks().to_vec();
+            for block in &mut blocks {
+                let BlockKind::Image(Picture {
+                    asset: Some(id),
+                    size: (0, 0),
+                    ..
+                }) = block.kind()
+                else {
+                    continue;
+                };
+                let bytes: Option<Vec<u8>> =
+                    read.query_row([id.uuid()], |row| row.get(0)).optional()?;
+                let (_, size) = checked(&bytes.ok_or(Error::NoSuchFile)?)?;
+                let kind = BlockKind::Image(Picture::new(id, size));
+                *block = block.clone().with_kind(kind, block.depth());
+            }
+            Ok(Document::new(blocks))
+        })
     }
 
     /// Reads the format and the bytes of file `id`.
@@ -89,4 +129,22 @@ impl AssetsService {
             Ok(removed)
         })
     }
+}
+
+/// The format and the size of the picture in `bytes`, when Mind can keep it.
+fn checked(bytes: &[u8]) -> Result<(AssetFormat, (u32, u32))> {
+    if bytes.len() > MAX_ASSET_BYTES {
+        return Err(Error::TooLarge {
+            size: bytes.len(),
+            limit: MAX_ASSET_BYTES,
+        });
+    }
+    header::read(bytes).ok_or(Error::NotAPicture)
+}
+
+/// Writes a new file.
+fn insert(db: &Connection, id: AssetId, format: AssetFormat, bytes: &[u8]) -> rusqlite::Result<()> {
+    db.prepare_cached("INSERT INTO asset (id, format, bytes) VALUES (?1, ?2, ?3)")?
+        .execute((id.uuid(), format.code(), bytes))?;
+    Ok(())
 }

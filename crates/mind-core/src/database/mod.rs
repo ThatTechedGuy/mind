@@ -10,7 +10,7 @@ mod migrations;
 
 use std::{
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, mpsc},
     thread,
 };
@@ -39,6 +39,13 @@ pub struct Database {
 }
 
 impl Database {
+    /// The file of the notes of the user with the home folder `home`. The Mac app and the `mind` command
+    /// must open the same file.
+    pub fn file_of(home: &Path) -> PathBuf {
+        // macOS keeps the data of apps in this folder.
+        home.join("Library/Application Support/Mind/mind.db")
+    }
+
     /// Opens the database at `path`. It makes the file and its folder if they are not there,
     /// and brings an older schema up to date.
     ///

@@ -45,6 +45,10 @@ pub enum Error {
     #[error("the file is not a PNG, JPEG, GIF, or WebP picture")]
     NotAPicture,
 
+    /// A picture names a file that Mind does not have.
+    #[error("Mind has no file with this address")]
+    NoSuchFile,
+
     /// A move would put a page inside itself.
     #[error("a page cannot go inside itself")]
     InsideItself,

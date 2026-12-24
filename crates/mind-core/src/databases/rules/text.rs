@@ -104,9 +104,22 @@ impl DatabaseContent {
         field: &Field,
         text: &str,
     ) -> Result<Option<Value>, String> {
-        Reader::new(self, tree, field.id, field.kind)
+        Ok(self.read_new(tree, field, text)?.0)
+    }
+
+    /// As `read`, but also returns the changes that make the new choices of the value. They must come
+    /// before the value.
+    pub fn read_new(
+        &self,
+        tree: &PageTree,
+        field: &Field,
+        text: &str,
+    ) -> Result<(Option<Value>, Vec<Change>), String> {
+        let mut reader = Reader::new(self, tree, field.id, field.kind);
+        let value = reader
             .read(text)
-            .map_err(|Misfit| format!("“{text}” is not a {}", field.kind.name().to_lowercase()))
+            .map_err(|Misfit| format!("“{text}” is not a {}", field.kind.name().to_lowercase()))?;
+        Ok((value, reader.made().collect()))
     }
 }
 

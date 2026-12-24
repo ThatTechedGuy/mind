@@ -35,12 +35,21 @@ impl DatabasesService {
     /// Makes a new empty database with no title at the end of the pages inside `parent`, or at the end
     /// of the top level for `None`, and returns its page. It has the title field and one table.
     pub fn create(&self, parent: Option<PageId>) -> impl Future<Output = Result<Page>> + use<> {
-        let author = self.db.author();
+        self.add("", parent)
+    }
+
+    /// As `create`, but with the title `title`.
+    pub fn add(
+        &self,
+        title: &str,
+        parent: Option<PageId>,
+    ) -> impl Future<Output = Result<Page>> + use<> {
+        let (title, author) = (title.to_owned(), self.db.author());
         self.db.write(move |db: &Connection| {
             let page = insert_page(
                 db,
                 PageId(Uuid::now_v7()),
-                String::new(),
+                title,
                 &[String::new()],
                 parent,
                 true,
@@ -91,14 +100,23 @@ impl DatabasesService {
         title: &str,
         values: Vec<(FieldId, Value)>,
     ) -> (PageId, impl Future<Output = Result<Page>> + use<>) {
+        self.add_row_with(id, title, values, Vec::new())
+    }
+
+    /// As `add_row`, but first does `changes`, such as the new choices of `values`.
+    pub fn add_row_with(
+        &self,
+        id: PageId,
+        title: &str,
+        values: Vec<(FieldId, Value)>,
+        mut changes: Vec<Change>,
+    ) -> (PageId, impl Future<Output = Result<Page>> + use<>) {
         let (title, row) = (title.to_owned(), PageId(Uuid::now_v7()));
         let author = self.db.author();
         let added = self.db.write(move |db: &Connection| {
             let page = insert_page(db, row, title, &[String::new()], Some(id), false)?;
-            let changes: Vec<Change> = values
-                .into_iter()
-                .map(|(field, value)| Change::Value(page.id, field, Some(value)))
-                .collect();
+            let values = values.into_iter();
+            changes.extend(values.map(|(field, value)| Change::Value(row, field, Some(value))));
             write(db, id, &changes)?;
             history::made(db, row, author.as_deref())?;
             Ok(page)

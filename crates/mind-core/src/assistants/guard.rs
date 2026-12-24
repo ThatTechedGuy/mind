@@ -146,10 +146,8 @@ pub(crate) fn guard<T>(
     job: impl FnOnce(&Connection) -> Result<T>,
 ) -> Result<T> {
     let Access { mode, pages } = access(db)?;
-    match mode {
-        AccessMode::OnlyRead => return Err(Error::AssistantsOnlyRead),
-        AccessMode::Ask => use_request(db, author, request)?,
-        AccessMode::Free => {}
+    if mode == AccessMode::OnlyRead {
+        return Err(Error::AssistantsOnlyRead);
     }
     db.execute_batch(&start())?;
     let result = job(db)?;
@@ -165,6 +163,11 @@ pub(crate) fn guard<T>(
     }
     if pages.is_some() && is_outside(db)? {
         return Err(Error::OutsideAllowedPages);
+    }
+    // The last check, thus an assistant that tries the change with no request learns first what is wrong
+    // with it. Then it asks the user only for a change that works.
+    if mode == AccessMode::Ask {
+        use_request(db, author, request)?;
     }
     keep(db, author)?;
     db.execute_batch("DROP TABLE temp.touched")?;
