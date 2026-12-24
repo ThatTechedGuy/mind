@@ -8,7 +8,7 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
 | 7 Find and link | Merged | `slice7` | #166 | Merged as `91a5e1b`. Schema version 12. The full suite passes on main: 217 tests | Done |
 | 8 Safe and open | Merged | `slice8` | #169 | Merged as `15a79ec`. Schema version 13. The full suite passes on main: 238 tests | Done |
 | 9 Databases | Merged | `slice9` | #168 | Merged as `9d9efb8`. Schema version 11. The full suite passes on main: 194 tests | Done |
-| 10 AI assistants | Running | `slice10` | #170, draft | Built. Head `6e90999`: CI is green, 326 tests pass here, and the pictures are clean. The last review, of only the newest fixes, runs. The owner said "no merge it quickly": merge when that review has no fault that harms notes. Schema version 14. Thread `T-01a2a651-287c-7686-bc58-f2b162e14274` | Wait for its reply, check it, and merge. Then write the morning report and stop |
+| 10 AI assistants | Running | `slice10` | #170, draft | Built. **The merge is blocked.** The last review found 4 faults in `6e90999` that harm notes: a merge can empty an HTML artifact, Undo can write a line two times, the caret can leave its text, and Undo can hide text in a divider. The thread fixes them, then the same reviewer checks only that fix. The owner said "no merge it quickly": merge when no fault that harms notes stays and CI is green. Schema version 14. Thread `T-01a2a651-287c-7686-bc58-f2b162e14274` | Wait for its reply, check it, and merge. Then write the morning report and stop |
 | 11 Sync | **On hold** | | | Not started | Do not start until the owner says so |
 | 12a iPhone base | **On hold** | `slice12a` | #167, draft | Stopped at `c1738e7`. The CI jobs "iPhone app (blocks)" and "iPhone app (all the others)" failed there. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Keep the branch. Do not merge, change, or delete it until the owner starts Slice 12 again |
 | 12b iPhone features | **On hold** | | | Not started | Do not start |
@@ -68,6 +68,7 @@ says so. Slice 10 goes on, and uses nothing from `slice12a`.
   both sides changed the rows or columns, a merge keeps both tables, and Undo refuses and points to the
   page history.
 - Slice 10, open before the merge: with two apps open on one file, one word was lost in a random test. `6e90999`
-  fixes the cause in the merge. The last review must repeat the test with two apps.
+  fixes the cause in the merge. The last review repeated the
+  sequence and 4,000 others with two apps, and no word was lost.
 - Slice 10, known limits for the morning report: only the last change of an assistant gets the bar with
   Undo, and a change made while Mind is closed gets none. The stored lists of blocks make the file grow.
