@@ -3,8 +3,9 @@
 //! Why: only the device whose entry lost the number merges. It takes the entry, merges its unsent changes on
 //! top, and sends the result as its next entry. The other devices copy it, thus the merge does not need to
 //! give the same result from both sides. No change of either device may get lost.
-//! How: a device with no unsent change only writes the rows. Else the merge reads all its unsent changes,
-//! each with its agreed version, and compares them with the rows that came. `columns` merges a row that both
+//! How: a device with no unsent change that `meets` the rows only writes them. Else the merge reads all its
+//! unsent changes, each with its agreed version, and compares them with the rows that came. `columns` merges a
+//! row that both
 //! changed. `whole` brings back a row that one device removed and the other changed, with all its parts.
 //! `pages` merges the text of a page whose blocks both changed. Then `rows::apply` writes the rows of the
 //! entry, which become the agreed versions, and the merged values go on top as changes of this device. They
@@ -12,6 +13,7 @@
 //! for the list in the app. All of it is one transaction with the entry.
 
 mod columns;
+mod meets;
 mod pages;
 #[cfg(test)]
 mod random_tests;
@@ -54,11 +56,10 @@ type Key = (&'static str, String);
 /// merges the unsent changes of this device on top. `ahead` is the time of the storage less the time of
 /// this device, in milliseconds. The caller has the transaction.
 pub(super) fn write(db: &Connection, rows: &[Row], times: &[i64], ahead: i64) -> Result<()> {
-    if !any_unsent(db)? {
+    // Most entries meet no change of this device, also on a device with many offline changes.
+    if !any_unsent(db)? || !meets::meets(db, rows)? {
         return Ok(apply(db, rows)?);
     }
-    // shortcut: each entry reads all the unsent changes again, because the merge of the entry before changes
-    // them; read only the changes that meet the entry if a device that was offline for long catches up slowly.
     let mine: HashMap<Key, Change> = unsent(db, usize::MAX)?
         .into_iter()
         .map(|change| ((change.row.table.name, change.row.key.clone()), change))

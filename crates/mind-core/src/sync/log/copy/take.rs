@@ -2,8 +2,8 @@
 //! newest copy and takes them in their order.
 //! Why: a device that joins must not read each entry of a long log. A stop at any point must lose nothing,
 //! and the device must go on with the entries after the copy and end with the same notes as the others.
-//! How: it gets some parts at the same time with `log::pool`, and opens and reads each one on its thread. It
-//! takes the parts in their order, as entries of another device, thus `merge` keeps the notes of this device
+//! How: it gets up to `PARALLEL` parts at the same time with `log::pool`, and opens and reads each one in its
+//! turn, thus few parts are in memory. It takes the parts in their order, as entries of another device, thus `merge` keeps the notes of this device
 //! on top, and the pictures come first. Each part is one transaction, which also saves the number of parts
 //! taken, thus the app saves between two parts, and a restart goes on with the next part. The transaction of
 //! the last part also saves the place of the device after the copy. A page never comes before its parent in
@@ -19,8 +19,7 @@ use crate::{
     sync::{
         SyncError,
         log::{
-            Syncer,
-            entry::{self, Entry},
+            Syncer, entry,
             place::{self, Place},
             pool::{self, RUNNING},
         },
@@ -40,19 +39,12 @@ impl Syncer {
         };
         let name = head_name(&self.folder, copy);
         let (remote, key) = (self.remote.clone(), self.key.clone());
-        let work = |part: i64, _: &_| {
-            let name = part_name(&name, &head.id, part);
-            let got = remote.get(&name).and_then(|got| {
-                // The head names each part, thus a part that is not there is a damaged copy.
-                let text = key.open_owned(&name, None, got.ok_or(SyncError::Damaged)?)?;
-                entry::decode(&text)
-            });
-            (part, got)
-        };
+        // A part in memory has fewer bytes before the lead reads its rows.
+        let work = |part: i64, _: &_| (part, remote.get(&part_name(&name, &head.id, part)));
         pool::run(work, |jobs, results| {
             let (mut asked, mut next) = (taken, taken + 1);
             // A part that failed fails in its turn, thus the parts before it go in.
-            let mut came: BTreeMap<i64, Result<Entry, SyncError>> = BTreeMap::new();
+            let mut came: BTreeMap<i64, Result<Option<Vec<u8>>, SyncError>> = BTreeMap::new();
             while next <= head.parts {
                 // At most `PARALLEL` parts wait in memory for their turn.
                 while asked < head.parts && asked < next + PARALLEL as i64 {
@@ -62,7 +54,11 @@ impl Syncer {
                 let (part, got) = results.recv().expect("a thread answers each job");
                 came.insert(part, got);
                 while let Some(got) = came.remove(&next) {
-                    let entry = got?;
+                    // The head names each part, thus a part that is not there is a damaged copy.
+                    let part = part_name(&name, &head.id, next);
+                    let text = key.open_owned(&part, None, got?.ok_or(SyncError::Damaged)?)?;
+                    let entry = entry::decode(&text)?;
+                    drop(text);
                     if self.stop.load(Ordering::Relaxed) {
                         return Err(SyncError::Stopped.into());
                     }

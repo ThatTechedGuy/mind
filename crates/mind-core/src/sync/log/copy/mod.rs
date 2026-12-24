@@ -36,8 +36,10 @@ const PART: usize = 4 * 1024 * 1024;
 pub(super) const ENTRIES: i64 = 1_000;
 
 /// The copies together are at most this many times as large as the log. A copy waits until the entries after
-/// the newest copy are at least this part of its size.
-const SHARE: i64 = 8;
+/// the newest copy are at least this part of its size. With typing, a log grows by about 1 MB each day, thus
+/// the copies grow by at most about 1 GB each month. A device that joins then reads at most about 8,400
+/// short entries after the copy of a library of 86 MB, and 1,000 for a smaller one.
+const SHARE: i64 = 32;
 
 /// The version of the head of a copy. A device stops at a version that it does not know.
 const VERSION: u8 = 1;
