@@ -19,6 +19,12 @@ On Dec 24 at about 10:00 the owner said: "Do not start slice 12 yet delete all c
 with 12a in it. Do not merge #167, also when its checks are green. Delete nothing until the owner tells
 what "delete all code" covers. Slices 10 and 11 go on, and use nothing from `slice12a`.
 
+- All the work of 12a is on `slice12a` and in #167. Nothing is uncommitted, and none of it is on main.
+  The small `mind-ffi` crate on main is older than Slice 12.
+- Two UI tests failed in CI at `c1738e7`: `BlockTests.testWideTable` (the text went into the wrong cell)
+  and `NotesTests.testDragBelowTheTree` (the page did not move). Both passed at `bd28d1e`. The cause is
+  not known.
+
 ## State of the run
 
 - Orchestrator: worktree `mind-overnight`, branch `slices-7-12-docs`. Each slice has its own Amp
