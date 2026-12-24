@@ -13,22 +13,25 @@ use rusqlite::{Connection, OptionalExtension as _};
 use uuid::Uuid;
 
 use super::{Access, AccessMode, RequestId};
-use crate::{Error, PageId, Result, pages::service::now};
+use crate::{
+    Error, PageId, Result,
+    pages::{model::TRASH_TIME, service::now},
+};
 
 /// A table whose values an assistant can change.
-struct Table {
-    name: &'static str,
+pub(super) struct Table {
+    pub(super) name: &'static str,
     /// The columns of the key.
-    key: &'static [&'static str],
+    pub(super) key: &'static [&'static str],
     /// The page that the row is a part of. `@` is the row.
     page: &'static str,
     /// The columns to check. The time of the last open and the title that the links still show are not
     /// here, because no change of an assistant is only one of them.
-    columns: &'static [&'static str],
+    pub(super) columns: &'static [&'static str],
 }
 
 /// The tables. The first column of each is never NULL, thus it tells whether the row was there.
-const TABLES: &[Table] = &[
+pub(super) const TABLES: &[Table] = &[
     Table {
         name: "page",
         key: &["id"],
@@ -236,16 +239,18 @@ fn is_outside(db: &Connection) -> rusqlite::Result<bool> {
     )
 }
 
-/// Keeps the values of the change for Undo, and marks its blocks. A job that changed nothing leaves no
+/// Keeps the values of the change for Undo, as long as the Trash keeps a page, and marks its blocks. A job that changed nothing leaves no
 /// change.
 fn keep(db: &Connection, author: &str) -> rusqlite::Result<()> {
-    let id = Uuid::now_v7();
+    let (id, now) = (Uuid::now_v7(), now());
+    db.prepare_cached("DELETE FROM assistant_change WHERE made_at < ?1")?
+        .execute([now - TRASH_TIME.as_millis() as i64])?;
     db.prepare_cached(
         "INSERT INTO assistant_change (id, author, made_at) \
          SELECT ?1, ?2, ?3 WHERE EXISTS \
          (SELECT 1 FROM touched WHERE before IS NOT after AND name <> 'edited_at')",
     )?
-    .execute((id, author, now()))?;
+    .execute((id, author, now))?;
     // Undo is a change also, thus the time of the last change does not go back.
     db.execute(
         "INSERT INTO assistant_cell (change_id, kind, row, name, page_id, before, after) \

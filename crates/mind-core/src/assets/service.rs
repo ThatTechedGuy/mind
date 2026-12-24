@@ -70,7 +70,8 @@ impl AssetsService {
     }
 
     /// Removes each file that no block uses, and returns the number of files that went. A block
-    /// of a page in the Trash and a block of an old version still use their files.
+    /// of a page in the Trash and a block of an old version still use their files, and Undo of a change of
+    /// an assistant can need one.
     pub fn remove_unused(&self) -> impl Future<Output = Result<usize>> + use<> {
         self.db.write(|db: &Connection| {
             // The indexes on `asset` answer each `EXISTS` with one look-up.
@@ -79,7 +80,10 @@ impl AssetsService {
                     "DELETE FROM asset WHERE NOT EXISTS \
                      (SELECT 1 FROM block WHERE block.asset = asset.id) \
                      AND NOT EXISTS \
-                     (SELECT 1 FROM version_block WHERE version_block.asset = asset.id)",
+                     (SELECT 1 FROM version_block WHERE version_block.asset = asset.id) \
+                     AND NOT EXISTS \
+                     (SELECT 1 FROM assistant_cell WHERE kind = 'block' AND name = 'asset' \
+                      AND before = asset.id)",
                 )?
                 .execute([])?;
             Ok(removed)

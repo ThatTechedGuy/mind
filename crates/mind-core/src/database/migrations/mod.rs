@@ -365,7 +365,7 @@ const STEPS: &[&str] = &[
     // `assistant_change` has one row for each transaction of an assistant, and `assistant_cell` has
     // each value that it changed, before and after, for Undo. `row` is the key of the row in
     // hexadecimal digits. `ANY` keeps the type of the value. A new row has NULL before, and a removed
-    // row has NULL after.
+    // row has NULL after. The values of a page that is deleted for ever go with it.
     //
     // `assistant_mark` has the blocks that an assistant changed and that the user did not see yet.
     //
@@ -392,11 +392,14 @@ const STEPS: &[&str] = &[
         kind      TEXT NOT NULL,
         row       TEXT NOT NULL,
         name      TEXT NOT NULL,
-        page_id   BLOB,
+        page_id   BLOB REFERENCES page (id) ON DELETE CASCADE,
         before    ANY,
         after     ANY,
         PRIMARY KEY (change_id, kind, row, name)
     ) STRICT, WITHOUT ROWID;
+    CREATE INDEX assistant_cell_page ON assistant_cell (page_id);
+    CREATE INDEX assistant_cell_asset ON assistant_cell (before)
+        WHERE kind = 'block' AND name = 'asset';
 
     CREATE TABLE assistant_mark (
         block_id BLOB PRIMARY KEY NOT NULL REFERENCES block (id) ON DELETE CASCADE,

@@ -7,9 +7,7 @@
 //! page gets the old blocks through the save of the blocks. The old blocks have their old ids, thus
 //! only the blocks that differ get new text.
 
-use std::collections::HashSet;
-
-use mind_editor::{BlockId, Document};
+use mind_editor::Document;
 use rusqlite::{Connection, OptionalExtension as _};
 
 use super::{PageVersion, VersionId, storage};
@@ -115,19 +113,7 @@ impl HistoryService {
             }
             // The text comes after the title, because the page can link to itself.
             let (_, document) = storage::read(db, version)?;
-            let kept: HashSet<BlockId> = document.blocks().iter().map(|block| block.id()).collect();
-            let removed: Vec<BlockId> = blocks::load(db, page)?
-                .iter()
-                .map(|block| block.id())
-                .filter(|id| !kept.contains(id))
-                .collect();
-            let mut before = None;
-            let changed: Vec<_> = document
-                .blocks()
-                .iter()
-                .map(|block| (block.clone(), before.replace(block.id())))
-                .collect();
-            blocks::write(db, page, &changed, &removed, now)?;
+            blocks::replace(db, page, &document, now)?;
             // The last step, because it can remove the version of this restore.
             storage::thin(db, page, now)?;
             Ok((title, document))

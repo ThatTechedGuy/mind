@@ -49,6 +49,10 @@ pub struct Access {
     pub pages: Option<BTreeSet<PageId>>,
 }
 
+/// The id of a change that an assistant made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ChangeId(pub(crate) Uuid);
+
 /// The id of a change that an assistant asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RequestId(pub(crate) Uuid);

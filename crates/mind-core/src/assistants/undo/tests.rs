@@ -1,0 +1,225 @@
+//! What: This file is responsible for the tests of Undo of a change of an assistant.
+//! Why: Undo comes some minutes after the change. A wrong Undo removes what the user wrote since.
+//! How: each test makes a change as an assistant, and often one as the user after it. Then it takes the
+//! change of the assistant back, and compares the database with the state from before.
+
+use std::{env, fs, path::PathBuf};
+
+use futures_executor::block_on;
+use mind_editor::{Block, BlockId, BlockKind, Document, merge};
+use rusqlite::Connection;
+use uuid::Uuid;
+
+use crate::{
+    AssistantsService, Change, ChangeId, Database, DatabasesService, FieldKind, PagePlace,
+    PagesService, PickOption, Value,
+};
+
+fn open() -> (PathBuf, Database, Connection) {
+    let folder = env::temp_dir().join(format!("mind-undo-{}", Uuid::now_v7()));
+    let db = Database::open(folder.join("mind.db")).unwrap();
+    let file = Connection::open(folder.join("mind.db")).unwrap();
+    (folder, db, file)
+}
+
+/// Takes the last change of the assistant back, as the user does.
+fn undo_last(db: &Database, file: &Connection) {
+    let sql = "SELECT id FROM assistant_change ORDER BY id DESC LIMIT 1";
+    let id = file.query_row(sql, [], |row| row.get(0)).unwrap();
+    block_on(AssistantsService::new(db).undo(ChangeId(id))).unwrap();
+}
+
+fn random(seed: &mut u64, n: usize) -> usize {
+    *seed = seed
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1_442_695_040_888_963_407);
+    (*seed >> 33) as usize % n
+}
+
+/// `document` with some random changes. Each new text has the word `word`.
+fn change(document: &Document, seed: &mut u64, word: &str) -> Document {
+    let mut blocks = document.blocks().to_vec();
+    for _ in 0..1 + random(seed, 3) {
+        let at = random(seed, blocks.len());
+        match random(seed, 4) {
+            0 if blocks.len() > 2 => drop(blocks.remove(at)),
+            1 => {
+                let block = blocks.remove(at);
+                blocks.insert(random(seed, blocks.len() + 1), block);
+            }
+            2 => blocks.insert(at, Block::new(BlockId::new(), word.to_owned())),
+            _ => {
+                let old = &blocks[at];
+                blocks[at] = Block::new(old.id(), format!("{} {word}", old.text()))
+                    .with_kind(BlockKind::Quote, old.depth());
+            }
+        }
+    }
+    Document::new(blocks)
+}
+
+/// 150 random changes of an assistant to the text. Undo right after it gives exactly the old text.
+/// After a change of the user in between, Undo gives the merge of the two: the words of the user stay.
+#[test]
+fn undo_gives_the_old_text_back_and_keeps_the_text_of_the_user() {
+    let (folder, db, file) = open();
+    let (user, claude) = (
+        PagesService::new(&db),
+        PagesService::new(&db.by("Claude Code")),
+    );
+    let lines = (0..6).map(|n| format!("line {n}")).collect();
+    let id = block_on(user.add("Plan", lines)).unwrap();
+    let text = || block_on(user.open(id)).unwrap().1;
+    let save = |pages: &PagesService, old: &Document, new: &Document| {
+        let blocks = old.blocks().iter().chain(new.blocks());
+        let ids = blocks.map(Block::id).collect();
+        block_on(pages.save_changes(id, new, ids)).unwrap();
+    };
+    let mut seed = 5;
+    for step in 0..150 {
+        let before = text();
+        let after = change(&before, &mut seed, "theirs");
+        save(&claude, &before, &after);
+        if before == after {
+            continue;
+        }
+        if step % 2 == 0 {
+            undo_last(&db, &file);
+            assert_eq!(text(), before, "step {step}");
+            continue;
+        }
+        let mine = change(&after, &mut seed, &format!("mine{step}"));
+        save(&user, &after, &mine);
+        undo_last(&db, &file);
+        let words = |document: &Document| -> usize {
+            let texts = document.blocks().iter().map(|block| block.text());
+            texts
+                .map(|text| text.matches(&format!("mine{step}")).count())
+                .sum()
+        };
+        assert!(words(&text()) >= words(&mine), "step {step}");
+        // The blocks that both changed can differ only in their place.
+        assert_eq!(words(&merge(&after, &mine, &before)), words(&text()));
+    }
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// One change of each other kind, and Undo of it. Undo does not touch what the user changed since: a
+/// new title stays, and a page of the assistant goes to the Trash with the text of the user.
+#[test]
+fn undo_takes_back_only_what_the_assistant_left() {
+    let (folder, db, file) = open();
+    let claude = db.by("Claude Code");
+    let (user, pages) = (PagesService::new(&db), PagesService::new(&claude));
+    let work = block_on(user.add("Work", Vec::new())).unwrap();
+    let plan = block_on(user.create(Some(work))).unwrap().id();
+    block_on(user.set_favourites(vec![plan], true)).unwrap();
+    let tree = || block_on(user.tree()).unwrap();
+    let before = tree();
+
+    let place = |parent| {
+        vec![PagePlace {
+            id: plan,
+            parent,
+            tree_key: "00000007".into(),
+        }]
+    };
+    block_on(pages.rename(plan, "x")).unwrap();
+    undo_last(&db, &file);
+    assert_eq!(tree(), before);
+    block_on(pages.set_icon(plan, Some("x"))).unwrap();
+    undo_last(&db, &file);
+    assert_eq!(tree(), before);
+    block_on(pages.set_places(place(None))).unwrap();
+    undo_last(&db, &file);
+    assert_eq!(tree(), before);
+    block_on(pages.set_favourites(vec![plan], false)).unwrap();
+    undo_last(&db, &file);
+    assert_eq!(tree(), before);
+    block_on(pages.trash(vec![work])).unwrap();
+    undo_last(&db, &file);
+    assert_eq!(tree(), before);
+
+    block_on(pages.rename(plan, "x")).unwrap();
+    block_on(user.rename(plan, "Mine")).unwrap();
+    undo_last(&db, &file);
+    assert_eq!(tree().page(plan).unwrap().title(), "Mine");
+    let made = block_on(pages.create(Some(work))).unwrap().id();
+    block_on(user.rename(made, "Also mine")).unwrap();
+    undo_last(&db, &file);
+    assert!(tree().page(made).is_none());
+    let trashed = block_on(user.trashed("")).unwrap();
+    assert_eq!(trashed[0].page().title(), "Also mine");
+    // The user moved the parent into the page since, thus the old place would make a loop.
+    let other = block_on(user.create(None)).unwrap().id();
+    block_on(pages.set_places(place(Some(other)))).unwrap();
+    let into_plan = vec![PagePlace {
+        id: work,
+        parent: Some(plan),
+        tree_key: "00000001".into(),
+    }];
+    block_on(user.set_places(into_plan)).unwrap();
+    let moved = tree();
+    let sql = "SELECT id FROM assistant_change ORDER BY id DESC LIMIT 1";
+    let last = file.query_row(sql, [], |row| row.get(0)).unwrap();
+    assert!(block_on(AssistantsService::new(&db).undo(ChangeId(last))).is_err());
+    assert_eq!(tree(), moved);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// Changes of a database: a removed field comes back with its choices, its values, and its place. A
+/// new field goes, but it stays when the user gave it a value since.
+#[test]
+fn undo_gives_a_database_its_fields_and_values_back() {
+    let (folder, db, file) = open();
+    let claude = db.by("Claude Code");
+    let (user, databases) = (DatabasesService::new(&db), DatabasesService::new(&claude));
+    let id = block_on(user.create(None)).unwrap().id();
+    let row = block_on(user.add_row(id, "Row", Vec::new()).1)
+        .unwrap()
+        .id();
+    let load = || block_on(user.load(id)).unwrap();
+    let save = |service: &DatabasesService, changes: Vec<Change>| {
+        block_on(service.save(id, changes, Vec::new())).unwrap();
+    };
+    let mut content = load();
+    let (number, changes) = content.add_field(FieldKind::Number);
+    content.apply(changes.clone());
+    save(&user, changes);
+    let (status, changes) = content.add_field(FieldKind::Choice);
+    content.apply(changes.clone());
+    save(&user, changes);
+    let done = PickOption::New("Done".into());
+    let (value, mut changes) = content.pick(status, None, &done, true);
+    changes.push(Change::Value(row, status, value));
+    changes.push(Change::Value(row, number, Some(Value::Number(0.1 + 0.2))));
+    save(&user, changes);
+
+    let before = load();
+    save(&databases, before.remove_field(status));
+    assert_ne!(load(), before);
+    undo_last(&db, &file);
+    assert_eq!(load(), before);
+    save(&databases, before.rename_field(number, "Cost"));
+    undo_last(&db, &file);
+    assert_eq!(load(), before);
+    let new_value = Change::Value(row, number, Some(Value::Number(7.0)));
+    save(
+        &databases,
+        vec![new_value, Change::Value(row, status, None)],
+    );
+    undo_last(&db, &file);
+    assert_eq!(load(), before);
+    let (_, changes) = before.add_field(FieldKind::Text);
+    save(&databases, changes);
+    undo_last(&db, &file);
+    assert_eq!(load(), before);
+
+    let (note, changes) = before.add_field(FieldKind::Text);
+    save(&databases, changes);
+    let mine = Value::Text("mine".into());
+    save(&user, vec![Change::Value(row, note, Some(mine.clone()))]);
+    undo_last(&db, &file);
+    assert_eq!(load().value(row, note), Some(&mine));
+    fs::remove_dir_all(folder).unwrap();
+}

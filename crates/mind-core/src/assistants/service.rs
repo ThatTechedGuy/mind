@@ -7,7 +7,7 @@
 
 use rusqlite::Connection;
 
-use super::{Access, guard::access};
+use super::{Access, ChangeId, guard::access, undo::undo};
 use crate::{Database, Error, Result};
 
 /// The assistants API. A clone is cheap and uses the same database thread.
@@ -47,5 +47,14 @@ impl AssistantsService {
             }
             Ok(())
         })
+    }
+
+    /// Takes the change `id` of an assistant back, in one transaction. What the user changed since stays.
+    /// A page that the assistant made goes to the Trash. A change that was taken back does nothing. After
+    /// it, the app calls `PagesService::update_links`, as after a rename.
+    pub fn undo(&self, id: ChangeId) -> impl Future<Output = Result<()>> + use<> {
+        let author = self.db.author();
+        self.db
+            .write(move |db: &Connection| undo(db, id, author.as_deref()))
     }
 }

@@ -16,7 +16,7 @@ mod people;
 mod reading;
 
 pub use assets::{Asset, AssetFormat, AssetsService, MAX_ASSET_BYTES};
-pub use assistants::{Access, AccessMode, AssistantsService, RequestId};
+pub use assistants::{Access, AccessMode, AssistantsService, ChangeId, RequestId};
 pub use database::Database;
 pub use databases::{
     Cell, Change, Choice, ChoiceId, DatabaseContent, DatabaseHistory, DatabaseStep,

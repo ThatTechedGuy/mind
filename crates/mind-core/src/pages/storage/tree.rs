@@ -131,6 +131,28 @@ pub(in crate::pages) fn write_places(
     Ok(())
 }
 
+/// Writes `places`, or fails when they put a page inside itself. The caller has the transaction, and
+/// takes it back after an error.
+pub(crate) fn move_pages(db: &Connection, places: &[PagePlace]) -> Result<()> {
+    write_places(db, places)?;
+    // A drop can give new keys to thousands of pages of one parent. One walk up from the parent is
+    // sufficient for all of them.
+    let mut above = HashMap::new();
+    for place in places {
+        let Some(parent) = place.parent else {
+            continue;
+        };
+        let above = match above.entry(parent) {
+            Entry::Occupied(above) => above.into_mut(),
+            Entry::Vacant(new) => new.insert(branch_above(db, parent)?),
+        };
+        if above.contains(&place.id) {
+            return Err(Error::InsideItself);
+        }
+    }
+    Ok(())
+}
+
 /// The page `id` and all the pages above it.
 fn branch_above(db: &Connection, id: PageId) -> rusqlite::Result<HashSet<PageId>> {
     // `UNION` keeps each page one time, thus the walk also ends in a loop.
@@ -167,25 +189,8 @@ impl PagesService {
     /// caller refuses such a drop also, but when an earlier write failed, that tree is not the tree
     /// of the database.
     pub fn set_places(&self, places: Vec<PagePlace>) -> impl Future<Output = Result<()>> + use<> {
-        self.db.write(move |db: &Connection| {
-            write_places(db, &places)?;
-            // A drop can give new keys to thousands of pages of one parent. One walk up from the
-            // parent is sufficient for all of them.
-            let mut above = HashMap::new();
-            for place in &places {
-                let Some(parent) = place.parent else {
-                    continue;
-                };
-                let above = match above.entry(parent) {
-                    Entry::Occupied(above) => above.into_mut(),
-                    Entry::Vacant(new) => new.insert(branch_above(db, parent)?),
-                };
-                if above.contains(&place.id) {
-                    return Err(Error::InsideItself);
-                }
-            }
-            Ok(())
-        })
+        self.db
+            .write(move |db: &Connection| move_pages(db, &places))
     }
 
     /// Writes the order keys that `PageTree::favourites_after_drop` or

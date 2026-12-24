@@ -28,6 +28,35 @@ use crate::{
     },
 };
 
+/// Moves the pages `ids` to the Trash at the time `now`, with all the pages inside them, and returns the
+/// pages that went. The caller has the transaction.
+pub(crate) fn trash_pages(
+    db: &Connection,
+    ids: &[PageId],
+    now: i64,
+) -> rusqlite::Result<Vec<PageId>> {
+    let mut gone = Vec::new();
+    // The index `page_tree` gives the pages inside each page. `UNION` keeps each page
+    // one time, thus damaged rows that make a loop also end. When a page of `ids` is
+    // inside another one, its branch went first, and the statement does not walk it
+    // again.
+    let mut trash = db.prepare_cached(
+        "WITH RECURSIVE branch (id) AS ( \
+             SELECT id FROM page WHERE id = ?1 AND trashed_at IS NULL \
+             UNION \
+             SELECT page.id FROM branch CROSS JOIN page ON page.parent_id = branch.id \
+             WHERE page.trashed_at IS NULL) \
+         UPDATE page SET trashed_at = ?2 WHERE id IN (SELECT id FROM branch) \
+         RETURNING id",
+    )?;
+    for id in ids {
+        for page in trash.query_map((id.0, now), |row| row.get(0))? {
+            gone.push(PageId(page?));
+        }
+    }
+    Ok(gone)
+}
+
 impl PagesService {
     /// Moves the pages `ids` to the Trash, with all the pages inside them, in one transaction.
     /// Returns the pages that went, for `PageTree::remove` and for `restore`. A page that was in
@@ -35,28 +64,8 @@ impl PagesService {
     /// as they are.
     pub fn trash(&self, ids: Vec<PageId>) -> impl Future<Output = Result<Vec<PageId>>> + use<> {
         let now = now();
-        self.db.write(move |db: &Connection| {
-            let mut gone = Vec::new();
-            // The index `page_tree` gives the pages inside each page. `UNION` keeps each page
-            // one time, thus damaged rows that make a loop also end. When a page of `ids` is
-            // inside another one, its branch went first, and the statement does not walk it
-            // again.
-            let mut trash = db.prepare_cached(
-                "WITH RECURSIVE branch (id) AS ( \
-                     SELECT id FROM page WHERE id = ?1 AND trashed_at IS NULL \
-                     UNION \
-                     SELECT page.id FROM branch CROSS JOIN page ON page.parent_id = branch.id \
-                     WHERE page.trashed_at IS NULL) \
-                 UPDATE page SET trashed_at = ?2 WHERE id IN (SELECT id FROM branch) \
-                 RETURNING id",
-            )?;
-            for id in ids {
-                for page in trash.query_map((id.0, now), |row| row.get(0))? {
-                    gone.push(PageId(page?));
-                }
-            }
-            Ok(gone)
-        })
+        self.db
+            .write(move |db: &Connection| Ok(trash_pages(db, &ids, now)?))
     }
 
     /// Takes the pages `ids` out of the Trash, in one transaction, such as for Undo with the pages

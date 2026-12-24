@@ -39,7 +39,7 @@ pub(crate) fn load(db: &Connection, id: PageId) -> rusqlite::Result<Vec<Block>> 
 }
 
 /// The columns that `read` reads.
-pub(super) const COLUMNS: &str = "id, text, kind, depth, styles, data, asset";
+pub(crate) const COLUMNS: &str = "id, text, kind, depth, styles, data, asset";
 
 /// Reads a block from a row of `COLUMNS`.
 pub(crate) fn read(row: &Row<'_>) -> rusqlite::Result<Block> {
@@ -219,6 +219,25 @@ pub(crate) fn write(
         .prepare_cached("UPDATE page SET edited_at = ?2 WHERE id = ?1")?
         .execute((id.0, now))?;
     Ok(())
+}
+
+/// Gives page `id` the text of `document`, at the time `now`. A block that both have keeps its row. The
+/// caller has the transaction, and calls `history::before_change` first.
+pub(crate) fn replace(
+    db: &Connection,
+    id: PageId,
+    document: &Document,
+    now: i64,
+) -> rusqlite::Result<()> {
+    let kept: HashSet<BlockId> = document.blocks().iter().map(Block::id).collect();
+    let mut removed: Vec<BlockId> = load(db, id)?.iter().map(Block::id).collect();
+    removed.retain(|id| !kept.contains(id));
+    let mut before = None;
+    let blocks = document.blocks().iter();
+    let changed: Vec<_> = blocks
+        .map(|block| (block.clone(), before.replace(block.id())))
+        .collect();
+    write(db, id, &changed, &removed, now)
 }
 
 /// Gives the blocks of page `id` the keys of a new page, `order_key(0)` and on, in their order.

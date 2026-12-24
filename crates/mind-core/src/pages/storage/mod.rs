@@ -16,5 +16,5 @@ mod links;
 pub(super) mod page_row;
 mod search;
 pub(super) mod styles;
-mod trash;
-pub(super) mod tree;
+pub(crate) mod trash;
+pub(crate) mod tree;
