@@ -144,8 +144,9 @@ fn merge_units(base: &Document, mine: &Document, theirs: &Document) -> (Document
         }
     }
     // Each tab goes to the tabs block of the side that moved it, or else to the one that it has in `first`.
-    // shortcut: when both sides move blocks and one of them is a tab in other tabs, the line after it can go into another
-    // tab. Merge the parent of each block when users and assistants often do this in the same second.
+    // shortcut: when both sides move blocks and one of them is a tab, a line near it can leave its tab. A new tab becomes
+    // a line when the other side moves the tab before it to other tabs. Merge the parent of each block when users and
+    // assistants often do this in the same second.
     let [old_tabs, first_tabs, mut second_tabs] = [base, first, second].map(tabs_of);
     second_tabs.retain(|tab, _| {
         let tabs = first_tabs.get(tab);
