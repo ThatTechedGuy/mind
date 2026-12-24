@@ -67,12 +67,12 @@ impl Library {
             .open_notes
             .values()
             .filter_map(WeakEntity::upgrade)
-            .filter_map(|note| note.update(cx, |note, _| note.save()))
+            .filter_map(|note| note.update(cx, |note, _| note.save_last()))
             .collect();
         // The links get the new title after the saves, which can have the old one.
         let links = self.pages_service.update_links(self.renames.clone());
         async move {
-            for (saved, _) in saves {
+            for saved in saves {
                 if let Err(error) = saved.await {
                     eprintln!("mind: the note was not saved: {error}");
                 }

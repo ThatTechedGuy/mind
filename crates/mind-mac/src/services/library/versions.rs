@@ -3,9 +3,9 @@
 //! Why: a tab, the side peek, and another window can show the page during a restore. All of them must
 //! get the old text at once, and no typed text can be lost.
 //! How: the open note first saves all its text, thus the version of now has it. The database then
-//! restores the version, and gives it back. The open note gets it as one edit, thus each view shows it
-//! and ⌘Z takes it back. Text that the user typed during the restore goes with that edit, and ⌘Z
-//! brings it back also. A new title goes the way of a rename.
+//! restores the version, and gives it back. The open note meets it as one edit, thus each view shows
+//! it and ⌘Z takes it back. Text that the user typed during the restore stays. A new title goes the way
+//! of a rename.
 
 use gpui_kit::Context;
 use mind_core::{PageId, PageVersion, VersionId};
@@ -52,11 +52,13 @@ impl Library {
             while let Some(note) = &note
                 && let Some((saved, blocks)) = note.update(cx, |note, _| note.save_all())
             {
-                if let Err(error) = saved.await {
-                    note.update(cx, |note, cx| note.save_failed(blocks, cx));
-                    return cx.update(|cx| alert::show(SAVE_FAILED, &error, cx));
+                match saved.await {
+                    Ok(theirs) => note.update(cx, |note, cx| note.answered(theirs, blocks, cx)),
+                    Err(error) => {
+                        note.update(cx, |note, cx| note.save_failed(blocks, cx));
+                        return cx.update(|cx| alert::show(SAVE_FAILED, &error, cx));
+                    }
                 }
-                note.update(cx, |note, _| note.answered());
             }
             // This fails only when the library is gone.
             let _ = this.update(cx, |library, cx| library.restore_saved(id, version, cx));
@@ -78,9 +80,8 @@ impl Library {
                         library.show_title(id, &title, cx);
                     }
                     if let Some(note) = library.open_note(id) {
-                        let by = cx.entity_id();
                         note.update(cx, |note, cx| {
-                            note.replace(&document, by, cx);
+                            note.meet(document, cx);
                             for rename in &library.renames {
                                 note.rename_links(rename.clone(), cx);
                             }
