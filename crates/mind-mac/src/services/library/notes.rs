@@ -1,13 +1,16 @@
 //! What: This file is responsible for the open notes in the library. It loads a note, keeps the notes
-//! that a view shows, and saves them all when the app quits.
+//! that a view shows, and saves them all when the app quits. It also reads the preview, the time of the
+//! last change, and the counts of a note for the views.
 //! Why: two views can show the same note, and they must edit one text. No text can be lost when the
 //! app stops.
 //! How: each note has one `Note` while a view shows it. A `Note` with text that the database does not
 //! have also stays after its last view closed. A note that opens gets the renames that the links in the
 //! database do not have yet: see `links`.
 
+use std::time::SystemTime;
+
 use gpui_kit::{App, AppContext as _, Context, Entity, WeakEntity};
-use mind_core::{Page, PageId};
+use mind_core::{Page, PageId, PageStats};
 use mind_editor::Document;
 
 use super::{Library, LibraryEvent, links::LINKS_NOT_UPDATED};
@@ -57,6 +60,29 @@ impl Library {
         .detach();
         self.open_notes.insert(id, note.downgrade());
         note
+    }
+
+    /// Returns the first `count` paragraphs of the note `id`, for a preview.
+    pub fn preview(
+        &self,
+        id: PageId,
+        count: usize,
+    ) -> impl Future<Output = mind_core::Result<Vec<String>>> + use<> {
+        self.pages_service.preview(id, count)
+    }
+
+    /// Returns the time of the last change of the note `id`, for the bar of its tab.
+    pub fn edited(
+        &self,
+        id: PageId,
+    ) -> impl Future<Output = mind_core::Result<SystemTime>> + use<> {
+        self.pages_service.edited(id)
+    }
+
+    /// Returns the time of the last change and the counts of words and characters of the note
+    /// `id`, for its menu.
+    pub fn stats(&self, id: PageId) -> impl Future<Output = mind_core::Result<PageStats>> + use<> {
+        self.pages_service.stats(id)
     }
 
     /// Returns the note `id` when a view shows it, or when it has text that is not saved yet.

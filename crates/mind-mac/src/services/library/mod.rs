@@ -43,13 +43,13 @@ mod versions;
 use std::{
     collections::{HashMap, HashSet},
     mem,
-    time::{Duration, SystemTime},
+    time::Duration,
 };
 
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 use mind_core::{
     AssetsService, AssistantChange, AssistantsService, Database, DatabasesService, FavouriteRows,
-    HistoryService, Page, PageBatch, PageCopy, PageCursor, PageId, PageQuery, PageStats, PageTree,
+    HistoryService, Page, PageBatch, PageCopy, PageCursor, PageId, PageQuery, PageTree,
     PagesService, PeopleService, Setting, TreeRow,
 };
 use mind_editor::{BlockId, Rename};
@@ -292,29 +292,6 @@ impl Library {
         after: Option<PageCursor>,
     ) -> impl Future<Output = mind_core::Result<PageBatch>> + use<> {
         self.pages_service.find(query, after)
-    }
-
-    /// Returns the first `count` paragraphs of the note `id`, for a preview.
-    pub fn preview(
-        &self,
-        id: PageId,
-        count: usize,
-    ) -> impl Future<Output = mind_core::Result<Vec<String>>> + use<> {
-        self.pages_service.preview(id, count)
-    }
-
-    /// Returns the time of the last change of the note `id`, for the bar of its tab.
-    pub fn edited(
-        &self,
-        id: PageId,
-    ) -> impl Future<Output = mind_core::Result<SystemTime>> + use<> {
-        self.pages_service.edited(id)
-    }
-
-    /// Returns the time of the last change and the counts of words and characters of the note
-    /// `id`, for its menu.
-    pub fn stats(&self, id: PageId) -> impl Future<Output = mind_core::Result<PageStats>> + use<> {
-        self.pages_service.stats(id)
     }
 
     /// The pictures of the notes, for the views of the notes.
