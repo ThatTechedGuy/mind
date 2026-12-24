@@ -50,10 +50,13 @@ impl PagesService {
     /// Returns the page with this id and its blocks, in their order on the page, and keeps the
     /// time of this open for the lists of recent pages.
     pub fn open(&self, id: PageId) -> impl Future<Output = Result<(Page, Document)>> + use<> {
-        let now = now();
+        // The lists of recent pages are those of the user, not of an assistant.
+        let opened = self.db.author().is_none().then(now);
         self.db.call(move |db: &mut Connection| {
-            db.prepare_cached("UPDATE page SET opened_at = ?2 WHERE id = ?1")?
-                .execute((id.0, now))?;
+            if let Some(now) = opened {
+                db.prepare_cached("UPDATE page SET opened_at = ?2 WHERE id = ?1")?
+                    .execute((id.0, now))?;
+            }
             // The jobs run one after the other on one connection, thus no write comes between
             // the two reads, and they need no transaction.
             let page = db

@@ -49,6 +49,22 @@ pub enum Error {
     #[error("a page cannot go inside itself")]
     InsideItself,
 
+    /// The user lets assistants only read.
+    #[error("assistants can only read: the user can change this in Mind, in Settings → Assistants")]
+    AssistantsOnlyRead,
+
+    /// The user must say yes to each change of an assistant, and did not do so for this one.
+    #[error("the user must allow this change in Mind first")]
+    NotAllowedYet,
+
+    /// The change is not inside the pages in which the user lets assistants write.
+    #[error("assistants cannot write here: the user picked other pages in Settings → Assistants")]
+    OutsideAllowedPages,
+
+    /// Only the user can do this, such as to delete a page for ever.
+    #[error("only the user can do this, in Mind")]
+    OnlyTheUser,
+
     /// The database thread stopped, thus it cannot do the job.
     #[error("the store thread stopped")]
     DatabaseStopped,

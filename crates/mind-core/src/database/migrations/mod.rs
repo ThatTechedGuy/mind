@@ -356,6 +356,62 @@ const STEPS: &[&str] = &[
     ) AS step
     WHERE step.id = page.id;
     ",
+    // Version 14: the assistants (Slice 10).
+    //
+    // `assistant_access` has one row. `mode` is the code of `AccessMode`, and 2 is "change freely".
+    // `everywhere` is 1 when assistants can write in all the pages. It is not the same as an empty
+    // `assistant_page`: when the last allowed page is deleted for ever, assistants can write nowhere.
+    //
+    // `assistant_change` has one row for each transaction of an assistant, and `assistant_cell` has
+    // each value that it changed, before and after, for Undo. `row` is the key of the row in
+    // hexadecimal digits. `ANY` keeps the type of the value. A new row has NULL before, and a removed
+    // row has NULL after.
+    //
+    // `assistant_mark` has the blocks that an assistant changed and that the user did not see yet.
+    //
+    // `assistant_request` has the changes that wait for the user in the mode "ask". `seen` is 1 when an
+    // open app shows it, thus the command knows that Mind is open. `answer` is 1 for yes, 0 for no.
+    "
+    CREATE TABLE assistant_access (
+        id         INTEGER PRIMARY KEY CHECK (id = 1),
+        mode       INTEGER NOT NULL,
+        everywhere INTEGER NOT NULL
+    ) STRICT;
+    INSERT INTO assistant_access (id, mode, everywhere) VALUES (1, 2, 1);
+    CREATE TABLE assistant_page (
+        page_id BLOB PRIMARY KEY NOT NULL REFERENCES page (id) ON DELETE CASCADE
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE assistant_change (
+        id      BLOB PRIMARY KEY NOT NULL,
+        author  TEXT NOT NULL,
+        made_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE assistant_cell (
+        change_id BLOB NOT NULL REFERENCES assistant_change (id) ON DELETE CASCADE,
+        kind      TEXT NOT NULL,
+        row       TEXT NOT NULL,
+        name      TEXT NOT NULL,
+        page_id   BLOB,
+        before    ANY,
+        after     ANY,
+        PRIMARY KEY (change_id, kind, row, name)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE assistant_mark (
+        block_id BLOB PRIMARY KEY NOT NULL REFERENCES block (id) ON DELETE CASCADE,
+        author   TEXT NOT NULL
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE assistant_request (
+        id      BLOB PRIMARY KEY NOT NULL,
+        author  TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        made_at INTEGER NOT NULL,
+        seen    INTEGER NOT NULL DEFAULT 0,
+        answer  INTEGER
+    ) STRICT;
+    ",
 ];
 
 /// The schema version that this build writes.

@@ -43,7 +43,7 @@ impl PagesService {
     /// the renames that the app did there. After a job that failed, a save can have written the title
     /// of one of them, which is not the title that this job knows as the old one.
     pub fn update_links(&self, done: Vec<Rename>) -> impl Future<Output = Result<()>> + use<> {
-        self.db.write(move |db: &Connection| {
+        self.db.unguarded().write(move |db: &Connection| {
             let mut renames = db
                 .prepare_cached(
                     "SELECT id, links_title, title FROM page WHERE links_title IS NOT NULL",

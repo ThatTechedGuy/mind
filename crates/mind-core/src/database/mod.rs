@@ -20,7 +20,7 @@ use rusqlite::{Connection, TransactionBehavior, functions::FunctionFlags};
 use uuid::Uuid;
 
 use crate::{
-    Error, Result,
+    Error, RequestId, Result, assistants,
     pages::{linked_pages, search_words},
     reading::reading,
 };
@@ -34,6 +34,8 @@ pub struct Database {
     jobs: mpsc::Sender<Job>,
     /// The assistant that uses this handle, or `None` for the user.
     author: Option<Arc<str>>,
+    /// The request that the user said yes to, for one change in the mode "ask".
+    request: Option<RequestId>,
 }
 
 impl Database {
@@ -64,7 +66,11 @@ impl Database {
             })?;
         // A closed channel with no message means that the thread stopped before it replied.
         opened_rx.recv().map_err(|_| Error::DatabaseStopped)??;
-        Ok(Self { jobs, author: None })
+        Ok(Self {
+            jobs,
+            author: None,
+            request: None,
+        })
     }
 
     /// The same database for the assistant `author`, such as "Claude Code". The history of the pages
@@ -73,6 +79,25 @@ impl Database {
         Self {
             jobs: self.jobs.clone(),
             author: Some(author.into()),
+            request: None,
+        }
+    }
+
+    /// The same database for the one change that the user allowed with `request`.
+    pub fn with_request(&self, request: RequestId) -> Self {
+        Self {
+            request: Some(request),
+            ..self.clone()
+        }
+    }
+
+    /// The same database for the work that follows from a change and is no change of its own, such as the
+    /// new title in the links to a renamed page.
+    pub(crate) fn unguarded(&self) -> Self {
+        Self {
+            author: None,
+            request: None,
+            ..self.clone()
         }
     }
 
@@ -107,17 +132,22 @@ impl Database {
 
     /// Sends `job`, which changes the database, to the database thread, and returns a future with its
     /// result. The job runs in one transaction, thus a crash or an error leaves none of its changes.
+    /// A change of an assistant must have the access that the user gave, and is kept for Undo.
     pub(crate) fn write<T, F>(&self, job: F) -> impl Future<Output = Result<T>> + use<T, F>
     where
         T: Send + 'static,
         F: FnOnce(&Connection) -> Result<T> + Send + 'static,
     {
+        let (author, request) = (self.author(), self.request);
         self.call(move |db: &mut Connection| {
             // The write lock at the start. A transaction that takes it at its first write fails at
             // once, with no wait, when another program, such as the `mind` command, wrote after the
             // transaction started to read.
             let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let result = job(&transaction)?;
+            let result = match author {
+                Some(author) => assistants::guard(&transaction, &author, request, job)?,
+                None => job(&transaction)?,
+            };
             transaction.commit()?;
             Ok(result)
         })
