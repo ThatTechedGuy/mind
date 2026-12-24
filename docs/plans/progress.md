@@ -8,7 +8,7 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
 | 7 Find and link | Merged | `slice7` | #166 | Merged as `91a5e1b`. Schema version 12. The full suite passes on main: 217 tests | Done |
 | 8 Safe and open | Merged | `slice8` | #169 | Merged as `15a79ec`. Schema version 13. The full suite passes on main: 238 tests | Done |
 | 9 Databases | Merged | `slice9` | #168 | Merged as `9d9efb8`. Schema version 11. The full suite passes on main: 194 tests | Done |
-| 10 AI assistants | Running | `slice10` | #170, draft | Built. CI is green at `e8b806a`. The fourth review round gave findings, and their fixes are in work. Schema version 14. Thread `T-01a2a651-287c-7686-bc58-f2b162e14274` | Wait for its reply, check it, and merge |
+| 10 AI assistants | Running | `slice10` | #170, draft | Built. CI is green at `83a4015`. Review round 8 runs. Schema version 14. Thread `T-01a2a651-287c-7686-bc58-f2b162e14274` | Wait for its reply, check it, and merge |
 | 11 Sync | Waits for 10 | `slice11` | | | |
 | 12a iPhone base | **On hold** | `slice12a` | #167, draft | Stopped at `c1738e7`. The CI jobs "iPhone app (blocks)" and "iPhone app (all the others)" failed there. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Keep the branch. Do not merge, change, or delete it until the owner starts Slice 12 again |
 | 12b iPhone features | **On hold** | | | Not started | Do not start |
@@ -58,3 +58,8 @@ says so. Slices 10 and 11 go on, and use nothing from `slice12a`.
 - Slice 12 has a base part that runs early.
 - Sync merges rows, with no CRDT. The reason is in the plan.
 - Assistants can use the Trash, and their default access is "change freely".
+- Slice 10, tables that changed on both sides: review rounds 5 to 7 each found faults there that harm
+  notes, most of them from the fix before. If round 8 finds one more, the slice stops matching rows and
+  columns by their text. A merge then keeps both tables, and Undo refuses and points to the page history.
+- Slice 10, known limits for the morning report: only the last change of an assistant gets the bar with
+  Undo, and a change made while Mind is closed gets none. The stored lists of blocks make the file grow.
