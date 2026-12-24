@@ -61,7 +61,7 @@ pub struct Mind<'a> {
     db: Database,
     /// Whether the assistant no longer waits for the answer.
     stopped: &'a dyn Fn() -> bool,
-    /// The question to which the user said yes, and the hash of what its change takes away.
+    /// The question to which the user said yes, and the hash of its text and of what its change takes away.
     question: RefCell<Option<(Question, u64)>>,
 }
 
@@ -113,11 +113,11 @@ impl<'a> Mind<'a> {
     {
         let db = self.db.with_summary(summary);
         let mut hasher = DefaultHasher::new();
-        lost.hash(&mut hasher);
-        let lost = hasher.finish();
-        if let Some((question, was_lost)) = &*self.question.borrow() {
+        (summary, lost).hash(&mut hasher);
+        let asked = hasher.finish();
+        if let Some((question, was_asked)) = &*self.question.borrow() {
             // The user changed something that goes. The assistant must look at it and ask again.
-            if question.summary != summary || *was_lost != lost {
+            if *was_asked != asked {
                 return Err(Failure::new(full_message(&Error::Changed)));
             }
             return Ok(block_on(job(&db.with_request(question.id)))?);
@@ -127,7 +127,7 @@ impl<'a> Mind<'a> {
             answer => return Ok(answer?),
         }
         let question = Question::ask(&db, summary, self.stopped)?;
-        self.question.replace(Some((question, lost)));
+        self.question.replace(Some((question, asked)));
         Err(Failure {
             again: true,
             ..Error::NotAllowedYet.into()

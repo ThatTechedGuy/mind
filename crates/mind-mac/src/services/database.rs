@@ -192,7 +192,7 @@ impl OpenDatabase {
     /// restore of these pages is exact.
     fn trash(&self, rows: Vec<PageId>, cx: &mut Context<Self>) -> Vec<PageId> {
         self.library.update(cx, |library, cx| {
-            let gone = library.with_pages_inside(&rows);
+            let gone = library.tree().with_pages_inside(&rows);
             library.trash(rows, cx);
             gone
         })

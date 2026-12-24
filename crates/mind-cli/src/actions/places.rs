@@ -58,7 +58,12 @@ pub fn move_to(mind: &Mind, args: &Args) -> Result<Value> {
             "the page is at this place now, or the place is inside the page itself",
         ));
     }
-    mind.change(&format!("Move {name} {place}"), (), |db| {
+    // Two pages can have one name, and the user can move `next` from one to the other.
+    let parent = match spot {
+        DropSpot::Above(row) | DropSpot::Below(row) => tree.parent(row.id),
+        _ => None,
+    };
+    mind.change(&format!("Move {name} {place}"), parent, |db| {
         PagesService::new(db).move_page(moved.id(), spot)
     })?;
     Ok(page(moved))
@@ -80,11 +85,7 @@ pub fn trash(mind: &Mind, args: &Args) -> Result<Value> {
     let tree = mind.tree()?;
     let mut summary = format!("Move {} to the Trash", titles(&tree, &pages)?);
     // The pages inside go also. The rows of a database are pages.
-    let (mut inside, mut next) = (BTreeSet::new(), pages.clone());
-    while let Some(page) = next.pop() {
-        let children = tree.children(Some(page)).iter();
-        next.extend(children.filter(|&&child| inside.insert(child)));
-    }
+    let mut inside = BTreeSet::from_iter(tree.with_pages_inside(&pages));
     inside.retain(|page| !pages.contains(page));
     match inside.len() {
         0 => {}

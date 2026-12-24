@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use super::{by_id, common, difference};
 use crate::{Block, BlockId, Document, Op, replace};
 
-/// The most blocks that move one by one. 200 moves in a page of 10,000 blocks take 3 ms.
+/// The most blocks that move one by one. 200 moves in a page of 10,000 blocks take 5 ms.
 const MOST_MOVES: usize = 200;
 
 /// The ops that turn `document` into `new`. A block of both keeps its place and its id, and only the

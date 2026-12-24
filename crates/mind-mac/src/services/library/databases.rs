@@ -79,17 +79,6 @@ impl Library {
         self.open_databases.get(&id).and_then(WeakEntity::upgrade)
     }
 
-    /// The pages `ids` with all the pages inside them.
-    pub(in crate::services) fn with_pages_inside(&self, ids: &[PageId]) -> Vec<PageId> {
-        let mut pages = ids.to_vec();
-        let mut next = 0;
-        while let Some(&id) = pages.get(next) {
-            pages.extend(self.tree.children(Some(id)));
-            next += 1;
-        }
-        pages
-    }
-
     /// Puts the row that `added` makes in the tree when the database has made it, and calls `then` before
     /// a view draws. `then` gets `false` when the database made no row.
     pub(in crate::services) fn add_row(

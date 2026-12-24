@@ -8,9 +8,9 @@
 
 use std::{collections::HashMap, hash::Hash};
 
-/// The most places before and after an item where an equal one counts. A text can have the same line or word
-/// thousands of times, and each pair takes time.
-const NEAR: usize = 32;
+/// The most pairs that count on each side of the expected places. A text can have the same line or word
+/// thousands of times, and each pair takes time and memory. In a list of 1,000 items, all of them count.
+const PAIRS: usize = 1 << 20;
 
 /// The places in `old` and in `new` of the most items that both have in the same order.
 pub fn common<T: Eq + Hash>(old: &[T], new: &[T]) -> Vec<(usize, usize)> {
@@ -34,12 +34,15 @@ fn common_between<T: Eq + Hash>(old: &[T], new: &[T]) -> Vec<(usize, usize)> {
     // Each pair with the pair before it in its list. `ends[n]` is the pair with the smallest place that ends a
     // list of `n + 1` pairs.
     let (mut pairs, mut ends) = (Vec::with_capacity(old.len()), Vec::<usize>::new());
+    let most = (PAIRS / old.len().max(1)).max(8);
+    // The items are as far from their old places as the last pair.
+    let mut moved = 0;
     for (at, item) in old.iter().enumerate() {
         let Some(places) = places.get(item) else {
             continue;
         };
-        let near = places.partition_point(|&place| place < at);
-        let near = near.saturating_sub(NEAR)..(near + NEAR).min(places.len());
+        let near = places.partition_point(|&place| place < at.saturating_add_signed(moved));
+        let near = near.saturating_sub(most)..(near + most).min(places.len());
         // The last place first, thus a list has each old item only one time.
         for &place in places[near].iter().rev() {
             let length = ends.partition_point(|&end: &usize| {
@@ -52,6 +55,9 @@ fn common_between<T: Eq + Hash>(old: &[T], new: &[T]) -> Vec<(usize, usize)> {
                 None => ends.push(pairs.len()),
             }
             pairs.push((at, place, before));
+        }
+        if let Some(&(at, place, _)) = ends.last().map(|&end| &pairs[end]) {
+            moved = place.cast_signed() - at.cast_signed();
         }
     }
     let mut common = Vec::with_capacity(ends.len());
@@ -96,5 +102,15 @@ mod tests {
             assert!(pairs.is_sorted_by(|x, y| x.0 < y.0 && x.1 < y.1));
             assert_eq!(pairs.len(), best[old.len()][new.len()], "{old:?} {new:?}");
         }
+    }
+
+    /// Each second line is the same. 3,000 new lines at the top move all of them.
+    #[test]
+    fn repeated_lines_find_each_other_after_many_new_lines() {
+        let lines = |range: std::ops::Range<u32>| range.flat_map(|n| [n, u32::MAX]);
+        let old: Vec<u32> = lines(3_000..13_000).collect();
+        let mut new: Vec<u32> = lines(0..13_000).collect();
+        new[25_000] = u32::MAX - 1;
+        assert_eq!(common(&old, &new).len(), old.len() - 1);
     }
 }

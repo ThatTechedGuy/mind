@@ -302,14 +302,10 @@ fn keep_used_kinds(db: &Connection, id: ChangeId) -> rusqlite::Result<()> {
         };
         // The ids in a value are choices, or pages of one database.
         let same_ids = old.has_choices() == new.has_choices() && old.target() == new.target();
-        let fits = |value: ValueRef<'_>| match from_sql(old, value) {
-            Some(FieldValue::Choices(ids)) => ids.len() == 1 || old == FieldKind::Choices,
-            value => value.is_some(),
-        };
         let mut keeps = !is_left;
         let mut values = newer.query((id.0, field))?;
         while !keeps && let Some(row) = values.next()? {
-            keeps = !same_ids || !fits(row.get_ref(0)?);
+            keeps = !same_ids || !fits(old, row.get_ref(0)?);
         }
         if keeps {
             db.prepare_cached(
@@ -323,8 +319,19 @@ fn keep_used_kinds(db: &Connection, id: ChangeId) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// Whether a field of the type `kind` shows all of `value`.
+fn fits(kind: FieldKind, value: ValueRef<'_>) -> bool {
+    match from_sql(kind, value) {
+        Some(FieldValue::Choices(ids)) => ids.len() == 1 || kind == FieldKind::Choices,
+        value => value.is_some(),
+    }
+}
+
 /// Forgets each old value that does not fit the type that the user gave its field since. The cell would show
 /// empty. After `keep_used_kinds`, a field with a type in the change gets its old type back.
+// shortcut: the ids of choices and of pages look the same. An assistant clears a choice, and the user then makes
+// the field a link: Undo writes the choice back, and the cell still shows empty. Look for the id if a cell must
+// have no hidden value.
 fn forget_misfits(db: &Connection, id: ChangeId) -> rusqlite::Result<()> {
     let mut old = db.prepare_cached(
         "SELECT cell.row, field.kind, field.target_id, cell.before FROM assistant_cell AS cell \
@@ -338,7 +345,7 @@ fn forget_misfits(db: &Connection, id: ChangeId) -> rusqlite::Result<()> {
         let target = row.get::<_, Option<Uuid>>(2)?.map(PageId);
         let kind = FieldKind::from_code(row.get(1)?, target);
         let value = row.get_ref(3)?;
-        let fits = kind.is_none_or(|kind| from_sql(kind, value).is_some());
+        let fits = kind.is_none_or(|kind| fits(kind, value));
         Ok((!fits).then_some(row.get::<_, String>(0)?))
     })?;
     for row in misfits
@@ -401,6 +408,14 @@ fn undo_databases(db: &Connection, id: ChangeId) -> rusqlite::Result<()> {
     // rows. The values go first, thus a field and a choice see only the values of the user.
     for table in tables.iter().rev() {
         let name = table.name;
+        let view_is_left = table.columns.iter().map(|column| {
+            format!(
+                "{name}.{column} IS (SELECT after FROM assistant_cell AS made \
+                 WHERE made.change_id = ?1 AND made.kind = cell.kind AND made.row = cell.row \
+                 AND made.name = '{column}')"
+            )
+        });
+        let view_is_left = view_is_left.collect::<Vec<_>>().join(" AND ");
         let unused = match name {
             "field_value" => "field_value.value IS cell.after",
             "database_choice" => {
@@ -410,7 +425,8 @@ fn undo_databases(db: &Connection, id: ChangeId) -> rusqlite::Result<()> {
             "database_field" => {
                 "NOT EXISTS (SELECT 1 FROM field_value WHERE field_id = database_field.id)"
             }
-            _ => "1",
+            // A view that the user changed since stays.
+            _ => &view_is_left,
         };
         let last = table.columns[table.columns.len() - 1];
         let column = if name == "field_value" { last } else { "id" };

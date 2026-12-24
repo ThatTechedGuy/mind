@@ -108,8 +108,24 @@ pub fn text_change(old: &str, new: &str) -> String {
         (a, b) = (gone.end, came.end);
         if !gone.is_empty() || !came.is_empty() {
             let before = gone.start.checked_sub(1).map_or("", |last| old[last]);
-            let words = differing_words(&old[gone].join("\n"), &new[came].join("\n"));
+            let words =
+                differing_words(&old[gone.clone()].join("\n"), &new[came.clone()].join("\n"));
+            let has_new_words = words.iter().any(|[gone, came, _]| gone != came);
             parts.extend(words.iter().map(|words| part(words, before)));
+            // The words do not tell that a line goes into another one, or that two paragraphs become one.
+            let shape = |lines: &[&str], empty: &[usize]| -> Vec<_> {
+                let indent = |line: &str| line.len() - line.trim_start().len();
+                let lines = lines.iter().zip(empty);
+                lines
+                    .map(|(line, &empty)| (indent(line), empty > 0))
+                    .collect()
+            };
+            let is_other = !gone.is_empty()
+                && !came.is_empty()
+                && shape(&old[gone.clone()], &was[gone]) != shape(&new[came.clone()], &is[came]);
+            if let Some(last) = parts.last_mut().filter(|_| has_new_words && is_other) {
+                *last += " with other spaces or lines";
+            }
         }
     }
     if parts.is_empty() {
@@ -157,12 +173,8 @@ fn list(items: &[&Value]) -> String {
 
 /// What changes in a list from `old` to `new`, such as "without “a” and with “b”".
 fn list_change(old: &[Value], new: &[Value]) -> String {
-    let gone: Vec<_> = old.iter().filter(|item| !new.contains(item)).collect();
-    let came: Vec<_> = new.iter().filter(|item| !old.contains(item)).collect();
-    let stay = |all: &[Value], other: &[Value]| -> Vec<Value> {
-        let stay = all.iter().filter(|item| other.contains(item));
-        stay.cloned().collect()
-    };
+    let (stay, gone): (Vec<_>, Vec<_>) = old.iter().partition(|item| new.contains(item));
+    let (stay_now, came): (Vec<_>, Vec<_>) = new.iter().partition(|item| old.contains(item));
     let mut parts = Vec::new();
     if !gone.is_empty() {
         parts.push(format!("without {}", list(&gone)));
@@ -170,7 +182,7 @@ fn list_change(old: &[Value], new: &[Value]) -> String {
     if !came.is_empty() {
         parts.push(format!("with {}", list(&came)));
     }
-    if stay(old, new) != stay(new, old) {
+    if stay != stay_now {
         parts.push("in another order".to_owned());
     }
     parts.join(" and ")
@@ -234,7 +246,10 @@ mod tests {
     #[test]
     fn a_question_shows_what_changes() {
         let long = "word ".repeat(100);
-        assert_eq!(text_change("a", "b\n\nc"), "Change “a” to “b c”");
+        assert_eq!(
+            text_change("a", "b\n\nc"),
+            "Change “a” to “b c” with other spaces or lines"
+        );
         let (old, new) = (format!("{long} old {long}"), format!("{long} new {long}"));
         let place = "after “word word word”";
         assert_eq!(
@@ -255,7 +270,8 @@ mod tests {
             (
                 "a\n\nPay 100\n\nb\n\nDo not sign.\n",
                 "a\n\nPay 101\n\nb\n\nDo now sign.\n\nc\n",
-                "Change “Pay 100” to “Pay 101”; change “Do not sign.” to “Do now sign. c”",
+                "Change “Pay 100” to “Pay 101”; change “Do not sign.” to “Do now sign. c” \
+                 with other spaces or lines",
             ),
             (
                 "one\n\ntwo\n\nthree\n",
@@ -267,6 +283,16 @@ mod tests {
                 "- a\n- b",
                 "- a\n  - b",
                 "Change the spaces or the lines of “- b”",
+            ),
+            (
+                "- a\n  - b",
+                "- a\n- c",
+                "Change “- b” to “- c” with other spaces or lines",
+            ),
+            (
+                "a\n\nb",
+                "a\nc",
+                "Change “b” to “c” with other spaces or lines",
             ),
             ("a\n\nb", "a\nb", "Change the empty lines before “b”"),
             (
@@ -291,6 +317,17 @@ mod tests {
         ] {
             assert_eq!(text_change(old, new), change);
         }
+        // 40 new days at the top move all the lines that repeat.
+        let log = |days: std::ops::Range<u32>, pay: &str| -> String {
+            let days = days.map(|day| format!("day {day}\n---\n"));
+            format!("# Log\n{}pay {pay}\nend", days.collect::<String>())
+        };
+        let change = text_change(&log(40..240, "100"), &log(0..240, "900"));
+        assert!(change.starts_with("Add “day 0 --- day 1"), "{change}");
+        assert!(
+            change.ends_with("; change “pay 100” to “pay 900”"),
+            "{change}"
+        );
         // Two changes in one long paragraph.
         let text = |pay: &str, sign: &str| format!("Pay {pay} to Sam. {long} Do {sign} sign.");
         assert_eq!(

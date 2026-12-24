@@ -5,15 +5,13 @@
 use std::collections::HashSet;
 
 use super::{merge, turn};
-use crate::{
-    Block, BlockId, BlockKind, Caret, Document, InlineStyle, Mark, Marks, Span, Spans, Table, table,
-};
+use crate::{Block, BlockId, BlockKind, Caret, Document, InlineStyle, Mark, Marks, Span, Spans};
 
 /// Random numbers that are the same in each run.
-struct Random(u64);
+pub(super) struct Random(pub(super) u64);
 
 impl Random {
-    fn below(&mut self, n: usize) -> usize {
+    pub(super) fn below(&mut self, n: usize) -> usize {
         self.0 = self
             .0
             .wrapping_mul(6_364_136_223_846_793_005)
@@ -275,91 +273,6 @@ fn two_changes_of_one_word_both_stay() {
         let merged = merge(&page(base), &page(mine), &page(theirs));
         assert_eq!(merged.blocks()[0].text(), want);
     }
-}
-
-/// One side adds a column and the other side a row, or removes a row or a column that the first side
-/// types in, or writes below the table. Each row keeps the same number of cells, and each cell and row
-/// stays in the table.
-#[test]
-fn a_merge_of_two_changes_to_a_table_keeps_the_table_whole() {
-    let mut random = Random(11);
-    let cell = |text: String| Block::new(BlockId::new(), text).with_kind(BlockKind::CELL, 2);
-    let row = || Block::new(BlockId::new(), String::new()).with_kind(BlockKind::TableRow, 1);
-    let (mut words, mut whole) = (0, 0);
-    for _ in 0..3_000 {
-        let mut blocks = vec![
-            Block::new(BlockId::new(), String::new()).with_kind(BlockKind::Table(Table::NEW), 0),
-        ];
-        let (rows, columns) = (2 + random.below(3), 2 + random.below(3));
-        for _ in 0..rows {
-            blocks.push(row());
-            blocks.extend((0..columns).map(|_| cell(String::new())));
-        }
-        let base = Document::new(blocks);
-        let mut side = || {
-            let mut blocks = base.blocks().to_vec();
-            words += 1;
-            let word = format!("new{words}");
-            let (at, width) = (random.below(rows), columns + 1);
-            match random.below(5) {
-                0 => {
-                    let mut new = vec![row(), cell(word.clone())];
-                    new.extend((1..columns).map(|_| cell(String::new())));
-                    let at = 1 + at * width;
-                    blocks.splice(at..at, new);
-                }
-                1 => {
-                    let column = random.below(columns + 1);
-                    for row in (0..rows).rev() {
-                        let text = if row == 0 {
-                            word.clone()
-                        } else {
-                            String::new()
-                        };
-                        blocks.insert(2 + row * width + column, cell(text));
-                    }
-                }
-                2 => drop(blocks.drain(1 + at * width..1 + (at + 1) * width)),
-                3 => {
-                    let column = random.below(columns);
-                    for row in (0..rows).rev() {
-                        blocks.remove(2 + row * width + column);
-                    }
-                }
-                _ => {
-                    let at = 2 + at * width + random.below(columns);
-                    blocks[at] =
-                        Block::new(blocks[at].id(), word.clone()).with_kind(BlockKind::CELL, 2);
-                    blocks.push(Block::new(BlockId::new(), "below".into()));
-                }
-            }
-            (Document::new(blocks), word)
-        };
-        let ((mine, my_word), (theirs, their_word)) = (side(), side());
-        let merged = merge(&base, &mine, &theirs);
-        for (document, word) in [(&mine, my_word), (&theirs, their_word)] {
-            let has = |document: &Document| {
-                document
-                    .blocks()
-                    .iter()
-                    .any(|block| block.text().split(' ').any(|own| own == word))
-            };
-            assert!(!has(document) || has(&merged));
-        }
-        // Each side can remove one of two rows. Then no table stays.
-        if merged.blocks().iter().all(|b| !b.kind().is_table()) {
-            continue;
-        }
-        whole += 1;
-        let end = merged.children_end(0);
-        assert!(merged.blocks()[1..end].iter().all(|b| b.kind().is_table()));
-        assert!(merged.blocks()[end..].iter().all(|b| b.depth() == 0));
-        let widths: HashSet<usize> = table::rows_of(&merged, 0)
-            .map(|row| table::columns_of(&merged, row))
-            .collect();
-        assert_eq!(widths.len(), 1, "{merged:?}");
-    }
-    assert!(whole > 2_500);
 }
 
 /// Each side removes another tab, or one side adds a tab and the other one removes the tabs that were

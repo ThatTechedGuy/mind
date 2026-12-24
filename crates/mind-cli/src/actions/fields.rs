@@ -3,7 +3,9 @@
 //! How: `DatabaseContent` has the rules, as for the app. One action can make some changes, such as a new
 //! name and new choices, and all of them are one transaction. A change of type tells how many values go.
 
-use mind_core::{Change, Choice, Field, FieldId, FieldKind};
+use std::collections::BTreeSet;
+
+use mind_core::{Change, Choice, Field, FieldId, FieldKind, PageId, Value as CellValue};
 use mind_editor::Colour;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -67,9 +69,12 @@ fn shown(base: &Base, id: FieldId) -> Value {
 
 /// All that goes with the field `id` or with its type, which the user can change during the question.
 fn all_of(base: &Base, id: FieldId) -> String {
-    let rows = base.tree.children(Some(base.id)).iter();
-    let values = rows.filter_map(|&row| Some((row, base.known.value(row, id)?)));
-    let values: Vec<_> = values.collect();
+    // In the order of the ids, thus a new place of a row is no change.
+    let rows: BTreeSet<_> = base.tree.children(Some(base.id)).iter().collect();
+    let values = rows.into_iter();
+    let values: Vec<_> = values
+        .filter_map(|&row| Some((row, base.known.value(row, id)?)))
+        .collect();
     let field = base.known.field(id);
     format!("{field:?} {:?} {values:?}", base.known.choices(id))
 }
@@ -168,8 +173,15 @@ fn change_choice(
     base.push(edit(&base, &choice));
     let facts = |choice: &Choice| json!({ "name": choice.name, "colour": choice.colour.name() });
     let new = base.content.choice(choice.id).map(facts);
-    // A choice that goes also goes out of the values.
-    let lost = new.is_none().then(|| all_of(&base, field.id));
+    // A choice that goes also goes out of the rows that have it.
+    let lost = new.is_none().then(|| {
+        let rows = base.tree.children(Some(base.id)).iter();
+        let has = |row: &&PageId| match base.known.value(**row, field.id) {
+            Some(CellValue::Choices(ids)) => ids.contains(&choice.id),
+            _ => false,
+        };
+        rows.filter(has).copied().collect::<BTreeSet<PageId>>()
+    });
     let more = new.map(|new| differences(&facts(&choice), &new));
     let (choice, field) = (quoted(&choice.name), quoted(&field.name));
     let what = format!("{verb} the choice {choice} of the field {field}");

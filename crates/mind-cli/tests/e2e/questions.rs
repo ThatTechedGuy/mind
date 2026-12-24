@@ -311,12 +311,19 @@ fn a_yes_counts_only_for_all_that_goes() {
     for name in ["Price", "Notes"] {
         home.mind(&["field", "new", db, name, "text"]);
     }
-    home.mind(&["field", "new", db, "Is", "one choice", "--choices", "Open"]);
+    let choices = ["--choices", "Open", "--choices", "Done"];
+    home.mind(&[&["field", "new", db, "Is", "one choice"][..], &choices].concat());
+    // A board needs a field of one choice for its columns, and this database has only a text.
+    let boards = home.made(&["database", "new", "Boards"]);
+    home.mind(&["field", "new", &boards, "Status", "text"]);
     home.mind(&["view", "new", db, "Plan"]);
     let notes = format!("Notes={long} pay 100");
     let tent = home.made(&["row", "new", db, "Tent", "--values", &notes]);
+    let rope = home.made(&["row", "new", db, "Rope", "--values", "Notes=x"]);
     let [work, inner, other] =
         ["Work", "Inner", "Other"].map(|title| home.made(&["page", "new", title]));
+    let same = [0, 1].map(|_| home.made(&["page", "new", "Same"]));
+    let list = home.made(&["page", "new", "List", "--inside", &same[0]]);
     let gif = b"GIF89a\x02\0\x03\0\0\0\0;";
     let picture = home.file("a.gif", gif);
 
@@ -336,13 +343,14 @@ fn a_yes_counts_only_for_all_that_goes() {
             value,
         )]);
     };
-    // The user writes at the end of the long block.
-    let write = |word: &str| {
+    // The user changes the last word of a block, and the text keeps its length.
+    let write = |at: usize, word: &str| {
         let old = block_on(home.pages().open(id(trip).into())).unwrap().1;
         let mut blocks = old.blocks().to_vec();
-        let text = format!("{} {word}", blocks[0].text());
-        blocks[0] = mind_editor::Block::new(blocks[0].id(), text)
-            .with_kind(blocks[0].kind(), blocks[0].depth());
+        let text = blocks[at].text();
+        let text = format!("{}{word}", &text[..text.len() - word.len()]);
+        blocks[at] = mind_editor::Block::new(blocks[at].id(), text)
+            .with_kind(blocks[at].kind(), blocks[at].depth());
         let new = mind_editor::Document::new(blocks);
         block_on(home.pages().save_merged(id(trip).into(), old, new)).unwrap();
     };
@@ -358,14 +366,17 @@ fn a_yes_counts_only_for_all_that_goes() {
         )
         .unwrap();
     };
-    write("zero");
+    write(0, "one");
     let version = &all(&home.json(&["history", "list", trip]), "versions", "id")[1];
-    let pick = || {
+    let pick = |row: &str, name: &str| {
         let content = load();
         let status = field(&content, "Is");
-        let open = content.choices(status)[0].id;
-        let value = Some(Value::Choices(vec![open]));
-        save(vec![Change::Value(id(&tent).into(), status, value)]);
+        let choices = content.choices(status).into_iter();
+        let choice = choices
+            .filter(|choice| choice.name == name)
+            .map(|one| one.id);
+        let value = Some(Value::Choices(choice.collect()));
+        save(vec![Change::Value(id(row).into(), status, value)]);
     };
     let sort = || {
         let (content, direction) = (load(), Direction::Descending);
@@ -375,9 +386,9 @@ fn a_yes_counts_only_for_all_that_goes() {
             view.settings.sorts.push(Sort { field, direction });
         }));
     };
-    let cases: [(&[&str], &dyn Fn()); 11] = [
-        (&["block", "edit", trip, block, "New"], &|| write("one")),
-        (&["block", "remove", trip, block], &|| write("two")),
+    let cases: [(&[&str], &dyn Fn()); 12] = [
+        (&["block", "edit", trip, block, "New"], &|| write(0, "two")),
+        (&["block", "remove", trip, block], &|| write(0, "six")),
         (&["row", "edit", &tent, "--values", "Notes=short"], &|| {
             value("Notes", &format!("{long} pay 900"));
         }),
@@ -385,13 +396,18 @@ fn a_yes_counts_only_for_all_that_goes() {
         (&["field", "edit", db, "Price", "--kind", "number"], &|| {
             value("Price", "6")
         }),
-        (&["choice", "remove", db, "Is", "Open"], &pick),
+        (&["choice", "remove", db, "Is", "Open"], &|| {
+            pick(&tent, "Open")
+        }),
         (&["view", "remove", db, "Plan"], &sort),
         (&["page", "move", &work, "--before", trip], &|| {
             move_into(trip, &other);
         }),
+        (&["page", "move", &work, "--before", &list], &|| {
+            move_into(&list, &same[1]);
+        }),
         (&["page", "trash", &work], &|| move_into(&inner, &work)),
-        (&["history", "restore", trip, version], &|| write("three")),
+        (&["history", "restore", trip, version], &|| write(0, "ten")),
         (&["picture", "add", trip, &picture], &|| {
             fs::write(&picture, [&gif[..], b"x"].concat()).unwrap();
         }),
@@ -419,13 +435,33 @@ fn a_yes_counts_only_for_all_that_goes() {
         assert_eq!(state(), before, "{args:?}");
     }
 
-    // A change next to it stops nothing, and the pages that go also are in the question.
-    let child = home.start(&["block", "edit", trip, block, "- New"]);
-    let first = question(&user);
-    value("Price", "7");
-    block_on(user.answer(first.id, true)).unwrap();
-    assert_eq!(errors(&child.wait_with_output().unwrap()), "");
-    assert_eq!(home.markdown(trip), "- New\n- end");
+    // A change next to it stops nothing. A new field has a new id each time that the action starts.
+    let controls: [(&[&str], &dyn Fn()); 4] = [
+        (&["block", "edit", trip, block, "- New"], &|| {
+            write(1, "END")
+        }),
+        (&["choice", "remove", db, "Is", "Open"], &|| {
+            pick(&rope, "Done")
+        }),
+        (&["field", "remove", db, "Notes"], &|| {
+            let places = block_on(home.pages().tree()).unwrap();
+            let places = places.places_before(id(&rope).into(), id(&tent).into());
+            block_on(home.pages().set_places(places.unwrap())).unwrap();
+        }),
+        (
+            &["view", "new", &boards, "Board", "--layout", "board"],
+            &|| (),
+        ),
+    ];
+    for (args, act) in controls {
+        let child = home.start(args);
+        let question = question(&user);
+        act();
+        block_on(user.answer(question.id, true)).unwrap();
+        assert_eq!(errors(&child.wait_with_output().unwrap()), "", "{args:?}");
+    }
+    assert_eq!(home.markdown(trip), "- New\n- END");
+    // The pages inside go also.
     let child = home.start(&["page", "trash", &work]);
     let last = question(&user);
     assert_eq!(last.summary, "Move “Work” to the Trash, with 1 page inside");

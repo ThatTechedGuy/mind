@@ -243,6 +243,8 @@ fn save(
     let mut more = differences(&old, &new);
     let fields = base.content.fields().iter();
     for field in fields.filter(|field| base.known.field(field.id).is_none()) {
+        // The id of a new field is new in each start of the action. The user knows only the name.
+        more = more.replace(&Uuid::from(field.id).to_string(), &field.name);
         more += &format!(". It also adds the field {}", quoted(&field.name));
     }
     let name = quoted(old["name"].as_str().unwrap_or_default());

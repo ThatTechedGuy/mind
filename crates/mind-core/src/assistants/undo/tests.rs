@@ -13,7 +13,7 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 use crate::{
-    AssistantsService, Change, ChangeId, Database, DatabasesService, FieldKind, PagePlace,
+    AssistantsService, Change, ChangeId, Database, DatabasesService, FieldKind, Layout, PagePlace,
     PagesService, PickOption, Value,
 };
 
@@ -306,6 +306,18 @@ fn undo_gives_a_database_its_fields_and_values_back() {
     undo_last(&db, &file);
     assert_eq!(load(), before);
 
+    // The user gives the new view another name, thus it stays.
+    let (view, changes) = before.add_view(Layout::Table);
+    save(&databases, changes.clone());
+    undo_last(&db, &file);
+    assert_eq!(load(), before);
+    save(&databases, changes);
+    save(&user, load().rename_view(view, "Mine"));
+    let mine = load();
+    undo_last(&db, &file);
+    assert_eq!(load(), mine);
+    save(&user, mine.remove_view(view));
+
     // A link to pages has one more column than the other types.
     let (link, changes) = before.add_field(FieldKind::Relation(id));
     save(&user, changes);
@@ -377,6 +389,18 @@ fn undo_gives_a_database_its_fields_and_values_back() {
     save(&databases, kind(state, FieldKind::Choice));
     let same = load().value(row, state).cloned();
     save(&user, vec![Change::Value(second, state, same)]);
+    let changed = load();
+    undo_last(&db, &file);
+    assert_eq!(load(), changed);
+
+    // The field has one choice now, and the old value has two.
+    save(&user, kind(state, FieldKind::Choices));
+    let old = load().value(row, state).cloned();
+    let two = load().pick(state, old.as_ref(), &PickOption::New("Soon".into()), false);
+    save(&user, two.1);
+    save(&user, vec![Change::Value(row, state, two.0)]);
+    save(&databases, vec![Change::Value(row, state, old)]);
+    save(&user, kind(state, FieldKind::Choice));
     let changed = load();
     undo_last(&db, &file);
     assert_eq!(load(), changed);

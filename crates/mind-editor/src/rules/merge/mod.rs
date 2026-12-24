@@ -7,11 +7,12 @@
 //! changed the text of one block, both texts stay: apart when they are at different places, or else one
 //! after the other. A block that one side removed stays when the other side changed it. The order comes
 //! from the side that moved blocks, and the new blocks of the other side go after the block that was
-//! before them. `whole` then gives each table its cells. `styles` merges the styles, and `turn` makes the
+//! before them. `table` then puts each cell in its column. `styles` merges the styles, and `turn` makes the
 //! ops for a view.
 
 mod common;
 mod styles;
+mod table;
 mod turn;
 
 pub use common::common;
@@ -28,11 +29,12 @@ use crate::{Block, BlockId, BlockKind, Document, Spans};
 /// changed the same value, such as the kind of a block, `mine` stays.
 pub fn merge(base: &Document, mine: &Document, theirs: &Document) -> Document {
     // Undo merges with an old text, which can be less than a page now.
+    let sides = [mine, theirs, base];
     if mine == base || mine == theirs {
-        return whole(theirs.blocks().to_vec());
+        return whole(theirs.blocks().to_vec(), sides);
     }
     if theirs == base {
-        return whole(mine.blocks().to_vec());
+        return whole(mine.blocks().to_vec(), sides);
     }
     let [base_of, mine_of, theirs_of] = [base, mine, theirs].map(by_id);
     let my_changes = changed(mine, &base_of, &theirs_of);
@@ -68,9 +70,15 @@ pub fn merge(base: &Document, mine: &Document, theirs: &Document) -> Document {
     for block in second.blocks().iter().filter(|block| stays(block.id())) {
         if !in_first.contains_key(&block.id()) {
             // The blocks deeper than the new one are the children of a block before it, such as a
-            // new row of the table above.
+            // new row of the table above. A side can move a table to another depth, thus the kinds tell
+            // the parts of a table.
+            let is_child = |next: &&&Block| match block.kind() {
+                BlockKind::TableRow => next.kind().is_cell(),
+                kind if kind.is_cell() => false,
+                _ => next.depth() > block.depth() || table::is_part(next),
+            };
             let mut at = before;
-            while let Some(child) = next.get(&at).filter(|next| next.depth() > block.depth()) {
+            while let Some(child) = next.get(&at).filter(is_child) {
                 at = Some(child.id());
             }
             if let Some(after) = next.insert(at, block) {
@@ -93,12 +101,13 @@ pub fn merge(base: &Document, mine: &Document, theirs: &Document) -> Document {
             },
         );
     }
-    whole(blocks)
+    whole(blocks, sides)
 }
 
-/// The page with `blocks`, which the editor can show: the tables and the tabs have all their parts.
-fn whole(mut blocks: Vec<Block>) -> Document {
-    fill_rows(&mut blocks);
+/// The page with `blocks`, which the editor can show: the tables and the tabs have all their parts. `sides`
+/// has the pages that the blocks come from: mine, theirs, and the base.
+fn whole(mut blocks: Vec<Block>, sides: [&Document; 3]) -> Document {
+    table::repair(&mut blocks, sides);
     remove_empty_tabs(&mut blocks);
     if blocks.is_empty() {
         // Each side removed the blocks that the other side kept. A page always has a block.
@@ -246,39 +255,6 @@ fn difference(old: &str, new: &str) -> (Range<usize>, Range<usize>) {
     (start..old.len() - end, start..new.len() - end)
 }
 
-/// Gives each row of a table the same number of cells. One side can add a column while the other side
-/// adds a row. A table that lost all its rows goes, such as when each side removed one of two rows.
-fn fill_rows(blocks: &mut Vec<Block>) {
-    let is_table = |block: &Block| block.kind().table().is_some();
-    // From the end, thus the places of the tables before stay correct.
-    let mut before = blocks.len();
-    while let Some(table) = blocks[..before].iter().rposition(is_table) {
-        before = table;
-        let depth = blocks[table].depth();
-        let parts = blocks[table + 1..].iter();
-        let len = parts.take_while(|block| block.depth() > depth).count();
-        let mut rows: Vec<Vec<Block>> = Vec::new();
-        for block in &blocks[table + 1..=table + len] {
-            match rows.last_mut() {
-                Some(row) if block.kind() != BlockKind::TableRow => row.push(block.clone()),
-                _ => rows.push(vec![block.clone()]),
-            }
-        }
-        let width = rows.iter().map(Vec::len).max().unwrap_or(0);
-        if width < 2 {
-            blocks.drain(table..=table + len);
-            continue;
-        }
-        for row in &mut rows {
-            let depth = row[0].depth() + 1;
-            row.resize_with(width, || {
-                Block::new(BlockId::new(), String::new()).with_kind(BlockKind::CELL, depth)
-            });
-        }
-        blocks.splice(table + 1..=table + len, rows.into_iter().flatten());
-    }
-}
-
 /// Removes each tabs block with no tab in it, such as when each side removed the other one of two tabs.
 fn remove_empty_tabs(blocks: &mut Vec<Block>) {
     for index in (0..blocks.len()).rev() {
@@ -292,5 +268,7 @@ fn remove_empty_tabs(blocks: &mut Vec<Block>) {
     }
 }
 
+#[cfg(test)]
+mod table_tests;
 #[cfg(test)]
 mod tests;
