@@ -1,7 +1,7 @@
-//! What: This file is responsible for the threads that send the requests of the pictures. It runs a job on
-//! the next free thread, and gives its result back to the thread that leads.
+//! What: This file is responsible for the threads that send the requests of the pictures and of the full
+//! copies. It runs a job on the next free thread, and gives its result back to the thread that leads.
 //! Why: one request waits for the network most of its time. Many requests at the same time make the
-//! pictures go up and come down much faster. Only the thread that leads uses the database.
+//! pictures and the copies go up and come down much faster. Only the thread that leads uses the database.
 //! How: `PARALLEL` threads in a scope take the jobs from one channel, and send their results on a second
 //! channel. The lead runs on the thread of the caller: it sends jobs and reads results, and thus decides
 //! how many bytes are in memory. When the lead returns, the threads drop the jobs that wait, and a job that
@@ -17,6 +17,9 @@ use std::{
 };
 
 use crate::sync::remote::PARALLEL;
+
+/// The panic of a lead that gives a job after the threads ended, which `run` does not let happen.
+pub(super) const RUNNING: &str = "the threads run until the lead returns";
 
 /// Runs `work` for each job that `lead` sends, on `PARALLEL` threads, and returns what `lead` returns. The
 /// lead reads one result for each job that it sent, in the order in which the jobs end. `work` also gets a

@@ -16,6 +16,7 @@ use crate::pages::rules::order_keys::key_between;
 
 use super::{
     marks::all,
+    order,
     tables::{TABLES, Table},
 };
 
@@ -41,72 +42,135 @@ pub(crate) struct Change {
 }
 
 /// Up to `limit` rows that this device did not send, in the order of `TABLES`. A batch has all the unsent
-/// rows of a table that refers to itself, or none, thus a page never comes before the page that it is in.
-/// The caller has a write transaction.
+/// rows of a table that refers to itself, or none, in the order of `order::changes`. Thus a send can stop
+/// between any two pages, and a page never comes before the page that it is in. The caller has a write
+/// transaction.
 pub(crate) fn unsent(db: &Connection, limit: usize) -> rusqlite::Result<Vec<Change>> {
     let mut changes = Vec::new();
     for table in TABLES {
-        // The last key that a read of the table gave.
-        let mut last = String::new();
-        loop {
-            let room = limit.saturating_sub(changes.len());
-            if room == 0 && !table.refers_to_itself {
-                return Ok(changes);
-            }
-            // A negative limit is no limit in SQLite.
-            let room = if table.refers_to_itself {
-                -1
-            } else {
-                i64::try_from(room).unwrap_or(-1)
-            };
-            let values = all(table.values(), "t.{c}", ", ");
-            let mut rows = db.prepare_cached(&format!(
-                "SELECT r.key, r.existed, r.changed_at, t.{} IS NOT NULL, {values} \
-                 FROM sync_row AS r LEFT JOIN {} AS t ON {} \
-                 WHERE r.kind = ?1 AND r.key > ?3 ORDER BY r.key LIMIT ?2",
-                table.key[0],
-                table.name,
-                by_key(table, "t.", "r.key")
-            ))?;
-            let marked = rows
-                .query_map((table.name, room, &last), |row| {
-                    let present: bool = row.get(3)?;
-                    let values = (0..table.values().len())
-                        .map(|index| row.get(4 + index))
-                        .collect::<rusqlite::Result<Vec<Value>>>()?;
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        present.then_some(values),
-                    ))
-                })?
-                .collect::<rusqlite::Result<Vec<(String, bool, i64, _)>>>()?;
-            let mut forgot = false;
-            if let Some((key, ..)) = marked.last() {
-                last.clone_from(key);
-            }
-            for (key, existed, at, values) in marked {
-                let agreed = match existed {
-                    true => Some(agreed(db, table, &key, values.as_deref())?),
-                    false => None,
-                };
-                // A removal of a picture does not sync, also when it came during a send.
-                if agreed == values || (values.is_none() && !table.removals_sync) {
-                    forget(db, table, &key)?;
-                    forgot = true;
-                    continue;
-                }
-                let row = Row { table, key, values };
-                changes.push(Change { row, agreed, at });
-            }
-            // A forgotten row took room in the batch. A new read finds the rows after it.
-            if !forgot || table.refers_to_itself {
-                break;
-            }
+        if table.refers_to_itself {
+            let start = changes.len();
+            read_unsent(db, table, limit, &mut changes)?;
+            let tree = changes.split_off(start);
+            changes.extend(order::changes(tree));
+        } else if !read_unsent(db, table, limit, &mut changes)? {
+            break;
         }
     }
     Ok(changes)
+}
+
+/// Adds the unsent rows of `table` to `changes`, up to `limit` in all, or all of them when the table refers
+/// to itself. It returns false when `changes` is full.
+fn read_unsent(
+    db: &Connection,
+    table: &'static Table,
+    limit: usize,
+    changes: &mut Vec<Change>,
+) -> rusqlite::Result<bool> {
+    // The last key that a read of the table gave.
+    let mut last = String::new();
+    loop {
+        let room = limit.saturating_sub(changes.len());
+        if room == 0 && !table.refers_to_itself {
+            return Ok(false);
+        }
+        // A negative limit is no limit in SQLite.
+        let room = if table.refers_to_itself {
+            -1
+        } else {
+            i64::try_from(room).unwrap_or(-1)
+        };
+        let values = all(table.values(), "t.{c}", ", ");
+        let mut rows = db.prepare_cached(&format!(
+            "SELECT r.key, r.existed, r.changed_at, t.{} IS NOT NULL, {values} \
+             FROM sync_row AS r LEFT JOIN {} AS t ON {} \
+             WHERE r.kind = ?1 AND r.key > ?3 ORDER BY r.key LIMIT ?2",
+            table.key[0],
+            table.name,
+            by_key(table, "t.", "r.key")
+        ))?;
+        let marked = rows
+            .query_map((table.name, room, &last), |row| {
+                let present: bool = row.get(3)?;
+                let values = (0..table.values().len())
+                    .map(|index| row.get(4 + index))
+                    .collect::<rusqlite::Result<Vec<Value>>>()?;
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    present.then_some(values),
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<(String, bool, i64, _)>>>()?;
+        let mut forgot = false;
+        if let Some((key, ..)) = marked.last() {
+            last.clone_from(key);
+        }
+        for (key, existed, at, values) in marked {
+            let agreed = match existed {
+                true => Some(agreed(db, table, &key, values.as_deref())?),
+                false => None,
+            };
+            // A removal of a picture does not sync, also when it came during a send.
+            if agreed == values || (values.is_none() && !table.removals_sync) {
+                forget(db, table, &key)?;
+                forgot = true;
+                continue;
+            }
+            let row = Row { table, key, values };
+            changes.push(Change { row, agreed, at });
+        }
+        // A forgotten row took room in the batch. A new read finds the rows after it.
+        if !forgot || table.refers_to_itself {
+            break;
+        }
+    }
+    Ok(true)
+}
+
+/// Gives each row of `table` to `each`, as all the devices have it after the last entry that this device took:
+/// a row with no unsent change as it is, and a changed or removed row at its agreed version. A new row of
+/// this device is not there. A picture that this device removed is also not there, and a block that uses it
+/// gets it from the storage. It reads only.
+pub(crate) fn agreed_rows<E: From<rusqlite::Error>>(
+    db: &Connection,
+    table: &'static Table,
+    mut each: impl FnMut(Row) -> Result<(), E>,
+) -> Result<(), E> {
+    let key = super::marks::key(table, Some("t"));
+    let mut rows = db.prepare(&format!(
+        "SELECT {key}, {} FROM {} AS t WHERE NOT EXISTS \
+         (SELECT 1 FROM sync_row WHERE kind = ?1 AND key = {key})",
+        all(table.values(), "t.{c}", ", "),
+        table.name
+    ))?;
+    let mut rows = rows.query([table.name])?;
+    while let Some(row) = rows.next()? {
+        let values = (0..table.values().len())
+            .map(|index| row.get(1 + index))
+            .collect::<rusqlite::Result<Vec<Value>>>()?;
+        let key = row.get(0)?;
+        each(Row {
+            table,
+            key,
+            values: Some(values),
+        })?;
+    }
+    let mut marked = db.prepare_cached("SELECT key FROM sync_row WHERE kind = ?1 AND existed")?;
+    let mut marked = marked.query([table.name])?;
+    while let Some(row) = marked.next()? {
+        let key: String = row.get(0)?;
+        let now = now(db, table, &key)?;
+        // A removal that does not sync keeps no agreed values.
+        if now.is_none() && !table.removals_sync {
+            continue;
+        }
+        let values = Some(agreed(db, table, &key, now.as_deref())?);
+        each(Row { table, key, values })?;
+    }
+    Ok(())
 }
 
 /// Whether this device has rows that it did not send. It reads only, thus it needs no write transaction.

@@ -6,7 +6,7 @@
 //! How: a version byte, the id of the device that made the entry, and then the rows until the end. A row is
 //! the name of its table, its key, the time of its change in the clock of the storage, and its values, each
 //! with a byte for its type. `encode` stops before a row
-//! that makes the entry too long, but never inside the pages, which must come together.
+//! that makes the entry too long. A part of a full copy has the same bytes.
 
 use rusqlite::types::Value;
 
@@ -33,29 +33,31 @@ pub(super) struct Entry {
 }
 
 /// The bytes of an entry of `device` with the first rows of `rows`, each changed at its time of `times`, and
-/// the number of rows in it. The bytes stop before the row that makes them longer than `target`, except for
-/// the first row and the rows of a table that refers to itself.
+/// the number of rows in it. The bytes stop before the row that makes them longer than `target`, but the first
+/// row always goes. The pages come in the order of `order`, thus the bytes can stop between two pages.
 pub(super) fn encode(
     device: Device,
     rows: &[Row],
     times: &[i64],
     target: usize,
 ) -> (Vec<u8>, usize) {
-    let mut bytes = vec![VERSION];
-    bytes.extend_from_slice(&device);
+    let mut bytes = start(device);
     for (index, (row, time)) in rows.iter().zip(times).enumerate() {
         let end = bytes.len();
         put_row(&mut bytes, row, *time);
-        // shortcut: the unsent pages go in one entry, which fails above 64 MiB, about 300,000 new pages;
-        // split them in the order of the tree if a device can have so many.
-        let in_group =
-            index > 0 && row.table.refers_to_itself && rows[index - 1].table == row.table;
-        if bytes.len() > target && index > 0 && !in_group {
+        if bytes.len() > target && index > 0 {
             bytes.truncate(end);
             return (bytes, index);
         }
     }
     (bytes, rows.len())
+}
+
+/// The first bytes of an entry of `device`, before its rows.
+pub(super) fn start(device: Device) -> Vec<u8> {
+    let mut bytes = vec![VERSION];
+    bytes.extend_from_slice(&device);
+    bytes
 }
 
 /// The entry in `bytes`, which `encode` made.
@@ -79,7 +81,8 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Entry, SyncError> {
     })
 }
 
-fn put_row(bytes: &mut Vec<u8>, row: &Row, time: i64) {
+/// Puts `row`, changed at `time`, at the end of the entry `bytes`.
+pub(super) fn put_row(bytes: &mut Vec<u8>, row: &Row, time: i64) {
     for text in [row.table.name, &row.key] {
         bytes.push(text.len() as u8);
         bytes.extend_from_slice(text.as_bytes());
@@ -207,8 +210,7 @@ mod tests {
     }
 
     /// Each type of value comes back exactly, also a removal and a long text. A cut, a byte of a newer
-    /// version, and a key that is no key are refused. A long entry stops before a row, but not inside the
-    /// pages.
+    /// version, and a key that is no key are refused. A long entry stops before a row.
     #[test]
     fn an_entry_gives_back_its_rows() {
         let person = row(0, 'A', Some(vec![Value::Text("Sam Lee".into())]));
@@ -245,9 +247,9 @@ mod tests {
         bad_key[at] = b'a';
         assert!(matches!(decode(&bad_key), Err(SyncError::Damaged)));
 
-        // The pages stay together, and the first row always goes.
+        // The first row always goes, and the bytes can stop between two pages.
         assert_eq!(encode([7; 16], &rows, &times, 1).1, 1);
-        assert_eq!(encode([7; 16], &rows[1..], &times, 1).1, 2);
+        assert_eq!(encode([7; 16], &rows[1..], &times, 1).1, 1);
         let short = encode([7; 16], &rows[..1], &times, usize::MAX).0.len();
         assert_eq!(encode([7; 16], &rows, &times, short + 1).1, 1);
     }

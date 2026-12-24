@@ -16,8 +16,14 @@ use std::{
 
 use rusqlite::OptionalExtension as _;
 
-use super::{Head, MEMORY, RUNNING, facts, pool};
-use crate::{Result, sync::log::Syncer};
+use super::{Head, MEMORY, facts};
+use crate::{
+    Result,
+    sync::log::{
+        Syncer,
+        pool::{self, RUNNING},
+    },
+};
 
 /// One object to make: the bytes `range` of `text`.
 struct Job {

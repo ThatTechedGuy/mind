@@ -24,12 +24,15 @@ use std::{
 
 use rusqlite::{Connection, TransactionBehavior, types::Value};
 
-use super::{Head, MEMORY, PART, RUNNING, facts, pool};
+use super::{Head, MEMORY, PART, facts};
 use crate::{
     Result,
     sync::{
         SyncError,
-        log::Syncer,
+        log::{
+            Syncer,
+            pool::{self, RUNNING},
+        },
         rows::{Row, mark_agreed},
         tables::TABLES,
     },

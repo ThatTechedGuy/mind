@@ -11,40 +11,66 @@
 //! `<folder>/pictures/`, which `pictures` sends and gets. Each entry is sealed for its name and the
 //! fingerprint of the entry before it.
 
+mod copy;
 mod entry;
 mod merge;
 mod pictures;
 mod place;
+mod pool;
 mod receive;
 mod send;
 #[cfg(test)]
 mod tests;
 
-use std::{fmt, path::Path};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
 use jiff::Timestamp;
 use rusqlite::Connection;
 
+use self::copy::Copier;
 use super::{
     SyncError,
-    crypto::Key,
+    crypto::{Fingerprint, Key},
     marks,
     remote::{Remote, Storage},
 };
-use crate::{Result, database::connect};
+use crate::{Error, Result, database::connect};
 
 /// The text of the object `<folder>/mind`.
 const START: &[u8] = b"Mind sync";
 
+/// The wait after a copy failed, before the next try.
+const COPY_WAIT: Duration = Duration::from_secs(10 * 60);
+
 /// The sync of one device with the log in the storage.
 pub struct Syncer {
     db: Connection,
-    remote: Remote,
+    /// The database file, for the connection of a copy.
+    file: PathBuf,
+    remote: Arc<Remote>,
     key: Key,
     /// The folder of the log in the bucket, with no `/` at its end.
     folder: String,
     /// Whether the key opens the start of the log.
     checked: bool,
+    /// Whether this round saw that the storage has the last entry that this device took.
+    verified: bool,
+    /// True when the work must stop soon, such as at the end of the loop.
+    stop: Arc<AtomicBool>,
+    /// The copy that a thread makes now.
+    copier: Option<Copier>,
+    /// The time before which no copy starts, after a copy failed.
+    copy_after: Option<Instant>,
+    /// The entries after the newest copy that make the next copy.
+    copy_entries: i64,
 }
 
 /// The keys never go into a log.
@@ -53,6 +79,17 @@ impl fmt::Debug for Syncer {
         f.debug_struct("Syncer")
             .field("folder", &self.folder)
             .finish_non_exhaustive()
+    }
+}
+
+/// The copy that a thread makes stops with the `Syncer`.
+impl Drop for Syncer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(copier) = self.copier.take() {
+            // The round of the next `Syncer` must not meet this copy.
+            let _ = copier.result();
+        }
     }
 }
 
@@ -75,11 +112,23 @@ impl Syncer {
         }
         Ok(Self {
             db,
-            remote: Remote::new(storage)?,
+            file: file.to_owned(),
+            remote: Arc::new(Remote::new(storage)?),
             key,
             folder: folder.trim_end_matches('/').to_owned(),
             checked: false,
+            verified: false,
+            stop: Arc::default(),
+            copier: None,
+            copy_after: None,
+            copy_entries: copy::ENTRIES,
         })
+    }
+
+    /// Makes the work stop soon after `stop` is true: a round then ends with `SyncError::Stopped` after the
+    /// entry or the part that it takes, and a copy that a thread makes stops.
+    pub(in crate::sync) fn stop_with(&mut self, stop: Arc<AtomicBool>) {
+        self.stop = stop;
     }
 
     /// Starts the log, for the first device. It checks that the storage lets only one device make an
@@ -100,11 +149,22 @@ impl Syncer {
 
     /// Takes all the new entries of the other devices, and then sends all the unsent changes of this device.
     /// When the storage hides an entry that another device made, it stops with `SyncError::Busy`, and a
-    /// later round goes on.
+    /// later round goes on. A device that took no entry starts from the newest full copy. After a round
+    /// that worked, a thread makes the next copy when it is due.
     pub fn round(&mut self) -> Result<Round> {
+        self.end_copy()?;
+        self.verified = false;
         if !self.checked {
             self.check()?;
+            self.verify()?;
         }
+        let round = self.exchange()?;
+        self.start_copy()?;
+        Ok(round)
+    }
+
+    /// Receives and sends until nothing is left to send.
+    fn exchange(&mut self) -> Result<Round> {
         let mut round = Round::default();
         // Whether another device made the entry that this device tried to make.
         let mut taken = false;
@@ -127,9 +187,73 @@ impl Syncer {
 
     /// Checks that the log is there, and that the key opens it.
     fn check(&mut self) -> Result<()> {
-        check(&self.remote, &self.key, &self.folder)?;
+        match check(&self.remote, &self.key, &self.folder) {
+            // The log was there when this device took an entry.
+            Err(SyncError::NotStarted) if place::read(&self.db)?.seen > 0 => {
+                return Err(SyncError::Lost.into());
+            }
+            result => result?,
+        }
         self.checked = true;
         Ok(())
+    }
+
+    /// Checks that the storage has the last entry that this device took, with the same bytes. A storage that
+    /// was emptied or put back to an older state does not, and a send would split the log.
+    fn verify(&mut self) -> Result<()> {
+        let place = place::read(&self.db)?;
+        if let Some(before) = place.before {
+            let sealed = self.remote.get(&self.entry(place.seen))?;
+            if sealed.is_none_or(|sealed| Fingerprint::of(&sealed) != before) {
+                return Err(SyncError::Lost.into());
+            }
+        }
+        self.verified = true;
+        Ok(())
+    }
+
+    /// Ends a copy whose thread ended. An error that passes waits for a later copy, and another error stops
+    /// the round.
+    fn end_copy(&mut self) -> Result<()> {
+        let Some(copier) = self.copier.take_if(|copier| copier.ended()) else {
+            return Ok(());
+        };
+        match copier.result() {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                self.copy_after = Some(Instant::now() + COPY_WAIT);
+                match &error {
+                    Error::Sync(sync) if sync.passes() => Ok(()),
+                    _ => Err(error),
+                }
+            }
+        }
+    }
+
+    /// Starts a thread that makes the next copy, when it is due and no copy runs.
+    fn start_copy(&mut self) -> Result<()> {
+        let waits = self.copy_after.is_some_and(|after| Instant::now() < after);
+        if self.copier.is_some() || waits || !self.copy_due()? {
+            return Ok(());
+        }
+        let copier = Copier::start(
+            &self.file,
+            self.remote.clone(),
+            self.key.clone(),
+            self.folder.clone(),
+            self.copy_entries,
+            self.stop.clone(),
+        )?;
+        self.copier = Some(copier);
+        Ok(())
+    }
+
+    /// An error when the work must stop.
+    fn stopped(&self) -> Result<()> {
+        match self.stop.load(Ordering::Relaxed) {
+            true => Err(SyncError::Stopped.into()),
+            false => Ok(()),
+        }
     }
 
     /// The time of the storage less the time of this device, in milliseconds. The clock of a device can be

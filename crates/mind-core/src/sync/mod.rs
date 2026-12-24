@@ -23,6 +23,7 @@ mod crypto;
 mod error;
 mod log;
 mod marks;
+mod order;
 #[cfg(test)]
 mod random_tests;
 mod remote;
