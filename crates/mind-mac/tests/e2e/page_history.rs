@@ -6,7 +6,7 @@
 //! version, and restore it. Then they read the page in both windows and in the database. A second
 //! connection keeps the file busy, or adds a trigger that refuses a write.
 
-use std::time::Duration;
+use std::{thread, time::Duration};
 
 use futures_executor::block_on;
 use gpui_kit::{
@@ -281,8 +281,20 @@ fn a_restore_does_not_start_while_an_earlier_save_can_fail(cx: &mut TestAppConte
          BEGIN SELECT RAISE(ABORT, 'disk is full'); END; COMMIT;",
     )
     .unwrap();
-    // The two saves fail at the same time, thus one alert shows.
     close_alert("Mind could not save the note", cx);
+    // The restore can try the save one more time after the first one failed. The library takes the answers of
+    // the database in order, thus a new page of another program shows after that try. Without this wait, the
+    // try can come after the trigger goes, and the restore then runs.
+    block_on(service.add("Sign", Vec::new())).unwrap();
+    for _ in 0..1000 {
+        cx.executor().advance_clock(Duration::from_millis(250));
+        wait_until(second, cx, |_| true);
+        let row = cx.update_window(second, |_, window, _| label(window, ("page-row", 1u32)));
+        if row.unwrap().is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
     wait_for_page("Trip", "one two three", &[first, second], cx);
     file.execute_batch("DROP TRIGGER no_save").unwrap();
     cx.executor().advance_clock(Duration::from_secs(5));
