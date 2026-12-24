@@ -37,7 +37,7 @@ use rusqlite::Connection;
 
 use self::copy::Copier;
 use super::{
-    SyncError,
+    SetupCode, SyncError,
     crypto::{Fingerprint, Key},
     marks,
     remote::{Remote, Storage},
@@ -123,6 +123,12 @@ impl Syncer {
             copy_after: None,
             copy_entries: copy::ENTRIES,
         })
+    }
+
+    /// Makes the sync of the database file `file` with the log of `code`. It sends nothing. Sync must be on for
+    /// the file.
+    pub fn with_code(file: &Path, code: &SetupCode) -> Result<Self> {
+        Self::open(file, code.storage(), code.key.clone(), &code.folder)
     }
 
     /// Makes the work stop soon after `stop` is true: a round then ends with `SyncError::Stopped` after the

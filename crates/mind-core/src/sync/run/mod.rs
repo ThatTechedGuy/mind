@@ -128,7 +128,7 @@ fn run(
             Some(syncer) => syncer,
             // A failed open waits for "Try again", as a round does.
             None if !timing.due(Instant::now()) => continue,
-            None => match Syncer::open(file, code.storage(), code.key.clone(), &code.folder) {
+            None => match Syncer::with_code(file, code) {
                 Ok(mut new) => {
                     new.stop_with(stop.clone());
                     syncer.insert(new)

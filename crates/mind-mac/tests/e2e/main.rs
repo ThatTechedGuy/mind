@@ -65,6 +65,7 @@ mod style_keys;
 mod styles;
 mod support;
 mod sync;
+mod sync_copy;
 mod sync_met;
 mod tab_blocks;
 mod table_cells;
