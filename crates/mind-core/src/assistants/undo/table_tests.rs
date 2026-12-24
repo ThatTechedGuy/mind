@@ -122,15 +122,21 @@ fn undo_puts_each_cell_back_under_its_header() {
         if after == base {
             continue;
         }
-        block_on(claude.save_merged(id, base.clone(), after.clone())).unwrap();
         let (at, width) = (1 + below(rows.len() - 1), rows[0].len() - 1);
         let mut want = by_name(&base);
         let mine_at = 2 + below(width);
         match below(5) {
             0 => rows.insert(at, row((0..width).map(|column| format!("mine{column}")))),
             1 => {
+                let is_empty = below(2) == 0;
                 for (at, row) in rows.iter_mut().enumerate() {
-                    row.insert(mine_at, cell(&format!("mine{at}")));
+                    let is_empty = is_empty && at > 0;
+                    let text = if is_empty {
+                        String::new()
+                    } else {
+                        format!("mine{at}")
+                    };
+                    row.insert(mine_at, cell(&text));
                 }
             }
             2 => {
@@ -149,13 +155,22 @@ fn undo_puts_each_cell_back_under_its_header() {
                 want.retain(|(row, _), _| row != gone[1].text());
             }
         }
+        // The blocks of the user are older than the change, and the app saves them after it.
+        block_on(claude.save_merged(id, base, after.clone())).unwrap();
         block_on(user.save_merged(id, after, page(&rows))).unwrap();
         let mut mine = by_name(&page(&rows));
         mine.retain(|_, text| text.starts_with("mine"));
         let last = block_on(assistants.last_change()).unwrap().unwrap();
         block_on(assistants.undo(last)).unwrap();
         let now = by_name(&block_on(user.open(id)).unwrap().1);
-        mine.retain(|(row, column), _| !row.contains("theirs") && !column.contains("theirs"));
+        let is_theirs =
+            |(row, column): &(String, String)| row.contains("theirs") || column.contains("theirs");
+        // What the assistant added goes, when the user wrote nothing in it.
+        assert!(
+            mine.keys().any(is_theirs) || !now.keys().any(is_theirs),
+            "step {step}: {now:?}"
+        );
+        mine.retain(|name, _| !is_theirs(name));
         want.extend(mine);
         for (name, text) in want {
             assert_eq!(
@@ -164,6 +179,96 @@ fn undo_puts_each_cell_back_under_its_header() {
                 "step {step}: {name:?} in {now:?}"
             );
         }
+    }
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// The user changes the page after an assistant changed a table in it, and then Undo. A row does not come back
+/// without its table, and a part of a row does not come back alone. A paragraph that the app did not save before
+/// the change stays below the table.
+#[test]
+fn undo_leaves_no_loose_part_of_a_table() {
+    let folder = env::temp_dir().join(format!("mind-undo-{}", Uuid::now_v7()));
+    let db = Database::open(folder.join("mind.db")).unwrap();
+    let assistants = AssistantsService::new(&db);
+    let (user, claude) = (
+        PagesService::new(&db),
+        PagesService::new(&db.by("Claude Code")),
+    );
+    let table = |rows: [[&str; 2]; 3]| -> Vec<Block> {
+        let table = BlockKind::Table(Table::NEW);
+        let rows = rows.map(|texts| row(texts.into_iter().map(str::to_owned)));
+        [Block::new(BlockId::new(), String::new()).with_kind(table, 0)]
+            .into_iter()
+            .chain(rows.into_iter().flatten())
+            .collect()
+    };
+    let one = table([["A", "B"], ["a1", "b1"], ["a2", "b2"]]);
+    let two = table([["K", "V"], ["k1", "v1"], ["k2", "v2"]]);
+    let end = [Block::new(BlockId::new(), "end".into())];
+    let new = [Block::new(BlockId::new(), "new".into())];
+    let top = [Block::new(BlockId::new(), "top".into())];
+    // The tables with no last row, with no first row, and with no second column.
+    let short = &one[..7];
+    let two_short = [&two[..4], &two[7..]].concat();
+    let narrow = [&one[..3], &one[4..6], &one[7..9]].concat();
+    // The page, the page of the assistant, the page of the user after it, and the page after Undo.
+    let cases: [[Vec<Block>; 4]; 5] = [
+        [
+            [&one, &end[..]].concat(),
+            [short, &end].concat(),
+            end.to_vec(),
+            end.to_vec(),
+        ],
+        [
+            [&one, &two[..], &end].concat(),
+            [&one, &two_short[..], &end].concat(),
+            [&two_short, &one[..], &end].concat(),
+            [&two, &one[..], &end].concat(),
+        ],
+        [
+            [&one, &end[..]].concat(),
+            [&narrow, &end[..]].concat(),
+            [&narrow[..5], &end].concat(),
+            [short, &end].concat(),
+        ],
+        [
+            [&one, &end[..]].concat(),
+            [short, &end].concat(),
+            [short, &new, &end].concat(),
+            [&one, &new[..], &end].concat(),
+        ],
+        [
+            [&top, &one[..], &end].concat(),
+            [&top, &end[..]].concat(),
+            [&top, &new[..], &end].concat(),
+            [&top, &new[..], &one, &end].concat(),
+        ],
+    ];
+    for (step, [base, theirs, mine, want]) in cases.into_iter().enumerate() {
+        let [base, theirs, mine, want] = [base, theirs, mine, want].map(Document::new);
+        let id = block_on(user.add("Plan", vec!["x".into()])).unwrap();
+        let first = block_on(user.open(id)).unwrap().1;
+        block_on(user.save_merged(id, first, base.clone())).unwrap();
+        block_on(claude.save_merged(id, base, theirs.clone())).unwrap();
+        block_on(user.save_merged(id, theirs, mine)).unwrap();
+        let last = block_on(assistants.last_change()).unwrap().unwrap();
+        block_on(assistants.undo(last)).unwrap();
+        let now = block_on(user.open(id)).unwrap().1;
+        let show = |page: &Document| -> Vec<_> {
+            let blocks = page.blocks().iter();
+            blocks
+                .map(|block| (block.kind().code(), block.depth(), block.text().to_owned()))
+                .collect()
+        };
+        assert_eq!(show(&now), show(&want), "step {step}");
+        // The next page has the same blocks, thus they leave this one.
+        block_on(user.save_merged(
+            id,
+            now,
+            Document::new(vec![Block::new(BlockId::new(), "x".into())]),
+        ))
+        .unwrap();
     }
     fs::remove_dir_all(folder).unwrap();
 }

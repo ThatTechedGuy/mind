@@ -229,6 +229,33 @@ fn undo_of_a_column_keeps_the_new_row_of_the_user() {
     }
 }
 
+/// The user adds an empty column, and an assistant removes a row. The row goes. With a word in the new cell of
+/// that row, it stays.
+#[test]
+fn an_empty_new_column_does_not_keep_a_removed_row() {
+    let (table, rows) = (
+        table_block(),
+        [["Name"], ["Ann"], ["Bob"]].map(|texts| row(&texts, 0)),
+    );
+    let page = |rows: &[Vec<Block>]| {
+        let blocks = std::iter::once(&table).chain(rows.iter().flatten());
+        Document::new(blocks.cloned().collect())
+    };
+    let wide = |text: &str| {
+        let texts = ["", "", text];
+        let rows = rows.iter().zip(texts);
+        rows.map(|(old, text)| [old.clone(), row(&[text], 0).split_off(1)].concat())
+            .collect::<Vec<_>>()
+    };
+    for (text, want) in [
+        ("", vec![["Name", ""], ["Ann", ""]]),
+        ("x", vec![["Name", ""], ["Ann", ""], ["Bob", "x"]]),
+    ] {
+        let merged = merge(&page(&rows), &page(&wide(text)), &page(&rows[..2]));
+        assert_eq!(texts(&merged, 0), want);
+    }
+}
+
 /// Only an assistant changed the page. It exchanged two cells of one row, and the page stays as the assistant wrote
 /// it.
 #[test]

@@ -2,9 +2,10 @@
 //! column of the old table each row and each column of the new one is.
 //! Why: many cells of a table have the same text or no text. When a cell gets the id of an equal cell in another
 //! column, a merge and Undo put the text under the wrong header.
-//! How: a column is the old one with the same header. A row is the old one with the same texts in these columns,
-//! or with the same first text. A row that is still alone is the old row after the last one. A column with a new
-//! header is the old column at its place, or else the one with the most equal texts. A cell is then the old cell of its row and its column.
+//! How: a column is the old one with the same header. A row is the old one with the same texts in these columns, or
+//! else with one same text, from the left. A row that is still alone is the old row after the last one. A new
+//! header, or a header that two columns have, is the old column with the most equal texts, or else the one at its
+//! place. A cell is then the old cell of its row and its column.
 
 use std::{collections::HashMap, hash::Hash, ops::Range};
 
@@ -160,16 +161,24 @@ fn match_table(old: (&[Draft], &Rows), new: (&[Draft], &Rows), places: &mut [Opt
     if old.1.is_empty() || new.1.is_empty() {
         return;
     }
-    let headers = |side, is_blank: bool| -> Vec<Option<&str>> {
-        let headers = (0..width(side)).map(|column| text(side, 0, column));
+    // The headers of a table. With `once`, a header that is there more than one time is `None`.
+    let headers = |side, once: bool| -> Vec<Option<&str>> {
+        let all: Vec<&str> = (0..width(side))
+            .map(|column| text(side, 0, column))
+            .collect();
+        let is_alone = |header: &str| all.iter().filter(|other| **other == header).count() == 1;
+        let headers = all.iter().copied();
         headers
-            .map(|header| Some(header).filter(|header| header.is_empty() == is_blank))
+            .map(|header| Some(header).filter(|header| !once || is_alone(header)))
             .collect()
     };
     let mut columns = Pairs::new(width(old), width(new));
-    columns.equal(&headers(old, false), &headers(new, false));
-    // With as many columns as before, a new header at the same place is a new name.
-    if width(old) == width(new) {
+    let (old_once, new_once) = (headers(old, true), headers(new, true));
+    columns.equal(&old_once, &new_once);
+    // With as many columns as before, a new header at the same place is a new name. The texts tell more when two
+    // columns have one header.
+    let is_as_wide = width(old) == width(new);
+    if is_as_wide && old_once.iter().chain(&new_once).all(Option::is_some) {
         columns.next();
     }
     // The known columns, as in the old and in the new table.
@@ -192,19 +201,17 @@ fn match_table(old: (&[Draft], &Rows), new: (&[Draft], &Rows), places: &mut [Opt
     };
     let mut rows = Pairs::new(old.1.len(), new.1.len());
     rows.equal(&texts(old, &known_old), &texts(new, &known_new));
-    let first = |known: &[usize]| known.first().copied().into_iter().collect::<Vec<_>>();
-    rows.equal(
-        &texts(old, &first(&known_old)),
-        &texts(new, &first(&known_new)),
-    );
+    for (&old_column, &new_column) in known_old.iter().zip(&known_new) {
+        rows.equal(&texts(old, &[old_column]), &texts(new, &[new_column]));
+    }
     rows.next();
-    // A new header: the texts below it tell the column.
+    // A new header, or one of two equal headers: the texts below it tell the column.
     for column in 0..columns.of_new.len() {
         if columns.of_new[column].is_some() {
             continue;
         }
         let equal = |&old_column: &usize| {
-            let rows = rows.of_new.iter().enumerate();
+            let rows = rows.of_new.iter().enumerate().skip(1);
             let equal = rows.filter(|(row, old_row)| {
                 let new_text = text(new, *row, column);
                 !new_text.is_empty()
@@ -220,7 +227,10 @@ fn match_table(old: (&[Draft], &Rows), new: (&[Draft], &Rows), places: &mut [Opt
             columns.set(column, old_column);
         }
     }
-    columns.equal(&headers(old, true), &headers(new, true));
+    columns.equal(&headers(old, false), &headers(new, false));
+    if is_as_wide {
+        columns.next();
+    }
     for ((row, cells), old_row) in new.1.iter().zip(&rows.of_new) {
         let Some((old_row, old_cells)) = old_row.map(|row| &old.1[row]) else {
             continue;

@@ -210,3 +210,134 @@ fn a_table_keeps_each_value_under_its_header() {
         }
     }
 }
+
+/// The columns and the rows that the assistant wrote again are the old ones, also when two columns have one header
+/// or a row has a new name. The text of a new cell tells the old cell that it is.
+#[test]
+fn a_table_finds_its_old_columns_and_rows() {
+    let page = |rows: &[&[&str]]| {
+        let table = Table {
+            header_row: true,
+            ..Table::NEW
+        };
+        let table = Block::new(BlockId::new(), String::new()).with_kind(BlockKind::Table(table), 0);
+        let rows = rows.iter().flat_map(|texts| {
+            [row()]
+                .into_iter()
+                .chain(texts.iter().map(|text| cell(text)))
+        });
+        Document::new([table].into_iter().chain(rows).collect())
+    };
+    let notes: &[&[&str]] = &[
+        &["Item", "Note", "Note"],
+        &["Rent", "old", "new"],
+        &["Food", "past", "now"],
+    ];
+    let names: &[&[&str]] = &[
+        &["Name", "Age", "City"],
+        &["Bob", "20", "Paris"],
+        &["Cy", "30", "Oslo"],
+    ];
+    let blank: &[&[&str]] = &[
+        &["Name", "", "City"],
+        &["Bob", "20", "Paris"],
+        &["Cy", "30", "Oslo"],
+    ];
+    type Case<'a> = (
+        &'a [&'a [&'a str]],
+        &'a [&'a [&'a str]],
+        &'a [(&'a str, &'a str)],
+    );
+    let cases: &[Case<'_>] = &[
+        // The first of two equal headers goes.
+        (
+            notes,
+            &[&["Item", "Note"], &["Rent", "new"], &["Food", "now"]],
+            &[("new", "new"), ("now", "now")],
+        ),
+        // A new column with the same header comes before the two.
+        (
+            notes,
+            &[
+                &["Item", "Note", "Note", "Note"],
+                &["Rent", "x", "old", "new"],
+                &["Food", "y", "past", "now"],
+            ],
+            &[("x", ""), ("old", "old"), ("now", "now")],
+        ),
+        // The two columns change places.
+        (
+            notes,
+            &[
+                &["Item", "Note", "Note"],
+                &["Rent", "new", "old"],
+                &["Food", "now", "past"],
+            ],
+            &[("new", "new"), ("past", "past")],
+        ),
+        // One of the two gets new texts.
+        (
+            notes,
+            &[
+                &["Item", "Note", "Note"],
+                &["Rent", "a", "new"],
+                &["Food", "b", "now"],
+            ],
+            &[("a", "old"), ("now", "now")],
+        ),
+        // One of the two goes, and the other one gets new texts.
+        (
+            notes,
+            &[&["Item", "Note"], &["Rent", "a"], &["Food", "b"]],
+            &[("a", "old"), ("b", "past")],
+        ),
+        // One of the two gets a new name and new texts.
+        (
+            notes,
+            &[
+                &["Item", "Note", "Memo"],
+                &["Rent", "old", "a"],
+                &["Food", "past", "b"],
+            ],
+            &[("Memo", "Note"), ("a", "new"), ("past", "past")],
+        ),
+        // A row goes, and the one after it gets a new name.
+        (
+            names,
+            &[&["Name", "Age", "City"], &["Cyd", "30", "Oslo"]],
+            &[("Cyd", "Cy"), ("Oslo", "Oslo")],
+        ),
+        // A column goes, and another one gets a new name.
+        (
+            names,
+            &[&["Name", "Town"], &["Bob", "Paris"], &["Cy", "Oslo"]],
+            &[("Town", "City"), ("Paris", "Paris")],
+        ),
+        // A column goes from the left of one with no header.
+        (
+            blank,
+            &[&["", "City"], &["20", "Paris"], &["31", "Oslo"]],
+            &[("20", "20"), ("31", "30")],
+        ),
+    ];
+    for (old, new, want) in cases {
+        let base = page(old);
+        let line = |row: &&[&str]| format!("| {} |\n", row.join(" | "));
+        let rows: String = new[1..].iter().map(line).collect();
+        let markdown = format!(
+            "{}|{}\n{rows}",
+            line(&new[0]),
+            " --- |".repeat(new[0].len())
+        );
+        let edited = edit(&base, &markdown).unwrap();
+        for (text, was) in *want {
+            let cell = edited
+                .blocks()
+                .iter()
+                .find(|block| block.text() == *text)
+                .unwrap();
+            let old = base.blocks().iter().find(|block| block.id() == cell.id());
+            assert_eq!(old.map_or("", Block::text), *was, "{text} in {new:?}");
+        }
+    }
+}

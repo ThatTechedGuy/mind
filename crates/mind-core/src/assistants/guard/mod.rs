@@ -298,21 +298,22 @@ fn keep(db: &Connection, author: &str, summary: &str) -> rusqlite::Result<()> {
             .execute([id])?;
         }
     }
-    // Undo needs the whole table when a row or a cell came, went, or moved: the user can change its columns since,
-    // and then nothing else tells the column of a cell. One value has all of it, because a table can be large.
-    let [row, cell] = [BlockKind::TableRow, BlockKind::CELL].map(BlockKind::code);
+    // Undo needs the page as it was when a block came, went, or moved in a page with a table: the user can change
+    // the table since, and then nothing else tells the row and the column of a cell. One value has all of it.
+    // shortcut: 300 new rows, one by one, in a table of 200 rows and 6 columns keep about 40 MB for 30 days. Keep
+    // only the difference from the change before if assistants write logs in tables.
     db.prepare_cached(
         "INSERT INTO assistant_cell (change_id, kind, row, name, page_id, before) \
-         SELECT ?1, 'table', hex(page_id), 'parts', page_id, \
-             json_group_array(json_array(hex(id), order_key, kind = ?2, depth)) FROM block \
-         WHERE kind IN (?2, ?3) AND page_id IN ( \
-             SELECT page_id FROM touched WHERE kind = 'block' AND name = 'kind' \
-                 AND (before IN (?2, ?3) OR after IN (?2, ?3)) \
-             UNION SELECT moved.page_id FROM touched JOIN block AS moved ON moved.id = unhex(row) \
-                 WHERE touched.kind = 'block' AND name = 'order_key' AND moved.kind IN (?2, ?3)) \
-         GROUP BY page_id",
+         SELECT ?1, 'page_blocks', hex(page_id), 'places', page_id, \
+             json_group_array(json_array(hex(id), order_key, kind, depth)) FROM block \
+         WHERE page_id IN (SELECT page_id FROM touched \
+                 WHERE kind = 'block' AND name IN ('id', 'order_key')) \
+             AND page_id NOT IN (SELECT page_id FROM touched \
+                 WHERE kind = 'page' AND name = 'id' AND before IS NULL) \
+         GROUP BY page_id HAVING max(kind = ?2) OR page_id IN (SELECT page_id FROM touched \
+             WHERE kind = 'block' AND name = 'kind' AND before = ?2)",
     )?
-    .execute((id, row, cell))?;
+    .execute((id, BlockKind::Table(mind_editor::Table::NEW).code()))?;
     // A new order key alone, such as after a move of another block, shows nothing new in the block.
     db.execute(
         "INSERT OR REPLACE INTO assistant_mark (block_id, author) \

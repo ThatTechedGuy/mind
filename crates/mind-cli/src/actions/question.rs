@@ -165,9 +165,10 @@ fn part([gone, came, before]: &[String; 3], line: &str) -> String {
     }
 }
 
-/// Whether `text` has a letter or a digit, and not only the marks of Markdown.
+/// Whether `text` has a letter, a digit, or a sign such as ✅, and not only the marks of Markdown.
 fn has_word(text: &str) -> bool {
-    text.chars().any(char::is_alphanumeric)
+    let is_sign = |c: char| !c.is_ascii() && !c.is_whitespace();
+    text.chars().any(|c| c.is_alphanumeric() || is_sign(c))
 }
 
 /// The last words of `words`, which show a place.
@@ -358,6 +359,11 @@ mod tests {
             change.ends_with("; change “pay 100” to “pay 900”"),
             "{change}"
         );
+        // A sign that goes comes before the words that come.
+        let page =
+            |new: &str, sign: &str| format!("a\n{new}b\n{new}c\n{new}d\n{new}{long}{sign} end");
+        let change = text_change(&page("", "✅"), &page("x\n", "❌"));
+        assert!(change.starts_with("Change “✅” to “❌”"), "{change}");
         // Two changes in one long paragraph.
         let text = |pay: &str, sign: &str| format!("Pay {pay} to Sam. {long} Do {sign} sign.");
         assert_eq!(

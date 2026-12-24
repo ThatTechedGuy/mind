@@ -2,12 +2,12 @@
 //! Why: the user can have written in the page since. Only the part of the assistant must go back.
 //! How: it builds the page before the change and the page after it, from the values that the change kept. The
 //! page of now is a change of the second one, and Undo is another change of it, thus `merge` joins them. The
-//! blocks that the user made since are in none of the two, and `merge` finds their places. A change of a table
-//! also kept the places of all its rows and cells, because only they tell the column of a cell.
+//! blocks that the user made since are in none of the two, and `merge` finds their places. A change in a page with
+//! a table also kept the places of all the blocks, because only they tell the row and the column of a cell.
 
 use std::collections::{HashMap, HashSet};
 
-use mind_editor::{Block, BlockId, BlockKind, Document, merge};
+use mind_editor::{Block, BlockId, BlockKind, Document, Table, merge};
 use rusqlite::Connection;
 
 use super::super::ChangeId;
@@ -28,11 +28,14 @@ pub(super) fn undo_text(
         "SELECT {}, order_key FROM block WHERE page_id = ?1 ORDER BY order_key",
         blocks::COLUMNS
     ))?;
-    let rows: Vec<(Block, String)> = query
-        .query_map([page.0], |row| {
-            Ok((blocks::read(row)?, row.get("order_key")?))
-        })?
-        .collect::<rusqlite::Result<_>>()?;
+    let mut text = Vec::new();
+    let mut present: HashMap<BlockId, (Block, String)> = HashMap::new();
+    let mut rows = query.query([page.0])?;
+    while let Some(row) = rows.next()? {
+        let block = blocks::read(row)?;
+        text.push(block.clone());
+        present.insert(block.id(), (block, row.get("order_key")?));
+    }
     let touched: HashSet<BlockId> = db
         .prepare_cached(
             "SELECT DISTINCT unhex(row) FROM assistant_cell \
@@ -41,28 +44,35 @@ pub(super) fn undo_text(
         )?
         .query_map((id.0, page.0), |row| row.get(0).map(BlockId::from_uuid))?
         .collect::<rusqlite::Result<_>>()?;
-    // The other blocks at the time of the change. A newer block is of the user, and the merge finds its place. A
-    // row or a cell of a table has its old place, also when the user moved or removed it since.
-    let mut others: HashMap<BlockId, (Block, String)> = rows
-        .iter()
-        .filter(|(block, _)| block.id().uuid() < id.0)
-        .map(|(block, key)| (block.id(), (block.clone(), key.clone())))
-        .collect();
-    let mut parts = db.prepare_cached(
+    // All the blocks after the change, with their places then. A block that is not in this list is of the user, and
+    // the merge finds its place. A page with no table has no list: a new block of the user is then on both sides.
+    let mut others: HashMap<BlockId, (Block, String)> = HashMap::new();
+    let mut places = db.prepare_cached(
         "SELECT unhex(value ->> 0), value ->> 1, value ->> 2, value ->> 3 \
          FROM assistant_cell, json_each(before) \
-         WHERE change_id = ?1 AND assistant_cell.kind = 'table' AND page_id = ?2",
+         WHERE change_id = ?1 AND assistant_cell.kind = 'page_blocks' AND page_id = ?2",
     )?;
-    let mut parts = parts.query((id.0, page.0))?;
-    while let Some(part) = parts.next()? {
-        let block = BlockId::from_uuid(part.get(0)?);
-        let kind = if part.get(2)? {
-            BlockKind::TableRow
-        } else {
-            BlockKind::CELL
+    let mut places = places.query((id.0, page.0))?;
+    while let Some(place) = places.next()? {
+        let (id, code): (_, u8) = (BlockId::from_uuid(place.get(0)?), place.get(2)?);
+        let block = match present.get(&id) {
+            Some((block, _)) => block.clone(),
+            None => {
+                let mut parts = [
+                    BlockKind::Table(Table::NEW),
+                    BlockKind::TableRow,
+                    BlockKind::CELL,
+                ]
+                .into_iter();
+                let kind = parts.find(|kind| kind.code() == code);
+                Block::new(id, String::new())
+                    .with_kind(kind.unwrap_or(BlockKind::Paragraph), place.get(3)?)
+            }
         };
-        let gone = Block::new(block, String::new()).with_kind(kind, part.get(3)?);
-        others.entry(block).or_insert((gone, String::new())).1 = part.get(1)?;
+        others.insert(id, (block, place.get(1)?));
+    }
+    if others.is_empty() {
+        others.clone_from(&present);
     }
     // The order keys that the change gave.
     let moved: HashMap<BlockId, [Option<String>; 2]> = db
@@ -75,8 +85,8 @@ pub(super) fn undo_text(
         })?
         .collect::<rusqlite::Result<_>>()?;
     // The page before or after the change. A block that the assistant did not touch is as it is now.
-    // shortcut: when the page got new order keys since, the blocks that come back can be at another
-    // place. Keep the order in the change if a user sees it.
+    // shortcut: when a page with no table got new order keys since, the blocks that come back can be at another
+    // place. Keep the list for each page if a user sees it.
     let side = |side: &str| -> rusqlite::Result<Document> {
         let key = |block: BlockId| match moved.get(&block) {
             Some([before, after]) => if side == "before" { before } else { after }.clone(),
@@ -104,12 +114,25 @@ pub(super) fn undo_text(
             blocks.push((key(block.id()), block));
         }
         blocks.sort_by(|(a, _), (b, _)| a.cmp(b));
+        // The user removed this table or this row since. A part of it does not come back alone.
+        let is_gone = |id: BlockId| !present.contains_key(&id) && !touched.contains(&id);
+        let (mut no_table, mut no_row) = (false, false);
+        blocks.retain(|(_, block)| {
+            if block.kind().table().is_some() {
+                no_table = is_gone(block.id());
+                !no_table
+            } else if block.kind() == BlockKind::TableRow {
+                no_row = no_table || is_gone(block.id());
+                !no_row
+            } else {
+                !(block.kind().is_cell() && no_row)
+            }
+        });
         Ok(Document::new(
             blocks.into_iter().map(|(_, block)| block).collect(),
         ))
     };
     let (before, after) = (side("before")?, side("after")?);
-    let text = Document::new(rows.into_iter().map(|(block, _)| block).collect());
-    blocks::replace(db, page, &merge(&after, &text, &before), now)?;
+    blocks::replace(db, page, &merge(&after, &Document::new(text), &before), now)?;
     Ok(())
 }

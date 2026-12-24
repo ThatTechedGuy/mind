@@ -140,6 +140,15 @@ fn changed(
         }
         above.push(block);
         let id = block.id();
+        // An empty cell of a new column has nothing of the user. It does not keep a row that the other side removed.
+        let is_empty_cell = block.kind().is_cell() && block.text().is_empty();
+        let has_row = |row: &&Block| other.contains_key(&row.id()) || changed.contains(&row.id());
+        if is_empty_cell
+            && !base.contains_key(&id)
+            && !above.iter().rev().nth(1).is_some_and(has_row)
+        {
+            continue;
+        }
         if !other.contains_key(&id) && base.get(&id).is_none_or(|old| *old != block) {
             changed.extend(above.iter().map(|block| block.id()));
         }
