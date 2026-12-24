@@ -3,7 +3,8 @@
 //! Why: the triggers, the read of the changes, and the write of the rows of another device must agree on
 //! one list. A new table or column that is in neither list fails a test, thus nobody forgets to choose.
 //! How: `TABLES` has the tables that sync, with their keys and columns, in the order that a device can
-//! write them: a row comes after the rows that it refers to. `LOCAL` has the rest.
+//! write them: a row comes after the rows that it refers to. `OBJECTS` has the columns that go as objects
+//! of their own, and `LOCAL` has the rest.
 
 /// A table whose rows sync.
 #[derive(Debug, PartialEq, Eq)]
@@ -61,11 +62,11 @@ pub(crate) const TABLES: &[Table] = &[
         order_in: None,
         removals_sync: true,
     },
-    // The pictures. Their bytes never change.
+    // The pictures. Their bytes go as objects of their own, and never change.
     Table {
         name: "asset",
         key: &["id"],
-        columns: &["id", "format", "bytes"],
+        columns: &["id", "format"],
         refers_to_itself: false,
         order_in: None,
         removals_sync: false,
@@ -135,6 +136,12 @@ pub(crate) const TABLES: &[Table] = &[
         removals_sync: true,
     },
 ];
+
+/// The columns of the tables in `TABLES`, as "table.column", that go as encrypted objects of their own, and
+/// not in the entries. The receive gets the object before it writes the row, thus the column needs no
+/// default. Only the test of the lists reads it.
+#[cfg(test)]
+pub(crate) const OBJECTS: &[&str] = &["asset.bytes"];
 
 /// The tables, and the columns of the tables in `TABLES` as "table.column", that stay on this device.
 /// Only the test of the lists reads it.

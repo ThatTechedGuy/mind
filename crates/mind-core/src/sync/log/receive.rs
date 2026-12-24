@@ -6,7 +6,9 @@
 //! order with the fingerprint of the entry before. Each entry, and the new place of the device, are one
 //! transaction. An entry of another device writes its rows. An entry of this device is one whose answer got
 //! lost, such as in a crash: its rows are then agreed. `merge` keeps the unsent changes of this device on top
-//! of the rows of another device.
+//! of the rows of another device. Before it takes an entry of another device, the device gets each picture
+//! that the entry has or uses. A merge can bring back a row of this device that uses a picture that this
+//! device removed, thus when a take fails on a reference, the device gets those pictures and takes again.
 
 use std::thread;
 
@@ -15,7 +17,7 @@ use rusqlite::{Connection, TransactionBehavior};
 use super::{
     Syncer,
     entry::{self, Entry},
-    merge,
+    merge, pictures,
     place::{self, Place},
 };
 use crate::{
@@ -39,8 +41,21 @@ impl Syncer {
                 };
                 let text = self.key.open(name, place.before, &sealed)?;
                 let (entry, next) = (entry::decode(&text)?, place.after(&sealed));
+                if entry.device != place.device {
+                    self.get_pictures(pictures::used(&entry.rows))?;
+                }
                 let ahead = self.ahead();
-                take(&mut self.db, &entry, &next, ahead)?;
+                // A row that comes back in the merge can use a picture that this device removed. The app can
+                // also remove a picture that came, at its start.
+                let mut tries = 0;
+                while !take(&mut self.db, &entry, &next, ahead)? {
+                    let missing = missing_pictures(&mut self.db, &entry, &next, ahead)?;
+                    tries += 1;
+                    if missing.is_empty() || tries == 3 {
+                        return Err(SyncError::Conflict.into());
+                    }
+                    self.get_pictures(missing)?;
+                }
                 taken += usize::from(entry.device != place.device);
                 place = next;
             }
@@ -63,23 +78,51 @@ impl Syncer {
 }
 
 /// Takes `entry`, and saves the place `after` it, in one transaction. `ahead` is the time of the storage
-/// less the time of this device, in milliseconds.
-fn take(db: &mut Connection, entry: &Entry, after: &Place, ahead: i64) -> Result<()> {
+/// less the time of this device, in milliseconds. It returns false, and writes nothing, when a row refers to
+/// a row that is not there at the end.
+fn take(db: &mut Connection, entry: &Entry, after: &Place, ahead: i64) -> Result<bool> {
     let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if entry.device == after.device {
-        mark_agreed(&transaction, &entry.rows)?;
-    } else {
-        merge::write(&transaction, &entry.rows, &entry.times, ahead)?;
-    }
-    place::save(&transaction, after)?;
-    // The references are checked at the commit. The merge brings back each row that a row refers to, thus
-    // this is a fault of the merge, and the receive stops with nothing written.
+    write(&transaction, entry, after, ahead)?;
+    // The references are checked at the commit. The merge brings back each row that a row refers to, but a
+    // picture comes from the storage.
     match transaction.commit() {
         Err(rusqlite::Error::SqliteFailure(error, _))
             if error.extended_code.get() == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY =>
         {
-            Err(SyncError::Conflict.into())
+            Ok(false)
         }
-        result => Ok(result?),
+        result => Ok(result.map(|()| true)?),
     }
+}
+
+/// Writes `entry` and the place `after` it, in the transaction of the caller.
+fn write(db: &Connection, entry: &Entry, after: &Place, ahead: i64) -> Result<()> {
+    if entry.device == after.device {
+        mark_agreed(db, &entry.rows)?;
+    } else {
+        merge::write(db, &entry.rows, &entry.times, ahead)?;
+    }
+    place::save(db, after)
+}
+
+/// The pictures that the blocks use after `take` of `entry`, and that this device does not have. It writes
+/// the entry in a transaction that it then rolls back, and reads all the blocks, thus it is only for a take
+/// that failed.
+fn missing_pictures(
+    db: &mut Connection,
+    entry: &Entry,
+    after: &Place,
+    ahead: i64,
+) -> Result<Vec<String>> {
+    // A read before the first write would make the write fail when the app saved between them.
+    let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    write(&transaction, entry, after, ahead)?;
+    let missing = transaction
+        .prepare(
+            "SELECT DISTINCT hex(block.asset) FROM pragma_foreign_key_check('block') AS failure \
+             JOIN block ON block.rowid = failure.rowid WHERE failure.parent = 'asset'",
+        )?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(missing)
 }

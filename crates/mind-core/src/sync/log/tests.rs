@@ -6,7 +6,7 @@
 //! tests use the server of the test program, and with `MIND_TEST_S3` a real S3 server also. A new `Syncer`
 //! after an error is a restart. A trigger that raises an error is a full disk.
 
-use std::{env, path::PathBuf, time::Duration};
+use std::{collections::BTreeMap, env, path::PathBuf, time::Duration};
 
 use futures_executor::block_on;
 use rusqlite::Connection;
@@ -73,17 +73,33 @@ pub(super) fn storages() -> Vec<Storage> {
     [here].into_iter().chain(real).collect()
 }
 
-/// Checks that two devices have the same notes. A picture that one device removed stays on the other,
-/// because a removal of a picture does not sync. The blocks must be the same, thus no block of either
-/// device uses such a picture.
+/// Checks that two devices have the same notes, and the same bytes of each picture that both have. A
+/// picture that one device removed stays on the other, because a removal of a picture does not sync. The
+/// blocks must be the same, thus no block of either device uses such a picture.
 #[track_caller]
 pub(super) fn same(one: &Device, other: &Device) {
+    let (one_bytes, other_bytes) = (pictures(one), pictures(other));
     let (mut one, mut other) = (copy(&one.file), copy(&other.file));
     let both = |key: &(&str, String), there: &FullCopy| key.0 != "asset" || there.contains_key(key);
     let (one_copy, other_copy) = (one.clone(), other.clone());
     one.retain(|key, _| both(key, &other_copy));
     other.retain(|key, _| both(key, &one_copy));
     assert_eq!(one, other);
+    for (key, bytes) in &one_bytes {
+        if let Some(other) = other_bytes.get(key) {
+            assert!(bytes == other, "the picture {key} differs");
+        }
+    }
+}
+
+/// The bytes of each picture of `device`, by key.
+pub(super) fn pictures(device: &Device) -> BTreeMap<String, Vec<u8>> {
+    let mut rows = device
+        .file
+        .prepare("SELECT hex(id), bytes FROM asset")
+        .unwrap();
+    let rows = rows.query_map([], |row| Ok((row.get(0)?, row.get(1)?)));
+    rows.unwrap().map(Result::unwrap).collect()
 }
 
 /// The title of `page` on `device`.
@@ -146,13 +162,12 @@ fn a_device_that_joins_gets_all_the_notes() {
     for storage in storages() {
         let (log, first) = (Log::new(storage.clone()), device());
         let pages = PagesService::new(&first.db);
-        let page = block_on(pages.add("Trip", vec!["Tea at 4".into()])).unwrap();
-        // Each picture is too large for the entry of the one before.
-        for width in 1..=3 {
-            let mut picture = png(width);
-            picture.resize(3 * 1024 * 1024, width as u8);
-            block_on(AssetsService::new(&first.db).add_to_page(page, picture)).unwrap();
-        }
+        // Each line is too long for the entry of the one before.
+        let lines = (0..3)
+            .map(|line| line.to_string().repeat(3 * 1024 * 1024))
+            .collect();
+        let page = block_on(pages.add("Trip", lines)).unwrap();
+        block_on(AssetsService::new(&first.db).add_to_page(page, png(3))).unwrap();
         let mut syncer = log.syncer(&first);
         syncer.start().unwrap();
         let sent = syncer.round().unwrap();

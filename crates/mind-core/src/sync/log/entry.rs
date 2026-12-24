@@ -1,7 +1,8 @@
 //! What: This file is responsible for the bytes of an entry of the log. It writes the rows of a send as
 //! bytes, and reads them back.
 //! Why: the entries go to devices that can have another version of Mind. An entry must be small, quick to
-//! read, and keep each value exactly, such as the bytes of a picture and the type of a number.
+//! read, and keep each value exactly, such as the bytes of a style and the type of a number. The bytes of a
+//! picture are not in an entry.
 //! How: a version byte, the id of the device that made the entry, and then the rows until the end. A row is
 //! the name of its table, its key, the time of its change in the clock of the storage, and its values, each
 //! with a byte for its type. `encode` stops before a row
@@ -16,7 +17,7 @@ use crate::sync::{
 };
 
 /// The version of the bytes of an entry. A device stops at a version that it does not know.
-const VERSION: u8 = 2;
+const VERSION: u8 = 3;
 
 /// The id of a device, which is random.
 pub(super) type Device = [u8; 16];
@@ -236,7 +237,7 @@ mod tests {
             }
         }
         let mut newer = bytes.clone();
-        newer[0] = 3;
+        newer[0] = 4;
         assert!(matches!(decode(&newer), Err(SyncError::NewerFormat)));
         let mut bad_key = encode([7; 16], std::slice::from_ref(&person), &times, usize::MAX).0;
         // After the key: the time, the byte of a row that is there, the number of values, and the name.

@@ -15,8 +15,9 @@ use uuid::Uuid;
 use super::{
     SyncService,
     marks::key,
+    random_tests::pictures,
     rows::{Change, Row, apply, mark_agreed, unsent},
-    tables::{LOCAL, TABLES},
+    tables::{LOCAL, OBJECTS, TABLES},
 };
 use crate::{AssetsService, Database, Error, PagesService};
 
@@ -111,13 +112,15 @@ pub(super) fn rows(copy: &FullCopy) -> Vec<Row> {
 /// A second device that has the data of `file`, which the devices agree on.
 pub(super) fn second(file: &Connection) -> (Folder, Database, Connection) {
     let (folder, db, other) = open();
+    pictures(file, &db);
     let first = rows(&copy(file));
     block_on(db.write(move |db: &Connection| Ok(apply(db, &first)?))).unwrap();
     (folder, db, other)
 }
 
-/// Sends the unsent rows of `from` to `to`.
-pub(super) fn send(from: &Database, to: &Database) {
+/// Sends the unsent rows of `from`, whose file is `file`, to `to`.
+pub(super) fn send(from: &Database, file: &Connection, to: &Database) {
+    pictures(file, to);
     let sent: Vec<Row> = all_unsent(from)
         .into_iter()
         .map(|change| change.row)
@@ -142,8 +145,8 @@ fn column(file: &Connection, table: &str, column: &str) -> BTreeMap<String, Valu
     rows.unwrap().map(Result::unwrap).collect()
 }
 
-/// Each table and each column of the file syncs or stays on this device, and a column that stays has a
-/// value for a row that comes from another device.
+/// Each table and each column of the file syncs, goes as an object of its own, or stays on this device, and
+/// a column that stays has a value for a row that comes from another device.
 #[test]
 fn each_table_and_column_is_synced_or_local() {
     let (_folder, _db, file) = open();
@@ -173,7 +176,9 @@ fn each_table_and_column_is_synced_or_local() {
         });
         for (column, has_value) in columns.unwrap().map(Result::unwrap) {
             let local = format!("{name}.{column}");
-            if !table.columns.contains(&column.as_str()) {
+            if OBJECTS.contains(&local.as_str()) {
+                known.push(local);
+            } else if !table.columns.contains(&column.as_str()) {
                 assert!(
                     LOCAL.contains(&local.as_str()),
                     "choose whether {local} syncs"
@@ -186,7 +191,7 @@ fn each_table_and_column_is_synced_or_local() {
             }
         }
     }
-    for name in LOCAL {
+    for name in LOCAL.iter().chain(OBJECTS) {
         assert!(
             known.iter().any(|known| known == name),
             "{name} is not in the file"
@@ -404,7 +409,7 @@ fn a_renumbered_page_comes_to_the_other_device() {
         block_on(pages.save_blocks(page, vec![(block, Some(after))], vec![])).unwrap();
         after = id;
     }
-    send(&db, &other);
+    send(&db, &file, &other);
     assert_eq!(without_people(&other_file), without_people(&file));
     let left = all_unsent(&other);
     assert_eq!(left.len(), 1, "{left:?}");
@@ -434,7 +439,7 @@ fn a_block_with_the_key_of_a_block_that_comes_moves() {
         .filter(|key| keys(&other_file).values().any(|other| other == *key))
         .count();
     assert_eq!(same, 3, "the two new blocks have one key");
-    send(&db, &other);
+    send(&db, &file, &other);
     let texts: Vec<String> = block_on(PagesService::new(&other).text(page))
         .unwrap()
         .blocks()
