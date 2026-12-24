@@ -56,6 +56,21 @@ pub enum SyncError {
     #[error("the storage has data that this setup code cannot open")]
     Damaged,
 
+    /// The storage has no notes of Mind at the place of the setup code.
+    #[error("the storage has no notes of Mind at this place. Check the setup code")]
+    NotStarted,
+
+    /// Sync is off on this device, thus it does not know which notes changed.
+    #[error("sync is off on this device")]
+    Off,
+
+    /// A change of another device meets a change of this device that sync did not send yet. Mind keeps both,
+    /// and stops until a version of Mind that merges them.
+    #[error(
+        "a change of another device meets a change on this device. Mind keeps both, and stops sync"
+    )]
+    Conflict,
+
     /// A newer version of Mind made the object.
     #[error("another device has a newer version of Mind. Update Mind on this device")]
     NewerFormat,

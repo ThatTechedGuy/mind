@@ -8,26 +8,16 @@
 //! writes the marked rows for the send and the receive. `service` turns sync on and off for the apps.
 //! `crypto` seals each object before it leaves the device. `remote` puts sealed objects in the bucket and
 //! gets them back. An object is made one time and never changes, thus two devices cannot write over each
-//! other. `error` has each failure that the user can see.
+//! other. `log` keeps the changes of all the devices as a numbered list of such objects, and runs the send
+//! and the receive. `error` has each failure that the user can see.
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "step 3 of sync seals the entries")
-)]
 mod crypto;
 mod error;
+mod log;
 mod marks;
 #[cfg(test)]
 mod random_tests;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "step 3 of sync sends and gets the entries")
-)]
 mod remote;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "step 3 of sync sends and gets the rows")
-)]
 mod rows;
 mod service;
 mod tables;
@@ -36,6 +26,9 @@ mod test_server;
 #[cfg(test)]
 mod tests;
 
+pub use crypto::Key;
 pub use error::SyncError;
+pub use log::{Round, Syncer};
 pub(crate) use marks::refresh;
+pub use remote::Storage;
 pub use service::SyncService;

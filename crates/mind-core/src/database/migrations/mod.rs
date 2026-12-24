@@ -454,6 +454,20 @@ const STEPS: &[&str] = &[
         FOREIGN KEY (kind, key) REFERENCES sync_row (kind, key) ON DELETE CASCADE
     ) STRICT, WITHOUT ROWID;
     ",
+    // Version 16: the place of this device in the log of the sync (Slice 11). It has one row while sync is
+    // on, and none while it is off.
+    //
+    // `device` is a random id, which each entry of this device has. `seen` is the number of the last entry
+    // that this device took, and `fingerprint` the SHA-256 of its sealed bytes, which the next entry names.
+    "
+    CREATE TABLE sync_log (
+        device      BLOB NOT NULL,
+        seen        INTEGER NOT NULL DEFAULT 0,
+        fingerprint BLOB
+    ) STRICT;
+    INSERT INTO sync_log (device) SELECT randomblob(16)
+        WHERE EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'trigger' AND name = 'sync_page_insert');
+    ",
 ];
 
 /// The schema version that this build writes.

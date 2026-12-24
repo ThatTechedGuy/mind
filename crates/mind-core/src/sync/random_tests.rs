@@ -29,16 +29,27 @@ fn random(seed: &mut u64, n: usize) -> usize {
 }
 
 /// The notes of the test and the services of the user and of an assistant.
-struct Notes {
+pub(super) struct Notes {
     user: Database,
     claude: Database,
     /// Each page that the test made, also the ones that went.
-    pages: Vec<PageId>,
-    databases: Vec<PageId>,
+    pub(super) pages: Vec<PageId>,
+    pub(super) databases: Vec<PageId>,
     seed: u64,
 }
 
 impl Notes {
+    /// The notes of `db`, whose edits come from `seed`.
+    pub(super) fn new(db: &Database, seed: u64) -> Self {
+        Self {
+            claude: db.by("Claude Code"),
+            user: db.clone(),
+            pages: Vec::new(),
+            databases: Vec::new(),
+            seed,
+        }
+    }
+
     fn pick<T: Copy>(&mut self, items: &[T]) -> T {
         items[random(&mut self.seed, items.len())]
     }
@@ -56,7 +67,7 @@ impl Notes {
 
     /// Makes the first notes: pages in pages, a database with values, a picture, a favourite, and a page in
     /// the Trash.
-    fn start(&mut self) {
+    pub(super) fn start(&mut self) {
         let pages = PagesService::new(&self.user);
         let top = block_on(pages.add("Plan", vec!["a".into(), "b".into(), "c".into()])).unwrap();
         let inside = block_on(pages.add_text("Inside", Document::new(vec![]), Some(top))).unwrap();
@@ -221,10 +232,13 @@ impl Notes {
     }
 
     /// One random edit through one of the services.
-    fn edit(&mut self) -> Result<()> {
+    pub(super) fn edit(&mut self) -> Result<()> {
         let (page, db) = (self.page(), self.someone());
         let pages = PagesService::new(&db);
         let title = self.pick(&["Plan", "Goals", "Notes"]);
+        // An app opens, copies, or adds a page inside only a page that is there. These calls fail as a
+        // database error for a page that went for ever.
+        let there = block_on(pages.tree())?.page(page).is_some();
         match random(&mut self.seed, 22) {
             0 => block_on(pages.rename(page, title)),
             1 => block_on(pages.set_icon(page, self.pick(&[Some("🌱"), None]))),
@@ -243,10 +257,13 @@ impl Notes {
                     tree_key,
                 }]))
             }
-            11 => block_on(pages.create(Some(page))).map(|new| self.pages.push(new.id())),
-            12 => block_on(pages.duplicate(page)).map(|copy| self.pages.push(copy.page.id())),
+            11 if there => block_on(pages.create(Some(page))).map(|new| self.pages.push(new.id())),
+            12 if there => {
+                block_on(pages.duplicate(page)).map(|copy| self.pages.push(copy.page.id()))
+            }
             // Only the time of the last open changes, which stays on this device.
-            13 => block_on(PagesService::new(&self.user).open(page)).map(drop),
+            13 if there => block_on(PagesService::new(&self.user).open(page)).map(drop),
+            11..=13 => Ok(()),
             14 => {
                 let history = HistoryService::new(&db);
                 let versions = block_on(history.list(page)).unwrap_or_default();
@@ -290,7 +307,7 @@ fn before(blocks: &[Block], block: &Block) -> Option<BlockId> {
 }
 
 /// The first bytes of a PNG picture of `width` × 2 pixels, which is enough for Mind.
-fn png(width: u32) -> Vec<u8> {
+pub(super) fn png(width: u32) -> Vec<u8> {
     let mut bytes = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
     bytes.extend_from_slice(&width.to_be_bytes());
     bytes.extend_from_slice(&2u32.to_be_bytes());
@@ -304,13 +321,7 @@ fn png(width: u32) -> Vec<u8> {
 fn random_edits_mark_exactly_the_rows_that_changed() {
     for seed in 0..16 {
         let (_folder, db, file) = open();
-        let mut notes = Notes {
-            claude: db.by("Claude Code"),
-            user: db.clone(),
-            pages: Vec::new(),
-            databases: Vec::new(),
-            seed,
-        };
+        let mut notes = Notes::new(&db, seed);
         notes.start();
         agree_all(&db);
         let before = copy(&file);
