@@ -159,24 +159,53 @@ fn a_tab_that_moved_to_new_tabs_stays_there() {
     assert_eq!(merge(&old(&end), &moved(&end), &old(&typed)), moved(&typed));
 }
 
-/// Both sides move another tab. The page has the tabs of `mine`, and the line after the inner tabs stays in "Work".
+/// The user presses Enter after a line with lines inside it, and an assistant makes tabs of the line. The tabs stay, and
+/// the new line goes after them.
 #[test]
-fn two_moves_of_tabs_leave_the_next_line_in_its_tab() {
+fn a_new_line_does_not_take_the_lines_of_new_tabs() {
+    use BlockKind::{BulletItem, Paragraph, Tab};
+    let ids = [(); 5].map(|()| BlockId::new());
+    let page = |blocks: &[(usize, &str, BlockKind, u8)]| {
+        let blocks = blocks.iter().map(|&(id, text, kind, depth)| {
+            Block::new(ids[id], text.into()).with_kind(kind, depth)
+        });
+        Document::new(blocks.collect())
+    };
+    let tabs = BlockKind::Tabs { active: 0 };
+    let inside = |kind| [(1, "T1", kind, 1), (2, "one", Paragraph, 2)];
+    let (plan, made) = ((0, "plan", BulletItem, 0), (0, "", tabs, 0));
+    let (new, end) = ((3, "new", BulletItem, 0), (4, "end", Paragraph, 0));
+    let base = page(&[&[plan][..], &inside(Paragraph), &[end]].concat());
+    let mine = page(&[&[plan, new][..], &inside(Paragraph), &[end]].concat());
+    let theirs = page(&[&[made][..], &inside(Tab), &[end]].concat());
+    let want = page(&[&[made][..], &inside(Tab), &[new, end]].concat());
+    assert_eq!(merge(&base, &mine, &theirs), want);
+}
+
+/// The user moves a line, and an assistant moves another line and a tab. The tab stays where the assistant put it.
+#[test]
+fn a_moved_line_does_not_put_a_moved_tab_back() {
     use BlockKind::{Paragraph, Tab};
     let tabs = BlockKind::Tabs { active: 0 };
     let block =
         |text: &str, kind, depth| Block::new(BlockId::new(), text.into()).with_kind(kind, depth);
     let [outer, inner] = [0, 2].map(|depth| block("", tabs, depth));
-    let [home, work] = ["Home", "Work"].map(|name| block(name, Tab, 1));
-    let [x, y] = ["X", "Y"].map(|name| block(name, Tab, 3));
-    let line = block("line", Paragraph, 2);
+    let [work, x, y] =
+        [("Work", 1), ("X", 3), ("Y", 3)].map(|(name, depth)| block(name, Tab, depth));
+    let [top, line, end, last] =
+        ["top", "line", "end", "last"].map(|text| block(text, Paragraph, 0));
     let out = y.clone().with_kind(Tab, 1);
+    let new = block("new in y", Paragraph, 2);
     let page = |blocks: &[&Block]| Document::new(blocks.iter().copied().cloned().collect());
-    let base = page(&[&outer, &home, &work, &inner, &x, &y, &line]);
-    let one = page(&[&outer, &work, &inner, &x, &y, &line, &home]);
-    let two = page(&[&outer, &home, &work, &inner, &x, &line, &out]);
-    assert_eq!(merge(&base, &one, &two), one);
-    assert_eq!(merge(&base, &two, &one), two);
+    let base = page(&[&top, &line, &outer, &work, &inner, &x, &y, &end, &last]);
+    let mine = page(&[&line, &top, &outer, &work, &inner, &x, &y, &end, &last]);
+    let theirs = page(&[
+        &top, &line, &outer, &work, &inner, &x, &out, &new, &last, &end,
+    ]);
+    let want = page(&[
+        &line, &top, &outer, &work, &inner, &x, &out, &new, &end, &last,
+    ]);
+    assert_eq!(merge(&base, &mine, &theirs), want);
 }
 
 /// Each side removes another tab, or one side adds a tab and the other one removes the tabs that were

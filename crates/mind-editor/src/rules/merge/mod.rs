@@ -68,7 +68,9 @@ fn merge_units(base: &Document, mine: &Document, theirs: &Document) -> (Document
     };
     let places = |document: &Document| -> Vec<_> {
         let blocks = document.blocks().iter();
-        blocks.map(|block| (block.id(), block.depth())).collect()
+        blocks
+            .map(|block| (block.id(), block.kind().code(), block.depth()))
+            .collect()
     };
     // The other side can also change only texts. A new parent does not always change the order.
     let i_moved = in_all(mine) != in_all(base) || places(theirs) == places(base);
@@ -141,29 +143,13 @@ fn merge_units(base: &Document, mine: &Document, theirs: &Document) -> (Document
             *block = copy(block);
         }
     }
-    // Each tab goes to the tabs block of the side that moved it, or else to the one that it has in `first`. When both
-    // sides changed the order, only `first` tells the tabs block and the depths of a tab. They must fit to the order.
-    let both_moved = [mine, theirs]
-        .iter()
-        .all(|page| in_all(page) != in_all(base));
+    // Each tab goes to the tabs block of the side that moved it, or else to the one that it has in `first`.
+    // shortcut: when both sides move blocks and one of them is a tab in other tabs, the line after it can go into another
+    // tab. Merge the parent of each block when users and assistants often do this in the same second.
     let [old_tabs, first_tabs, mut second_tabs] = [base, first, second].map(tabs_of);
-    if both_moved {
-        let mut depths = HashMap::new();
-        for (at, block) in first.blocks().iter().enumerate() {
-            if first_tabs.get(&block.id()) != second_tabs.get(&block.id()) {
-                let branch = first.blocks()[at..first.children_end(at)].iter();
-                depths.extend(branch.map(|block| (block.id(), block.depth())));
-            }
-        }
-        for block in &mut blocks {
-            if let Some(&depth) = depths.get(&block.id()) {
-                *block = block.clone().with_kind(block.kind(), depth);
-            }
-        }
-    }
     second_tabs.retain(|tab, _| {
         let tabs = first_tabs.get(tab);
-        tabs.is_none() || !both_moved && tabs == old_tabs.get(tab)
+        tabs.is_none() || tabs == old_tabs.get(tab)
     });
     (whole(blocks, Some([&second_tabs, &first_tabs])), is_clear)
 }
