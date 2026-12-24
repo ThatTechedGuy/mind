@@ -1,6 +1,7 @@
 //! What: This file is responsible for testing the selection and the copy of cells (step 5.5). The
 //! test selects cells with ⇧ and the arrows, a drag, ⇧-click, the row handle, and the column
-//! handle. It copies cells, makes them bold, clears them, fills them, and pastes text with tabs
+//! handle. It copies cells, makes them bold, cuts them, removes whole rows, a whole column, and the
+//! whole table with Delete, only clears a smaller range, fills cells, and pastes text with tabs
 //! that adds a row and a column. It checks the clipboard and the cells after each action, that
 //! ⌘Z takes an action back, and that a restart keeps the result.
 //! Why: the user selects and copies cells as in a spreadsheet (decision 5 of Slice 5). A wrong
@@ -67,27 +68,54 @@ fn cells_select_copy_fill_and_paste_with_an_undo(cx: &mut TestAppContext) {
     keys(&["shift-right", "shift-down", "cmd-c", "cmd-b"], window, cx);
     assert_eq!(clipboard(cx).as_deref(), Some("a\tb\nc\td"));
 
-    // A drag from "a" to "d" selects the same cells, and Delete clears them. ⌘Z takes it back.
-    cx.update_window(window, |_, window, cx| {
-        let from = window.find(("cell", 2u32)).bounds().center();
-        let to = window.find(("cell", 6u32)).bounds().center();
-        window.drag(from, to, cx);
-    })
-    .unwrap();
-    keys(&["delete"], window, cx);
+    // A drag from "a" to "d" selects the same cells, which are two whole rows. Cut clears them,
+    // and ⌘Z takes it back. Delete removes the rows, and ⌘Z brings them back in one step.
+    let drag = |from: u32, to: u32, cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            let from = window.find(("cell", from)).bounds().center();
+            let to = window.find(("cell", to)).bounds().center();
+            window.drag(from, to, cx);
+        })
+        .unwrap();
+    };
+    drag(2, 6, cx);
+    keys(&["cmd-x"], window, cx);
     assert_eq!(grid(window, cx), want(&[["", ""], ["", ""], ["e", "f"]]));
     keys(&["cmd-z"], window, cx);
     assert_eq!(grid(window, cx), want(&start));
+    drag(2, 6, cx);
+    keys(&["delete"], window, cx);
+    assert_eq!(grid(window, cx), want(&[["e", "f"]]));
+    keys(&["cmd-z"], window, cx);
+    assert_eq!(grid(window, cx), want(&start));
 
-    // ⇧-click from "f" to "c" selects the last two rows, and Backspace clears them.
-    click(("cell", 9u32), window, cx);
-    cx.update_window(window, |_, window, cx| {
-        let shift = ClickOptions::new().with_modifiers(Modifiers::shift());
-        window.click_with_options(("cell", 5u32), shift, cx);
-    })
-    .unwrap();
+    // ⇧-click from "a" to "c" selects a part of a column, and Backspace only clears it.
+    let shift_click = |cell: u32, cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            let shift = ClickOptions::new().with_modifiers(Modifiers::shift());
+            window.click_with_options(("cell", cell), shift, cx);
+        })
+        .unwrap();
+    };
+    click(("cell", 2u32), window, cx);
+    shift_click(5, cx);
     keys(&["backspace"], window, cx);
-    assert_eq!(grid(window, cx), want(&[["a", "b"], ["", ""], ["", ""]]));
+    assert_eq!(grid(window, cx), want(&[["", "b"], ["", "d"], ["e", "f"]]));
+    keys(&["cmd-z"], window, cx);
+    assert_eq!(grid(window, cx), want(&start));
+
+    // ⇧-click from "a" to "e" selects the first column, and Backspace removes it.
+    click(("cell", 2u32), window, cx);
+    shift_click(8, cx);
+    keys(&["backspace"], window, cx);
+    assert_eq!(grid(window, cx), want(&[["b"], ["d"], ["f"]]));
+    keys(&["cmd-z"], window, cx);
+    assert_eq!(grid(window, cx), want(&start));
+
+    // A drag from "a" to "f" selects the whole table, and Delete removes the table.
+    drag(2, 9, cx);
+    keys(&["delete"], window, cx);
+    assert!(grid(window, cx).is_empty());
     keys(&["cmd-z"], window, cx);
     assert_eq!(grid(window, cx), want(&start));
 

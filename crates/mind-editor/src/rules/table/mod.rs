@@ -37,7 +37,7 @@ pub use grid::{columns_of, row_of, rows_of};
 pub use grow::{added, grow};
 pub use keys::{CellSelectAll, enter, line_target, select_all, tab};
 pub use make::make;
-pub use menu::{TableAction, TablePart, edit};
+pub use menu::{TableAction, TablePart, edit, remove_whole};
 pub use moves::{drop_gap, move_column, move_row};
 pub use paste::paste;
 pub use range::{CellRange, CellStep, cells_of, extend, pick};
