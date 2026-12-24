@@ -1,0 +1,271 @@
+//! What: This file is responsible for the tests of the merge of two changes to one page.
+//! Why: a wrong merge loses text of the user or of an assistant, and nobody sees it at once.
+//! How: random changes of both sides, with words that a test can find again, and some fixed cases.
+
+use std::collections::HashSet;
+
+use super::{merge, turn};
+use crate::{
+    Block, BlockId, BlockKind, Caret, Document, InlineStyle, Mark, Marks, Spans, Table, table,
+};
+
+/// Random numbers that are the same in each run.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) as usize % n
+    }
+}
+
+/// `document` with random changes. `word` gives each new word, thus a test can find it again.
+fn change(document: &Document, random: &mut Random, word: &mut impl FnMut() -> String) -> Document {
+    let mut blocks = document.blocks().to_vec();
+    for _ in 0..1 + random.below(4) {
+        let at = random.below(blocks.len());
+        match random.below(6) {
+            0 if blocks.len() > 2 => drop(blocks.remove(at)),
+            1 => {
+                let block = blocks.remove(at);
+                blocks.insert(random.below(blocks.len() + 1), block);
+            }
+            2 => {
+                let depth = random.below(3) as u8;
+                let block = Block::new(BlockId::new(), word());
+                blocks.insert(at, block.with_kind(BlockKind::BulletItem, depth));
+            }
+            3 => {
+                let block = blocks[at].clone();
+                let kinds = [BlockKind::Paragraph, BlockKind::Quote, BlockKind::Heading1];
+                blocks[at] = block.with_kind(kinds[random.below(3)], random.below(3) as u8);
+            }
+            _ => {
+                // A word goes in at a space or at an end of the text.
+                let block = &blocks[at];
+                let mut words: Vec<String> = block.text().split(' ').map(str::to_owned).collect();
+                words.insert(random.below(words.len() + 1), word());
+                let text = words.join(" ");
+                let marks = Marks::default().with(Mark::Bold);
+                let style = InlineStyle {
+                    marks,
+                    ..InlineStyle::default()
+                };
+                let bold = text.floor_char_boundary(random.below(2) * random.below(text.len() + 1));
+                blocks[at] = Block::new(block.id(), text)
+                    .with_spans(Spans::whole(bold, style))
+                    .with_kind(block.kind(), block.depth());
+            }
+        }
+    }
+    Document::new(blocks)
+}
+
+fn page(count: usize) -> Document {
+    let block = |n| {
+        let text = format!("é{n} word{n} end{n}");
+        Block::new(BlockId::new(), text).with_kind(BlockKind::Paragraph, (n % 3) as u8)
+    };
+    Document::new((0..count).map(block).collect())
+}
+
+/// 6,000 random pairs of changes to one page. Each new word of the two sides is in the merge, each
+/// block is there one time, and a block that no side touched stays. With one side that changed
+/// nothing, the merge is the other side. `turn` gives exactly the merge, and its inverses give the
+/// page back.
+#[test]
+fn a_merge_keeps_each_new_word_of_both_sides() {
+    let mut random = Random(3);
+    let mut words = 0;
+    for _ in 0..6_000 {
+        let base = page(2 + random.below(6));
+        let first_word = words;
+        let mut word = || {
+            words += 1;
+            format!("new{words}")
+        };
+        let mine = change(&base, &mut random, &mut word);
+        let theirs = change(&base, &mut random, &mut word);
+        assert_eq!(merge(&base, &base, &theirs), theirs);
+        assert_eq!(merge(&base, &mine, &base), mine);
+        assert_eq!(merge(&base, &mine, &mine), mine);
+
+        let merged = merge(&base, &mine, &theirs);
+        let text: Vec<&str> = merged
+            .blocks()
+            .iter()
+            .flat_map(|b| b.text().split(' '))
+            .collect();
+        let has = |document: &Document, word: &str| {
+            let mut blocks = document.blocks().iter();
+            blocks.any(|block| block.text().split(' ').any(|own| own == word))
+        };
+        for number in first_word + 1..=words {
+            let word = format!("new{number}");
+            // One side can remove its own new block again.
+            if has(&mine, &word) || has(&theirs, &word) {
+                assert!(text.contains(&word.as_str()), "{word} went: {text:?}");
+            }
+        }
+        let ids: HashSet<_> = merged.blocks().iter().map(Block::id).collect();
+        assert_eq!(ids.len(), merged.blocks().len());
+        for block in base.blocks() {
+            let same = |document: &Document| document.blocks().contains(block);
+            assert!(!(same(&mine) && same(&theirs)) || same(&merged));
+        }
+
+        let ops = turn(&mine, &merged);
+        let mut document = mine.clone();
+        let mut caret = Caret::new(document.blocks().len() - 1, 0);
+        for op in &ops {
+            let block = document.apply(op);
+            assert!(!document.blocks().is_empty());
+            caret = caret.after(op, block, &document);
+            assert!(caret.block < document.blocks().len());
+        }
+        assert_eq!(document, merged);
+        for op in ops.iter().rev() {
+            document.apply(&op.inverse());
+        }
+        assert_eq!(document, mine);
+    }
+}
+
+/// The user types in a block while an assistant changes the page around it: new blocks above it, a
+/// removed block, a move, and a new word in the same block. The caret stays after the typed text.
+#[test]
+fn a_change_from_outside_does_not_move_the_caret_in_the_text() {
+    let base = page(4);
+    let typed = "é2 word2 end2 and milk";
+    let mut blocks = base.blocks().to_vec();
+    blocks[2] = Block::new(blocks[2].id(), typed.into()).with_kind(blocks[2].kind(), 2);
+    let mine = Document::new(blocks);
+    let mut blocks = base.blocks().to_vec();
+    blocks[2] =
+        Block::new(blocks[2].id(), "é2 good word2 end2".into()).with_kind(blocks[2].kind(), 2);
+    blocks.swap(0, 3);
+    blocks.remove(1);
+    blocks.insert(0, Block::new(BlockId::new(), "above".into()));
+    let theirs = Document::new(blocks);
+
+    let merged = merge(&base, &mine, &theirs);
+    let mut document = mine.clone();
+    let mut caret = Caret::new(2, typed.len());
+    for op in turn(&mine, &merged) {
+        let block = document.apply(&op);
+        caret = caret.after(&op, block, &document);
+    }
+    assert_eq!(document, merged);
+    let block = &merged.blocks()[caret.block];
+    assert_eq!(block.id(), base.blocks()[2].id());
+    assert_eq!(block.text(), "é2 good word2 end2 and milk");
+    assert_eq!(caret.offset, block.text().len());
+    let ids = |document: &Document| -> Vec<_> { document.blocks().iter().map(Block::id).collect() };
+    assert_eq!(ids(&merged), ids(&theirs));
+}
+
+/// Both sides change the same word, or write at the same place. The block has both texts as whole
+/// words. A text that the other side has already does not come two times.
+#[test]
+fn two_changes_of_one_word_both_stay() {
+    let id = BlockId::new();
+    let page = |text: &str| Document::new(vec![Block::new(id, text.to_owned())]);
+    for (base, mine, theirs, want) in [
+        ("a cat sat", "a cart sat", "a cast sat", "a cart cast sat"),
+        ("buy", "buy milk", "buy bread", "buy milk buy bread"),
+        ("", "milk", "bread", "milk bread"),
+        ("to", "to do now", "to do", "to do now"),
+        ("one two", "one", "one two three", "one two three"),
+    ] {
+        let merged = merge(&page(base), &page(mine), &page(theirs));
+        assert_eq!(merged.blocks()[0].text(), want);
+    }
+}
+
+/// One side adds a column and the other side a row, or removes a row or a column that the first side
+/// types in, or writes below the table. Each row keeps the same number of cells, and each cell and row
+/// stays in the table.
+#[test]
+fn a_merge_of_two_changes_to_a_table_keeps_the_table_whole() {
+    let mut random = Random(11);
+    let cell = |text: String| Block::new(BlockId::new(), text).with_kind(BlockKind::CELL, 2);
+    let row = || Block::new(BlockId::new(), String::new()).with_kind(BlockKind::TableRow, 1);
+    let (mut words, mut whole) = (0, 0);
+    for _ in 0..3_000 {
+        let mut blocks = vec![
+            Block::new(BlockId::new(), String::new()).with_kind(BlockKind::Table(Table::NEW), 0),
+        ];
+        let (rows, columns) = (2 + random.below(3), 2 + random.below(3));
+        for _ in 0..rows {
+            blocks.push(row());
+            blocks.extend((0..columns).map(|_| cell(String::new())));
+        }
+        let base = Document::new(blocks);
+        let mut side = || {
+            let mut blocks = base.blocks().to_vec();
+            words += 1;
+            let word = format!("new{words}");
+            let (at, width) = (random.below(rows), columns + 1);
+            match random.below(5) {
+                0 => {
+                    let mut new = vec![row(), cell(word.clone())];
+                    new.extend((1..columns).map(|_| cell(String::new())));
+                    let at = 1 + at * width;
+                    blocks.splice(at..at, new);
+                }
+                1 => {
+                    let column = random.below(columns + 1);
+                    for row in (0..rows).rev() {
+                        let text = if row == 0 {
+                            word.clone()
+                        } else {
+                            String::new()
+                        };
+                        blocks.insert(2 + row * width + column, cell(text));
+                    }
+                }
+                2 => drop(blocks.drain(1 + at * width..1 + (at + 1) * width)),
+                3 => {
+                    let column = random.below(columns);
+                    for row in (0..rows).rev() {
+                        blocks.remove(2 + row * width + column);
+                    }
+                }
+                _ => {
+                    let at = 2 + at * width + random.below(columns);
+                    blocks[at] =
+                        Block::new(blocks[at].id(), word.clone()).with_kind(BlockKind::CELL, 2);
+                    blocks.push(Block::new(BlockId::new(), "below".into()));
+                }
+            }
+            (Document::new(blocks), word)
+        };
+        let ((mine, my_word), (theirs, their_word)) = (side(), side());
+        let merged = merge(&base, &mine, &theirs);
+        for (document, word) in [(&mine, my_word), (&theirs, their_word)] {
+            let has = |document: &Document| {
+                document
+                    .blocks()
+                    .iter()
+                    .any(|block| block.text().split(' ').any(|own| own == word))
+            };
+            assert!(!has(document) || has(&merged));
+        }
+        // Each side can remove one of two rows. Then no table stays.
+        if merged.blocks().iter().all(|b| !b.kind().is_table()) {
+            continue;
+        }
+        whole += 1;
+        let end = merged.children_end(0);
+        assert!(merged.blocks()[1..end].iter().all(|b| b.kind().is_table()));
+        assert!(merged.blocks()[end..].iter().all(|b| b.depth() == 0));
+        let widths: HashSet<usize> = table::rows_of(&merged, 0)
+            .map(|row| table::columns_of(&merged, row))
+            .collect();
+        assert_eq!(widths.len(), 1, "{merged:?}");
+    }
+    assert!(whole > 2_500);
+}
