@@ -27,14 +27,18 @@ pub(crate) fn is_on(db: &Connection) -> rusqlite::Result<bool> {
     .query_row([ON_TRIGGER], |row| row.get(0))
 }
 
-/// Turns sync on, and marks each row that is there as new. The caller has the transaction.
+/// Turns sync on, and marks each row that is there as new. The device gets a new id, and starts at the
+/// first entry of the log. The caller has the transaction.
 pub(crate) fn turn_on(db: &Connection) -> rusqlite::Result<()> {
     if is_on(db)? {
         return Ok(());
     }
     // Another program can have left some of the triggers.
     drop_triggers(db)?;
-    db.execute("DELETE FROM sync_row", [])?;
+    db.execute_batch(
+        "DELETE FROM sync_row; DELETE FROM sync_log; \
+         INSERT INTO sync_log (device) VALUES (randomblob(16));",
+    )?;
     for trigger in triggers() {
         db.execute(&trigger, [])?;
     }
@@ -51,10 +55,10 @@ pub(crate) fn turn_on(db: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Turns sync off, and forgets the marks. The caller has the transaction.
+/// Turns sync off, and forgets the marks and the place in the log. The caller has the transaction.
 pub(crate) fn turn_off(db: &Connection) -> rusqlite::Result<()> {
     drop_triggers(db)?;
-    db.execute("DELETE FROM sync_row", [])?;
+    db.execute_batch("DELETE FROM sync_row; DELETE FROM sync_log;")?;
     Ok(())
 }
 

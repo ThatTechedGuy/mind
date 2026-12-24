@@ -6,7 +6,10 @@
 //! is back at its agreed version needs no send, and loses its mark. `mark_agreed` makes the sent versions
 //! the agreed ones: a row with no change since the read loses its mark. `apply` writes the rows of another
 //! device, which are then agreed, thus it marks nothing. A row of this device that has the order key of a row
-//! that comes moves out of its way. Each call runs in the transaction of the caller.
+//! that comes moves out of its way. `change` gives the unsent change of one row, which the receive compares
+//! with the row that comes. Each call runs in the transaction of the caller.
+
+use std::collections::HashSet;
 
 use rusqlite::{Connection, OptionalExtension as _, params_from_iter, types::Value};
 
@@ -96,6 +99,56 @@ pub(crate) fn unsent(db: &Connection, limit: usize) -> rusqlite::Result<Vec<Chan
         }
     }
     Ok(changes)
+}
+
+/// Whether this device has rows that it did not send. It reads only, thus it needs no write transaction.
+pub(crate) fn any_unsent(db: &Connection) -> rusqlite::Result<bool> {
+    db.prepare_cached("SELECT EXISTS (SELECT 1 FROM sync_row)")?
+        .query_row([], |row| row.get(0))
+}
+
+/// The keys of the unsent rows of this device that are there, by table. It reads no values.
+pub(crate) fn unsent_keys(db: &Connection) -> rusqlite::Result<HashSet<(&'static str, String)>> {
+    let mut keys = HashSet::new();
+    for table in TABLES {
+        let mut rows = db.prepare_cached(&format!(
+            "SELECT r.key FROM sync_row AS r JOIN {} AS t ON {} WHERE r.kind = ?1",
+            table.name,
+            by_key(table, "t.", "r.key")
+        ))?;
+        let found = rows.query_map([table.name], |row| row.get(0))?;
+        for key in found {
+            keys.insert((table.name, key?));
+        }
+    }
+    Ok(keys)
+}
+
+/// The unsent change of this device to the row `key` of `table`, or `None` when the row is at its agreed
+/// version.
+pub(crate) fn change(
+    db: &Connection,
+    table: &'static Table,
+    key: &str,
+) -> rusqlite::Result<Option<Change>> {
+    let existed: Option<bool> = db
+        .prepare_cached("SELECT existed FROM sync_row WHERE kind = ?1 AND key = ?2")?
+        .query_row((table.name, key), |row| row.get(0))
+        .optional()?;
+    let Some(existed) = existed else {
+        return Ok(None);
+    };
+    let values = now(db, table, key)?;
+    let agreed = match existed {
+        true => Some(agreed(db, table, key, values.as_deref())?),
+        false => None,
+    };
+    let row = Row {
+        table,
+        key: key.to_owned(),
+        values,
+    };
+    Ok((agreed != row.values).then_some(Change { row, agreed }))
 }
 
 /// Makes the versions in `rows` the versions that the other devices have. A row that did not change

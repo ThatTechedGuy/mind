@@ -24,7 +24,7 @@ use crate::{AssetsService, Database, Error, PagesService};
 pub(super) type FullCopy = BTreeMap<(&'static str, String), Vec<Value>>;
 
 /// A temporary folder, which goes with this value.
-pub(super) struct Folder(PathBuf);
+pub(super) struct Folder(pub(super) PathBuf);
 
 impl Drop for Folder {
     fn drop(&mut self) {

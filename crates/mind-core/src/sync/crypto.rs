@@ -23,12 +23,13 @@ const FORMAT: u8 = 1;
 /// The bytes of a nonce.
 const NONCE: usize = 24;
 
-/// The key of the notes in the storage.
-pub(super) struct Key([u8; 32]);
+/// The key of the notes in the storage. Only the setup code has it.
+#[derive(Clone)]
+pub struct Key([u8; 32]);
 
 /// The SHA-256 of a sealed object.
-#[derive(Clone, Copy)]
-pub(super) struct Fingerprint([u8; 32]);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Fingerprint(pub(super) [u8; 32]);
 
 impl Fingerprint {
     /// The fingerprint of the sealed object `sealed`.
@@ -39,7 +40,11 @@ impl Fingerprint {
 
 impl Key {
     /// A new random key.
-    pub(super) fn new() -> Self {
+    #[expect(
+        clippy::new_without_default,
+        reason = "a key is random, thus no value is the default"
+    )]
+    pub fn new() -> Self {
         Self(chacha20poly1305::Key::generate().into())
     }
 

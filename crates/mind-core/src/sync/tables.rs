@@ -168,4 +168,5 @@ pub(crate) const LOCAL: &[&str] = &[
     // The marks of sync itself.
     "sync_row",
     "sync_cell",
+    "sync_log",
 ];

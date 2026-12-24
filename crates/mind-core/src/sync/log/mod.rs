@@ -1,0 +1,137 @@
+//! What: This file is responsible for the log of the sync: a numbered list of encrypted entries in the
+//! storage. It starts the log on the first device, and runs the rounds that receive and send the changes.
+//! Why: each device keeps all of its notes and works offline. The devices agree on the order of the
+//! changes, because the storage lets only one of them make each number. A device that joins takes all the
+//! entries from the first one.
+//! How: `Syncer` has its own connection to the file, thus the app does not wait for it, and sees its
+//! changes as those of another program. A round first receives all the new entries, then sends the
+//! unsent rows. Each call waits for the network, thus the caller runs it on a thread of its own. The
+//! objects are `<folder>/mind`, which shows that the setup code opens the log, and `<folder>/log/<number>`
+//! from 1. Each entry is sealed for its name and the fingerprint of the entry before it.
+
+mod entry;
+mod place;
+mod receive;
+mod send;
+#[cfg(test)]
+mod tests;
+
+use std::{fmt, path::Path};
+
+use rusqlite::Connection;
+
+use super::{
+    SyncError,
+    crypto::Key,
+    marks,
+    remote::{Remote, Storage},
+};
+use crate::{Result, database::connect};
+
+/// The text of the object `<folder>/mind`.
+const START: &[u8] = b"Mind sync";
+
+/// The sync of one device with the log in the storage.
+pub struct Syncer {
+    db: Connection,
+    remote: Remote,
+    key: Key,
+    /// The folder of the log in the bucket, with no `/` at its end.
+    folder: String,
+    /// Whether the key opens the start of the log.
+    checked: bool,
+}
+
+/// The keys never go into a log.
+impl fmt::Debug for Syncer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Syncer")
+            .field("folder", &self.folder)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a round did.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Round {
+    /// The number of entries of other devices that this device took.
+    pub received: usize,
+    /// The number of entries that this device made.
+    pub sent: usize,
+}
+
+impl Syncer {
+    /// Makes the sync of the database file `file` with the log in `folder` of `storage`. It sends nothing.
+    /// Sync must be on for the file.
+    pub fn open(file: &Path, storage: &Storage, key: Key, folder: &str) -> Result<Self> {
+        let db = connect(file)?;
+        if !marks::is_on(&db)? {
+            return Err(SyncError::Off.into());
+        }
+        Ok(Self {
+            db,
+            remote: Remote::new(storage)?,
+            key,
+            folder: folder.trim_end_matches('/').to_owned(),
+            checked: false,
+        })
+    }
+
+    /// Starts the log, for the first device. It checks that the storage lets only one device make an
+    /// object. When the log is there, it only checks that the key opens it.
+    pub fn start(&mut self) -> Result<()> {
+        let name = self.start_name();
+        if self.remote.get(&name)?.is_none() {
+            self.remote
+                .make_first(&name, &self.key.seal(&name, None, START))?;
+        }
+        self.check()
+    }
+
+    /// Takes all the new entries of the other devices, and then sends all the unsent changes of this device.
+    /// When the storage hides an entry that another device made, it stops with `SyncError::Busy`, and a
+    /// later round goes on.
+    pub fn round(&mut self) -> Result<Round> {
+        if !self.checked {
+            self.check()?;
+        }
+        let mut round = Round::default();
+        // Whether another device made the entry that this device tried to make.
+        let mut taken = false;
+        loop {
+            let seen = place::read(&self.db)?.seen;
+            round.received += self.receive()?;
+            // The storage hides the entry that it refused. A later round tries again.
+            if taken && place::read(&self.db)?.seen == seen {
+                return Err(SyncError::Busy(412).into());
+            }
+            match self.send()? {
+                None => return Ok(round),
+                Some(made) => {
+                    round.sent += usize::from(made);
+                    taken = !made;
+                }
+            }
+        }
+    }
+
+    /// Checks that the log is there, and that the key opens it.
+    fn check(&mut self) -> Result<()> {
+        let name = self.start_name();
+        let sealed = self.remote.get(&name)?.ok_or(SyncError::NotStarted)?;
+        if self.key.open(&name, None, &sealed)? != START {
+            return Err(SyncError::Damaged.into());
+        }
+        self.checked = true;
+        Ok(())
+    }
+
+    fn start_name(&self) -> String {
+        format!("{}/mind", self.folder)
+    }
+
+    /// The name of the entry `number`.
+    fn entry(&self, number: i64) -> String {
+        format!("{}/log/{number}", self.folder)
+    }
+}

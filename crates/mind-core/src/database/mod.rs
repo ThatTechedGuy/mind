@@ -200,8 +200,9 @@ impl Database {
     }
 }
 
-/// Opens the file on the database thread and makes it ready for the queries.
-fn connect(path: &Path) -> Result<Connection> {
+/// Opens the file and makes it ready for the queries: on the database thread, and for the sync, which has
+/// its own connection.
+pub(crate) fn connect(path: &Path) -> Result<Connection> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }

@@ -26,6 +26,10 @@ use super::SyncError;
 /// The largest object of the sync, in bytes. A picture has at most 20 MB, and a longer entry is split.
 pub(super) const LARGEST: usize = 64 * 1024 * 1024;
 
+/// The largest number of requests that the sync sends at the same time. The client keeps a connection open
+/// for each of them.
+pub(super) const PARALLEL: usize = 8;
+
 /// The time in which a signed request must start.
 const SIGNED_FOR: Duration = Duration::from_secs(15 * 60);
 
@@ -46,13 +50,17 @@ const CLOCKS_DIFFER: i64 = 60;
 
 /// The storage that the user picked.
 #[derive(Clone)]
-pub(super) struct Storage {
+pub struct Storage {
     /// The web address, such as `https://s3.eu-west-1.amazonaws.com`.
-    pub(super) address: String,
-    pub(super) region: String,
-    pub(super) bucket: String,
-    pub(super) key_id: String,
-    pub(super) secret: String,
+    pub address: String,
+    /// The region of the bucket, such as `eu-west-1`.
+    pub region: String,
+    /// The name of the bucket.
+    pub bucket: String,
+    /// The id of the access key.
+    pub key_id: String,
+    /// The secret of the access key.
+    pub secret: String,
 }
 
 /// The keys never go into a log.
@@ -111,6 +119,9 @@ impl Remote {
             .timeout_connect(Some(CONNECT))
             .timeout_per_read(Some(SILENCE))
             .timeout_per_write(Some(SILENCE))
+            // `ureq` keeps 3 connections for each host, which is fewer than the requests of the sync.
+            .max_idle_connections(PARALLEL)
+            .max_idle_connections_per_host(PARALLEL)
             .build()
             .new_agent();
         Ok(Self {
@@ -122,6 +133,10 @@ impl Remote {
     }
 
     /// The time of the storage. Before the first answer, it is the time of this device.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "step 4 of sync takes the newest change")
+    )]
     pub(super) fn now(&self) -> Timestamp {
         Timestamp::now() + SignedDuration::from_secs(self.ahead.load(Ordering::Relaxed))
     }
