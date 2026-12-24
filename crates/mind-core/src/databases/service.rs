@@ -7,7 +7,7 @@
 //! there. The SQL is in `storage`. Trash, Restore, and the favourites of a row are in `PagesService`,
 //! because a row is a page.
 
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::{
@@ -36,11 +36,9 @@ impl DatabasesService {
     /// of the top level for `None`, and returns its page. It has the title field and one table.
     pub fn create(&self, parent: Option<PageId>) -> impl Future<Output = Result<Page>> + use<> {
         let author = self.db.author();
-        self.db.call(move |db: &mut Connection| {
-            // `Immediate`, because the job reads before it writes: see `save_blocks`.
-            let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.db.write(move |db: &Connection| {
             let page = insert_page(
-                &transaction,
+                db,
                 PageId(Uuid::now_v7()),
                 String::new(),
                 &[String::new()],
@@ -52,9 +50,8 @@ impl DatabasesService {
                 Change::Field(title.id, Some(title)),
                 Change::View(table.id, Some(table)),
             ];
-            write(&transaction, page.id, &changes)?;
-            history::made(&transaction, page.id, author.as_deref())?;
-            transaction.commit()?;
+            write(db, page.id, &changes)?;
+            history::made(db, page.id, author.as_deref())?;
             Ok(page)
         })
     }
@@ -74,14 +71,11 @@ impl DatabasesService {
         titles: Vec<(PageId, String)>,
     ) -> impl Future<Output = Result<()>> + use<> {
         let author = self.db.author();
-        self.db.call(move |db: &mut Connection| {
-            // `Immediate`, because a new title reads before it writes: see `save_blocks`.
-            let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            save(&transaction, id, &changes)?;
+        self.db.write(move |db: &Connection| {
+            save(db, id, &changes)?;
             for (row, title) in &titles {
-                write_title(&transaction, *row, title, author.as_deref())?;
+                write_title(db, *row, title, author.as_deref())?;
             }
-            transaction.commit()?;
             Ok(())
         })
     }
@@ -99,16 +93,14 @@ impl DatabasesService {
     ) -> (PageId, impl Future<Output = Result<Page>> + use<>) {
         let (title, row) = (title.to_owned(), PageId(Uuid::now_v7()));
         let author = self.db.author();
-        let added = self.db.call(move |db: &mut Connection| {
-            let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let page = insert_page(&transaction, row, title, &[String::new()], Some(id), false)?;
+        let added = self.db.write(move |db: &Connection| {
+            let page = insert_page(db, row, title, &[String::new()], Some(id), false)?;
             let changes: Vec<Change> = values
                 .into_iter()
                 .map(|(field, value)| Change::Value(page.id, field, Some(value)))
                 .collect();
-            write(&transaction, id, &changes)?;
-            history::made(&transaction, row, author.as_deref())?;
-            transaction.commit()?;
+            write(db, id, &changes)?;
+            history::made(db, row, author.as_deref())?;
             Ok(page)
         });
         (row, added)

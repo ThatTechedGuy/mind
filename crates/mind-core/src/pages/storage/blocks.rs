@@ -13,7 +13,7 @@
 use std::collections::HashSet;
 
 use mind_editor::{Block, BlockId, Document, Spans};
-use rusqlite::{Connection, OptionalExtension as _, Row, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension as _, Row};
 use uuid::Uuid;
 
 use super::{
@@ -77,16 +77,11 @@ impl PagesService {
         removed: Vec<BlockId>,
     ) -> impl Future<Output = Result<()>> + use<> {
         let (now, author) = (now(), self.db.author());
-        self.db.call(move |db: &mut Connection| {
-            // The write lock at the start. A transaction that takes it at its first write
-            // fails at once, with no wait, when another program, such as the `mind` command,
-            // wrote after the transaction started to read.
-            let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.db.write(move |db: &Connection| {
             // A page that was deleted for ever has no place for its last text.
-            if history::before_change(&transaction, id, author.as_deref(), now)? {
-                write(&transaction, id, &changed, &removed, now)?;
+            if history::before_change(db, id, author.as_deref(), now)? {
+                write(db, id, &changed, &removed, now)?;
             }
-            transaction.commit()?;
             Ok(())
         })
     }

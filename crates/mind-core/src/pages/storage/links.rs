@@ -10,7 +10,7 @@
 //! transaction. A new text of a link is not an edit of its note, thus the note keeps its time.
 
 use mind_editor::{Block, Document, Rename, page_links};
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::Connection;
 
 use super::{
     blocks,
@@ -43,10 +43,8 @@ impl PagesService {
     /// the renames that the app did there. After a job that failed, a save can have written the title
     /// of one of them, which is not the title that this job knows as the old one.
     pub fn update_links(&self, done: Vec<Rename>) -> impl Future<Output = Result<()>> + use<> {
-        self.db.call(move |db: &mut Connection| {
-            // `Immediate`, because the job reads before it writes: see `save_blocks`.
-            let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let mut renames = transaction
+        self.db.write(move |db: &Connection| {
+            let mut renames = db
                 .prepare_cached(
                     "SELECT id, links_title, title FROM page WHERE links_title IS NOT NULL",
                 )?
@@ -59,37 +57,34 @@ impl PagesService {
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             renames.extend(done);
-            {
-                let mut links = transaction.prepare_cached(&format!(
-                    "SELECT {} FROM block \
-                     WHERE id IN (SELECT block_id FROM link WHERE page_id = ?1)",
-                    blocks::COLUMNS
-                ))?;
-                let mut update = transaction
-                    .prepare_cached("UPDATE block SET text = ?2, styles = ?3 WHERE id = ?1")?;
-                for rename in &renames {
-                    // The update changes the `link` table, thus the read ends before it.
-                    let found = links.query_map([rename.page], blocks::read)?;
-                    let found = found.collect::<rusqlite::Result<Vec<Block>>>()?;
-                    for block in found {
-                        let mut document = Document::new(vec![block]);
-                        let ops = page_links::rename(&document, rename);
-                        for op in &ops {
-                            document.apply(op);
-                        }
-                        if !ops.is_empty() {
-                            let block = &document.blocks()[0];
-                            let styles = encode(block.spans());
-                            update.execute((block.id().uuid(), block.text(), styles))?;
-                        }
+            let mut links = db.prepare_cached(&format!(
+                "SELECT {} FROM block \
+                 WHERE id IN (SELECT block_id FROM link WHERE page_id = ?1)",
+                blocks::COLUMNS
+            ))?;
+            let mut update =
+                db.prepare_cached("UPDATE block SET text = ?2, styles = ?3 WHERE id = ?1")?;
+            for rename in &renames {
+                // The update changes the `link` table, thus the read ends before it.
+                let found = links.query_map([rename.page], blocks::read)?;
+                let found = found.collect::<rusqlite::Result<Vec<Block>>>()?;
+                for block in found {
+                    let mut document = Document::new(vec![block]);
+                    let ops = page_links::rename(&document, rename);
+                    for op in &ops {
+                        document.apply(op);
+                    }
+                    if !ops.is_empty() {
+                        let block = &document.blocks()[0];
+                        let styles = encode(block.spans());
+                        update.execute((block.id().uuid(), block.text(), styles))?;
                     }
                 }
             }
-            transaction.execute(
+            db.execute(
                 "UPDATE page SET links_title = NULL WHERE links_title IS NOT NULL",
                 [],
             )?;
-            transaction.commit()?;
             Ok(())
         })
     }

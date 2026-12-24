@@ -10,7 +10,7 @@
 use std::collections::HashSet;
 
 use mind_editor::{BlockId, Document};
-use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension as _};
 
 use super::{PageVersion, VersionId, storage};
 use crate::{
@@ -95,30 +95,28 @@ impl HistoryService {
         version: VersionId,
     ) -> impl Future<Output = Result<(String, Document)>> + use<> {
         let (now, author) = (now(), self.db.author());
-        self.db.call(move |db: &mut Connection| {
-            // `Immediate`, because the job reads before it writes: see `save_blocks`.
-            let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.db.write(move |db: &Connection| {
             // The version must be one of this page.
-            let of_page: Option<bool> = transaction
+            let of_page: Option<bool> = db
                 .prepare_cached("SELECT page_id = ?2 FROM page_version WHERE id = ?1")?
                 .query_row((version.0, page.0), |row| row.get(0))
                 .optional()?;
             if of_page != Some(true) {
                 return Err(rusqlite::Error::QueryReturnedNoRows.into());
             }
-            storage::end(&transaction, page)?;
-            storage::start(&transaction, page, author.as_deref(), now)?;
-            let old_title: String = transaction
+            storage::end(db, page)?;
+            storage::start(db, page, author.as_deref(), now)?;
+            let old_title: String = db
                 .prepare_cached("SELECT title FROM page WHERE id = ?1")?
                 .query_row([page.0], |row| row.get(0))?;
-            let (title, _) = storage::read(&transaction, version)?;
+            let (title, _) = storage::read(db, version)?;
             if title != old_title {
-                write_title(&transaction, page, &title, author.as_deref())?;
+                write_title(db, page, &title, author.as_deref())?;
             }
             // The text comes after the title, because the page can link to itself.
-            let (_, document) = storage::read(&transaction, version)?;
+            let (_, document) = storage::read(db, version)?;
             let kept: HashSet<BlockId> = document.blocks().iter().map(|block| block.id()).collect();
-            let removed: Vec<BlockId> = blocks::load(&transaction, page)?
+            let removed: Vec<BlockId> = blocks::load(db, page)?
                 .iter()
                 .map(|block| block.id())
                 .filter(|id| !kept.contains(id))
@@ -129,10 +127,9 @@ impl HistoryService {
                 .iter()
                 .map(|block| (block.clone(), before.replace(block.id())))
                 .collect();
-            blocks::write(&transaction, page, &changed, &removed, now)?;
+            blocks::write(db, page, &changed, &removed, now)?;
             // The last step, because it can remove the version of this restore.
-            storage::thin(&transaction, page, now)?;
-            transaction.commit()?;
+            storage::thin(db, page, now)?;
             Ok((title, document))
         })
     }

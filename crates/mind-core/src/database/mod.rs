@@ -16,7 +16,7 @@ use std::{
 };
 
 use futures_channel::oneshot;
-use rusqlite::{Connection, functions::FunctionFlags};
+use rusqlite::{Connection, TransactionBehavior, functions::FunctionFlags};
 use uuid::Uuid;
 
 use crate::{
@@ -103,6 +103,24 @@ impl Database {
             // The answer is cancelled when the thread stopped before the job ran.
             answer.await.map_err(|_| Error::DatabaseStopped)?
         }
+    }
+
+    /// Sends `job`, which changes the database, to the database thread, and returns a future with its
+    /// result. The job runs in one transaction, thus a crash or an error leaves none of its changes.
+    pub(crate) fn write<T, F>(&self, job: F) -> impl Future<Output = Result<T>> + use<T, F>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection) -> Result<T> + Send + 'static,
+    {
+        self.call(move |db: &mut Connection| {
+            // The write lock at the start. A transaction that takes it at its first write fails at
+            // once, with no wait, when another program, such as the `mind` command, wrote after the
+            // transaction started to read.
+            let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let result = job(&transaction)?;
+            transaction.commit()?;
+            Ok(result)
+        })
     }
 }
 

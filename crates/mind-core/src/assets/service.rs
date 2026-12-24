@@ -40,7 +40,7 @@ impl AssetsService {
         };
         let id = AssetId::new();
         let saved = checked.map(|(format, size)| {
-            let saved = self.db.call(move |db: &mut Connection| {
+            let saved = self.db.write(move |db: &Connection| {
                 db.prepare_cached("INSERT INTO asset (id, format, bytes) VALUES (?1, ?2, ?3)")?
                     .execute((id.uuid(), format.code(), bytes))?;
                 Ok(())
@@ -72,7 +72,7 @@ impl AssetsService {
     /// Removes each file that no block uses, and returns the number of files that went. A block
     /// of a page in the Trash and a block of an old version still use their files.
     pub fn remove_unused(&self) -> impl Future<Output = Result<usize>> + use<> {
-        self.db.call(|db: &mut Connection| {
+        self.db.write(|db: &Connection| {
             // The indexes on `asset` answer each `EXISTS` with one look-up.
             let removed = db
                 .prepare_cached(

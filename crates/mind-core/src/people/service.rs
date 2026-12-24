@@ -39,7 +39,7 @@ impl PeopleService {
     /// Gives the person who uses this Mac a new name. All their pages show it at once.
     pub fn set_my_name(&self, name: &str) -> impl Future<Output = Result<()>> + use<> {
         let name = name.to_owned();
-        self.db.call(move |db: &mut Connection| {
+        self.db.write(move |db: &Connection| {
             db.prepare_cached("UPDATE person SET name = ?1 WHERE me = 1")?
                 .execute([name])?;
             Ok(())
