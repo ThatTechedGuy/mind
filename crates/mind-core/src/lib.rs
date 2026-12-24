@@ -30,8 +30,8 @@ pub use error::{Error, Result, full_message};
 pub use history::{HistoryService, PageVersion, VersionId};
 pub use pages::{
     DateChoice, DateField, DateRange, Direction, DropSpot, Favourite, FavouritePlace,
-    FavouriteRows, FoundLine, HistoryStep, Page, PageBatch, PageCopy, PageCursor, PageId,
-    PageOrder, PagePlace, PageQuery, PageRow, PageStats, PageTree, PagesService, Recency,
+    FavouriteRows, FoundLine, HistoryStep, KnownBlock, Page, PageBatch, PageCopy, PageCursor,
+    PageId, PageOrder, PagePlace, PageQuery, PageRow, PageStats, PageTree, PagesService, Recency,
     TRASH_DAYS, TabHistory, TrashedPage, TreeRow, Visit, date_time, is_just_now, time_ago,
 };
 pub use people::{PeopleService, Person, PersonId};
