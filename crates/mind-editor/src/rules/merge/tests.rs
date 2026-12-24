@@ -286,6 +286,25 @@ fn two_changes_of_one_word_both_stay() {
     }
 }
 
+/// One side makes a divider of a block, and the other side writes in it. A divider shows no text, thus the text goes
+/// before it.
+#[test]
+fn a_text_does_not_go_into_a_divider() {
+    let old = Block::new(BlockId::new(), "two".into());
+    let line = Block::new(old.id(), String::new()).with_kind(BlockKind::Divider, 0);
+    let new = Block::new(old.id(), "two more".into());
+    let page = |block: &Block| Document::new(vec![block.clone()]);
+    for (mine, theirs) in [(&line, &new), (&new, &line)] {
+        let merged = merge(&page(&old), &page(mine), &page(theirs));
+        let texts = merged
+            .blocks()
+            .iter()
+            .map(|block| (block.kind(), block.text()));
+        let want = [(BlockKind::Paragraph, "two more"), (BlockKind::Divider, "")];
+        assert_eq!(texts.collect::<Vec<_>>(), want);
+    }
+}
+
 /// One side adds a child to a block, and the other side adds a block after that block. The child stays with its
 /// parent.
 #[test]
@@ -329,4 +348,12 @@ fn a_merge_leaves_no_tabs_block_without_a_tab() {
     assert_eq!(merge(&a, &a, &page(&[0, 1, 6])), page(&[0, 6]));
     assert_eq!(merge(&a, &page(&[0, 1, 6]), &a), page(&[0, 6]));
     assert_eq!(merge(&a, &a, &page(&[])).blocks().len(), 1);
+    // The tab after tabs in a tab goes to the outer tabs block.
+    let deep = |index: usize| {
+        let (kind, depth) = (all[index].kind(), all[index].depth() + 2);
+        Block::new(BlockId::new(), "deep".into()).with_kind(kind, depth)
+    };
+    let nested = [&all[..4], &[deep(1), deep(2)], &all[4..]].concat();
+    let nested = Document::new(nested);
+    assert_eq!(merge(&whole, &whole, &nested), nested);
 }

@@ -188,6 +188,12 @@ fn blocks_have_places() {
     // A block cannot go next to itself or into itself.
     let error = home.error(&["block", "move", &id, table, "--after", row]);
     assert!(error.contains("no block with this id"), "{error}");
+    // A row goes only into a table, and there only next to rows with as many cells.
+    let error = home.error(&["block", "move", &id, row]);
+    assert!(
+        error.contains("a block of this kind cannot go there"),
+        "{error}"
+    );
     let error = home.error(&["page", "edit", &id, "zebra", "E"]);
     assert!(error.contains("“old” is not in the page"), "{error}");
     let error = home.error(&["page", "edit", &id, "| ", "E"]);

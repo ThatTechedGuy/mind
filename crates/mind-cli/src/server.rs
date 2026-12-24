@@ -143,12 +143,13 @@ impl ServerHandler for Server {
         let answer = spawn_blocking(move || {
             // The build stops at a panic, thus no thread can leave the lock broken.
             let _writes = (!action.reads).then(|| writes.lock());
-            // The assistant can stop a call that waits for the lock.
+            let stopped = || context.ct.is_cancelled() || closed.load(Ordering::Relaxed);
+            let mind = Mind::open(&author, &stopped)?;
+            // The assistant can stop a call that waits for the lock, or for another program at the open.
             if context.ct.is_cancelled() {
                 return Err(Failure::new("the assistant stopped this call"));
             }
-            let stopped = || context.ct.is_cancelled() || closed.load(Ordering::Relaxed);
-            Mind::open(&author, &stopped).and_then(|mind| action.run(&mind, args))
+            action.run(&mind, args)
         });
         let answer = answer
             .await

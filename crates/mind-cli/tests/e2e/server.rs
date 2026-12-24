@@ -14,6 +14,7 @@ use std::{
 
 use futures_executor::block_on;
 use mind_core::{Access, AccessMode, AssistantsService, Request};
+use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use crate::program::{Home, all};
@@ -411,4 +412,37 @@ fn a_cancelled_call_changes_nothing() {
         ["three"]
     );
     mcp.stop();
+}
+
+/// Another program keeps the file busy. A call that the assistant cancels then changes nothing later, and ⌃C ends a
+/// command with an open question at once.
+#[test]
+fn a_busy_file_does_not_hold_a_stopped_assistant() {
+    let home = Home::new();
+    let busy = Connection::open(home.paths().database).unwrap();
+    let (mut mcp, _) = Client::new(&home, "claude-code");
+    busy.execute_batch("BEGIN IMMEDIATE").unwrap();
+    mcp.send(new_page(11, "x"));
+    // The call waits for the file.
+    thread::sleep(Duration::from_millis(500));
+    let params = json!({ "requestId": 11 });
+    mcp.send(json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": params }));
+    thread::sleep(Duration::from_millis(500));
+    busy.execute_batch("COMMIT").unwrap();
+    // The calls that write wait for each other, thus this one comes after the cancelled one.
+    mcp.call("page_new", json!({ "title": "y" })).unwrap();
+    let pages = block_on(home.pages().list()).unwrap();
+    let titles: Vec<_> = pages.iter().map(|page| page.title()).collect();
+    assert_eq!(titles, ["y"]);
+    mcp.stop();
+
+    let user = ask_each_time(&home);
+    let mut child = home.start(&["page", "new", "x"]);
+    wait_for_questions(&user, 1);
+    busy.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let start = Instant::now();
+    let pid = child.id().to_string();
+    let sent = Command::new("kill").args(["-INT", &pid]).status().unwrap();
+    assert!(sent.success() && !child.wait().unwrap().success());
+    assert!(start.elapsed() < Duration::from_secs(4));
 }

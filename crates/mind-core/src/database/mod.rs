@@ -205,7 +205,8 @@ fn connect(path: &Path) -> Result<Connection> {
         fs::create_dir_all(folder)?;
     }
     let mut db = Connection::open(path)?;
-    // Undo in a table of thousands of rows can hold the lock for some seconds. The other programs wait for it.
+    // Some programs that change pages of thousands of blocks at once wait some seconds for each other. The 5 seconds of
+    // `rusqlite` can be too short on a slow Mac.
     db.busy_timeout(Duration::from_secs(60))?;
     // SQLite checks the `REFERENCES` rules only when this is on, and only for this connection.
     db.pragma_update(None, "foreign_keys", true)?;

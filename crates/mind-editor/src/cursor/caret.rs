@@ -196,14 +196,17 @@ impl Caret {
     }
 
     /// The same place in the text after `ops`, which `merge::turn` made and which turned `before` into
-    /// `document`. A caret in a block that went goes to the start of the block before: see `near`.
+    /// `document`. A caret in a block that went, or that shows no text now, goes to the
+    /// start of the block before: see `near`.
     pub fn after_turn(self, before: &Document, ops: &[Op], document: &Document) -> Self {
         let blocks = before.blocks()[..=self.block].iter().rev();
         let stays = blocks.map(|old| document.index_of(old.id()).map(|index| (old.id(), index)));
         let Some((id, block)) = stays.flatten().next() else {
             return Self::document_start(document);
         };
-        if id != before.blocks()[self.block].id() {
+        let old = &before.blocks()[self.block];
+        let hides = old.kind().has_text() && !document.blocks()[block].kind().has_text();
+        if id != old.id() || hides {
             return Self::near(block, document);
         }
         let of_block = ops.iter().filter(|op| op.block() == id);

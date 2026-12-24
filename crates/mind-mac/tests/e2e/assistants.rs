@@ -202,7 +202,6 @@ fn a_table_that_both_changed_loses_no_text(cx: &mut TestAppContext) {
             click(("cell", 6u32), window, cx);
             keys(&["cmd-right", "' paid"], window, cx);
             click("undo", window, cx);
-            wait_until(window, cx, |_| true);
             wait_for_prompt(cx);
             let (title, detail) = cx.pending_prompt().unwrap();
             assert_eq!(title, "Mind could not undo the change");

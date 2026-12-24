@@ -4524,6 +4524,7 @@ dependencies = [
  "mind-editor",
  "mind-mac",
  "rmcp",
+ "rusqlite",
  "serde_json",
  "tokio",
  "uuid",

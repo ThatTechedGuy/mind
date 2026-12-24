@@ -125,16 +125,19 @@ impl PagesService {
         known: HashMap<BlockId, KnownBlock>,
     ) -> impl Future<Output = Result<Option<Document>>> + use<> {
         let (changed, removed) = changes(document, known.keys().copied().collect());
-        // A new text fits at each place. A block that comes, goes, or moves needs the blocks around it, or
-        // else a row of the user goes into a table that has other columns now.
-        let is_text = |(block, before): &(Block, Option<BlockId>)| {
-            known[&block.id()].as_ref().is_some_and(|(old, known)| {
-                (old, known.kind(), known.depth()) == (before, block.kind(), block.depth())
+        // A new text or colour fits at each place. A block that comes, goes, or moves needs the blocks around
+        // it, or else a row of the user goes into a table that has other columns now.
+        let stays = |(block, before): &(Block, Option<BlockId>)| {
+            let known = known[&block.id()].as_ref();
+            known.is_some_and(|(old, known)| {
+                (old, known.kind().code(), known.depth())
+                    == (before, block.kind().code(), block.depth())
             })
         };
-        let others = (!removed.is_empty() || !changed.iter().all(is_text)).then(|| {
-            let ids = document.blocks().iter().map(Block::id);
-            ids.filter(|id| !known.contains_key(id)).collect()
+        let others = (!removed.is_empty() || !changed.iter().all(stays)).then(|| {
+            let blocks = document.blocks().iter();
+            let blocks = blocks.map(|block| (block.id(), block.kind().code(), block.depth()));
+            blocks.filter(|(id, ..)| !known.contains_key(id)).collect()
         });
         let (now, author) = (now(), self.db.author());
         self.db.write(move |db: &Connection| {
@@ -180,13 +183,13 @@ impl PagesService {
     }
 }
 
-/// Whether page `id` has each block as in `known`, and its other blocks are `others`, in this order. `None` does not
-/// look at the other blocks.
+/// Whether page `id` has each block as in `known`, and its other blocks are `others`, in this order, with these
+/// codes of their kinds and these depths. `None` does not look at the other blocks.
 fn fits(
     db: &Connection,
     id: PageId,
     known: &HashMap<BlockId, KnownBlock>,
-    others: Option<Vec<BlockId>>,
+    others: Option<Vec<(BlockId, u8, u8)>>,
 ) -> rusqlite::Result<bool> {
     for (block, known) in known {
         if version(db, id, *block)? != *known {
@@ -196,12 +199,14 @@ fn fits(
     let Some(others) = others else {
         return Ok(true);
     };
-    let mut ids =
-        db.prepare_cached("SELECT id FROM block WHERE page_id = ?1 ORDER BY order_key")?;
-    let ids = ids.query_map([id.0], |row| row.get(0).map(BlockId::from_uuid))?;
-    let mut ids = ids.collect::<rusqlite::Result<Vec<_>>>()?;
-    ids.retain(|id| !known.contains_key(id));
-    Ok(ids == others)
+    let mut blocks = db
+        .prepare_cached("SELECT id, kind, depth FROM block WHERE page_id = ?1 ORDER BY order_key")?
+        .query_map([id.0], |row| {
+            Ok((BlockId::from_uuid(row.get(0)?), row.get(1)?, row.get(2)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    blocks.retain(|(id, ..)| !known.contains_key(id));
+    Ok(blocks == others)
 }
 
 /// The block `block` of page `id` in the database, with the block before it.

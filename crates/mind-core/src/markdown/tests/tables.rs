@@ -367,6 +367,12 @@ fn a_table_finds_its_old_columns_and_rows() {
             "Name|New|Age|City / Bob|x|20|Paris / Cy|y|30|Oslo",
             &[("x", ""), ("20", "20"), ("Oslo", "Oslo")],
         ),
+        // A row gets a second equal text, thus no text left its place.
+        (
+            "Task|Ann|Bob / Tea|x| / Rent|x|",
+            "Task|Ann|Bob / Tea|x|x / Rent|x|",
+            &[("Tea", "Tea"), ("x", "x")],
+        ),
         // Two cells of one row change places.
         (
             names,
@@ -378,6 +384,12 @@ fn a_table_finds_its_old_columns_and_rows() {
             names,
             "Name|Age|City|New / Bob|21|Paris|x / Cy|30|Oslo|y",
             &[("21", "20"), ("x", ""), ("Oslo", "Oslo")],
+        ),
+        // Two cells of one column change places, and a new column comes.
+        (
+            names,
+            "Name|Age|City|New / Bob|30|Paris|x / Cy|20|Oslo|y",
+            &[("30", ""), ("20", ""), ("Oslo", "Oslo")],
         ),
         // Two columns next to each other get new names, and a new one comes at the end.
         (

@@ -23,7 +23,7 @@ use std::{
     ops::Range,
 };
 
-use crate::{Block, BlockId, Document, Spans};
+use crate::{Block, BlockId, BlockKind, Document, Spans};
 use repair::{is_part, repair};
 
 /// A block, or a table with all its rows and cells.
@@ -136,7 +136,18 @@ fn merge_units(base: &Document, mine: &Document, theirs: &Document) -> (Document
             *block = copy(block);
         }
     }
-    (whole(blocks), is_clear)
+    // One side made a divider of a text, and the other side wrote in it. The text goes before the divider.
+    let blocks = blocks.into_iter().flat_map(|block| {
+        if block.kind().has_text() || block.text().is_empty() {
+            return vec![block];
+        }
+        let empty = Block::new(block.id(), String::new()).with_kind(block.kind(), block.depth());
+        vec![
+            copy(&block).with_kind(BlockKind::Paragraph, block.depth()),
+            empty,
+        ]
+    });
+    (whole(blocks.collect()), is_clear)
 }
 
 /// The blocks of `document`, with each table as one unit.

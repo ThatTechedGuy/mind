@@ -284,6 +284,38 @@ fn a_block_that_comes_back_during_a_save_stays(cx: &mut TestAppContext) {
     assert_eq!(kind, BlockKind::Heading1);
 }
 
+/// The assistant makes a divider of the block with the caret, before or during the typing. A divider shows no text,
+/// thus the typed text goes to a block that shows it.
+#[gpui_kit::test]
+fn typed_text_does_not_go_into_a_divider(cx: &mut TestAppContext) {
+    for (is_typing, want) in [(false, ["typed!one", ""]), (true, ["one", "!two typed"])] {
+        let folder = TempFolder::new();
+        let (claude, id, window) = open_page(&folder, &["one", "two"], cx);
+        click(("block", 1u32), window, cx);
+        keys(&["cmd-right"], window, cx);
+        if is_typing {
+            keys(&["' typed"], window, cx);
+        }
+        let base = block_on(claude.text(id)).unwrap();
+        let mut blocks = base.blocks().to_vec();
+        blocks[1] = Block::new(blocks[1].id(), String::new()).with_kind(BlockKind::Divider, 0);
+        block_on(claude.save_merged(id, base, Document::new(blocks))).unwrap();
+        cx.executor().advance_clock(LOOK);
+        cx.run_until_parked();
+        wait_until(window, cx, |window| label(window, "undo-toast").is_some());
+        keys(&[if is_typing { "'!" } else { "'typed!" }], window, cx);
+        cx.executor().advance_clock(SAVE);
+        let mut want = want.to_vec();
+        if is_typing {
+            want.push("");
+        }
+        wait_for_saved(&claude, id, &want, window, cx);
+        cx.update_window(window, |_, window, _| window.remove_window())
+            .unwrap();
+        cx.run_until_parked();
+    }
+}
+
 /// The assistant gives the blocks a new order again and again, with more than one move each time. The next
 /// key always goes to the block of the caret.
 #[gpui_kit::test]

@@ -6,7 +6,9 @@
 //! between two such rows is the old row. With as many rows as before, the same is true for the columns. Each other
 //! row or column is new.
 // shortcut: a new row of a table with row numbers changes the texts of the rows below it, thus these rows are new and
-// lose the colours of their cells. Two rows next to each other that changed are new also. Keep the ids in the
+// lose the colours of their cells. Two rows next to each other that changed are new also. After a
+// sort, a row between two certain rows can be another task with the same number, and it keeps the colours of the old
+// one. Keep the ids in the
 // Markdown of `page read` if a user sees it.
 
 use mind_editor::Spans;
@@ -30,12 +32,13 @@ fn columns_of<'a>(rows: &[Vec<Key<'a>>]) -> Vec<Vec<Key<'a>>> {
     cells.map(Iterator::collect).collect()
 }
 
-/// Whether a text of the first line of the table `old` is at another place of the first line of `new`. The first row
-/// has the headers, and the first column the names. Then the columns or the rows moved, and an empty cell does not
-/// show it.
+/// Whether a text of the first line of the table `old` left its place and is at another place of the first line of
+/// `new`. The first row has the headers, and the first column the names. Then the columns or the rows moved, and an
+/// empty cell does not show it. A second "x" in a row moves nothing.
 fn has_moved(old: &[Vec<Key<'_>>], new: &[Vec<Key<'_>>]) -> bool {
     let mut changed = old[0].iter().zip(&new[0]).filter(|(old, new)| old != new);
-    changed.any(|(_, new)| !new.0.is_empty() && old[0].contains(new))
+    let left: Vec<_> = changed.clone().map(|(old, _)| old).collect();
+    changed.any(|(_, new)| !new.0.is_empty() && left.contains(&new))
 }
 
 /// Gives each certain row and cell of the table `new`, at the place `.1` of the new note, its place in the old note.

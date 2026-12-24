@@ -5,144 +5,108 @@
 use std::{collections::HashMap, env, fs};
 
 use futures_executor::block_on;
-use mind_editor::{Block, BlockId, Document};
+use mind_editor::{Block, BlockId, BlockKind, Colour, Document, merge};
 use uuid::Uuid;
 
-use super::blocks::KnownBlock;
 use crate::{Database, Error, PageId, PagesService, markdown};
 
-/// The app saves over the text that it knows. When the command changed, moved, or removed the block,
-/// put a block before it, or removed the block before a new block, the app gets the page of the
-/// database, and the change of the command stays.
+type Change = fn(&mut Vec<Block>);
+
+/// The app saves its change over the blocks that it knows, and a command changed the page first. When both changed
+/// one block, or when a block of the app came, went, moved, or got another depth and the page of the command has
+/// other blocks or depths, the app gets the page of the database. The change of the command always stays.
 #[test]
 fn a_save_never_writes_over_a_change_that_the_app_does_not_know() {
     let folder = env::temp_dir().join(format!("mind-known-{}", Uuid::now_v7()));
     let path = folder.join("mind.db");
     let app = PagesService::new(&Database::open(&path).unwrap());
     let command = PagesService::new(&Database::open(&path).unwrap().by("Amp"));
-    let block = |text: &str| Block::new(BlockId::new(), text.to_owned());
-    let known = |document: &Document, at: usize| -> KnownBlock {
-        let blocks = document.blocks();
-        let before = at.checked_sub(1).map(|before| blocks[before].id());
-        Some((before, blocks[at].clone()))
+    let types: Change = |blocks| blocks[1] = Block::new(blocks[1].id(), "typed".into());
+    let adds: Change = |blocks| blocks.insert(1, Block::new(BlockId::new(), "new".into()));
+    let ends: Change = |blocks| blocks.push(Block::new(BlockId::new(), "end".into()));
+    let removes: Change = |blocks| drop(blocks.remove(1));
+    let shortens: Change = |blocks| drop(blocks.pop());
+    let swaps: Change = |blocks| blocks.swap(1, 2);
+    let turns: Change = |blocks| blocks.swap(2, 3);
+    let quotes: Change = |blocks| blocks[1] = blocks[1].clone().with_kind(BlockKind::Quote, 0);
+    let indents: Change = |blocks| blocks[1] = blocks[1].clone().with_kind(blocks[1].kind(), 1);
+    let colours: Change = |blocks| {
+        let kind = BlockKind::Callout {
+            colour: Colour::Red,
+        };
+        blocks[0] = blocks[0].clone().with_kind(kind, 0);
     };
-    type Change = fn(&mut Vec<Block>);
-    let changes: [(Change, bool); 6] = [
-        (
-            |blocks| blocks[1] = Block::new(blocks[1].id(), "x".into()),
-            true,
-        ),
-        (|blocks| blocks.swap(1, 2), true),
-        (|blocks| drop(blocks.remove(1)), true),
-        (
-            |blocks| blocks.insert(1, Block::new(BlockId::new(), "x".into())),
-            true,
-        ),
-        // A change at another place is not in the way.
-        (
-            |blocks| blocks[3] = Block::new(blocks[3].id(), "x".into()),
-            false,
-        ),
-        (
-            |blocks| blocks.push(Block::new(BlockId::new(), "x".into())),
-            false,
-        ),
+    let lists: Change = |blocks| blocks[3] = blocks[3].clone().with_kind(BlockKind::BulletItem, 0);
+    let other: Change = |blocks| blocks[3] = Block::new(blocks[3].id(), "x".into());
+    let deep: Change = |blocks| blocks[3] = blocks[3].clone().with_kind(blocks[3].kind(), 1);
+    // The change of the app, the change of the command, and whether the app gets the page of the database.
+    let cases = [
+        (types, types, true),
+        (types, swaps, true),
+        (types, removes, true),
+        (types, adds, true),
+        (types, other, false),
+        (types, ends, false),
+        (colours, ends, false),
+        (quotes, ends, true),
+        (adds, ends, true),
+        (adds, turns, true),
+        (removes, ends, true),
+        (shortens, ends, true),
+        (swaps, ends, true),
+        (indents, ends, true),
+        (removes, deep, true),
+        (removes, lists, true),
+        (removes, other, false),
+        // The app adds a block after a block that the command removed.
+        (ends, shortens, true),
     ];
-    for (index, (change, in_the_way)) in changes.into_iter().enumerate() {
+    for (index, (change, by_command, waits)) in cases.into_iter().enumerate() {
         let lines = ["a", "b", "c", "d"].map(str::to_owned).to_vec();
         let id = block_on(app.add("Page", lines)).unwrap();
-        let (_, base) = block_on(app.open(id)).unwrap();
-        let mut blocks = base.blocks().to_vec();
-        change(&mut blocks);
-        let theirs = Document::new(blocks);
+        let old = block_on(app.text(id)).unwrap();
+        let mut blocks = old.blocks().to_vec();
+        let kind = BlockKind::Callout {
+            colour: Colour::Gray,
+        };
+        blocks[0] = blocks[0].clone().with_kind(kind, 0);
+        let base = block_on(app.save_merged(id, old, Document::new(blocks))).unwrap();
+        let [mine, theirs] = [change, by_command].map(|change| {
+            let mut blocks = base.blocks().to_vec();
+            change(&mut blocks);
+            Document::new(blocks)
+        });
         block_on(command.save_merged(id, base.clone(), theirs.clone())).unwrap();
 
-        let mut blocks = base.blocks().to_vec();
-        blocks[1] = Block::new(blocks[1].id(), "b typed".into());
-        let mine = Document::new(blocks);
-        let versions = HashMap::from([(base.blocks()[1].id(), known(&base, 1))]);
-        let answer = block_on(app.save_known(id, &mine, versions)).unwrap();
-        assert_eq!(answer.is_some(), in_the_way, "change {index}");
-        let saved = block_on(app.open(id)).unwrap().1;
-        match answer {
-            Some(page) => assert_eq!((&page, &saved), (&theirs, &theirs)),
-            None => assert_eq!(saved.blocks()[1].text(), "b typed"),
-        }
-    }
-
-    // The app added a block after a block that the command removed.
-    let id = block_on(app.add("Page", vec!["a".into(), "b".into()])).unwrap();
-    let (_, base) = block_on(app.open(id)).unwrap();
-    let theirs = Document::new(base.blocks()[..1].to_vec());
-    block_on(command.save_merged(id, base.clone(), theirs.clone())).unwrap();
-    let new = block("new");
-    let mine = Document::new([base.blocks(), std::slice::from_ref(&new)].concat());
-    let versions = HashMap::from([(new.id(), None)]);
-    let answer = block_on(app.save_known(id, &mine, versions)).unwrap();
-    assert_eq!(answer, Some(theirs));
-
-    // The user deleted the page for ever.
-    let gone = PageId(Uuid::now_v7());
-    let saved = block_on(command.save_merged(gone, base, mine));
-    assert!(matches!(saved, Err(Error::Changed)));
-    fs::remove_dir_all(folder).unwrap();
-}
-
-/// The command put a block at the end of the page. The app saves a new text at another place, but it first gets the
-/// page of the database when a block came, went, moved, or got another depth: the new block can be a part of the
-/// same table.
-#[test]
-fn a_new_order_of_the_blocks_waits_for_the_page_of_the_database() {
-    let folder = env::temp_dir().join(format!("mind-order-{}", Uuid::now_v7()));
-    let path = folder.join("mind.db");
-    let app = PagesService::new(&Database::open(&path).unwrap());
-    let command = PagesService::new(&Database::open(&path).unwrap().by("Amp"));
-    type Change = fn(&mut Vec<Block>);
-    let changes: [(Change, bool); 6] = [
-        (
-            |blocks| blocks[1] = Block::new(blocks[1].id(), "typed".into()),
-            false,
-        ),
-        (
-            |blocks| blocks.insert(1, Block::new(BlockId::new(), "new".into())),
-            true,
-        ),
-        (|blocks| drop(blocks.remove(1)), true),
-        (|blocks| drop(blocks.pop()), true),
-        (|blocks| blocks.swap(0, 1), true),
-        (
-            |blocks| blocks[1] = blocks[1].clone().with_kind(blocks[1].kind(), 1),
-            true,
-        ),
-    ];
-    for (index, (change, waits)) in changes.into_iter().enumerate() {
-        let lines = ["a", "b", "c", "d"].map(str::to_owned).to_vec();
-        let id = block_on(app.add("Page", lines)).unwrap();
-        let base = block_on(app.text(id)).unwrap();
-        let end = Block::new(BlockId::new(), "end".into());
-        let theirs = Document::new([base.blocks(), &[end]].concat());
-        block_on(command.save_merged(id, base.clone(), theirs.clone())).unwrap();
-
-        let mut blocks = base.blocks().to_vec();
-        change(&mut blocks);
-        let mine = Document::new(blocks);
-        // The blocks at another place than before, as the app has them.
-        let places = |page: &Document| -> HashMap<BlockId, (Option<BlockId>, Block)> {
-            let blocks = page.blocks().iter().enumerate();
-            let before = |at: usize| at.checked_sub(1).map(|at| page.blocks()[at].id());
+        // The blocks that the app changed, as it had them.
+        let versions = |page: &Document| -> HashMap<BlockId, (Option<BlockId>, Block)> {
+            let mut before = None;
+            let blocks = page.blocks().iter();
             blocks
-                .map(|(at, block)| (block.id(), (before(at), block.clone())))
+                .map(|block| (block.id(), (before.replace(block.id()), block.clone())))
                 .collect()
         };
-        let (old, new) = (places(&base), places(&mine));
-        let ids = old.keys().chain(new.keys());
-        let known = ids
+        let (old, new) = (versions(&base), versions(&mine));
+        let known = (old.keys().chain(new.keys()))
             .filter(|id| old.get(id) != new.get(id))
             .map(|id| (*id, old.get(id).cloned()))
             .collect();
         let answer = block_on(app.save_known(id, &mine, known)).unwrap();
-        assert_eq!(answer, waits.then_some(theirs), "change {index}");
+        assert_eq!(answer, waits.then(|| theirs.clone()), "case {index}");
+        let want = match waits {
+            true => theirs,
+            false => merge(&base, &mine, &theirs),
+        };
+        assert_eq!(block_on(app.text(id)).unwrap(), want, "case {index}");
     }
+
+    // The user deleted the page for ever.
+    let (gone, page) = (PageId(Uuid::now_v7()), Document::new(vec![]));
+    let new = Document::new(markdown::read("new"));
+    let known = HashMap::from([(new.blocks()[0].id(), Some((None, new.blocks()[0].clone())))]);
+    assert_eq!(block_on(app.save_known(gone, &new, known)).unwrap(), None);
+    let saved = block_on(command.save_merged(gone, page, new));
+    assert!(matches!(saved, Err(Error::Changed)));
     fs::remove_dir_all(folder).unwrap();
 }
 

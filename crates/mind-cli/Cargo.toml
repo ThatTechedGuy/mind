@@ -27,6 +27,8 @@ uuid.workspace = true
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
 mind-mac = { path = "../mind-mac" }
+# A test keeps the file of the notes busy, as another program does.
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 
 [lints]
 workspace = true

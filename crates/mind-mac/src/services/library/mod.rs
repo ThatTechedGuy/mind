@@ -64,8 +64,8 @@ use crate::services::{
 /// The message of the alert when the files that no block uses stay in the database.
 const PICTURES_NOT_REMOVED: &str = "Mind could not remove the pictures that no note uses";
 
-/// The longest that the app waits for the database before it stops. SQLite also waits this long for a
-/// file that another program keeps busy.
+/// The longest that the app waits for the database before it stops. A save waits longer for a file that
+/// another program keeps busy, but nobody wants to wait so long for the end of an app.
 // shortcut: after this limit, the last changes are lost and only the error output tells it. Show an alert
 // when a program can keep the file busy for so long.
 const QUIT_LIMIT: Duration = Duration::from_secs(5);

@@ -10,7 +10,7 @@
 use std::{
     future::poll_fn,
     io, process,
-    sync::{Mutex, Once, PoisonError},
+    sync::{Mutex, Once, PoisonError, mpsc},
     task::Poll,
     thread,
     time::{Duration, Instant},
@@ -111,7 +111,13 @@ fn watch_signals() -> io::Result<()> {
             let came = signals.iter_mut().any(|one| one.poll_recv(cx).is_ready());
             if came { Poll::Ready(()) } else { Poll::Pending }
         }));
-        take_back();
+        // Another program can keep the file busy, and the user wants the program to end now.
+        let (sender, done) = mpsc::channel();
+        thread::spawn(move || {
+            take_back();
+            let _ = sender.send(());
+        });
+        let _ = done.recv_timeout(Duration::from_secs(1));
         process::exit(1);
     });
     Ok(())

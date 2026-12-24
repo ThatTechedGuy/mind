@@ -8,7 +8,7 @@
 use std::ops::Range;
 
 use mind_core::{PageId, markdown};
-use mind_editor::{Block, BlockId, Document};
+use mind_editor::{Block, BlockId, Document, merge};
 use serde_json::{Value, json};
 
 use super::{
@@ -37,6 +37,13 @@ fn at_depth(blocks: Vec<Block>, depth: u8) -> Result<Vec<Block>> {
     });
     let blocks: Option<Vec<Block>> = blocks.collect();
     blocks.ok_or_else(|| Failure::new("the block is too deep there"))
+}
+
+/// Whether each block of `text` is at a place that its parent allows. A paragraph cannot be between two rows of a
+/// table, and a row cannot be outside of one.
+fn is_whole(text: &Document) -> bool {
+    // A merge repairs the places, and here it has no other change. `edit` finds the rows with too many cells.
+    merge(text, text, text) == *text && markdown::edit(text, "").is_some()
 }
 
 /// Puts `new` into `blocks` at the place that the arguments tell: before a block, after it, or as its last
@@ -78,10 +85,9 @@ fn put(args: &Args, mut blocks: Vec<Block>, new: Vec<Block>) -> Result<(Document
     };
     blocks.splice(at..at, at_depth(new, depth)?);
     let new = Document::new(blocks);
-    // `edit` finds a block at a place that its parent does not allow.
-    match markdown::edit(&new, "") {
-        Some(_) => Ok((new, place)),
-        None => Err(Failure::new("a block of this kind cannot go there")),
+    match is_whole(&new) {
+        true => Ok((new, place)),
+        false => Err(Failure::new("a block of this kind cannot go there")),
     }
 }
 
@@ -159,7 +165,7 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
     blocks.splice(branch, at_depth(new, depth)?);
     let new = Document::new(blocks);
     // The new kind of the block can be wrong for its parent, such as a paragraph for a row of a table.
-    if markdown::edit(&new, "").is_none() {
+    if !is_whole(&new) {
         return Err(Failure::new("a block of this kind cannot go there"));
     }
     let name = quoted(title(&page));
@@ -190,7 +196,7 @@ pub fn remove(mind: &Mind, args: &Args) -> Result<Value> {
     }
     let new = Document::new(blocks);
     // Such as the only cell of a row of a table.
-    if markdown::edit(&new, "").is_none() {
+    if !is_whole(&new) {
         return Err(Failure::new(
             "this block is a part of its parent. Edit the parent",
         ));
