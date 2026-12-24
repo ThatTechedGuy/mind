@@ -7,18 +7,24 @@
 
 use std::collections::HashSet;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension as _};
 
-use super::values::to_sql;
-use crate::{PageId, databases::Change, pages::service::now};
+use super::values::{from_sql, to_sql};
+use crate::{
+    PageId, Result,
+    databases::{Change, FieldKind},
+    pages::service::{now, write_title},
+};
 
-/// Writes `changes` to the database `id`, and the time of the change to the pages that changed. The
-/// caller has the transaction.
+/// Writes `changes` to the database `id`, the time of the change to the pages that changed, and the new
+/// titles of the rows. The caller has the transaction.
 pub(in crate::databases) fn save(
     db: &Connection,
     id: PageId,
     changes: &[Change],
-) -> rusqlite::Result<()> {
+    titles: &[(PageId, String)],
+    author: Option<&str>,
+) -> Result<()> {
     write(db, id, changes)?;
     // A field that goes, or gets another type, changes the values of all the rows. Then only the
     // database is new, or the rows fill the lists of recent pages.
@@ -39,7 +45,35 @@ pub(in crate::databases) fn save(
     for page in edited {
         edit.execute((page.0, now))?;
     }
+    for (row, title) in titles {
+        write_title(db, *row, title, author)?;
+    }
     Ok(())
+}
+
+/// Whether each new value of `changes` fits the type that its field has now. The views do not show another
+/// one.
+pub(in crate::databases) fn values_fit(
+    db: &Connection,
+    changes: &[Change],
+) -> rusqlite::Result<bool> {
+    let mut query =
+        db.prepare_cached("SELECT kind, target_id FROM database_field WHERE id = ?1")?;
+    for change in changes {
+        let Change::Value(_, field, Some(value)) = change else {
+            continue;
+        };
+        let kind = query.query_row([field.0], |row| {
+            let target = row.get::<_, Option<_>>(1)?.map(PageId);
+            Ok(FieldKind::from_code(row.get(0)?, target))
+        });
+        let kind = kind.optional()?.flatten();
+        let is_shown = |kind| from_sql(kind, (&to_sql(value)).into()).is_some();
+        if !kind.is_none_or(is_shown) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Writes `changes` to the database `id`. The caller has the transaction.

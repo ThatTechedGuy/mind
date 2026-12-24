@@ -1,6 +1,7 @@
 //! What: This file is responsible for the keys on a range of cells of a table in the editor. ⇧ with
 //! an arrow moves the range by one cell. Copy and cut give the cells as text with tabs, paste
-//! puts such text into the cells, and Backspace and Delete clear the cells.
+//! puts such text into the cells, and Backspace and Delete remove whole rows and columns or clear
+//! the cells.
 //! Why: the user selects and copies cells as in a spreadsheet (step 5.5 of Slice 5). The rules
 //! are in `mind_editor::table`, thus the iPhone app gets the same rules. The view only sends the
 //! keys and shows the result.
@@ -61,8 +62,24 @@ impl EditorView {
         true
     }
 
-    /// Backspace and Delete on a range of cells: removes the text of each cell, and the range
-    /// stays. False when the selection is not a range of cells.
+    /// Backspace and Delete on a range of cells: removes the whole rows or the whole columns that
+    /// it holds, as the menu does, else clears the cells. False when the selection is not a
+    /// range of cells.
+    pub(super) fn delete_cells(&mut self, cx: &mut Context<Self>) -> bool {
+        let document = self.note.read(cx).document();
+        let Some((ops, caret)) = self
+            .selection
+            .and_then(|selection| table::remove_whole(document, selection))
+        else {
+            return self.clear_cells(cx);
+        };
+        self.apply(ops, cx);
+        self.move_to(caret, false, false, cx);
+        true
+    }
+
+    /// Cut on a range of cells: removes the text of each cell, and the range stays. False when
+    /// the selection is not a range of cells.
     pub(super) fn clear_cells(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(range) = self
             .selection

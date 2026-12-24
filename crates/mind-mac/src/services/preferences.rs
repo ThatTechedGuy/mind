@@ -4,14 +4,19 @@
 //! Why: the user sets them one time, not at each start.
 //! How: a small text file of `key = value` lines, next to the database. The app reads it one
 //! time at the start, and writes it again after each change. A missing or broken file, an
-//! unknown key, an unknown theme, or an unknown font gives the default for that value.
+//! unknown key, an unknown theme, or an unknown font gives the default for that value. `settings` gives
+//! the settings with their allowed values for the assistants, and `set` takes the new values of an
+//! assistant.
 
 use std::{collections::HashSet, fs, io, path::PathBuf};
 
 use gpui_kit::{App, Global};
-use mind_core::PageId;
+use mind_core::{PageId, Setting};
 
-use crate::theme::{Appearance, Theme, ThemeMode, ThemeSettings, ZOOM_LEVELS, find, font_choice};
+use crate::theme::{
+    Appearance, FONT_CHOICES, THEMES, Theme, ThemeMode, ThemeSettings, ZOOM_LEVELS, find,
+    font_choice,
+};
 
 /// The pages that are open in the sidebar. As in Notion, a page can be open in one section and
 /// closed in the other.
@@ -37,7 +42,7 @@ impl Preferences {
     pub fn load(path: PathBuf, cx: &mut App) -> ThemeSettings {
         // No file is the first start: all the defaults.
         let (settings, open_pages) = fs::read_to_string(&path)
-            .map(|text| parse(&text))
+            .map(|text| parse(&text, ThemeSettings::default()))
             .unwrap_or_default();
         cx.set_global(Preferences { path, open_pages });
         settings
@@ -63,6 +68,27 @@ impl Preferences {
             eprintln!("mind: the preferences were not saved: {error}");
         }
     }
+
+    /// The settings of the global theme, with their allowed values.
+    pub fn settings(cx: &App) -> Vec<Setting> {
+        let values = values(Theme::global(cx).settings()).into_iter();
+        let setting = |(name, value): (&str, String)| Setting {
+            name: name.to_owned(),
+            value,
+            choices: choices(name),
+        };
+        values.map(setting).collect()
+    }
+
+    /// Applies the values of `settings`, and saves them.
+    pub fn set(settings: &[Setting], cx: &mut App) {
+        let lines = settings
+            .iter()
+            .map(|it| format!("{} = {}\n", it.name, it.value));
+        let (settings, _) = parse(&lines.collect::<String>(), Theme::global(cx).settings());
+        Theme::apply(settings, cx.window_appearance(), cx);
+        Self::save(cx);
+    }
 }
 
 /// Writes `text` to a temporary file and renames it to `path`. A rename replaces the file in
@@ -76,9 +102,9 @@ fn write(path: &PathBuf, text: &str) -> io::Result<()> {
     fs::rename(temporary, path)
 }
 
-/// Reads the settings and the open pages from the lines of the file.
-fn parse(text: &str) -> (ThemeSettings, OpenPages) {
-    let mut settings = ThemeSettings::default();
+/// Reads the settings and the open pages from the lines of the file. A setting with no line keeps its
+/// value in `settings`.
+fn parse(text: &str, mut settings: ThemeSettings) -> (ThemeSettings, OpenPages) {
     let mut open_pages = OpenPages::default();
     for (key, value) in text.lines().filter_map(|line| line.split_once('=')) {
         let value = match value.trim() {
@@ -133,33 +159,58 @@ fn font(value: &str, slot: &mut &'static str) {
     }
 }
 
-/// Writes the settings and the open pages as the lines of the file.
-fn format(settings: ThemeSettings, open_pages: &OpenPages) -> String {
+/// The name and the value of each setting, as the file has them.
+fn values(settings: ThemeSettings) -> [(&'static str, String); 10] {
     let mode = match settings.mode {
         ThemeMode::Light => "light",
         ThemeMode::Dark => "dark",
         ThemeMode::System => "system",
     };
     let fonts = settings.paper_fonts;
+    [
+        ("theme_mode", mode.to_owned()),
+        ("light_theme", settings.light.id.to_owned()),
+        ("dark_theme", settings.dark.id.to_owned()),
+        ("side_peek_tinted", settings.side_peek_tinted.to_string()),
+        ("random_theme", settings.random.to_string()),
+        ("paper_ui_font", fonts.ui.to_owned()),
+        ("paper_body_font", fonts.body.to_owned()),
+        ("paper_heading_font", fonts.heading.to_owned()),
+        ("paper_system_sidebar", fonts.system_sidebar.to_string()),
+        ("zoom", settings.zoom.to_string()),
+    ]
+}
+
+/// The allowed values of the setting `name`.
+fn choices(name: &str) -> Vec<String> {
+    let themes = |appearance| {
+        let themes = THEMES.iter().filter(move |it| it.appearance == appearance);
+        themes.map(|theme| theme.id.to_owned()).collect()
+    };
+    match name {
+        "theme_mode" => ["light", "dark", "system"].map(str::to_owned).into(),
+        "light_theme" => themes(Appearance::Light),
+        "dark_theme" => themes(Appearance::Dark),
+        "zoom" => ZOOM_LEVELS.iter().map(f32::to_string).collect(),
+        "paper_ui_font" | "paper_body_font" | "paper_heading_font" => {
+            FONT_CHOICES.map(str::to_owned).into()
+        }
+        _ => ["true", "false"].map(str::to_owned).into(),
+    }
+}
+
+/// Writes the settings and the open pages as the lines of the file.
+fn format(settings: ThemeSettings, open_pages: &OpenPages) -> String {
     let ids = |pages: &HashSet<PageId>| {
         let ids: Vec<String> = pages.iter().map(PageId::to_string).collect();
         ids.join(",")
     };
-    format!(
-        "theme_mode = {mode}\nlight_theme = {}\ndark_theme = {}\nside_peek_tinted = {}\n\
-         random_theme = {}\npaper_ui_font = {}\npaper_body_font = {}\n\
-         paper_heading_font = {}\npaper_system_sidebar = {}\nzoom = {}\n\
-         open_pages = {}\nopen_favourites = {}\n",
-        settings.light.id,
-        settings.dark.id,
-        settings.side_peek_tinted,
-        settings.random,
-        fonts.ui,
-        fonts.body,
-        fonts.heading,
-        fonts.system_sidebar,
-        settings.zoom,
-        ids(&open_pages.private),
-        ids(&open_pages.favourites),
-    )
+    let pages = [
+        ("open_pages", ids(&open_pages.private)),
+        ("open_favourites", ids(&open_pages.favourites)),
+    ];
+    let lines = values(settings).into_iter().chain(pages);
+    lines
+        .map(|(name, value)| format!("{name} = {value}\n"))
+        .collect()
 }

@@ -166,7 +166,7 @@ impl PageHistory {
         let document = Document::new(document.blocks().iter().map(open).collect());
         let mut page = self.page.clone();
         page.set_title(title);
-        let note = cx.new(|_| Note::new(page.id(), document, None));
+        let note = cx.new(|_| Note::new(page.id(), document, None, 0));
         let library = self.library.clone();
         self.preview = Some(cx.new(|cx| {
             let background = |theme: &Theme| theme.palette().bg_elevated;

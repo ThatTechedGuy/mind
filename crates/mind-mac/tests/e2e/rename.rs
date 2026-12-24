@@ -12,7 +12,9 @@ use futures_executor::block_on;
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
 use mind_core::{Database, Page, PagesService};
 
-use crate::support::{TempFolder, click, label, open_app, wait_for_pages, wait_until};
+use crate::support::{
+    TempFolder, click, label, open_app, wait_for_pages, wait_for_prompt, wait_until,
+};
 
 /// Waits until the sidebar row, the tab, the bar, and the page all show `title`.
 fn wait_for_title(title: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
@@ -147,13 +149,7 @@ fn a_title_that_is_not_saved_shows_an_alert_and_goes_back(cx: &mut TestAppContex
         window.input(" for May", cx);
     })
     .unwrap();
-    for _ in 0..200 {
-        cx.run_until_parked();
-        if cx.has_pending_prompt() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    wait_for_prompt(cx);
     let (message, detail) = cx.pending_prompt().unwrap();
     assert_eq!(message, "Mind could not save the title");
     assert!(detail.contains("disk is full"), "the detail is: {detail}");

@@ -89,6 +89,17 @@ impl PageTree {
         self.children.get(&parent).map_or(&[], Vec::as_slice)
     }
 
+    /// The pages `ids` with all the pages inside them, such as those that go to the Trash.
+    pub fn with_pages_inside(&self, ids: &[PageId]) -> Vec<PageId> {
+        let mut pages = ids.to_vec();
+        let mut next = 0;
+        while let Some(&id) = pages.get(next) {
+            pages.extend(self.children(Some(id)));
+            next += 1;
+        }
+        pages
+    }
+
     /// The page that shows the page `id` inside it, or `None` for a page at the top level.
     pub fn parent(&self, id: PageId) -> Option<PageId> {
         let parent = self.page(id)?.parent?;

@@ -74,9 +74,9 @@ impl EditorView {
                 this.move_blocks(true, cx);
             }))
             .on_action(Self::in_text(cx, Self::backspace))
-            // Delete clears a range of cells, as Backspace does.
+            // Delete removes or clears a range of cells, as Backspace does.
             .on_action(Self::in_text(cx, |this, _: &Delete, _, cx| {
-                this.clear_cells(cx);
+                this.delete_cells(cx);
             }))
             .on_action(Self::in_text(cx, Self::enter))
             .on_action(Self::in_text(cx, Self::paste))

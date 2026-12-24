@@ -24,10 +24,11 @@ use gpui_kit::{
     AnyView, AnyWindowHandle, App, Bounds, Entity, FocusHandle, Rems, Result, Subscription, Task,
     TitlebarOptions, Window, WindowBounds, WindowOptions, point, prelude::*,
 };
-use mind_core::{Page, PeopleService};
+use mind_core::{AssistantChange, Page, PeopleService};
 
 use crate::{
     app::Paths,
+    components::UNTITLED,
     containers::{
         search_window::SearchWindow,
         sidebar::{Sidebar, SidebarEvent},
@@ -45,6 +46,9 @@ use crate::{
 
 /// How long the Undo bar shows after a move or a move to the Trash.
 const UNDO_TIME: Duration = Duration::from_secs(8);
+
+/// The time between two looks for an active window, while the user is in another app.
+const ACTIVE_EACH: Duration = Duration::from_millis(500);
 
 /// The value that a drag of the edge of the sidebar carries.
 struct ResizeSidebar;
@@ -153,8 +157,10 @@ impl MainWindow {
                 TabsEvent::NewTab => this.open_search("Open in new tab…", window, cx),
                 TabsEvent::OpenInNewWindow(page) => this.open_window(Some(page.clone()), cx),
             });
-        let library_events =
-            cx.subscribe_in(&library, window, |this, _, event, window, cx| match event {
+        let library_events = cx.subscribe_in(
+            &library,
+            window,
+            |this, library, event, window, cx| match event {
                 LibraryEvent::Trashed(ids) => {
                     let message = match ids.len() {
                         1 => "Moved to the Trash".to_owned(),
@@ -173,8 +179,14 @@ impl MainWindow {
                         cx.notify();
                     }
                 }
-                LibraryEvent::Renamed(..) | LibraryEvent::NoteSaved => {}
-            });
+                LibraryEvent::AssistantChanged(change) => {
+                    let message = assistant_message(change, library.read(cx));
+                    this.show_undo(message, window, cx);
+                }
+                LibraryEvent::Renamed(..) | LibraryEvent::NoteSaved | LibraryEvent::Reloaded(_) => {
+                }
+            },
+        );
         if let Some(note) = page {
             tabs.update(cx, |view, cx| view.open(note, window, cx));
         }
@@ -250,7 +262,8 @@ impl MainWindow {
         });
     }
 
-    /// Shows the Undo bar with `message`, for some seconds. Only the window of the user shows it:
+    /// Shows the Undo bar with `message`, for some seconds. After a change of an assistant, the user can be in
+    /// another app: the time starts when a window is active again. Only the window of the user shows it:
     /// all the windows share the library, thus all get the event. The bar of another window goes
     /// away, because Undo takes back only the last step.
     fn show_undo(&mut self, message: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -261,7 +274,11 @@ impl MainWindow {
             return;
         }
         let hide = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(UNDO_TIME).await;
+            let timer = |time| cx.background_executor().timer(time);
+            while cx.update(|cx| cx.active_window().is_none()) {
+                timer(ACTIVE_EACH).await;
+            }
+            timer(UNDO_TIME).await;
             let _ = this.update(cx, |this, cx| {
                 this.undo = None;
                 cx.notify();
@@ -280,5 +297,20 @@ impl MainWindow {
     /// The people service of the notes that this window shows.
     pub(crate) fn people_service<'a>(&self, cx: &'a App) -> &'a PeopleService {
         self.library.read(cx).people_service()
+    }
+}
+
+/// The text of the bar after `change`, such as "Claude Code changed “Plan”".
+fn assistant_message(change: &AssistantChange, library: &Library) -> String {
+    let author = &change.author;
+    match change.pages[..] {
+        [page] => match library.page(page).map(Page::title) {
+            Some("") => format!("{author} changed “{UNTITLED}”"),
+            Some(title) => format!("{author} changed “{title}”"),
+            // The change moved it to the Trash.
+            None => format!("{author} changed 1 page"),
+        },
+        [] => format!("{author} changed the settings"),
+        ref pages => format!("{author} changed {} pages", pages.len()),
     }
 }

@@ -10,17 +10,18 @@ mod migrations;
 
 use std::{
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, mpsc},
     thread,
+    time::Duration,
 };
 
 use futures_channel::oneshot;
-use rusqlite::{Connection, functions::FunctionFlags};
+use rusqlite::{Connection, TransactionBehavior, functions::FunctionFlags};
 use uuid::Uuid;
 
 use crate::{
-    Error, Result,
+    Error, RequestId, Result, assistants,
     pages::{linked_pages, search_words},
     reading::reading,
 };
@@ -34,9 +35,20 @@ pub struct Database {
     jobs: mpsc::Sender<Job>,
     /// The assistant that uses this handle, or `None` for the user.
     author: Option<Arc<str>>,
+    /// The request that the user said yes to, for one change in the mode "ask".
+    request: Option<RequestId>,
+    /// What the assistant does with this handle, such as "Rename “Plan” to “Goals”".
+    summary: Option<Arc<str>>,
 }
 
 impl Database {
+    /// The file of the notes of the user with the home folder `home`. The Mac app and the `mind` command
+    /// must open the same file.
+    pub fn file_of(home: &Path) -> PathBuf {
+        // macOS keeps the data of apps in this folder.
+        home.join("Library/Application Support/Mind/mind.db")
+    }
+
     /// Opens the database at `path`. It makes the file and its folder if they are not there,
     /// and brings an older schema up to date.
     ///
@@ -64,21 +76,62 @@ impl Database {
             })?;
         // A closed channel with no message means that the thread stopped before it replied.
         opened_rx.recv().map_err(|_| Error::DatabaseStopped)??;
-        Ok(Self { jobs, author: None })
+        Ok(Self {
+            jobs,
+            author: None,
+            request: None,
+            summary: None,
+        })
     }
 
     /// The same database for the assistant `author`, such as "Claude Code". The history of the pages
     /// gives its name to each change of the services that get this handle.
     pub fn by(&self, author: &str) -> Self {
         Self {
-            jobs: self.jobs.clone(),
             author: Some(author.into()),
+            ..self.clone()
+        }
+    }
+
+    /// The same database for the change of an assistant that `summary` tells. The list of the changes shows
+    /// the text.
+    pub fn with_summary(&self, summary: &str) -> Self {
+        Self {
+            summary: Some(summary.into()),
+            ..self.clone()
+        }
+    }
+
+    /// The same database for the one change that the user allowed with `request`.
+    pub fn with_request(&self, request: RequestId) -> Self {
+        Self {
+            request: Some(request),
+            ..self.clone()
+        }
+    }
+
+    /// The same database for the work that follows from a change and is no change of its own, such as the
+    /// new title in the links to a renamed page.
+    pub(crate) fn unguarded(&self) -> Self {
+        Self {
+            author: None,
+            request: None,
+            ..self.clone()
         }
     }
 
     /// The assistant that uses this handle, or `None` for the user.
     pub(crate) fn author(&self) -> Option<Arc<str>> {
         self.author.clone()
+    }
+
+    /// A number that is new after each change that another program made to the file, such as the `mind`
+    /// command. A change from this handle or its clones keeps it. The call reads no table, thus an app
+    /// can ask some times each second.
+    pub fn outside_changes(&self) -> impl Future<Output = Result<i64>> + use<> {
+        self.call(|db: &mut Connection| {
+            Ok(db.pragma_query_value(None, "data_version", |row| row.get(0))?)
+        })
     }
 
     /// Sends `job` to the database thread, and returns a future with its result.
@@ -104,6 +157,46 @@ impl Database {
             answer.await.map_err(|_| Error::DatabaseStopped)?
         }
     }
+
+    /// As `write`, for a job that only the user can do. It fails for an assistant.
+    pub(crate) fn write_as_user<T, F>(&self, job: F) -> impl Future<Output = Result<T>> + use<T, F>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection) -> Result<T> + Send + 'static,
+    {
+        let by_user = self.author.is_none();
+        self.unguarded()
+            .write(move |db: &Connection| match by_user {
+                true => job(db),
+                false => Err(Error::OnlyTheUser),
+            })
+    }
+
+    /// Sends `job`, which changes the database, to the database thread, and returns a future with its
+    /// result. The job runs in one transaction, thus a crash or an error leaves none of its changes.
+    /// A change of an assistant must have the access that the user gave, and is kept for Undo.
+    pub(crate) fn write<T, F>(&self, job: F) -> impl Future<Output = Result<T>> + use<T, F>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection) -> Result<T> + Send + 'static,
+    {
+        let (author, request, summary) = (self.author(), self.request, self.summary.clone());
+        self.call(move |db: &mut Connection| {
+            // The write lock at the start. A transaction that takes it at its first write fails at
+            // once, with no wait, when another program, such as the `mind` command, wrote after the
+            // transaction started to read.
+            let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let result = match author {
+                Some(author) => {
+                    let summary = summary.as_deref().unwrap_or_default();
+                    assistants::guard(&transaction, (&author, summary), request, job)?
+                }
+                None => job(&transaction)?,
+            };
+            transaction.commit()?;
+            Ok(result)
+        })
+    }
 }
 
 /// Opens the file on the database thread and makes it ready for the queries.
@@ -112,6 +205,9 @@ fn connect(path: &Path) -> Result<Connection> {
         fs::create_dir_all(folder)?;
     }
     let mut db = Connection::open(path)?;
+    // Some programs that change pages of thousands of blocks at once wait some seconds for each other. The 5 seconds of
+    // `rusqlite` can be too short on a slow Mac.
+    db.busy_timeout(Duration::from_secs(60))?;
     // SQLite checks the `REFERENCES` rules only when this is on, and only for this connection.
     db.pragma_update(None, "foreign_keys", true)?;
     // With the write-ahead log, a commit appends to one file and does not wait for readers,

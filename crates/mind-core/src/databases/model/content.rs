@@ -48,6 +48,11 @@ impl DatabaseContent {
         self.id
     }
 
+    /// Whether `other` has the same fields, choices, and views. The values can differ.
+    pub fn has_same_parts(&self, other: &Self) -> bool {
+        self.fields == other.fields && self.choices == other.choices && self.views == other.views
+    }
+
     /// The fields, in their order. The title is first.
     pub fn fields(&self) -> &[Field] {
         &self.fields

@@ -14,20 +14,22 @@
 use std::{sync::Arc, time::SystemTime};
 
 use mind_editor::Document;
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::Connection;
+use unicode_segmentation::UnicodeSegmentation as _;
 use uuid::Uuid;
 
 use super::{
     model::{milliseconds, time},
     rules::order_keys::order_key,
     storage::{
-        blocks::load,
+        blocks::{self, load},
         page_row::{COLUMNS, read},
         tree::{last_tree_key, list, places_after, write_places},
     },
 };
 use crate::{
-    Database, Page, PageCopy, PageId, PagePlace, PageStats, Result, databases::copy_fields, history,
+    Database, Error, Page, PageCopy, PageId, PagePlace, PageStats, Result, databases::copy_fields,
+    history,
 };
 
 /// The pages API. A clone is cheap and uses the same database thread.
@@ -50,10 +52,13 @@ impl PagesService {
     /// Returns the page with this id and its blocks, in their order on the page, and keeps the
     /// time of this open for the lists of recent pages.
     pub fn open(&self, id: PageId) -> impl Future<Output = Result<(Page, Document)>> + use<> {
-        let now = now();
+        // The lists of recent pages are those of the user, not of an assistant.
+        let opened = self.db.author().is_none().then(now);
         self.db.call(move |db: &mut Connection| {
-            db.prepare_cached("UPDATE page SET opened_at = ?2 WHERE id = ?1")?
-                .execute((id.0, now))?;
+            if let Some(now) = opened {
+                db.prepare_cached("UPDATE page SET opened_at = ?2 WHERE id = ?1")?
+                    .execute((id.0, now))?;
+            }
             // The jobs run one after the other on one connection, thus no write comes between
             // the two reads, and they need no transaction.
             let page = db
@@ -69,25 +74,23 @@ impl PagesService {
     /// key.
     pub fn rename(&self, id: PageId, title: &str) -> impl Future<Output = Result<()>> + use<> {
         let (title, author) = (title.to_owned(), self.db.author());
-        self.db.call(move |db: &mut Connection| {
-            // `Immediate`, because the job reads before it writes: see `save_blocks`.
-            let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            write_title(&transaction, id, &title, author.as_deref())?;
-            transaction.commit()?;
-            Ok(())
-        })
+        self.db
+            .write(move |db: &Connection| Ok(write_title(db, id, &title, author.as_deref())?))
     }
 
-    /// Gives the page a new icon, such as an emoji. `None` removes the icon: the apps show the
-    /// page icon. The database does the calls in the order that they come, thus the last icon
-    /// stays.
+    /// Gives the page a new icon: one emoji, or the name of a line icon of the apps. `None` removes the
+    /// icon: the apps show the page icon. The database does the calls in the order that they come, thus the
+    /// last icon stays.
     pub fn set_icon(
         &self,
         id: PageId,
         icon: Option<&str>,
     ) -> impl Future<Output = Result<()>> + use<> {
         let icon = icon.map(str::to_owned);
-        self.db.call(move |db: &mut Connection| {
+        self.db.write(move |db: &Connection| {
+            if icon.as_deref().is_some_and(|icon| !is_icon(icon)) {
+                return Err(Error::NotAnIcon);
+            }
             db.prepare_cached("UPDATE page SET icon = ?2, edited_at = ?3 WHERE id = ?1")?
                 .execute((id.0, &icon, now()))?;
             Ok(())
@@ -141,14 +144,12 @@ impl PagesService {
     /// their new places, for `PageTree::set_places`.
     pub fn duplicate(&self, id: PageId) -> impl Future<Output = Result<PageCopy>> + use<> {
         let author = self.db.author();
-        self.db.call(move |db: &mut Connection| {
+        self.db.write(move |db: &Connection| {
             let copy = PageId(Uuid::now_v7());
-            // `Immediate`, because the job reads before it writes: see `save_blocks`.
-            let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let mut moved = places_after(&transaction, id, copy)?;
+            let mut moved = places_after(db, id, copy)?;
             let place = moved.remove(0);
-            write_places(&transaction, &moved)?;
-            let title: String = transaction
+            write_places(db, &moved)?;
+            let title: String = db
                 .prepare_cached("SELECT title FROM page WHERE id = ?1")?
                 .query_row([id.0], |row| row.get(0))?;
             // The copy of "Plans" is "Plans (1)". An empty title stays empty, thus the copy
@@ -157,12 +158,11 @@ impl PagesService {
                 "" => title,
                 _ => format!("{title} (1)"),
             };
-            let page = copy_page(&transaction, id, &title, place)?;
-            let (rows, values) = copy_fields(&transaction, id, page.id)?;
+            let page = copy_page(db, id, &title, place)?;
+            let (rows, values) = copy_fields(db, id, page.id)?;
             for page in rows.iter().chain([&page]) {
-                history::made(&transaction, page.id, author.as_deref())?;
+                history::made(db, page.id, author.as_deref())?;
             }
-            transaction.commit()?;
             Ok(PageCopy {
                 page,
                 rows,
@@ -177,8 +177,24 @@ impl PagesService {
     /// thus it comes last in `list`.
     pub fn create(&self, parent: Option<PageId>) -> impl Future<Output = Result<Page>> + use<> {
         let author = self.db.author();
-        self.db.call(move |db: &mut Connection| {
+        self.db.write(move |db: &Connection| {
             insert(db, String::new(), &[String::new()], parent, author)
+        })
+    }
+
+    /// Makes a page with the title `title` and the text `text` at the end of the pages inside `parent`, or
+    /// at the end of the top level for `None`, in one transaction.
+    pub fn add_text(
+        &self,
+        title: &str,
+        text: Document,
+        parent: Option<PageId>,
+    ) -> impl Future<Output = Result<Page>> + use<> {
+        let (title, author) = (title.to_owned(), self.db.author());
+        self.db.write(move |db: &Connection| {
+            let page = insert(db, title, &[], parent, author)?;
+            blocks::replace(db, page.id, &text, now())?;
+            Ok(page)
         })
     }
 
@@ -195,7 +211,7 @@ impl PagesService {
             paragraphs.push(String::new());
         }
         self.db
-            .call(move |db: &mut Connection| Ok(insert(db, title, &paragraphs, None, author)?.id))
+            .write(move |db: &Connection| Ok(insert(db, title, &paragraphs, None, author)?.id))
     }
 
     /// Returns the text of the first `count` blocks of the page, for a preview.
@@ -234,27 +250,17 @@ pub(crate) fn write_title(
     Ok(())
 }
 
-/// Adds a page at the end of the pages inside `parent`, with one block for each of `paragraphs`, in
-/// one transaction.
+/// Adds a page at the end of the pages inside `parent`, with one block for each of `paragraphs`.
+/// The caller has the transaction.
 fn insert(
-    db: &mut Connection,
+    db: &Connection,
     title: String,
     paragraphs: &[String],
     parent: Option<PageId>,
     author: Option<Arc<str>>,
 ) -> Result<Page> {
-    // `Immediate`, because the job reads before it writes: see `save_blocks`.
-    let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let page = insert_page(
-        &transaction,
-        PageId(Uuid::now_v7()),
-        title,
-        paragraphs,
-        parent,
-        false,
-    )?;
-    history::made(&transaction, page.id, author.as_deref())?;
-    transaction.commit()?;
+    let page = insert_page(db, PageId(Uuid::now_v7()), title, paragraphs, parent, false)?;
+    history::made(db, page.id, author.as_deref())?;
     Ok(page)
 }
 
@@ -345,6 +351,18 @@ pub(crate) fn copy_page(
     )?
     .execute((id.0, copy.0))?;
     Ok(page)
+}
+
+/// Whether `icon` is one emoji, or the name of a line icon, such as `icon:rocket`. A longer text would push the
+/// title away in each list.
+fn is_icon(icon: &str) -> bool {
+    match icon.strip_prefix("icon:") {
+        Some(name) => {
+            (1..=40).contains(&name.len())
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        }
+        None => icon.graphemes(true).count() == 1 && !icon.trim().is_empty(),
+    }
 }
 
 /// The time now, in milliseconds since 1970: the form of the times in the database.

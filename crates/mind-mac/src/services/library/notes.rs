@@ -30,15 +30,21 @@ impl Library {
     /// Returns the open note `id`, for a view. When the note is not open, it is made from
     /// `document`, which the database gave. Else `document` is older than the open note, and
     /// the open note stays.
+    ///
+    /// shortcut: when another program changes the note between the read of `document` and this call, the note
+    /// shows the older text until the next change from outside. A save still merges both. Load the text
+    /// again here if a user sees it.
     pub fn note(&mut self, id: PageId, document: Document, cx: &mut Context<Self>) -> Entity<Note> {
         if let Some(note) = self.open_note(id) {
             return note;
         }
         // Forget the notes that closed.
         self.open_notes.retain(|_, note| note.upgrade().is_some());
-        let pages_service = self.pages_service.clone();
+        self.marks.retain(|id, _| self.open_notes.contains_key(id));
+        self.load_marks(id, cx);
+        let (pages_service, link_jobs) = (self.pages_service.clone(), self.link_jobs);
         let note = cx.new(|cx| {
-            let mut note = Note::new(id, document, Some(pages_service));
+            let mut note = Note::new(id, document, Some(pages_service), link_jobs);
             // The database can still have an old title, after a job that failed.
             for rename in &self.renames {
                 note.rename_links(rename.clone(), cx);
@@ -62,23 +68,28 @@ impl Library {
     pub(super) fn save_notes(&mut self, cx: &mut App) -> impl Future<Output = ()> + use<> {
         // shortcut: when the database refuses a title and the app quits before the answer, the links
         // keep the refused title; let this job read the titles first if a user finds such a link.
+        // The database does the renames of the job on its way before the last saves.
+        let renames = match self.link_jobs {
+            0 => Vec::new(),
+            _ => self.renames.clone(),
+        };
         self.update_open_links(cx);
         let saves: Vec<_> = self
             .open_notes
             .values()
             .filter_map(WeakEntity::upgrade)
-            .filter_map(|note| note.update(cx, |note, _| note.save()))
+            .filter_map(|note| note.update(cx, |note, _| note.save_last(&renames)))
             .collect();
-        // The links get the new title after the saves, which can have the old one.
-        let links = self.pages_service.update_links(self.renames.clone());
+        let (pages_service, renames) = (self.pages_service.clone(), self.renames.clone());
         async move {
-            for (saved, _) in saves {
+            for saved in saves {
                 if let Err(error) = saved.await {
                     eprintln!("mind: the note was not saved: {error}");
                 }
             }
-            // The database does its jobs in order, thus all the writes are done after this one.
-            if let Err(error) = links.await {
+            // The links get the new title after the saves, which can have the old one. The database does its
+            // jobs in order, thus all the writes are done after this one.
+            if let Err(error) = pages_service.update_links(renames).await {
                 eprintln!("mind: {}: {error}", LINKS_NOT_UPDATED);
             }
         }

@@ -11,6 +11,7 @@ use super::*;
 
 impl Render for EditorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.look_at_marks(window, cx);
         // The list must measure the rows whose text changed before it lays out.
         self.measure_typed();
         // The menu opens at the "/" in the layout of the last frame.

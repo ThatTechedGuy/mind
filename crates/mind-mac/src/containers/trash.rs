@@ -72,13 +72,17 @@ impl Trash {
             }
         });
         let events = cx.subscribe_in(&library, window, |this, _, event, window, cx| match event {
-            LibraryEvent::Trashed(_) | LibraryEvent::Restored | LibraryEvent::Deleted => {
+            LibraryEvent::Trashed(_)
+            | LibraryEvent::Restored
+            | LibraryEvent::Deleted
+            | LibraryEvent::Reloaded(_) => {
                 this.find(window, cx);
             }
             LibraryEvent::Renamed(..)
             | LibraryEvent::Moved
             | LibraryEvent::FavouriteMoved
-            | LibraryEvent::NoteSaved => {}
+            | LibraryEvent::NoteSaved
+            | LibraryEvent::AssistantChanged(_) => {}
         });
         let mut this = Self {
             library,

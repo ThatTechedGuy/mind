@@ -17,8 +17,8 @@ use uuid::Uuid;
 
 use super::{STEPS, VERSION};
 use crate::{
-    Database, DatabasesService, HistoryService, PageId, PageQuery, PageTree, PagesService,
-    PeopleService, database::add_functions,
+    AccessMode, AssistantsService, Database, DatabasesService, HistoryService, PageId, PageQuery,
+    PageTree, PagesService, PeopleService, database::add_functions,
 };
 
 /// Makes a file of the schema `version` in a new folder, as an older Mind left it. Returns
@@ -314,5 +314,40 @@ fn a_version_12_database_opens_and_keeps_the_old_text_as_a_version() {
         [("Gone".to_owned(), 2, 30), ("Early".to_owned(), 1, 30)]
     );
     drop((pages, history, db));
+    let _ = fs::remove_dir_all(folder);
+}
+
+/// Opens a file of schema version 13 with a page and its text. Assistants can write everywhere, as the
+/// default is, and a change of an assistant keeps the old text for Undo.
+#[test]
+fn a_version_13_database_opens_and_lets_assistants_write() {
+    let (folder, path, db) = old_file(13);
+    let trip = PageId(Uuid::now_v7());
+    db.execute(
+        "INSERT INTO page (id, title, tree_key, edited_at) VALUES (?1, 'Trip', '00000001', 5)",
+        [trip.0],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO block (id, page_id, order_key, text) VALUES (?1, ?2, '00000001', 'Tent')",
+        (Uuid::now_v7(), trip.0),
+    )
+    .unwrap();
+
+    let new = Database::open(&path).unwrap();
+    let access = block_on(AssistantsService::new(&new).access()).unwrap();
+    assert_eq!((access.mode, access.pages), (AccessMode::Free, None));
+    let pages = PagesService::new(&new.by("Claude Code"));
+    assert_eq!(block_on(pages.preview(trip, 5)).unwrap(), ["Tent"]);
+    block_on(pages.rename(trip, "Holiday")).unwrap();
+    let kept: (String, String, String) = db
+        .query_row(
+            "SELECT name, before, after FROM assistant_cell",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(kept, ("title".into(), "Trip".into(), "Holiday".into()));
+    drop((pages, new, db));
     let _ = fs::remove_dir_all(folder);
 }

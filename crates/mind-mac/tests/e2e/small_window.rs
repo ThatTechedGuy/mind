@@ -1,10 +1,10 @@
-//! What: This file is responsible for testing the Library screen, the slash menu, and the find bar at
-//! 150% zoom in the smallest window.
+//! What: This file is responsible for testing the Library screen, the slash menu, the find bar, and the
+//! settings at 150% zoom in the smallest window.
 //! Why: at this size, the Library column went over the sidebar, its right end went out of the
 //! window, the slash menu went over the tab bar, and the find bar went over the sidebar.
 //! How: it zooms to 150% and makes the window 720 × 480, as the user can. Then it opens the
 //! Library, and later types "/" at the end of a long note, where the menu opens above the
-//! "/". Last, it opens the find bar. It compares the bounds of the parts on the screen.
+//! "/". Last, it opens the find bar and the settings. It compares the bounds of the parts on the screen.
 
 use futures_executor::block_on;
 use gpui_kit::{AppContext as _, ElementId, TestAppContext, test::TestWindowExt as _};
@@ -93,6 +93,29 @@ fn the_parts_of_the_window_stay_in_their_place_at_150_percent(cx: &mut TestAppCo
             bar.left() >= sidebar.right() && close.right() <= window.viewport_size().width,
             "the find bar is not in the page: {bar:?} {close:?} {sidebar:?}"
         );
+    })
+    .unwrap();
+
+    // A long hint wraps, thus the check mark and the switch at its right stay in the panel.
+    keys(&["escape"], window, cx);
+    click("open-settings", window, cx);
+    click("tab-assistants", window, cx);
+    wait_until(window, cx, |window| {
+        window.try_find("assistants-ask").is_some()
+    });
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let panel = window.find("settings").bounds();
+        for id in ["assistants-ask", "assistants-limited"] {
+            let bounds = window.find(id).bounds();
+            assert!(
+                bounds.right() <= panel.right(),
+                "{id}: {bounds:?} {panel:?}"
+            );
+        }
+        // The hint of this mode is below its label.
+        let line = window.find("tab-assistants").bounds().size.height;
+        assert!(window.find("assistants-ask").bounds().size.height > line);
     })
     .unwrap();
 }

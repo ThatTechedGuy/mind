@@ -45,9 +45,58 @@ pub enum Error {
     #[error("the file is not a PNG, JPEG, GIF, or WebP picture")]
     NotAPicture,
 
+    /// A picture names a file that Mind does not have.
+    #[error("Mind has no file with this address")]
+    NoSuchFile,
+
+    /// The icon of a page is not one emoji.
+    #[error("an icon is one emoji")]
+    NotAnIcon,
+
     /// A move would put a page inside itself.
     #[error("a page cannot go inside itself")]
     InsideItself,
+
+    /// The user lets assistants only read.
+    #[error("assistants can only read: the user can change this in Mind, in Settings → Assistants")]
+    AssistantsOnlyRead,
+
+    /// The user must say yes to each change of an assistant, and did not do so for this one.
+    #[error("the user must allow this change in Mind first")]
+    NotAllowedYet,
+
+    /// The change is not inside the pages in which the user lets assistants write.
+    #[error("assistants cannot write here: the user picked other pages in Settings → Assistants")]
+    OutsideAllowedPages,
+
+    /// Another program or the user changed the same thing after the caller read it.
+    #[error(
+        "another program changed the notes at the same time. Read them again, and then try again"
+    )]
+    Changed,
+
+    /// The user changed a table after the change of an assistant, and its rows or columns are not the same. Undo
+    /// cannot tell which cell is which one, thus it changes nothing.
+    #[error(
+        "a table on the page changed after this change. Nothing was taken back. The page history can have an \
+         older version, and Restore there also takes back the later changes"
+    )]
+    TableChanged,
+
+    /// Only the user can do this, such as to delete a page for ever.
+    #[error("only the user can do this, in Mind")]
+    OnlyTheUser,
+
+    /// The app has no setting with this name.
+    #[error("Mind has no setting with this name")]
+    NoSuchSetting,
+
+    /// The setting does not take this value.
+    #[error("the setting takes only one of: {}", choices.lines().collect::<Vec<_>>().join(", "))]
+    NotAChoice {
+        /// The allowed values, each on its line.
+        choices: String,
+    },
 
     /// The database thread stopped, thus it cannot do the job.
     #[error("the store thread stopped")]

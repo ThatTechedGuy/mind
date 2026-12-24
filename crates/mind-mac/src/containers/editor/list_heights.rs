@@ -9,6 +9,14 @@
 
 use super::*;
 
+/// The height that the list gives a block before it measures it: one line of text with the
+/// padding and the gap. With it, the scrollbar has a good size from the first frame. The list
+/// puts the real height in its place when the block comes on the screen. `rem_size` gives the
+/// zoom.
+pub(super) fn block_height_estimate(rem_size: Pixels) -> Pixels {
+    (LINE_BODY + BLOCK_PADDING_Y * 2. + BLOCK_GAP).to_pixels(rem_size)
+}
+
 impl EditorView {
     /// Gives the estimated heights back to the list when its width or the zoom changed since
     /// the last time. It runs in each frame, after the list laid out its items.

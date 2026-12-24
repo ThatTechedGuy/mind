@@ -10,11 +10,13 @@
 //! copy from `tree`. `page_row` reads a page. `styles` gives the bytes of the `styles` column, and
 //! `kind_data` the bytes of the `data` column. These files use `model` and `rules`.
 
+#[cfg(test)]
+mod block_tests;
 pub(crate) mod blocks;
 mod kind_data;
 mod links;
 pub(super) mod page_row;
 mod search;
 pub(super) mod styles;
-mod trash;
-pub(super) mod tree;
+pub(crate) mod trash;
+pub(crate) mod tree;
