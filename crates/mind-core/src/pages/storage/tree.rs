@@ -15,12 +15,13 @@ use std::{
     iter,
 };
 
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::page_row::{COLUMNS, read};
 use crate::{
-    Error, Favourite, FavouritePlace, Page, PageId, PagePlace, PageTree, PagesService, Result,
+    DropSpot, Error, Favourite, FavouritePlace, Page, PageId, PagePlace, PageTree, PagesService,
+    Result,
     pages::{
         model::time,
         rules::order_keys::{key_between, keys_after, short_key_between},
@@ -40,10 +41,7 @@ pub(in crate::pages) fn list(db: &Connection) -> rusqlite::Result<Vec<Page>> {
 
 /// The order key of a new page at the end of the pages inside `parent`, or at the end of the top
 /// level for `None`.
-pub(in crate::pages) fn last_tree_key(
-    db: &Connection,
-    parent: Option<PageId>,
-) -> rusqlite::Result<String> {
+pub(crate) fn last_tree_key(db: &Connection, parent: Option<PageId>) -> rusqlite::Result<String> {
     let last: Option<String> = match parent {
         Some(parent) => db
             .prepare_cached("SELECT max(tree_key) FROM page WHERE parent_id = ?1")?
@@ -131,6 +129,28 @@ pub(in crate::pages) fn write_places(
     Ok(())
 }
 
+/// Writes `places`, or fails when they put a page inside itself. The caller has the transaction, and
+/// takes it back after an error.
+pub(crate) fn move_pages(db: &Connection, places: &[PagePlace]) -> Result<()> {
+    write_places(db, places)?;
+    // A drop can give new keys to thousands of pages of one parent. One walk up from the parent is
+    // sufficient for all of them.
+    let mut above = HashMap::new();
+    for place in places {
+        let Some(parent) = place.parent else {
+            continue;
+        };
+        let above = match above.entry(parent) {
+            Entry::Occupied(above) => above.into_mut(),
+            Entry::Vacant(new) => new.insert(branch_above(db, parent)?),
+        };
+        if above.contains(&place.id) {
+            return Err(Error::InsideItself);
+        }
+    }
+    Ok(())
+}
+
 /// The page `id` and all the pages above it.
 fn branch_above(db: &Connection, id: PageId) -> rusqlite::Result<HashSet<PageId>> {
     // `UNION` keeps each page one time, thus the walk also ends in a loop.
@@ -167,26 +187,21 @@ impl PagesService {
     /// caller refuses such a drop also, but when an earlier write failed, that tree is not the tree
     /// of the database.
     pub fn set_places(&self, places: Vec<PagePlace>) -> impl Future<Output = Result<()>> + use<> {
-        self.db.call(move |db: &mut Connection| {
-            let transaction = db.transaction()?;
-            write_places(&transaction, &places)?;
-            // A drop can give new keys to thousands of pages of one parent. One walk up from the
-            // parent is sufficient for all of them.
-            let mut above = HashMap::new();
-            for place in &places {
-                let Some(parent) = place.parent else {
-                    continue;
-                };
-                let above = match above.entry(parent) {
-                    Entry::Occupied(above) => above.into_mut(),
-                    Entry::Vacant(new) => new.insert(branch_above(&transaction, parent)?),
-                };
-                if above.contains(&place.id) {
-                    return Err(Error::InsideItself);
-                }
-            }
-            transaction.commit()?;
-            Ok(())
+        self.db
+            .write(move |db: &Connection| move_pages(db, &places))
+    }
+
+    /// Moves the page to `spot` in the tree that the database has now, in one transaction. The places of an
+    /// older tree can also have other pages, and would take a newer move of them back. It fails with
+    /// `Error::Changed` when the page cannot go there or is there.
+    pub fn move_page(
+        &self,
+        id: PageId,
+        spot: DropSpot,
+    ) -> impl Future<Output = Result<()>> + use<> {
+        self.db.write(move |db: &Connection| {
+            let places = PageTree::new(list(db)?).places_after_drop(id, spot);
+            move_pages(db, &places.ok_or(Error::Changed)?)
         })
     }
 
@@ -197,18 +212,14 @@ impl PagesService {
         &self,
         places: Vec<FavouritePlace>,
     ) -> impl Future<Output = Result<()>> + use<> {
-        self.db.call(move |db: &mut Connection| {
-            let transaction = db.transaction()?;
-            {
-                let mut set = transaction.prepare_cached(
-                    "UPDATE page SET favourite_key = ?2 \
-                     WHERE id = ?1 AND favourite_key IS NOT NULL",
-                )?;
-                for place in &places {
-                    set.execute((place.id.0, &place.key))?;
-                }
+        self.db.write(move |db: &Connection| {
+            let mut set = db.prepare_cached(
+                "UPDATE page SET favourite_key = ?2 \
+                 WHERE id = ?1 AND favourite_key IS NOT NULL",
+            )?;
+            for place in &places {
+                set.execute((place.id.0, &place.key))?;
             }
-            transaction.commit()?;
             Ok(())
         })
     }
@@ -222,17 +233,15 @@ impl PagesService {
         favourite: bool,
     ) -> impl Future<Output = Result<Vec<(PageId, Option<Favourite>)>>> + use<> {
         let now = now();
-        self.db.call(move |db: &mut Connection| {
+        self.db.write(move |db: &Connection| {
             let mut changed = Vec::new();
-            // `Immediate`, because the job reads before it writes: see `save_blocks`.
-            let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             if favourite {
-                let mut last: Option<String> = transaction
+                let mut last: Option<String> = db
                     .prepare_cached(
                         "SELECT max(favourite_key) FROM page WHERE favourite_key IS NOT NULL",
                     )?
                     .query_row([], |row| row.get(0))?;
-                let mut add = transaction.prepare_cached(
+                let mut add = db.prepare_cached(
                     "UPDATE page SET favourite_at = ?2, favourite_key = ?3 \
                      WHERE id = ?1 AND favourite_at IS NULL",
                 )?;
@@ -245,7 +254,7 @@ impl PagesService {
                     }
                 }
             } else {
-                let mut remove = transaction.prepare_cached(
+                let mut remove = db.prepare_cached(
                     "UPDATE page SET favourite_at = NULL, favourite_key = NULL WHERE id = ?1",
                 )?;
                 for id in ids {
@@ -253,7 +262,6 @@ impl PagesService {
                     changed.push((id, None));
                 }
             }
-            transaction.commit()?;
             Ok(changed)
         })
     }

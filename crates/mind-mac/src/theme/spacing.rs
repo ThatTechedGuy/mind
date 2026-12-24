@@ -200,6 +200,9 @@ pub const DRAG_SCROLL_STEP: Rems = dp(12.);
 /// The corner radius of the buttons of the block handle.
 pub const RADIUS_HANDLE: Rems = dp(4.);
 
+/// The width of the bar at the left of a block that an assistant changed.
+pub const CHANGE_BAR_WIDTH: Rems = dp(2.);
+
 /// The width of the line at the left of a quote.
 pub const QUOTE_LINE_WIDTH: Rems = dp(3.);
 
@@ -422,6 +425,9 @@ pub const THEME_PICTURE_TITLE: Rems = dp(6.);
 
 /// The width of the list of tabs on the left of the settings.
 pub const SETTINGS_TAB_LIST_WIDTH: Rems = dp(220.);
+
+/// The most of the width of the settings that the list of the tabs takes.
+pub const SETTINGS_TAB_LIST_SHARE: f32 = 0.36;
 
 /// The narrowest that the side peek, and the note next to it, get.
 pub const SIDE_PEEK_MIN_WIDTH: Rems = dp(400.);

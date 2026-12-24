@@ -165,12 +165,15 @@ impl TabsView {
         // `subscribe_in` gives the listener the window, which the title input needs.
         let events = cx.subscribe_in(&library, window, |this, _, event, window, cx| match event {
             LibraryEvent::Renamed(id, title) => this.rename(*id, title, window, cx),
-            LibraryEvent::Trashed(ids) => this.remove_trashed(ids, cx),
+            LibraryEvent::Trashed(ids) | LibraryEvent::Reloaded(ids) => {
+                this.remove_trashed(ids, cx);
+            }
             LibraryEvent::Restored
             | LibraryEvent::Deleted
             | LibraryEvent::Moved
             | LibraryEvent::FavouriteMoved
-            | LibraryEvent::NoteSaved => {}
+            | LibraryEvent::NoteSaved
+            | LibraryEvent::AssistantChanged(_) => {}
         });
         let tree = cx.observe(&library, |this, _, cx| this.refresh_paths(cx));
         let clock = cx.spawn(async move |this, cx| {

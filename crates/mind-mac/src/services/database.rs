@@ -192,7 +192,7 @@ impl OpenDatabase {
     /// restore of these pages is exact.
     fn trash(&self, rows: Vec<PageId>, cx: &mut Context<Self>) -> Vec<PageId> {
         self.library.update(cx, |library, cx| {
-            let gone = library.with_pages_inside(&rows);
+            let gone = library.tree().with_pages_inside(&rows);
             library.trash(rows, cx);
             gone
         })
@@ -217,11 +217,12 @@ impl OpenDatabase {
         if !changes.is_empty() {
             cx.notify();
         }
-        let saved = self
-            .service
-            .save(self.content.id(), changes.clone(), titles.clone());
+        let back = self.content.apply(changes.clone());
+        let saved =
+            self.service
+                .save_applied(self.content.id(), changes, back.clone(), titles.clone());
         let back = DatabaseStep {
-            changes: self.content.apply(changes),
+            changes: back,
             titles: self
                 .library
                 .update(cx, |library, cx| library.set_titles(titles, cx)),
@@ -236,6 +237,8 @@ impl OpenDatabase {
                     database
                         .library
                         .update(cx, |library, cx| library.reload(cx));
+                    // The steps of Undo start from changes that the file does not have.
+                    database.history = DatabaseHistory::default();
                     database.reload(cx);
                 });
             }
@@ -244,9 +247,11 @@ impl OpenDatabase {
         back
     }
 
-    /// Loads the content from the database file and shows it in place of the content now. The steps of
-    /// Undo go away, because they start from changes that the file does not have.
-    fn reload(&mut self, cx: &mut Context<Self>) {
+    /// Loads the content from the database file and shows it in place of the content now, such as after a
+    /// change of another program. A step of Undo sets a whole field, choice, or view. When another program
+    /// changed one of them, a step would take that back, or give a field a value that its new type does not
+    /// show. Then the user can undo only the later changes.
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
         let (content, writes) = (self.service.load(self.content.id()), self.writes);
         let database = cx.entity();
         cx.spawn(async move |_, cx| match content.await {
@@ -255,8 +260,10 @@ impl OpenDatabase {
                 if database.writes != writes {
                     return database.reload(cx);
                 }
+                if !database.content.has_same_parts(&content) {
+                    database.history = DatabaseHistory::default();
+                }
                 database.content = content;
-                database.history = DatabaseHistory::default();
                 cx.notify();
             }),
             Err(error) => cx.update(|cx| {

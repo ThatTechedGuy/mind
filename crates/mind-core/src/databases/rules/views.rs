@@ -56,7 +56,7 @@ impl DatabaseContent {
     pub fn add_status(&self) -> Vec<Change> {
         let field = Field {
             id: FieldId::new(),
-            name: "Status".to_owned(),
+            name: self.free_field_name("Status"),
             kind: FieldKind::Choice,
             order_key: key_at_end(self.last_field_key()),
         };

@@ -9,11 +9,15 @@
 //! keep their keys. When a key gets too long, `renumber` gives the page new keys.
 //! `save_changes` makes the list of the changed blocks from a document and the ids that an app
 //! changed.
+//!
+//! Another program can change the same page. `save_known` writes only over the versions of the blocks
+//! that the app knows, and else gives the app the page of the database. `save_merged` merges the two
+//! pages itself, for a program that keeps no page open.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use mind_editor::{Block, BlockId, Document, Spans};
-use rusqlite::{Connection, OptionalExtension as _, Row, TransactionBehavior};
+use mind_editor::{Block, BlockId, Document, Spans, merge, try_merge};
+use rusqlite::{Connection, OptionalExtension as _, Row};
 use uuid::Uuid;
 
 use super::{
@@ -21,7 +25,7 @@ use super::{
     styles::{decode, encode},
 };
 use crate::{
-    PageId, PagesService, Result, history,
+    Error, PageId, PagesService, Result, history,
     pages::{
         rules::order_keys::{LONGEST_KEY, key_between, order_key},
         service::now,
@@ -39,7 +43,7 @@ pub(crate) fn load(db: &Connection, id: PageId) -> rusqlite::Result<Vec<Block>> 
 }
 
 /// The columns that `read` reads.
-pub(super) const COLUMNS: &str = "id, text, kind, depth, styles, data, asset";
+pub(crate) const COLUMNS: &str = "id, text, kind, depth, styles, data, asset";
 
 /// Reads a block from a row of `COLUMNS`.
 pub(crate) fn read(row: &Row<'_>) -> rusqlite::Result<Block> {
@@ -77,16 +81,11 @@ impl PagesService {
         removed: Vec<BlockId>,
     ) -> impl Future<Output = Result<()>> + use<> {
         let (now, author) = (now(), self.db.author());
-        self.db.call(move |db: &mut Connection| {
-            // The write lock at the start. A transaction that takes it at its first write
-            // fails at once, with no wait, when another program, such as the `mind` command,
-            // wrote after the transaction started to read.
-            let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.db.write(move |db: &Connection| {
             // A page that was deleted for ever has no place for its last text.
-            if history::before_change(&transaction, id, author.as_deref(), now)? {
-                write(&transaction, id, &changed, &removed, now)?;
+            if history::before_change(db, id, author.as_deref(), now)? {
+                write(db, id, &changed, &removed, now)?;
             }
-            transaction.commit()?;
             Ok(())
         })
     }
@@ -101,24 +100,159 @@ impl PagesService {
         document: &Document,
         ids: Vec<BlockId>,
     ) -> impl Future<Output = Result<()>> + use<> {
-        let blocks = document.blocks();
-        // One pass over the page, not one search for each id: an indent of a long page
-        // changes thousands of blocks. The pass gives the order of the page, which
-        // `save_blocks` needs, thus the block before a new block has its row first.
-        let mut ids: HashSet<BlockId> = ids.into_iter().collect();
-        let changed = blocks
-            .iter()
-            .enumerate()
-            .filter(|(_, block)| ids.remove(&block.id()))
-            .map(|(index, block)| {
-                let before = index.checked_sub(1).map(|before| blocks[before].id());
-                (block.clone(), before)
-            })
-            .collect();
-        // The ids that the page does not have went.
-        let removed = ids.into_iter().collect();
+        let (changed, removed) = changes(document, ids.into_iter().collect());
         self.save_blocks(id, changed, removed)
     }
+}
+
+/// A block as an app knows it: the block before it and the block. `None` is a page without the block.
+pub type KnownBlock = Option<(Option<BlockId>, Block)>;
+
+impl PagesService {
+    /// Returns the text of page `id`. It is no open of the page by the user.
+    pub fn text(&self, id: PageId) -> impl Future<Output = Result<Document>> + use<> {
+        self.db
+            .call(move |db: &mut Connection| Ok(Document::new(load(db, id)?)))
+    }
+
+    /// As `save_changes`, but only when each of its blocks is in the database as in `known`, the version of
+    /// the last save. When another program changed one of them, it saves nothing and returns the page of
+    /// the database. Then the app merges the two with `mind_editor::merge`, and saves again.
+    pub fn save_known(
+        &self,
+        id: PageId,
+        document: &Document,
+        known: HashMap<BlockId, KnownBlock>,
+    ) -> impl Future<Output = Result<Option<Document>>> + use<> {
+        let (changed, removed) = changes(document, known.keys().copied().collect());
+        // A new text or colour fits at each place. A block that comes, goes, or moves needs the blocks around
+        // it, or else a row of the user goes into a table that has other columns now.
+        let stays = |(block, before): &(Block, Option<BlockId>)| {
+            let known = known[&block.id()].as_ref();
+            known.is_some_and(|(old, known)| {
+                (old, known.kind().code(), known.depth())
+                    == (before, block.kind().code(), block.depth())
+            })
+        };
+        let others = (!removed.is_empty() || !changed.iter().all(stays)).then(|| {
+            let blocks = document.blocks().iter();
+            let blocks = blocks.map(|block| (block.id(), block.kind().code(), block.depth()));
+            blocks.filter(|(id, ..)| !known.contains_key(id)).collect()
+        });
+        let (now, author) = (now(), self.db.author());
+        self.db.write(move |db: &Connection| {
+            if !fits(db, id, &known, others)? {
+                let page = load(db, id)?;
+                // A page that was deleted for ever has no text to merge.
+                if !page.is_empty() {
+                    return Ok(Some(Document::new(page)));
+                }
+            }
+            if history::before_change(db, id, author.as_deref(), now)? {
+                write(db, id, &changed, &removed, now)?;
+            }
+            Ok(None)
+        })
+    }
+
+    /// Gives page `id` the changes from `base` to `new`, and keeps what another program or the user changed
+    /// since `base`. Returns the text that the page has then. A page that was deleted for ever gives
+    /// `Error::Changed`. An assistant gets it also when a table changed on both sides and has other rows or
+    /// columns now: it can read the page again, and the user does not get two tables.
+    pub fn save_merged(
+        &self,
+        id: PageId,
+        base: Document,
+        new: Document,
+    ) -> impl Future<Output = Result<Document>> + use<> {
+        let (now, author) = (now(), self.db.author());
+        self.db.write(move |db: &Connection| {
+            let page = Document::new(load(db, id)?);
+            let merged = match author {
+                Some(_) => try_merge(&base, &new, &page).ok_or(Error::Changed)?,
+                None => merge(&base, &new, &page),
+            };
+            if merged != page {
+                if !history::before_change(db, id, author.as_deref(), now)? {
+                    return Err(Error::Changed);
+                }
+                replace(db, id, &merged, now)?;
+            }
+            Ok(merged)
+        })
+    }
+}
+
+/// Whether page `id` has each block as in `known`, and its other blocks are `others`, in this order, with these
+/// codes of their kinds and these depths. `None` does not look at the other blocks.
+fn fits(
+    db: &Connection,
+    id: PageId,
+    known: &HashMap<BlockId, KnownBlock>,
+    others: Option<Vec<(BlockId, u8, u8)>>,
+) -> rusqlite::Result<bool> {
+    for (block, known) in known {
+        if version(db, id, *block)? != *known {
+            return Ok(false);
+        }
+    }
+    let Some(others) = others else {
+        return Ok(true);
+    };
+    let mut blocks = db
+        .prepare_cached("SELECT id, kind, depth FROM block WHERE page_id = ?1 ORDER BY order_key")?
+        .query_map([id.0], |row| {
+            Ok((BlockId::from_uuid(row.get(0)?), row.get(1)?, row.get(2)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    blocks.retain(|(id, ..)| !known.contains_key(id));
+    Ok(blocks == others)
+}
+
+/// The block `block` of page `id` in the database, with the block before it.
+fn version(db: &Connection, id: PageId, block: BlockId) -> rusqlite::Result<KnownBlock> {
+    let found = db
+        .prepare_cached(&format!(
+            "SELECT {COLUMNS}, order_key FROM block WHERE id = ?1 AND page_id = ?2"
+        ))?
+        .query_row((block.uuid(), id.0), |row| {
+            Ok((read(row)?, row.get::<_, String>("order_key")?))
+        })
+        .optional()?;
+    let Some((block, key)) = found else {
+        return Ok(None);
+    };
+    let before = db
+        .prepare_cached(
+            "SELECT id FROM block WHERE page_id = ?1 AND order_key < ?2 \
+             ORDER BY order_key DESC LIMIT 1",
+        )?
+        .query_row((id.0, key), |row| row.get(0).map(BlockId::from_uuid))
+        .optional()?;
+    Ok(Some((before, block)))
+}
+
+/// The blocks `ids` that `document` has, each with the block before it, in the order of the page, and the
+/// blocks `ids` that it does not have.
+fn changes(
+    document: &Document,
+    mut ids: HashSet<BlockId>,
+) -> (Vec<(Block, Option<BlockId>)>, Vec<BlockId>) {
+    let blocks = document.blocks();
+    // One pass over the page, not one search for each id: an indent of a long page changes thousands of
+    // blocks. The pass gives the order of the page, which `write` needs, thus the block before a new
+    // block has its row first.
+    let changed = blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, block)| ids.remove(&block.id()))
+        .map(|(index, block)| {
+            let before = index.checked_sub(1).map(|before| blocks[before].id());
+            (block.clone(), before)
+        })
+        .collect();
+    // The ids that the page does not have went.
+    (changed, ids.into_iter().collect())
 }
 
 /// Writes the blocks of `save_blocks` to page `id`, at the time `now`. The caller has the transaction.
@@ -224,6 +358,25 @@ pub(crate) fn write(
         .prepare_cached("UPDATE page SET edited_at = ?2 WHERE id = ?1")?
         .execute((id.0, now))?;
     Ok(())
+}
+
+/// Gives page `id` the text of `document`, at the time `now`. A block that both have keeps its row. The
+/// caller has the transaction, and calls `history::before_change` first.
+pub(crate) fn replace(
+    db: &Connection,
+    id: PageId,
+    document: &Document,
+    now: i64,
+) -> rusqlite::Result<()> {
+    let kept: HashSet<BlockId> = document.blocks().iter().map(Block::id).collect();
+    let mut removed: Vec<BlockId> = load(db, id)?.iter().map(Block::id).collect();
+    removed.retain(|id| !kept.contains(id));
+    let mut before = None;
+    let blocks = document.blocks().iter();
+    let changed: Vec<_> = blocks
+        .map(|block| (block.clone(), before.replace(block.id())))
+        .collect();
+    write(db, id, &changed, &removed, now)
 }
 
 /// Gives the blocks of page `id` the keys of a new page, `order_key(0)` and on, in their order.

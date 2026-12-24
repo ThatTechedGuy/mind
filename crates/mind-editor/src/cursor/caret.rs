@@ -158,8 +158,10 @@ impl Caret {
             Op::RemoveBlocks { blocks, .. } if at_block >= block + blocks.len() => {
                 Self::new(at_block - blocks.len(), offset)
             }
-            // The block of the caret went: the caret goes to the start of the block before.
-            Op::RemoveBlocks { .. } if at_block >= block => Self::new(block.saturating_sub(1), 0),
+            // The block of the caret went: the caret goes to the block before.
+            Op::RemoveBlocks { .. } if at_block >= block => {
+                Self::near(block.saturating_sub(1), document)
+            }
             // A caret in a moved block goes with it. The blocks between the old and the new
             // place move by the number of moved blocks.
             Op::MoveBlocks { from, count, .. } => {
@@ -191,6 +193,41 @@ impl Caret {
             }
             _ => self,
         }
+    }
+
+    /// The same place in the text after `ops`, which `merge::turn` made and which turned `before` into
+    /// `document`. A caret in a block that went, or that shows no text now, goes to the
+    /// start of the block before: see `near`.
+    pub fn after_turn(self, before: &Document, ops: &[Op], document: &Document) -> Self {
+        let blocks = before.blocks()[..=self.block].iter().rev();
+        let stays = blocks.map(|old| document.index_of(old.id()).map(|index| (old.id(), index)));
+        let Some((id, block)) = stays.flatten().next() else {
+            return Self::document_start(document);
+        };
+        let old = &before.blocks()[self.block];
+        let hides = old.kind().has_text() && !document.blocks()[block].kind().has_text();
+        if id != old.id() || hides {
+            return Self::near(block, document);
+        }
+        let of_block = ops.iter().filter(|op| op.block() == id);
+        let caret = of_block.fold(Self::new(block, self.offset), |caret, op| match op {
+            Op::InsertText { .. } | Op::DeleteText { .. } => caret.after(op, block, document),
+            _ => caret,
+        });
+        // The block can come again with another text: see `turn`.
+        let offset = text(document, block).floor_char_boundary(caret.offset);
+        Self::new(block, offset)
+    }
+
+    /// The caret at the start of block `block`, or of the nearest block with text before it or else after it.
+    /// A row of a table and a divider show no text, thus typed text would be lost there. A second view gets
+    /// its ops after all of them ran, thus the document can be shorter than after one op.
+    fn near(block: usize, document: &Document) -> Self {
+        let block = block.min(document.blocks().len().saturating_sub(1));
+        let near = document
+            .text_block_before(block + 1)
+            .or_else(|| document.text_block_after(block));
+        Self::new(near.unwrap_or(block), 0)
     }
 
     /// The caret at the start of the first block that holds text.

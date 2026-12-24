@@ -216,12 +216,13 @@ impl LibraryScreen {
                 }
                 cx.notify();
             }
-            LibraryEvent::Restored => this.find(cx),
+            LibraryEvent::Restored | LibraryEvent::Reloaded(_) => this.find(cx),
             LibraryEvent::Renamed(..)
             | LibraryEvent::Deleted
             | LibraryEvent::Moved
             | LibraryEvent::FavouriteMoved
-            | LibraryEvent::NoteSaved => {}
+            | LibraryEvent::NoteSaved
+            | LibraryEvent::AssistantChanged(_) => {}
         });
         let mut this = Self {
             library,

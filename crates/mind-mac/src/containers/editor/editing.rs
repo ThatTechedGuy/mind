@@ -8,6 +8,10 @@
 //! Enter and of Backspace at the start of a block, such as the end of a list, are in
 //! `mind_editor::block_keys`, thus the iPhone app gets the same rules.
 
+use std::collections::HashSet;
+
+use mind_editor::Block;
+
 use super::*;
 
 impl EditorView {
@@ -263,7 +267,12 @@ impl EditorView {
         self.block_selection = None;
         self.show_edit(&edit.op, edit.block, cx);
         let document = self.note.read(cx).document();
-        let after = |selection: Selection| selection.after(&edit.op, edit.block, document);
+        self.follow(|selection| selection.after(&edit.op, edit.block, document));
+        cx.notify();
+    }
+
+    /// Moves the selection, and the text that an input method still composes, with `after`.
+    fn follow(&mut self, after: impl Fn(Selection) -> Selection) {
         let marked = self.marked.take().zip(self.caret());
         self.marked = marked.and_then(|(marked, caret)| {
             let moved = after(Selection {
@@ -274,7 +283,49 @@ impl EditorView {
             same_block.then_some(moved.anchor.offset..moved.head.offset)
         });
         self.selection = self.selection.map(after);
+    }
+
+    /// Follows a change of another program, which can have many ops. The rows change one time for all of
+    /// them.
+    pub(super) fn note_merged(&mut self, change: &Merged, cx: &mut Context<Self>) {
+        let Merged { before, ops } = change;
+        self.find_edited();
+        self.block_selection = None;
+        self.format_bar.forget();
+        self.measure_typed();
+        let mut changed: HashSet<BlockId> = ops.iter().map(Op::block).collect();
+        for op in ops {
+            if let Op::RemoveBlocks { blocks, .. } = op {
+                self.forget_removed(blocks);
+            } else if let Op::InsertBlocks { blocks, .. } = op {
+                changed.extend(blocks.iter().map(Block::id));
+            }
+        }
+        let document = self.note.read(cx).document();
+        let is_changed = |block: &Block| changed.contains(&block.id());
+        let first = document.blocks().iter().position(is_changed);
+        let last = document.blocks().iter().rposition(is_changed);
+        let mut shown = self.shown.borrow_mut();
+        shown.update(document, &self.list);
+        if let (Some(first), Some(last)) = (first, last) {
+            // A cell shows in the row of its table.
+            let rows = shown.item(first)..shown.item(last) + 1;
+            self.list.remeasure_items(rows);
+        }
+        self.list.remeasure_items(shown.len()..shown.len() + 1);
+        drop(shown);
+        self.numbers.take();
+        self.follow(|selection| selection.after_turn(before, ops, document));
         cx.notify();
+    }
+
+    /// Forgets what the view keeps of `blocks`, which went.
+    fn forget_removed(&mut self, blocks: &[Block]) {
+        self.forget_blocks(blocks.iter().map(Block::id));
+        // A removed table forgets its side scroll.
+        for table in blocks.iter().filter(|block| block.kind().table().is_some()) {
+            self.table_scroll.remove(&table.id());
+        }
     }
 
     /// Changes the list for `op`, which changed block `block`: a block that changed gets a
@@ -327,11 +378,9 @@ impl EditorView {
             Op::Indent { count, .. } => block..block + count,
             Op::InsertBlocks { blocks, .. } => block.saturating_sub(1)..block + blocks.len(),
             Op::RemoveBlocks { blocks, .. } => {
-                self.forget_blocks(blocks.iter().map(|block| block.id()));
-                // A removed table forgets its side scroll.
-                for table in blocks.iter().filter(|block| block.kind().table().is_some()) {
-                    self.table_scroll.remove(&table.id());
-                }
+                drop(shown);
+                self.forget_removed(blocks);
+                shown = self.shown.borrow_mut();
                 block.saturating_sub(1)..block
             }
             // The blocks from the old place to the new place change places.

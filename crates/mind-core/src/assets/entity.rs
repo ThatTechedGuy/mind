@@ -25,6 +25,16 @@ pub enum AssetFormat {
 }
 
 impl AssetFormat {
+    /// The usual end of the name of a file with this format.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpg",
+            Self::Gif => "gif",
+            Self::Webp => "webp",
+        }
+    }
+
     /// The number that the database keeps for this format.
     pub(crate) fn code(self) -> u8 {
         match self {

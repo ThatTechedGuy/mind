@@ -37,7 +37,7 @@ use super::{
 use crate::{
     components::{
         OnClick, block_handle::block_handle, block_marker::block_marker, callout_box::callout_box,
-        code_language::code_language, drop_line::DRAGGED_OPACITY,
+        change_bar::change_bar, code_language::code_language, drop_line::DRAGGED_OPACITY,
     },
     theme::{
         BLOCK_INDENT, CODE_PADDING, CODE_PADDING_TOP, Palette, RADIUS_SMALL, SPACE_XS,
@@ -106,6 +106,8 @@ pub(super) struct BlockProps {
     pub artifact: Option<ArtifactProps>,
     /// The cells of a row of a table.
     pub table: Option<TableRowProps>,
+    /// The assistant that changed the block, until the user looks at it.
+    pub changed_by: Option<SharedString>,
     /// The size of a rem. A new zoom draws the row again.
     pub rem_size: Pixels,
 }
@@ -346,6 +348,8 @@ impl BlockView {
             .mb(style.bottom)
             .when(!table_row, |this| this.py(BLOCK_PADDING_Y))
             .px(BLOCK_PADDING_X)
+            .relative()
+            .children((props.changed_by.iter()).map(|author| change_bar(block, author, palette)))
             // As in Notion, the blocks that a drag moves are pale until the drop.
             .when(props.dragged, |this| this.opacity(DRAGGED_OPACITY))
             .child(div().flex_none().w(BLOCK_INDENT * f32::from(depth)))

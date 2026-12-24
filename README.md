@@ -46,6 +46,8 @@ in a moment, it works with no internet, and your notes never leave your Mac.
 - Open a note in a new window.
 - Keep notes with the same fields in a database, as a table or as a board, each view with its own
   filter, sort, and group.
+- Let an AI assistant, such as Claude Code or Amp, read and change your notes. You see each change at
+  once, and you can undo it.
 
 <p align="center">
   <img alt="The menu of a note in the sidebar" src=".github/assets/screenshot-menu.png" width="900">
@@ -58,8 +60,6 @@ Mind is in early development. Next on the list:
 - A full block editor: headings, lists, to-dos, tables, code, images, and `/` commands.
 - Sync between your Mac and your iPhone, with no account and no server that can read your
   notes.
-- AI assistants, such as Claude Code and Amp, that read and change your notes safely. You can
-  undo each change.
 
 ## Download
 
@@ -84,6 +84,31 @@ Mind updates itself. One time each day it looks for a new version, and it instal
 version when you quit, thus the next time that you open Mind, you have the newest version.
 Updates open with no extra step, because each release has the same signature.
 
+## Use Mind with an AI assistant
+
+Open **Settings › Assistants**. It has the command that adds Mind to Claude Code and to Amp: copy it
+into Terminal. There you also choose what assistants can do:
+
+- **Only read:** they change nothing.
+- **Ask before each change:** Mind shows each change first, thus Mind must be open.
+- **Change freely:** you can undo the last change in Mind, and each change with `mind change undo`. This is
+  the first setting.
+
+Mind does not guess in a table. When an assistant added, removed, or moved a row or a column and you changed the
+same table after it, Undo can tell you that it changed nothing. The page history can have an older version.
+Restore there also takes back the changes after that version.
+
+You can also pick the pages in which they can write. An assistant can move a note to the Trash, but only
+you can delete it for ever. These rules are for the assistants that use Mind through its own program. A
+program that opens the database file itself does not go through them.
+
+The same program also works in Terminal and in scripts, with JSON for each command:
+
+```sh
+/Applications/Mind.app/Contents/Helpers/mind --help
+/Applications/Mind.app/Contents/Helpers/mind page find "meeting" --json
+```
+
 ## Build from source
 
 You need the Xcode Command Line Tools and [rustup](https://rustup.rs). The repository sets the Rust version, and
@@ -92,8 +117,11 @@ rustup installs it on the first build.
 ```sh
 git clone https://github.com/ThatTechedGuy/mind.git
 cd mind
+cargo build --release -p mind-cli
 cargo run --release -p mind-mac
 ```
+
+`mind-cli` is the program for AI assistants. The app works without it.
 
 To rebuild faster while you work, use the Cranelift code generator of nightly Rust for the
 crates of Mind. The dependencies still use LLVM. On GitHub's M1 Mac, a rebuild after an edit

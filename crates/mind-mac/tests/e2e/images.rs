@@ -20,7 +20,7 @@ use mind_core::{Database, PageId, PagesService};
 use mind_editor::{BlockKind, Picture};
 use rusqlite::Connection;
 
-use crate::support::{TempFolder, click, keys, open_app, wait_until};
+use crate::support::{TempFolder, click, keys, open_app, wait_for_prompt, wait_until};
 
 /// The CRC-32 of `bytes`, which each chunk of a PNG ends with.
 fn crc32(bytes: &[u8]) -> u32 {
@@ -149,13 +149,7 @@ fn a_pasted_picture_has_its_size_at_once_and_its_file_goes_with_its_last_block(
     let mut large = png(1, 1);
     large.resize(21 * 1024 * 1024, 0);
     paste(large, 1, window, cx);
-    for _ in 0..500 {
-        cx.run_until_parked();
-        if cx.has_pending_prompt() {
-            break;
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
+    wait_for_prompt(cx);
     assert_eq!(
         cx.pending_prompt().unwrap().0,
         "Mind could not add the picture"

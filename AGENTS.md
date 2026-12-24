@@ -17,6 +17,9 @@ the same Rust core. These rules apply to people and to agents. The product is in
   of the larger calls). A small feature, such as `people`, keeps its files in one folder.
 - `mind-ffi`: the BoltFFI bindings of the core for the iPhone app, in one file. Write
   `Result<T, MindError>` in full, because BoltFFI does not accept a `Result` alias.
+- `mind-cli`: the `mind` program for AI assistants: commands of Terminal, and an MCP server. It has
+  only input, output, and the texts for an assistant. `actions/table.rs` lists each action one time,
+  and gives the command and the tool. The core checks the access of an assistant, not this crate.
 - `mind-webview`: a WebKit web view in a GPUI window, behind a safe API. It knows GPUI and
   WebKit, and nothing of the notes. It is the only crate that can use `unsafe`, and each
   `unsafe` block has a `// SAFETY:` comment that tells why the call is correct. `wry` is its
@@ -33,7 +36,7 @@ If yes, put it in the core, and expose it in `mind-ffi` when the iPhone app need
 
 Dependencies go in one direction only. A lower layer never uses a higher layer.
 
-- Crates: `mind-mac` and `mind-ffi` use `mind-core`, and `mind-core` uses `mind-editor`.
+- Crates: `mind-mac`, `mind-cli`, and `mind-ffi` use `mind-core`, and `mind-core` uses `mind-editor`.
   Only `mind-mac` uses `mind-webview`, and `mind-webview` uses no other crate of Mind.
   `mind-core` and `mind-editor` never use GPUI, BoltFFI, or an app crate.
 - In `mind-mac`: `app` uses `containers`, `containers` use `components` and `services`, and
@@ -44,6 +47,11 @@ Dependencies go in one direction only. A lower layer never uses a higher layer.
   `rules` never runs SQL.
 - Data goes down as props and arguments. Changes go up as events (`EventEmitter`) and
   callbacks. A child never holds a strong handle to its parent: use a `WeakEntity`.
+- All writes to the database go through `Database::write`. It gives a change of an assistant to the
+  guard, which checks the access and keeps the change for Undo. A new table with data of the user goes
+  into `TABLES` in `assistants/guard/mod.rs`.
+- Another program can change the notes while the app is open. `services/library/outside.rs` finds the
+  change and loads the pages, the notes, and the databases again.
 - State that several windows share, such as the notes and the open notes, has one owner in
   `services` (`Library`, `Note`). A view asks the owner for a change, and the owner tells all
   the views. A view never changes shared data directly.
@@ -156,6 +164,8 @@ Rust has no classes. These are the rules that SOLID gives here:
   - `cargo test --workspace --locked`
 - The end-to-end tests of the Mac app (`crates/mind-mac/tests/e2e`) run headless on Linux.
   They click and type as the user does. No Mac is necessary.
+- The end-to-end tests of `mind` (`crates/mind-cli/tests/e2e`) run the real program, also next to the
+  real app.
 - A bug fix gets one test that fails without the fix. Check that it fails.
 - Logic that sorts, parses, or saves data, such as order keys and undo, gets a test with many
   random cases.

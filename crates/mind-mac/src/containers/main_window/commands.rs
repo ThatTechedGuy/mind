@@ -162,8 +162,8 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let people = self.library.read(cx).people_service().clone();
-        self.open_panel(|window, cx| Settings::new(people, window, cx), window, cx);
+        let library = self.library.clone();
+        self.open_panel(|window, cx| Settings::new(library, window, cx), window, cx);
     }
 
     pub(super) fn open_trash(

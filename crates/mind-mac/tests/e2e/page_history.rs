@@ -296,6 +296,49 @@ fn a_restore_does_not_start_while_an_earlier_save_can_fail(cx: &mut TestAppConte
     wait_for_page("Trip", "one", &[first, second], cx);
 }
 
+/// The links to a new title change right after the user clicks Restore. The save of the typed text waits for
+/// that job, and the restore waits for the save.
+#[gpui_kit::test]
+fn a_restore_during_a_change_of_the_links_waits_for_the_typed_text(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let (service, id, file, first) = open_trip(&folder, cx);
+    click(("block", 0u32), first, cx);
+    keys(&["cmd-right", "' two"], first, cx);
+    cx.executor().advance_clock(Duration::from_millis(300));
+    wait_for_saved(&service, id, &["one two"]);
+    cx.update_window(first, |_, window, cx| {
+        window.dispatch_action(Box::new(NewWindow), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let second = *cx.windows().iter().find(|other| **other != first).unwrap();
+    show_trip(second, cx);
+    open_history(second, cx);
+    click(("version", 1u32), second, cx);
+    wait_until(second, cx, |window| previews(window, "Trip", "one"));
+
+    // The job starts one second after the new title.
+    cx.update_window(first, |_, window, cx| {
+        window.click("page-title", cx);
+        window.input(" 2", cx);
+    })
+    .unwrap();
+    cx.executor().advance_clock(Duration::from_millis(900));
+    click(("block", 0u32), first, cx);
+    keys(&["cmd-right", "' three"], first, cx);
+    file.execute_batch("BEGIN IMMEDIATE").unwrap();
+    click("version-restore", second, cx);
+    cx.executor().advance_clock(Duration::from_millis(100));
+    cx.run_until_parked();
+    file.execute_batch("COMMIT").unwrap();
+    wait_for_page("Trip", "one", &[first, second], cx);
+    open_history(first, cx);
+    click(("version", 1u32), first, cx);
+    wait_until(first, cx, |window| {
+        previews(window, "Trip 2", "one two three")
+    });
+}
+
 /// "Trip" had a link to "Lisbon". A restore of "Trip", which no tab shows, gives "Lisbon" its backlink.
 #[gpui_kit::test]
 fn a_restore_of_a_closed_page_shows_its_links_again(cx: &mut TestAppContext) {

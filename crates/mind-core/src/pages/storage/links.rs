@@ -10,14 +10,14 @@
 //! transaction. A new text of a link is not an edit of its note, thus the note keeps its time.
 
 use mind_editor::{Block, Document, Rename, page_links};
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::Connection;
 
 use super::{
     blocks,
     page_row::{self, COLUMNS},
     styles::encode,
 };
-use crate::{Page, PageId, PagesService, Result};
+use crate::{Error, Page, PageId, PagesService, Result};
 
 impl PagesService {
     /// Returns the pages that link to page `id`, the last changed first. A page in the Trash and
@@ -41,12 +41,16 @@ impl PagesService {
     /// transaction. A link whose text the user changed stays. The text of an open note is also in
     /// the memory of the app, which does the same with `mind_editor::page_links::rename`. `done` has
     /// the renames that the app did there. After a job that failed, a save can have written the title
-    /// of one of them, which is not the title that this job knows as the old one.
+    /// of one of them, which is not the title that this job knows as the old one. An assistant has no open
+    /// note, thus its `done` is empty.
     pub fn update_links(&self, done: Vec<Rename>) -> impl Future<Output = Result<()>> + use<> {
-        self.db.call(move |db: &mut Connection| {
-            // `Immediate`, because the job reads before it writes: see `save_blocks`.
-            let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let mut renames = transaction
+        let by_user = self.db.author().is_none();
+        // It follows from the change of a title, which had the access of the user.
+        self.db.unguarded().write(move |db: &Connection| {
+            if !by_user && !done.is_empty() {
+                return Err(Error::OnlyTheUser);
+            }
+            let mut renames = db
                 .prepare_cached(
                     "SELECT id, links_title, title FROM page WHERE links_title IS NOT NULL",
                 )?
@@ -59,37 +63,34 @@ impl PagesService {
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             renames.extend(done);
-            {
-                let mut links = transaction.prepare_cached(&format!(
-                    "SELECT {} FROM block \
-                     WHERE id IN (SELECT block_id FROM link WHERE page_id = ?1)",
-                    blocks::COLUMNS
-                ))?;
-                let mut update = transaction
-                    .prepare_cached("UPDATE block SET text = ?2, styles = ?3 WHERE id = ?1")?;
-                for rename in &renames {
-                    // The update changes the `link` table, thus the read ends before it.
-                    let found = links.query_map([rename.page], blocks::read)?;
-                    let found = found.collect::<rusqlite::Result<Vec<Block>>>()?;
-                    for block in found {
-                        let mut document = Document::new(vec![block]);
-                        let ops = page_links::rename(&document, rename);
-                        for op in &ops {
-                            document.apply(op);
-                        }
-                        if !ops.is_empty() {
-                            let block = &document.blocks()[0];
-                            let styles = encode(block.spans());
-                            update.execute((block.id().uuid(), block.text(), styles))?;
-                        }
+            let mut links = db.prepare_cached(&format!(
+                "SELECT {} FROM block \
+                 WHERE id IN (SELECT block_id FROM link WHERE page_id = ?1)",
+                blocks::COLUMNS
+            ))?;
+            let mut update =
+                db.prepare_cached("UPDATE block SET text = ?2, styles = ?3 WHERE id = ?1")?;
+            for rename in &renames {
+                // The update changes the `link` table, thus the read ends before it.
+                let found = links.query_map([rename.page], blocks::read)?;
+                let found = found.collect::<rusqlite::Result<Vec<Block>>>()?;
+                for block in found {
+                    let mut document = Document::new(vec![block]);
+                    let ops = page_links::rename(&document, rename);
+                    for op in &ops {
+                        document.apply(op);
+                    }
+                    if !ops.is_empty() {
+                        let block = &document.blocks()[0];
+                        let styles = encode(block.spans());
+                        update.execute((block.id().uuid(), block.text(), styles))?;
                     }
                 }
             }
-            transaction.execute(
+            db.execute(
                 "UPDATE page SET links_title = NULL WHERE links_title IS NOT NULL",
                 [],
             )?;
-            transaction.commit()?;
             Ok(())
         })
     }
@@ -103,7 +104,7 @@ mod tests {
     use mind_editor::{Document, page_links};
     use uuid::Uuid;
 
-    use crate::{Database, PageId, PagesService};
+    use crate::{Database, Error, PageId, PagesService};
 
     /// Adds a page with one block for each of `lines`. The "@" of a line becomes a link to `target`
     /// with the text `shown`.
@@ -174,6 +175,16 @@ mod tests {
         assert_eq!(text(&pages, plan), ["TentGoals é"]);
         assert_eq!(text(&pages, gone), ["Goals é"]);
         assert_eq!(block_on(pages.edited(trip)).unwrap(), edited);
+
+        // An assistant cannot write a text of its own as a new title.
+        let rename = mind_editor::Rename {
+            page: plan.into(),
+            from: "Goals é".into(),
+            to: "x".into(),
+        };
+        let claude = PagesService::new(&Database::open(&path).unwrap().by("Claude Code"));
+        let refused = block_on(claude.update_links(vec![rename]));
+        assert!(matches!(refused, Err(Error::OnlyTheUser)));
 
         // The link goes with its text.
         let (_, mut document) = block_on(pages.open(trip)).unwrap();

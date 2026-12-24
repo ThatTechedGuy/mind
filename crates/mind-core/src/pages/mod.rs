@@ -21,4 +21,5 @@ pub use rules::{
     date_time, is_just_now, time_ago,
 };
 pub use service::PagesService;
+pub use storage::blocks::KnownBlock;
 pub(crate) use storage::styles::linked_pages;

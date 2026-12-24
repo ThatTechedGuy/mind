@@ -14,7 +14,7 @@ use rusqlite::Connection;
 
 use super::values::from_sql;
 use crate::{
-    PageId,
+    Error, PageId, Result,
     databases::{
         Choice, ChoiceId, DatabaseContent, Field, FieldId, FieldKind, Layout, Value, View, ViewId,
         rules::new_view,
@@ -79,9 +79,12 @@ pub(in crate::databases) fn load(db: &Connection, id: PageId) -> rusqlite::Resul
         .collect::<rusqlite::Result<_>>()?;
 
     // A view always shows the rows, also when the file lost its views. The file gets this one with its
-    // first change.
+    // first change. Each load gives the same id, thus two loads of the same file are equal.
     if views.is_empty() {
-        views.push(new_view(Layout::Table, ""));
+        views.push(View {
+            id: ViewId(id.0),
+            ..new_view(Layout::Table, "")
+        });
     }
 
     let mut values: HashMap<PageId, Vec<(FieldId, Value)>> = HashMap::new();
@@ -103,4 +106,12 @@ pub(in crate::databases) fn load(db: &Connection, id: PageId) -> rusqlite::Resul
         views,
         values,
     })
+}
+
+/// Fails when the database is not as in `known`. `None` is a caller that needs no check.
+pub(in crate::databases) fn check(db: &Connection, known: Option<DatabaseContent>) -> Result<()> {
+    match known {
+        Some(known) if load(db, known.id)? != known => Err(Error::Changed),
+        _ => Ok(()),
+    }
 }

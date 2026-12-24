@@ -194,6 +194,18 @@ pub fn wait_until(
     panic!("the window did not get to the expected state in 10 seconds");
 }
 
+/// Waits until the app shows an alert or a question, up to 10 seconds, as `wait_until` does.
+pub fn wait_for_prompt(cx: &mut TestAppContext) {
+    for _ in 0..1000 {
+        cx.run_until_parked();
+        if cx.has_pending_prompt() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    panic!("no alert came in 10 seconds");
+}
+
 /// Waits until the database has `texts` as the text of the blocks of note `id`. The caller
 /// first closes the window or advances the clock past the save delay.
 pub fn wait_for_saved(service: &PagesService, id: PageId, texts: &[&str]) {

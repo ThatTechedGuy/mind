@@ -99,6 +99,21 @@ impl Selection {
         }
     }
 
+    /// The same text after `ops`, which turned `before` into `document`: see `Caret::after_turn`. When the
+    /// block of one end went, only the caret stays: the next Delete must not remove a text or a column that the
+    /// user did not select.
+    pub fn after_turn(self, before: &Document, ops: &[Op], document: &Document) -> Self {
+        let head = self.head.after_turn(before, ops, document);
+        let stays = |end: Caret| document.index_of(before.blocks()[end.block].id()).is_some();
+        if !stays(self.anchor) || !stays(self.head) {
+            return Self::caret(head);
+        }
+        Self {
+            anchor: self.anchor.after_turn(before, ops, document),
+            head,
+        }
+    }
+
     /// The ops that remove the selected text from `document`, in their order. After them, the
     /// first block of the selection has the text before the selection and the text after it,
     /// and the blocks after the selection obey the rules of the depth. `None` when the selection

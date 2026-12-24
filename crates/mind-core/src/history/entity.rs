@@ -12,6 +12,19 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct VersionId(pub(crate) Uuid);
 
+// An app that keeps ids in its own types turns them into UUIDs and back.
+impl From<Uuid> for VersionId {
+    fn from(id: Uuid) -> Self {
+        Self(id)
+    }
+}
+
+impl From<VersionId> for Uuid {
+    fn from(id: VersionId) -> Self {
+        id.0
+    }
+}
+
 /// A version of a page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageVersion {

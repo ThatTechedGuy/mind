@@ -7,6 +7,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+# `Shared`: the task of a save and the end of the app can both wait for one answer.
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 gpui-kit.workspace = true
 # The pixel buffer of a texture tile. GPUI takes its images in this type. No decoders.
 image = { version = "0.25.10", default-features = false }

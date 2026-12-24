@@ -5,6 +5,8 @@
 
 use std::{env, path::PathBuf};
 
+use mind_core::Database;
+
 /// The files that the app reads and writes. The tests give temporary paths.
 #[derive(Debug, Clone)]
 pub struct Paths {
@@ -20,8 +22,7 @@ impl Paths {
         // `map_or_else` uses the temporary folder if `HOME` is not set.
         let home = env::var_os("HOME").map_or_else(env::temp_dir, PathBuf::from);
         Self {
-            // macOS keeps the data of apps in this folder.
-            database: home.join("Library/Application Support/Mind/mind.db"),
+            database: Database::file_of(&home),
             preferences: home.join("Library/Application Support/Mind/preferences"),
         }
     }
