@@ -1,21 +1,20 @@
 //! What: This file is responsible for Undo of a change to the text of a page.
-//! Why: the user can have written in the page since. Only the part of the assistant must go back.
-//! How: it builds the page before the change and the page after it, from the values that the change kept. The
-//! page of now is a change of the second one, and Undo is another change of it, thus `merge` joins them. The
-//! blocks that the user made since are in none of the two, and `merge` finds their places. A change that
-//! added, removed, or moved a block also kept the places of all the blocks, because only they tell the place of a
-//! block that comes back. When the user also changed the rows or the columns of a table that the assistant changed,
-//! Undo takes nothing back: the user goes back in the page history.
+//! Why: the user can have written in the page since. A merge of the old text with the text of now is a new case for each
+//! kind of block, and a wrong one damages the page. Thus Undo works only when the answer is certain.
+//! How: each block that the change touched must still be as the assistant left it. When the change added, removed, or
+//! moved a block, or gave one another kind or depth, the page must also have the same blocks, kinds, and depths as
+//! after the change. Then the old values go back into the touched blocks, and the later text of the user in the other
+//! blocks stays. Else Undo takes nothing back, and the user goes back in the page history.
 
 use std::collections::{HashMap, HashSet};
 
-use mind_editor::{Block, BlockId, BlockKind, Document, try_merge};
+use mind_editor::{Block, BlockId, Document};
 use rusqlite::Connection;
 
 use super::super::ChangeId;
 use crate::{Error, PageId, Result, history, pages::storage::blocks};
 
-/// Takes back the changed blocks of page `page`. The new text of the user stays.
+/// Takes back the changed blocks of page `page`, or gives `Error::PageChanged`.
 pub(super) fn undo_text(
     db: &Connection,
     id: ChangeId,
@@ -26,95 +25,85 @@ pub(super) fn undo_text(
     if !history::before_change(db, page, author, now)? {
         return Ok(());
     }
-    let text = Document::new(blocks::load(db, page)?);
-    let present: HashMap<BlockId, &Block> = text
-        .blocks()
-        .iter()
-        .map(|block| (block.id(), block))
-        .collect();
-    let touched: HashSet<BlockId> = db
+    let text = blocks::load(db, page)?;
+    // The order key is not here, because the keys of a page can change while its order stays. `list` has the order.
+    // A block that is not there has only NULL, as a removed block has after the change.
+    let columns = blocks::COLUMNS.split(", ");
+    let value = columns.map(|column| format!("WHEN '{column}' THEN block.{column}"));
+    let value = value.collect::<Vec<_>>().join(" ");
+    let is_left: bool = db
+        .prepare_cached(&format!(
+            "SELECT NOT EXISTS (SELECT 1 FROM assistant_cell AS cell \
+             LEFT JOIN block ON block.id = unhex(cell.row) AND block.page_id = cell.page_id \
+             WHERE change_id = ?1 AND cell.kind = 'block' AND cell.page_id = ?2 \
+             AND name NOT IN ('order_key', 'page_id') AND after IS NOT CASE name {value} END)"
+        ))?
+        .query_row((id.0, page.0), |row| row.get(0))?;
+    // The blocks after the change, when it changed more than texts, with their order keys then.
+    let list: Vec<(BlockId, u8, u8, String)> = db
         .prepare_cached(
-            "SELECT DISTINCT unhex(row) FROM assistant_cell \
-             WHERE change_id = ?1 AND kind = 'block' AND page_id = ?2 \
-             AND (name = 'id' OR unhex(row) IN (SELECT id FROM block))",
-        )?
-        .query_map((id.0, page.0), |row| row.get(0).map(BlockId::from_uuid))?
-        .collect::<rusqlite::Result<_>>()?;
-    // All the blocks after the change, with their places then. A block that is not in this list is of the user, and
-    // the merge finds its place. A change of the texts alone has no list: a new block of the user is then on both
-    // sides.
-    let others: HashMap<BlockId, (Block, String)> = db
-        .prepare_cached(
-            "WITH list (places) AS (SELECT before FROM assistant_cell \
-                 WHERE change_id = ?1 AND kind = 'page_blocks' AND page_id = ?2) \
-             SELECT unhex(value ->> 0), value ->> 1, value ->> 2, value ->> 3 FROM list, json_each(places) \
-             UNION ALL SELECT id, order_key, kind, depth FROM block \
-                 WHERE page_id = ?2 AND NOT EXISTS (SELECT 1 FROM list)",
+            "SELECT unhex(value ->> 0), value ->> 2, value ->> 3, value ->> 1 \
+             FROM assistant_cell, json_each(before) \
+             WHERE change_id = ?1 AND kind = 'page_blocks' AND page_id = ?2 ORDER BY value ->> 1",
         )?
         .query_map((id.0, page.0), |row| {
             let id = BlockId::from_uuid(row.get(0)?);
-            let kind = BlockKind::from_code(row.get(2)?).unwrap_or(BlockKind::Paragraph);
-            // The text of a block that the user removed since is not known. It can come back as the parent of a block.
-            let gone = Block::new(id, String::new()).with_kind(kind, row.get(3)?);
-            let block = present.get(&id).map_or(gone, |block| (*block).clone());
-            Ok((id, (block, row.get(1)?)))
+            Ok((id, row.get(1)?, row.get(2)?, row.get(3)?))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    // The order keys that the change gave.
-    let moved: HashMap<BlockId, [Option<String>; 2]> = db
-        .prepare_cached(
-            "SELECT unhex(row), before, after FROM assistant_cell \
-             WHERE change_id = ?1 AND kind = 'block' AND page_id = ?2 AND name = 'order_key'",
-        )?
-        .query_map((id.0, page.0), |row| {
-            Ok((BlockId::from_uuid(row.get(0)?), [row.get(1)?, row.get(2)?]))
-        })?
-        .collect::<rusqlite::Result<_>>()?;
-    // The page before or after the change. A block that the assistant did not touch is as it is now.
-    let side = |side: &str| -> rusqlite::Result<Document> {
-        let key = |block: BlockId| match moved.get(&block) {
-            Some([before, after]) => if side == "before" { before } else { after }.clone(),
-            None => others.get(&block).map(|(_, key)| key.clone()),
-        };
-        let same = others.keys().filter(|block| !touched.contains(block));
-        let mut blocks: Vec<(Option<String>, Block)> = same
-            .map(|block| (key(*block), others[block].0.clone()))
-            .collect();
-        let columns = blocks::COLUMNS.split(", ");
-        let columns = columns.map(|column| {
-            format!("iif(max(name = '{column}'), max(iif(name = '{column}', cell.{side}, NULL)), block.{column}) AS {column}")
-        });
-        let columns = columns.collect::<Vec<_>>().join(", ");
-        // A block that the user removed since has no `id`, thus it does not come back.
-        let mut query = db.prepare_cached(&format!(
-            "SELECT * FROM (SELECT {columns} \
-             FROM assistant_cell AS cell \
-             LEFT JOIN block ON block.id = unhex(cell.row) \
+    let places = list.iter().map(|&(id, kind, depth, _)| (id, kind, depth));
+    let places_now = text
+        .iter()
+        .map(|block| (block.id(), block.kind().code(), block.depth()));
+    if !is_left || !(list.is_empty() || places.eq(places_now)) {
+        return Err(Error::PageChanged);
+    }
+
+    // The touched blocks before the change, with their order keys. A key that did not change is NULL.
+    let columns = blocks::COLUMNS.split(", ").map(|column| {
+        format!("iif(max(name = '{column}'), max(iif(name = '{column}', before, NULL)), block.{column}) AS {column}")
+    });
+    let columns = columns.collect::<Vec<_>>().join(", ");
+    let old: Vec<(Block, Option<String>)> = db
+        .prepare_cached(&format!(
+            "SELECT * FROM (SELECT {columns}, max(iif(name = 'order_key', before, NULL)) AS old_key \
+             FROM assistant_cell AS cell LEFT JOIN block ON block.id = unhex(cell.row) \
              WHERE change_id = ?1 AND cell.kind = 'block' AND cell.page_id = ?2 \
              GROUP BY cell.row) WHERE id IS NOT NULL"
-        ))?;
-        for block in query.query_map((id.0, page.0), blocks::read)? {
-            let block = block?;
-            blocks.push((key(block.id()), block));
-        }
+        ))?
+        .query_map((id.0, page.0), |row| {
+            Ok((blocks::read(row)?, row.get("old_key")?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut old: HashMap<BlockId, (Block, Option<String>)> =
+        old.into_iter().map(|old| (old.0.id(), old)).collect();
+    let before = if list.is_empty() {
+        let blocks = text.into_iter();
+        blocks
+            .map(|block| old.remove(&block.id()).map_or(block, |(old, _)| old))
+            .collect()
+    } else {
+        let made: HashSet<BlockId> = db
+            .prepare_cached(
+                "SELECT unhex(row) FROM assistant_cell WHERE change_id = ?1 AND kind = 'block' \
+                 AND page_id = ?2 AND name = 'id' AND before IS NULL",
+            )?
+            .query_map((id.0, page.0), |row| row.get(0).map(BlockId::from_uuid))?
+            .collect::<rusqlite::Result<_>>()?;
+        let stays = text.into_iter().zip(list);
+        let stays = stays.filter(|(block, _)| !made.contains(&block.id()));
+        let mut blocks: Vec<(String, Block)> = stays
+            .map(|(block, (id, _, _, key))| match old.remove(&id) {
+                Some((old, old_key)) => (old_key.unwrap_or(key), old),
+                None => (key, block),
+            })
+            .collect();
+        // The blocks that the change removed.
+        let gone = old.into_values();
+        blocks.extend(gone.filter_map(|(block, key)| Some((key?, block))));
         blocks.sort_by(|(a, _), (b, _)| a.cmp(b));
-        Ok(Document::new(
-            blocks.into_iter().map(|(_, block)| block).collect(),
-        ))
+        blocks.into_iter().map(|(_, block)| block).collect()
     };
-    let (before, after) = (side("before")?, side("after")?);
-    // The user brought a removed block back since, such as with ⌘Z. It is the block of now, and its old text does not
-    // come a second time.
-    let left: HashSet<BlockId> = after.blocks().iter().map(Block::id).collect();
-    let before = before
-        .blocks()
-        .iter()
-        .map(|block| match present.get(&block.id()) {
-            Some(now) if !left.contains(&block.id()) => (*now).clone(),
-            _ => block.clone(),
-        });
-    let before = Document::new(before.collect());
-    let page_now = try_merge(&after, &text, &before).ok_or(Error::TableChanged)?;
-    blocks::replace(db, page, &page_now, now)?;
+    blocks::replace(db, page, &Document::new(before), now)?;
     Ok(())
 }

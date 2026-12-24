@@ -354,6 +354,38 @@ fn a_text_does_not_go_into_a_divider() {
     }
 }
 
+/// The user writes in a line, and an assistant makes tabs of the line and of the lines inside it. The line keeps its text
+/// and its kind, and the other lines stay inside it. A next change of the assistant changes nothing more there.
+#[test]
+fn a_line_that_became_tabs_keeps_the_text_of_the_user() {
+    let ids = [(); 4].map(|()| BlockId::new());
+    let page = |blocks: &[(usize, &str, BlockKind, u8)]| {
+        let blocks = blocks.iter().map(|&(id, text, kind, depth)| {
+            Block::new(ids[id], text.into()).with_kind(kind, depth)
+        });
+        Document::new(blocks.collect())
+    };
+    use BlockKind::{BulletItem, Paragraph, Tab};
+    let tabs = BlockKind::Tabs { active: 0 };
+    let inside = |kind| [(1, "one", kind, 1), (2, "in one", Paragraph, 2)];
+    let base = page(&[&[(0, "plan", BulletItem, 0)][..], &inside(Paragraph)].concat());
+    let mine = page(&[&[(0, "plan typed", BulletItem, 0)][..], &inside(Paragraph)].concat());
+    let theirs = page(&[&[(0, "", tabs, 0)][..], &inside(Tab)].concat());
+    assert_eq!(merge(&base, &mine, &theirs), mine);
+    assert_eq!(merge(&base, &theirs, &mine), mine);
+
+    let new = (3, "new", Paragraph, 0);
+    let next = page(&[&[new, (0, "", tabs, 0)][..], &inside(Tab)].concat());
+    let want = page(
+        &[
+            &[new, (0, "plan typed", BulletItem, 0)][..],
+            &inside(Paragraph),
+        ]
+        .concat(),
+    );
+    assert_eq!(merge(&theirs, &mine, &next), want);
+}
+
 /// An artifact that shows its page has its HTML in its text. The changes of both sides at other places, or of one side,
 /// leave it as it is.
 #[test]

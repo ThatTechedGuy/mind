@@ -212,8 +212,8 @@ fn changed(
 }
 
 /// The block with the changes of both sides. With no `base`, both sides brought the same block back, each with its
-/// own Undo, and possibly wrote in it: both texts stay. Undo of a change of an assistant gives the same block on both
-/// sides then: see `undo_text` in `mind-core`.
+/// own Undo, and possibly wrote in it: both texts stay. When one side made tabs of the block and the other side wrote in
+/// it, the block keeps the text and the kind that shows it, thus the lines inside it stay inside it.
 fn merge_block(base: Option<&Block>, mine: &Block, theirs: &Block) -> Block {
     let none = Block::new(mine.id(), String::new()).with_kind(theirs.kind(), theirs.depth());
     let base = base.unwrap_or(&none);
@@ -237,6 +237,12 @@ fn merge_block(base: Option<&Block>, mine: &Block, theirs: &Block) -> Block {
             (_, true) => mine,
             _ => merge_text(base.text(), &mine, &theirs),
         }
+    };
+    let hides = kind.active_tab().is_some() && !text.text().is_empty();
+    let kind = match hides {
+        true if mine.kind().hides_text() => theirs.kind(),
+        true => mine.kind(),
+        false => kind,
     };
     text.with_kind(kind, depth)
 }

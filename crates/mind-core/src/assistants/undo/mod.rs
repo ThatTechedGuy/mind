@@ -2,19 +2,17 @@
 //! Why: the user can see the change some minutes later, and can have changed the same page since. Undo
 //! must take back only what the assistant did.
 //! How: `assistant_cell` has each value before and after the change. A value goes back when it is still
-//! the value that the assistant left. The text of a page goes through `mind_editor::merge`, with the text
-//! after the change as the start of both sides, thus the new text of the user stays also in the same
-//! block. A page that the assistant made goes to the Trash, because the user can have written in it. The
+//! the value that the assistant left. The text of a page goes back whole or not at all: see `text`. A page that the assistant made goes to the Trash, because the user can have written in it. The
 //! pages that the user put into it move to its place first. A new field or choice stays when the user gave
 //! it a value since. A new type of a field stays when the user used it since: see `keep_used_kinds`.
 
 #[cfg(test)]
 mod kind_tests;
 #[cfg(test)]
-mod table_tests;
-#[cfg(test)]
 mod tests;
 mod text;
+#[cfg(test)]
+mod text_tests;
 
 use std::collections::{HashMap, HashSet};
 
