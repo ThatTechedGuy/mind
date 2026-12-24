@@ -6,13 +6,13 @@
 //! half-made copy must never be used.
 //! How: the copies have the numbers 1, 2, 3, and on, with no gap. Copy `n` is the parts `<folder>/copy/<n>.
 //! <id>.<part>`, which are entries of `entry.rs`, and then its head `<folder>/copy/<n>`. Each row of a copy
-//! has the time of the copy, which is not older than its change. The head goes last, and the storage lets only one device make it, thus a copy with a head is
-//! whole. It tells the last entry in the copy, the fingerprint of that entry, the size of the log up to it,
-//! the random id of the parts, and their number. Each object is sealed for its name, thus the storage cannot
-//! change, swap, or cut one unseen. `make` makes a copy on a thread of its own when the log after the newest
-//! copy is long enough. `take` reads the newest copy on a device that took no entry. A device finds the
-//! newest copy with a search over the heads: it doubles the number until no head is there, and then halves
-//! the gap.
+//! has the time 0, thus an edit that a device made after it turned sync on wins over it. The head goes last,
+//! and the storage lets only one device make it, thus a copy with a head is whole. It tells the last entry in
+//! the copy, the fingerprint of that entry, the size of the log up to it, the random id of the parts, and
+//! their number. Each object is sealed for its name, thus the storage cannot change, swap, or cut one unseen.
+//! `make` makes a copy on a thread of its own when the log after the newest copy is long enough. `take` reads
+//! the newest copy on a device that took no entry. A device finds the newest copy with a search over the
+//! heads: it doubles the number until no head is there, and then halves the gap.
 
 mod make;
 mod take;
@@ -21,7 +21,7 @@ mod tests;
 
 use rusqlite::{Connection, OptionalExtension as _};
 
-pub(super) use self::make::Copier;
+pub(super) use self::make::{result, start};
 use super::{Syncer, place::Place};
 use crate::{
     Result,
@@ -212,21 +212,21 @@ impl Syncer {
     /// Waits for the copy that a thread makes, and gives its result.
     #[cfg(any(test, feature = "test-server"))]
     pub fn wait_copy(&mut self) -> Result<()> {
-        self.copier.take().map_or(Ok(()), Copier::result)
+        self.copier.take().map_or(Ok(()), result)
     }
 
-    /// The copy that a device with no entry starts from: the newest copy, or the copy that it took in part
-    /// before a stop when no newer copy is there. It gives the number, the head, and the parts taken.
+    /// The copy that a device with no entry starts from: the copy that it took in part before a stop, or
+    /// else the newest copy. It gives the number, the head, and the parts taken.
     fn copy_to_take(&self, known: Known) -> Result<Option<(i64, Head, i64)>> {
-        if let Some((copy, head)) = newer(&self.remote, &self.key, &self.folder, known.copy)? {
-            return Ok(Some((copy, head, 0)));
+        // A newer copy does not remove the rows of the parts taken, thus this device finishes the copy
+        // that it started, and then reads the entries after it.
+        if known.taken > 0 {
+            // The storage keeps each copy, thus a copy that this device read must stay there.
+            let head = head(&self.remote, &self.key, &self.folder, known.copy)?;
+            let head = head.ok_or(SyncError::Lost)?;
+            return Ok(Some((known.copy, head, known.taken)));
         }
-        if known.copy == 0 {
-            return Ok(None);
-        }
-        // The storage keeps each copy, thus a copy that this device read must stay there.
-        let head = head(&self.remote, &self.key, &self.folder, known.copy)?;
-        let head = head.ok_or(SyncError::Lost)?;
-        Ok(Some((known.copy, head, known.taken)))
+        Ok(newer(&self.remote, &self.key, &self.folder, known.copy)?
+            .map(|(copy, head)| (copy, head, 0)))
     }
 }

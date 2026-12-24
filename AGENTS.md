@@ -51,7 +51,8 @@ Dependencies go in one direction only. A lower layer never uses a higher layer.
   guard, which checks the access and keeps the change for Undo. A new table with data of the user goes
   into `TABLES` in `assistants/guard/mod.rs`. The one exception is `sync::Syncer`: it writes the changes
   of the other devices through its own connection, thus the app never waits for the network, and sees
-  these changes as those of another program. No assistant uses it.
+  these changes as those of another program. Its thread for the full copies also has its own connection,
+  and writes only `sync_log`. No assistant uses them.
 - Another program can change the notes while the app is open. `services/library/outside.rs` finds the
   change and loads the pages, the notes, and the databases again.
 - State that several windows share, such as the notes and the open notes, has one owner in

@@ -30,13 +30,13 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
 use jiff::Timestamp;
 use rusqlite::Connection;
 
-use self::copy::Copier;
 use super::{
     SetupCode, SyncError,
     crypto::{Fingerprint, Key},
@@ -50,6 +50,10 @@ const START: &[u8] = b"Mind sync";
 
 /// The wait after a copy failed, before the next try.
 const COPY_WAIT: Duration = Duration::from_secs(10 * 60);
+
+/// The wait before a second read of an object that the storage did not give. Some storages hide a new
+/// object for a short time.
+const MISS_WAIT: Duration = Duration::from_secs(1);
 
 /// The sync of one device with the log in the storage.
 pub struct Syncer {
@@ -66,8 +70,11 @@ pub struct Syncer {
     verified: bool,
     /// True when the work must stop soon, such as at the end of the loop.
     stop: Arc<AtomicBool>,
+    /// Whether this device made the newest entry that it knows. Only that device makes the next copy, thus
+    /// two devices seldom make the same copy.
+    made_last: bool,
     /// The copy that a thread makes now.
-    copier: Option<Copier>,
+    copier: Option<JoinHandle<Result<()>>>,
     /// The time before which no copy starts, after a copy failed.
     copy_after: Option<Instant>,
     /// The entries after the newest copy that make the next copy.
@@ -89,7 +96,7 @@ impl Drop for Syncer {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(copier) = self.copier.take() {
             // The round of the next `Syncer` must not meet this copy.
-            let _ = copier.result();
+            let _ = copy::result(copier);
         }
     }
 }
@@ -120,6 +127,7 @@ impl Syncer {
             checked: false,
             verified: false,
             stop: Arc::default(),
+            made_last: false,
             copier: None,
             copy_after: None,
             copy_entries: copy::ENTRIES,
@@ -177,7 +185,9 @@ impl Syncer {
         let mut taken = false;
         loop {
             let seen = place::read(&self.db)?.seen;
-            round.received += self.receive()?;
+            let received = self.receive()?;
+            self.made_last &= received == 0;
+            round.received += received;
             // The storage hides the entry that it refused. A later round tries again.
             if taken && place::read(&self.db)?.seen == seen {
                 return Err(SyncError::Busy(412).into());
@@ -186,6 +196,7 @@ impl Syncer {
                 None => return Ok(round),
                 Some(made) => {
                     round.sent += usize::from(made);
+                    self.made_last |= made;
                     taken = !made;
                 }
             }
@@ -197,7 +208,11 @@ impl Syncer {
         match check(&self.remote, &self.key, &self.folder) {
             // The log was there when this device took an entry.
             Err(SyncError::NotStarted) if place::read(&self.db)?.seen > 0 => {
-                return Err(SyncError::Lost.into());
+                thread::sleep(MISS_WAIT);
+                match check(&self.remote, &self.key, &self.folder) {
+                    Err(SyncError::NotStarted) => return Err(SyncError::Lost.into()),
+                    result => result?,
+                }
             }
             result => result?,
         }
@@ -210,7 +225,12 @@ impl Syncer {
     fn verify(&mut self) -> Result<()> {
         let place = place::read(&self.db)?;
         if let Some(before) = place.before {
-            let sealed = self.remote.get(&self.entry(place.seen))?;
+            let name = self.entry(place.seen);
+            let mut sealed = self.remote.get(&name)?;
+            if sealed.is_none() {
+                thread::sleep(MISS_WAIT);
+                sealed = self.remote.get(&name)?;
+            }
             if sealed.is_none_or(|sealed| Fingerprint::of(&sealed) != before) {
                 return Err(SyncError::Lost.into());
             }
@@ -219,31 +239,32 @@ impl Syncer {
         Ok(())
     }
 
-    /// Ends a copy whose thread ended. An error that passes waits for a later copy, and another error stops
-    /// the round.
+    /// Ends a copy whose thread ended. After an error, the next copy waits. An error of the storage does not
+    /// stop the sync, because a copy only makes a join fast. An error of this device stops the round.
     fn end_copy(&mut self) -> Result<()> {
-        let Some(copier) = self.copier.take_if(|copier| copier.ended()) else {
+        let Some(copier) = self.copier.take_if(|copier| copier.is_finished()) else {
             return Ok(());
         };
-        match copier.result() {
-            Ok(()) => Ok(()),
-            Err(error) => {
-                self.copy_after = Some(Instant::now() + COPY_WAIT);
-                match &error {
-                    Error::Sync(sync) if sync.passes() => Ok(()),
-                    _ => Err(error),
-                }
+        let Err(error) = copy::result(copier) else {
+            return Ok(());
+        };
+        self.copy_after = Some(Instant::now() + COPY_WAIT);
+        match error {
+            Error::Sync(error) => {
+                eprintln!("mind: a full copy of the notes failed, and waits 10 minutes: {error}");
+                Ok(())
             }
+            error => Err(error),
         }
     }
 
     /// Starts a thread that makes the next copy, when it is due and no copy runs.
     fn start_copy(&mut self) -> Result<()> {
         let waits = self.copy_after.is_some_and(|after| Instant::now() < after);
-        if self.copier.is_some() || waits || !self.copy_due()? {
+        if self.copier.is_some() || waits || !self.made_last || !self.copy_due()? {
             return Ok(());
         }
-        let copier = Copier::start(
+        let copier = copy::start(
             &self.file,
             self.remote.clone(),
             self.key.clone(),

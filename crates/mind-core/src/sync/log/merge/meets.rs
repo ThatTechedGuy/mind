@@ -22,20 +22,9 @@ pub(super) fn meets(db: &Connection, rows: &[Row]) -> rusqlite::Result<bool> {
     let mut marked = |table: &str, key: &str| -> rusqlite::Result<bool> {
         marked.query_row((table, key), |row| row.get(0))
     };
-    let pages: HashSet<String> = db
-        .prepare_cached(
-            "SELECT hex(block.page_id) FROM sync_row JOIN block ON block.id = unhex(sync_row.key) \
-             WHERE sync_row.kind = 'block' \
-             UNION SELECT hex(value) FROM sync_cell WHERE kind = 'block' AND name = 'page_id'",
-        )?
-        .query_map([], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
-    let moved: bool = db
-        .prepare_cached(
-            "SELECT EXISTS (SELECT 1 FROM sync_cell WHERE kind = 'page' AND name = 'parent_id') \
-             OR EXISTS (SELECT 1 FROM sync_row WHERE kind = 'page' AND NOT existed)",
-        )?
-        .query_row([], |row| row.get(0))?;
+    // The pages with an unsent change of a block, and whether this device moved or made a page. They are read
+    // only when a row needs them, thus a row that is marked returns first.
+    let (mut pages, mut moved) = (None, None);
     for row in rows {
         let (table, key) = (row.table, &row.key);
         if marked(table.name, key)? {
@@ -54,13 +43,17 @@ pub(super) fn meets(db: &Connection, rows: &[Row]) -> rusqlite::Result<bool> {
             }
         }
         let meets = match table.name {
-            "block" => page_of(values).is_some_and(|page| pages.contains(&page)),
+            "block" => match page_of(values) {
+                Some(page) => pages_of_blocks(db, &mut pages)?.contains(&page),
+                None => false,
+            },
             "page" => {
                 let parent = column(table, "parent_id");
                 let moves = local
                     .as_ref()
                     .is_none_or(|local| local[parent] != values[parent]);
-                pages.contains(key) || (moved && moves)
+                pages_of_blocks(db, &mut pages)?.contains(key)
+                    || (moves && moves_pages(db, &mut moved)?)
             }
             _ => false,
         };
@@ -69,4 +62,38 @@ pub(super) fn meets(db: &Connection, rows: &[Row]) -> rusqlite::Result<bool> {
         }
     }
     Ok(false)
+}
+
+/// The pages with an unsent change of a block, read into `pages` on the first call.
+fn pages_of_blocks<'a>(
+    db: &Connection,
+    pages: &'a mut Option<HashSet<String>>,
+) -> rusqlite::Result<&'a HashSet<String>> {
+    if pages.is_none() {
+        let read = db
+            .prepare_cached(
+                "SELECT hex(block.page_id) FROM sync_row JOIN block ON block.id = unhex(sync_row.key) \
+                 WHERE sync_row.kind = 'block' \
+                 UNION SELECT hex(value) FROM sync_cell WHERE kind = 'block' AND name = 'page_id'",
+            )?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        *pages = Some(read);
+    }
+    Ok(pages.as_ref().expect("read above"))
+}
+
+/// Whether this device moved or made a page, read into `moved` on the first call.
+fn moves_pages(db: &Connection, moved: &mut Option<bool>) -> rusqlite::Result<bool> {
+    if let Some(moved) = *moved {
+        return Ok(moved);
+    }
+    let read = db
+        .prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM sync_cell WHERE kind = 'page' AND name = 'parent_id') \
+             OR EXISTS (SELECT 1 FROM sync_row WHERE kind = 'page' AND NOT existed)",
+        )?
+        .query_row([], |row| row.get(0))?;
+    *moved = Some(read);
+    Ok(read)
 }

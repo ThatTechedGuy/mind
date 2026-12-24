@@ -5,10 +5,9 @@
 //! How: it gets up to `PARALLEL` parts at the same time with `log::pool`, and opens and reads each one in its
 //! turn, thus few parts are in memory. It takes the parts in their order, as entries of another device, thus
 //! `merge` keeps the notes of this device on top, and the pictures come first. Each part is one transaction,
-//! which also saves the number of parts
-//! taken, thus the app saves between two parts, and a restart goes on with the next part. The transaction of
-//! the last part also saves the place of the device after the copy. A page never comes before its parent in
-//! a copy, thus each part can go in by itself.
+//! which also saves the number of parts taken, thus the app saves between two parts, and a restart goes on
+//! with the next part. The transaction of the last part also saves the place of the device after the copy. A
+//! page never comes before its parent in a copy, thus each part can go in by itself.
 
 use std::{collections::BTreeMap, sync::atomic::Ordering};
 

@@ -53,6 +53,15 @@ fn edit(notes: &mut Notes, count: usize) {
     }
 }
 
+/// Makes the disk of `device` full when it saves that it took the part `part` of a copy.
+fn full_disk_at(device: &Device, part: i64) {
+    let sql = format!(
+        "CREATE TRIGGER full_disk BEFORE UPDATE OF copy_taken ON sync_log WHEN new.copy_taken = {part} \
+         BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END"
+    );
+    device.file.execute_batch(&sql).unwrap();
+}
+
 /// The error of a round that must fail.
 #[track_caller]
 fn fails(syncer: &mut Syncer) -> Error {
@@ -113,39 +122,50 @@ fn a_stop_while_a_copy_goes_up_or_comes_down_loses_nothing() {
     let log = Log::new(server.storage());
     let first = device();
     Notes::new(&first.db, 12).start();
-    long_page(&first);
+    // More parts than go up at one time, thus the copy goes up in two steps.
+    for _ in 0..4 {
+        long_page(&first);
+    }
     let mut syncer = log.syncer(&first);
-    syncer.copy_every(3);
     syncer.start().unwrap();
     syncer.round().unwrap();
-    // The copy waits for the storage, and stops when the `Syncer` goes.
-    server.fail([Fault::Wait(Duration::from_millis(300)); 4]);
+    // Each request of the copy waits for the storage. The `Syncer` goes after the first part is there.
+    syncer.copy_every(3);
+    server.fail([Fault::Wait(Duration::from_millis(300)); 40]);
+    syncer.round().unwrap();
+    let head = head_name(&log.folder, 1);
+    let parts = || {
+        let made = server.made();
+        made.iter()
+            .filter(|name| name.starts_with(&format!("{head}.")))
+            .count()
+    };
+    while parts() == 0 {
+        std::thread::sleep(Duration::from_millis(5));
+    }
     drop(syncer);
     server.take_faults();
-    let head = head_name(&log.folder, 1);
+    assert!(parts() > 0);
     assert!(!server.objects().contains_key(&head));
 
     let from_log = device();
     log.syncer(&from_log).round().unwrap();
     assert_eq!(place(&from_log).1, 0);
 
+    // Only the device that made the newest entry makes a copy.
     let mut syncer = log.syncer(&first);
     syncer.copy_every(3);
+    block_on(PagesService::new(&first.db).add("Plan", vec![])).unwrap();
     syncer.round().unwrap();
     syncer.wait_copy().unwrap();
     assert!(server.objects().contains_key(&head));
+    log.syncer(&from_log).round().unwrap();
     same(&first, &from_log);
     let copy_end = place(&first).1;
 
     // A full disk in the take of the second part keeps the first one.
     let joining = device();
-    joining
-        .file
-        .execute_batch(
-            "CREATE TRIGGER full_disk BEFORE UPDATE OF copy_taken ON sync_log \
-             WHEN new.copy_taken = 2 BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END",
-        )
-        .unwrap();
+    full_disk_at(&joining, 2);
     assert!(matches!(
         fails(&mut log.syncer(&joining)),
         Error::Database(_)
@@ -177,8 +197,50 @@ fn a_stop_while_a_copy_goes_up_or_comes_down_loses_nothing() {
     same(&first, &joining);
 }
 
+/// A device that stopped in a copy finishes that copy, also when a newer copy is there. A page that the
+/// other devices deleted after the first copy then does not stay on it.
+#[test]
+fn a_device_finishes_the_copy_that_it_started() {
+    let server = TestServer::start();
+    let log = Log::new(server.storage());
+    let first = device();
+    let pages = PagesService::new(&first.db);
+    let gone = block_on(pages.add("Gone", vec![])).unwrap();
+    long_page(&first);
+    let mut syncer = log.syncer(&first);
+    syncer.copy_every(1);
+    syncer.start().unwrap();
+    syncer.round().unwrap();
+    syncer.wait_copy().unwrap();
+
+    let joining = device();
+    full_disk_at(&joining, 2);
+    assert!(matches!(
+        fails(&mut log.syncer(&joining)),
+        Error::Database(_)
+    ));
+    assert_eq!(place(&joining).2, 1);
+    assert_eq!(title(&joining, gone), "Gone");
+    joining
+        .file
+        .execute_batch("DROP TRIGGER full_disk")
+        .unwrap();
+
+    block_on(pages.trash(vec![gone])).unwrap();
+    block_on(pages.delete(gone)).unwrap();
+    long_page(&first);
+    syncer.round().unwrap();
+    syncer.wait_copy().unwrap();
+    assert!(server.objects().contains_key(&head_name(&log.folder, 2)));
+
+    log.syncer(&joining).round().unwrap();
+    syncer.round().unwrap();
+    same(&first, &joining);
+}
+
 /// A copy with a changed head, two swapped parts, a cut part, a missing part, or a head at the number of
 /// another copy is refused. The device takes nothing of a bad part, and goes on when the copy is whole again.
+/// A damaged head stops the next copy, and the sync goes on.
 #[test]
 fn a_changed_swapped_or_cut_copy_is_refused() {
     let server = TestServer::start();
@@ -262,6 +324,23 @@ fn a_changed_swapped_or_cut_copy_is_refused() {
     log.syncer(&joining).round().unwrap();
     syncer.round().unwrap();
     same(&first, &joining);
+
+    // A damaged head at the number of the next copy stops that copy, but not the sync.
+    server.set_object(&other_head, Some(whole[&head].clone()));
+    syncer.copy_every(1);
+    long_page(&first);
+    syncer.round().unwrap();
+    while !syncer
+        .copier
+        .as_ref()
+        .is_some_and(|copier| copier.is_finished())
+    {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    syncer.round().unwrap();
+    assert!(syncer.copy_after.is_some() && syncer.copier.is_none());
+    log.syncer(&joining).round().unwrap();
+    same(&first, &joining);
 }
 
 /// The new bytes of some objects of the storage, or `None` for an object that goes.
@@ -275,7 +354,7 @@ fn hex_id(hex: &str) -> [u8; 16] {
 
 /// A storage that was emptied, put back to an older state, or that has another entry at the place of the last
 /// one that a device took, is found at the next send and at a start. Sync stops with `SyncError::Lost`, sends
-/// nothing, and changes no notes.
+/// nothing, and changes no notes. An object that the storage hides one time is no loss.
 #[test]
 fn a_storage_that_lost_entries_stops_the_sync() {
     let server = TestServer::start();
@@ -321,9 +400,13 @@ fn a_storage_that_lost_entries_stops_the_sync() {
     lost(&mut log.syncer(&first), &first);
     lost(&mut log.syncer(&second), &second);
 
-    // The storage is whole again, and sync goes on.
+    // The storage is whole again, and sync goes on. A storage that hides the start of the log and the last
+    // entry one time is not one that lost them.
     put_back(&newer);
+    let (hidden, get) = (Fault::Answer(404, "NoSuchKey"), Fault::Wait(Duration::ZERO));
+    server.fail([hidden, get, hidden]);
     log.syncer(&first).round().unwrap();
+    assert_eq!(server.take_faults(), 0);
     log.syncer(&second).round().unwrap();
     same(&first, &second);
     assert_eq!(title(&second, page), "Trip 3");
@@ -331,8 +414,8 @@ fn a_storage_that_lost_entries_stops_the_sync() {
 
 /// A send of many pages, each in the page after it in the list, goes in several entries and in several parts
 /// of a copy, each page after its parent. A device with notes of its own joins from the copy, and a device
-/// that turns sync off and on again joins with the same notes. No page comes two times, and a change made
-/// after the start of sync reaches the other devices.
+/// that turns sync off and on again joins from a newer copy with the same notes. No page comes two times,
+/// and a change made after the start of sync wins over the copy and reaches the other devices.
 #[test]
 fn many_pages_go_in_parts_and_a_device_with_notes_joins() {
     let server = TestServer::start();
@@ -384,14 +467,22 @@ fn many_pages_go_in_parts_and_a_device_with_notes_joins() {
     block_on(sync.turn_off()).unwrap();
     block_on(sync.turn_on()).unwrap();
     block_on(pages.rename(made[0], "Renamed after the start")).unwrap();
+    // Another device changes a page and makes a copy after the rename. The first device joins from it.
+    block_on(PagesService::new(&mine.db).rename(own, &title)).unwrap();
+    joiner.copy_every(1);
+    joiner.round().unwrap();
+    joiner.wait_copy().unwrap();
     let mut syncer = log.syncer(&first);
     syncer.round().unwrap();
+    assert_eq!(place(&first).1, place(&mine).0);
     joiner.round().unwrap();
     syncer.round().unwrap();
     assert_eq!(count(&first), pages_before);
     same(&first, &mine);
+    // The edit after the start wins over the older copy, and the copy wins over a row with no edit.
     assert_eq!(
         super::super::tests::title(&mine, made[0]),
         "Renamed after the start"
     );
+    assert_eq!(super::super::tests::title(&first, own), title);
 }

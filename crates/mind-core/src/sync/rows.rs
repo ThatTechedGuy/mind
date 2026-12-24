@@ -10,6 +10,8 @@
 //! that comes moves out of its way. `change` gives the unsent change of one row. Each call runs in the
 //! transaction of the caller.
 
+use std::collections::HashMap;
+
 use rusqlite::{Connection, OptionalExtension as _, params_from_iter, types::Value};
 
 use crate::pages::rules::order_keys::key_between;
@@ -52,12 +54,63 @@ pub(crate) fn unsent(db: &Connection, limit: usize) -> rusqlite::Result<Vec<Chan
             let start = changes.len();
             read_unsent(db, table, limit, &mut changes)?;
             let tree = changes.split_off(start);
-            changes.extend(order::changes(tree));
+            let mut depths = HashMap::new();
+            changes.extend(order::changes(tree, |key| {
+                depth(db, table, key, &mut depths)
+            })?);
         } else if !read_unsent(db, table, limit, &mut changes)? {
             break;
         }
     }
     Ok(changes)
+}
+
+/// All the rows that this device did not send, in no order. A merge needs no order, and the order of the
+/// pages costs a read of their parents.
+pub(crate) fn all_unsent(db: &Connection) -> rusqlite::Result<Vec<Change>> {
+    let mut changes = Vec::new();
+    for table in TABLES {
+        read_unsent(db, table, usize::MAX, &mut changes)?;
+    }
+    Ok(changes)
+}
+
+/// The depth of the row `key` of `table`, which refers to itself: 0 for a row with no parent, and one more
+/// than its parent for another row. A row that is not there has the depth 0, and a row in a loop a large
+/// depth. `known` keeps the depths that it read, thus rows with the same parents read them once.
+fn depth(
+    db: &Connection,
+    table: &Table,
+    key: &str,
+    known: &mut HashMap<String, u32>,
+) -> rusqlite::Result<u32> {
+    let mut parent = db.prepare_cached(&format!(
+        "SELECT hex(parent_id) FROM {} WHERE {} = unhex(?1) AND parent_id IS NOT NULL",
+        table.name, table.key[0]
+    ))?;
+    let (mut path, mut key) = (Vec::new(), key.to_owned());
+    // The depth of the row above the path, or `None` when the last row of the path has no parent.
+    let mut depth = loop {
+        if let Some(&depth) = known.get(&key) {
+            break Some(depth);
+        }
+        // A tree deeper than this is a loop.
+        if path.len() == 100_000 {
+            return Ok(u32::MAX);
+        }
+        let up: Option<String> = parent.query_row([&key], |row| row.get(0)).optional()?;
+        path.push(key);
+        match up {
+            Some(up) => key = up,
+            None => break None,
+        }
+    };
+    for key in path.into_iter().rev() {
+        let below = depth.map_or(0, |depth: u32| depth.saturating_add(1));
+        known.insert(key, below);
+        depth = Some(below);
+    }
+    Ok(depth.expect("a depth for the row or the path"))
 }
 
 /// Adds the unsent rows of `table` to `changes`, up to `limit` in all, or all of them when the table refers

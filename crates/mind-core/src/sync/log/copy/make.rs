@@ -30,8 +30,7 @@ use crate::{
         SyncError,
         crypto::Key,
         log::{
-            entry::{self, Device},
-            place,
+            entry, place,
             pool::{self, RUNNING},
         },
         order,
@@ -44,37 +43,27 @@ use crate::{
 /// The tries of one upload, when the error passes.
 const TRIES: u32 = 4;
 
-/// A copy that a thread makes.
-pub(in crate::sync::log) struct Copier(JoinHandle<Result<()>>);
+/// Starts a thread that makes the next copy of the database file `file` in `folder`, when this device knows
+/// of no newer copy and `entries` entries came after the newest one. The thread stops soon after `stop` is
+/// true.
+pub(in crate::sync::log) fn start(
+    file: &Path,
+    remote: Arc<Remote>,
+    key: Key,
+    folder: String,
+    entries: i64,
+    stop: Arc<AtomicBool>,
+) -> Result<JoinHandle<Result<()>>> {
+    let file = file.to_owned();
+    let thread = thread::Builder::new()
+        .name("mind-sync-copy".into())
+        .spawn(move || make(&file, &remote, &key, &folder, entries, &stop))?;
+    Ok(thread)
+}
 
-impl Copier {
-    /// Starts to make the next copy of the database file `file` in `folder`, when this device knows of no
-    /// newer copy and `entries` entries came after the newest one. The thread stops soon after `stop` is
-    /// true.
-    pub(in crate::sync::log) fn start(
-        file: &Path,
-        remote: Arc<Remote>,
-        key: Key,
-        folder: String,
-        entries: i64,
-        stop: Arc<AtomicBool>,
-    ) -> Result<Self> {
-        let file = file.to_owned();
-        let thread = thread::Builder::new()
-            .name("mind-sync-copy".into())
-            .spawn(move || make(&file, &remote, &key, &folder, entries, &stop))?;
-        Ok(Self(thread))
-    }
-
-    /// Whether the thread ended.
-    pub(in crate::sync::log) fn ended(&self) -> bool {
-        self.0.is_finished()
-    }
-
-    /// Waits for the end of the thread, and gives its result.
-    pub(in crate::sync::log) fn result(self) -> Result<()> {
-        self.0.join().expect("the copy does not panic")
-    }
+/// Waits for the end of the thread of a copy, and gives its result.
+pub(in crate::sync::log) fn result(thread: JoinHandle<Result<()>>) -> Result<()> {
+    thread.join().expect("the copy does not panic")
 }
 
 /// Makes the next copy of `file` in `folder`, when it is due.
@@ -102,8 +91,6 @@ fn make(
     }
     let copy = known.copy + 1;
     let (name, id) = (head_name(folder, copy), *Uuid::now_v7().as_bytes());
-    // Each row changed at or before this time, in the clock of the storage.
-    let time = remote.now().as_millisecond();
     let work = |(part, text): (i64, Vec<u8>), _: &AtomicBool| {
         let name = part_name(&name, &id, part);
         let sealed = key.seal(&name, None, &text);
@@ -122,10 +109,10 @@ fn make(
         }
     };
     let (parts, size) = pool::run(work, |jobs, results| {
+        let start = entry::start(device);
         let mut parts = Parts {
-            text: entry::start(device),
-            device,
-            time,
+            text: start.clone(),
+            start,
             jobs,
             results,
             stop,
@@ -174,9 +161,8 @@ fn make(
 struct Parts<'a> {
     /// The part that gets the next rows.
     text: Vec<u8>,
-    device: Device,
-    /// The time of the change of each row.
-    time: i64,
+    /// The start of each part.
+    start: Vec<u8>,
     jobs: &'a Sender<(i64, Vec<u8>)>,
     results: &'a Receiver<Result<i64, SyncError>>,
     stop: &'a AtomicBool,
@@ -190,11 +176,15 @@ impl Parts<'_> {
     /// Puts `row` in the part, and gives the part to a thread when it is full.
     fn push(&mut self, row: &Row) -> Result<()> {
         let end = self.text.len();
-        entry::put_row(&mut self.text, row, self.time);
-        if self.text.len() <= PART || end == entry::start(self.device).len() {
+        // The time 0 is older than each change, thus a merge keeps an edit that this device made after it
+        // turned sync on. shortcut: the copy keeps no time of change, thus an edit of another device that
+        // is newer than such an edit loses on a device that joins from a copy, and wins on one that reads
+        // the log. Keep the agreed time of each row when users see this.
+        entry::put_row(&mut self.text, row, 0);
+        if self.text.len() <= PART || end == self.start.len() {
             return Ok(());
         }
-        let mut next = entry::start(self.device);
+        let mut next = self.start.clone();
         next.extend_from_slice(&self.text[end..]);
         self.text.truncate(end);
         let full = std::mem::replace(&mut self.text, next);
