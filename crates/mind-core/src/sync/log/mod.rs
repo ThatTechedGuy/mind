@@ -1,15 +1,16 @@
 //! What: This file is responsible for the log of the sync: a numbered list of encrypted entries in the
 //! storage. It starts the log on the first device, and runs the rounds that receive and send the changes.
 //! Why: each device keeps all of its notes and works offline. The devices agree on the order of the
-//! changes, because the storage lets only one of them make each number. A device that joins takes all the
-//! entries from the first one.
+//! changes, because the storage lets only one of them make each number. A device that joins reads the newest
+//! full copy of the notes, and then the entries after it.
 //! How: `Syncer` has its own connection to the file, thus the app does not wait for it, and sees its
 //! changes as those of another program. A round first receives all the new entries, and `merge` keeps the
 //! unsent changes of this device on top of them. Then the round sends the unsent rows. Each call waits for
 //! the network, thus the caller runs it on a thread of its own. The objects are `<folder>/mind`, which shows
 //! that the setup code opens the log, `<folder>/log/<number>` from 1, and the objects of the pictures in
-//! `<folder>/pictures/`, which `pictures` sends and gets. Each entry is sealed for its name and the
-//! fingerprint of the entry before it.
+//! `<folder>/pictures/`, which `pictures` sends and gets, and the full copies in `<folder>/copy/`, which
+//! `copy` makes and reads. Each entry is sealed for its name and the fingerprint of the entry before it. The
+//! first send of a round checks that the storage still has the last entry that the device took.
 
 mod copy;
 mod entry;

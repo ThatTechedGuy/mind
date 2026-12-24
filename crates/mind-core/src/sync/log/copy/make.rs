@@ -35,7 +35,7 @@ use crate::{
             pool::{self, RUNNING},
         },
         order,
-        remote::{PARALLEL, Remote},
+        remote::{Made, PARALLEL, Remote},
         rows::{Row, agreed_rows},
         tables::TABLES,
     },
@@ -164,7 +164,7 @@ fn make(
     };
     let sealed = key.seal(&name, None, &head.encode());
     // Another device can make the head first. This device then learns of it before its next copy.
-    if remote.make(&name, &sealed)? == crate::sync::remote::Made::New {
+    if remote.make(&name, &sealed)? == Made::New {
         learn(&db, &device, copy, &head, 0)?;
     }
     Ok(())
