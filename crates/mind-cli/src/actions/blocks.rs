@@ -117,10 +117,11 @@ fn saved(
     mind: &Mind,
     page: PageId,
     summary: &str,
+    lost: &str,
     (old, new): (Document, Document),
     ids: Vec<String>,
 ) -> Result<Value> {
-    let mut answer = save(mind, page, summary, old, new)?;
+    let mut answer = save(mind, page, summary, lost, old, new)?;
     answer["blocks"] = ids.into();
     Ok(answer)
 }
@@ -142,7 +143,7 @@ pub fn add(mind: &Mind, args: &Args) -> Result<Value> {
     let (text, place) = put(args, old.blocks().to_vec(), new)?;
     let name = quoted(title(&page));
     let summary = format!("Add {} {place} {name}", quoted(args.need("text")));
-    saved(mind, page.id(), &summary, (old, text), ids)
+    saved(mind, page.id(), &summary, "", (old, text), ids)
 }
 
 pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
@@ -153,7 +154,8 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
     let part = Document::new(at_depth(blocks[branch.clone()].to_vec(), 0)?);
     let new = edited(&part, args.need("text"))?.blocks().to_vec();
     let ids = tops(&new);
-    let change = text_change(&markdown::write(part.blocks()), &markdown::write(&new));
+    let was = markdown::write(part.blocks());
+    let change = text_change(&was, &markdown::write(&new));
     blocks.splice(branch, at_depth(new, depth)?);
     let new = Document::new(blocks);
     // The new kind of the block can be wrong for its parent, such as a paragraph for a row of a table.
@@ -162,7 +164,7 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
     }
     let name = quoted(title(&page));
     let summary = format!("{change} in {name}");
-    saved(mind, page.id(), &summary, (old, new), ids)
+    saved(mind, page.id(), &summary, &was, (old, new), ids)
 }
 
 pub fn move_to(mind: &Mind, args: &Args) -> Result<Value> {
@@ -174,7 +176,7 @@ pub fn move_to(mind: &Mind, args: &Args) -> Result<Value> {
     // A place next to a block that moves also is not there now.
     let (new, place) = put(args, blocks, moved)?;
     let summary = format!("Move {was} {place} {}", quoted(title(&page)));
-    saved(mind, page.id(), &summary, (old, new), ids)
+    saved(mind, page.id(), &summary, "", (old, new), ids)
 }
 
 pub fn remove(mind: &Mind, args: &Args) -> Result<Value> {
@@ -193,7 +195,7 @@ pub fn remove(mind: &Mind, args: &Args) -> Result<Value> {
             "this block is a part of its parent. Edit the parent",
         ));
     }
-    let was = quoted(markdown::write(&gone));
-    let summary = format!("Remove {was} from {}", quoted(title(&page)));
-    save(mind, page.id(), &summary, old, new)
+    let was = markdown::write(&gone);
+    let summary = format!("Remove {} from {}", quoted(&was), quoted(title(&page)));
+    save(mind, page.id(), &summary, &was, old, new)
 }

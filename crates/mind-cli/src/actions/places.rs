@@ -4,6 +4,8 @@
 //! How: the rules of a move are those of a drag in the app: the core moves a page to a spot of the tree. An
 //! assistant cannot delete a page for ever. The core also refuses it.
 
+use std::collections::BTreeSet;
+
 use futures_executor::block_on;
 use mind_core::{DropSpot, PageId, PageTree, PagesService, TreeRow, date_time};
 use serde_json::{Value, json};
@@ -30,10 +32,20 @@ pub fn move_to(mind: &Mind, args: &Args) -> Result<Value> {
         };
         Ok(Some((row, quoted(title(page_of(&tree, next)?)))))
     };
+    // The page goes to the page that has `next`.
+    let parent = |next: TreeRow| match tree.parent(next.id).and_then(|parent| tree.page(parent)) {
+        Some(parent) => format!(" in {}", quoted(title(parent))),
+        None => String::new(),
+    };
     let (spot, place) = match (row("before")?, row("after")?, row("inside")?) {
         (None, None, None) => (DropSpot::End, "to the end of the top level".to_owned()),
-        (Some((row, next)), None, None) => (DropSpot::Above(row), format!("before {next}")),
-        (None, Some((row, last)), None) => (DropSpot::Below(row), format!("after {last}")),
+        (Some((row, next)), None, None) => (
+            DropSpot::Above(row),
+            format!("before {next}{}", parent(row)),
+        ),
+        (None, Some((row, last)), None) => {
+            (DropSpot::Below(row), format!("after {last}{}", parent(row)))
+        }
         (None, None, Some((row, parent))) => (DropSpot::Inside(row), format!("into {parent}")),
         _ => {
             return Err(Failure::new(
@@ -46,7 +58,7 @@ pub fn move_to(mind: &Mind, args: &Args) -> Result<Value> {
             "the page is at this place now, or the place is inside the page itself",
         ));
     }
-    mind.change(&format!("Move {name} {place}"), |db| {
+    mind.change(&format!("Move {name} {place}"), (), |db| {
         PagesService::new(db).move_page(moved.id(), spot)
     })?;
     Ok(page(moved))
@@ -65,8 +77,21 @@ fn ids(pages: impl IntoIterator<Item = PageId>) -> Value {
 
 pub fn trash(mind: &Mind, args: &Args) -> Result<Value> {
     let pages = args.pages("pages")?;
-    let summary = format!("Move {} to the Trash", titles(&mind.tree()?, &pages)?);
-    let gone = mind.change(&summary, |db| PagesService::new(db).trash(pages))?;
+    let tree = mind.tree()?;
+    let mut summary = format!("Move {} to the Trash", titles(&tree, &pages)?);
+    // The pages inside go also. The rows of a database are pages.
+    let (mut inside, mut next) = (BTreeSet::new(), pages.clone());
+    while let Some(page) = next.pop() {
+        let children = tree.children(Some(page)).iter();
+        next.extend(children.filter(|&&child| inside.insert(child)));
+    }
+    inside.retain(|page| !pages.contains(page));
+    match inside.len() {
+        0 => {}
+        1 => summary += ", with 1 page inside",
+        count => summary += &format!(", with {count} pages inside"),
+    }
+    let gone = mind.change(&summary, inside, |db| PagesService::new(db).trash(pages))?;
     Ok(ids(gone))
 }
 
@@ -93,7 +118,7 @@ pub fn restore(mind: &Mind, args: &Args) -> Result<Value> {
         names.push(quoted(title(found.page())));
     }
     let summary = format!("Restore {} from the Trash", names.join(", "));
-    let back = mind.change(&summary, |db| PagesService::new(db).restore(pages))?;
+    let back = mind.change(&summary, (), |db| PagesService::new(db).restore(pages))?;
     Ok(ids(back.iter().map(|page| page.id())))
 }
 
@@ -112,7 +137,7 @@ fn set_favourites(mind: &Mind, args: &Args, favourite: bool) -> Result<Value> {
         true => format!("Add {names} to the favourites"),
         false => format!("Remove {names} from the favourites"),
     };
-    let changed = mind.change(&summary, |db| {
+    let changed = mind.change(&summary, (), |db| {
         PagesService::new(db).set_favourites(pages, favourite)
     })?;
     Ok(ids(changed.into_iter().map(|(id, _)| id)))
@@ -143,7 +168,7 @@ pub fn move_favourite(mind: &Mind, args: &Args) -> Result<Value> {
         Failure::new("a page is not a favourite, or the page is at this place now")
     })?;
     let summary = format!("Move {} {place} in the favourites", quoted(title(moved)));
-    mind.change(&summary, |db| {
+    mind.change(&summary, (), |db| {
         PagesService::new(db).set_favourite_places(places)
     })?;
     Ok(page(moved))

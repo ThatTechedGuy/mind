@@ -147,7 +147,7 @@ pub fn new(mind: &Mind, args: &Args) -> Result<Value> {
         blocks.push(Block::new(BlockId::new(), String::new()));
     }
     let text = block_on(AssetsService::new(mind.db()).fill_sizes(Document::new(blocks)))?;
-    let made = mind.change(&summary, |db| {
+    let made = mind.change(&summary, (), |db| {
         PagesService::new(db).add_text(&name, text, inside)
     })?;
     Ok(page(&made))
@@ -157,7 +157,7 @@ pub fn rename(mind: &Mind, args: &Args) -> Result<Value> {
     let name = args.line("title").unwrap_or_default();
     let mut renamed = page_of(&mind.tree()?, args.need_page("page")?)?.clone();
     let summary = format!("Rename {} to {}", quoted(title(&renamed)), quoted(&name));
-    mind.change(&summary, |db| {
+    mind.change(&summary, renamed.title(), |db| {
         PagesService::new(db).rename(renamed.id(), &name)
     })?;
     mind.update_links()?;
@@ -177,7 +177,7 @@ pub fn icon(mind: &Mind, args: &Args) -> Result<Value> {
             format!("Change the icon of {name} from {old} to {}", quoted(icon))
         }
     };
-    mind.change(&summary, |db| {
+    mind.change(&summary, changed.icon(), |db| {
         PagesService::new(db).set_icon(changed.id(), new.as_deref())
     })?;
     changed.set_icon(new);
@@ -188,7 +188,7 @@ pub fn copy(mind: &Mind, args: &Args) -> Result<Value> {
     let tree = mind.tree()?;
     let old = page_of(&tree, args.need_page("page")?)?;
     let summary = format!("Copy {}", quoted(title(old)));
-    let copy = mind.change(&summary, |db| PagesService::new(db).duplicate(old.id()))?;
+    let copy = mind.change(&summary, (), |db| PagesService::new(db).duplicate(old.id()))?;
     Ok(page(&copy.page))
 }
 

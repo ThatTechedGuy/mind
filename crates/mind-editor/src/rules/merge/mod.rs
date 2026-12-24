@@ -10,9 +10,11 @@
 //! before them. `whole` then gives each table its cells. `styles` merges the styles, and `turn` makes the
 //! ops for a view.
 
+mod common;
 mod styles;
 mod turn;
 
+pub use common::common;
 pub use turn::turn;
 
 use std::{

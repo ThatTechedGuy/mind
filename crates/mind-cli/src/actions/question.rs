@@ -3,11 +3,12 @@
 //! changes, with the old value and the new one. A text of an assistant must not look like a part of the
 //! question.
 //! How: each text of a note is in quotation marks and in one line. A long text shows its start and the
-//! number of the other characters. `text_change` compares two texts line by line: it goes on from the next
-//! line that both have. The first parts show, and then the number of the others.
+//! number of the other characters. `text_change` compares two texts line by line, and a long part of them word
+//! by word. The first parts show, and then the number of the others.
 
-use std::{collections::HashMap, fmt::Display};
+use std::{fmt::Display, hash::Hash, ops::Range};
 
+use mind_editor::common;
 use serde_json::Value;
 
 /// The most characters of a text that a question shows.
@@ -30,100 +31,106 @@ pub fn quoted(text: impl Display) -> String {
     }
 }
 
-/// The words of `old` and `new`. When one of them is long, the words that both have at the start and at the
-/// end are not there. The third text then has the last words of that start, to find the place.
-fn difference(old: &str, new: &str) -> [String; 3] {
-    let [mut old, mut new] = [old, new].map(|text| text.split_whitespace().collect::<Vec<_>>());
-    let mut before = String::new();
-    let is_long = |words: &[&str]| words.join(" ").chars().count() > LONG;
-    if old != new && (is_long(&old) || is_long(&new)) {
-        let same = |(a, b): &(&&str, &&str)| a == b;
-        let first = old.iter().zip(&new).take_while(same).count();
-        before = last_words(&old[..first]);
-        old.drain(..first);
-        new.drain(..first);
-        let last = (old.iter().rev().zip(new.iter().rev()))
-            .take_while(same)
-            .count();
-        old.truncate(old.len() - last);
-        new.truncate(new.len() - last);
-    }
-    [old.join(" "), new.join(" "), before]
-}
-
-/// The lines of `text` that are not empty, each with the number of empty lines before it.
-fn lines(text: &str) -> Vec<(usize, &str)> {
-    let (mut lines, mut empty) = (Vec::new(), 0);
-    for line in text.lines() {
-        if line.trim().is_empty() {
-            empty += 1;
-        } else {
-            lines.push((empty, line));
-            empty = 0;
-        }
-    }
-    lines
-}
-
-/// What a change from the text `old` to `new` does, such as "Change “a” to “b”; add “c” after “d”".
-pub fn text_change(old: &str, new: &str) -> String {
-    let (old, new) = (lines(old), lines(new));
-    let mut places: HashMap<&str, Vec<usize>> = HashMap::new();
-    for (at, (_, line)) in new.iter().enumerate() {
-        places.entry(line).or_default().push(at);
-    }
-    let (mut parts, mut joined) = (Vec::new(), true);
+/// The parts of `old` and `new` that differ, as places in both. Two parts with fewer than `near` same items
+/// between them are one part.
+fn changed<T: Eq + Hash>(old: &[T], new: &[T], near: usize) -> Vec<(Range<usize>, Range<usize>)> {
+    let mut parts: Vec<(Range<usize>, Range<usize>)> = Vec::new();
     let (mut a, mut b) = (0, 0);
-    while a < old.len() || b < new.len() {
-        if let (Some((was, line)), Some((is, same))) = (old.get(a), new.get(b))
-            && line == same
-        {
-            // With no empty line between them, two paragraphs become one.
-            if a > 0 && b > 0 && was != is && (joined || *is == 0) {
-                parts.push(format!("change the empty lines before {}", quoted(line)));
+    for (at, place) in (common(old, new).into_iter()).chain([(old.len(), new.len())]) {
+        if at > a || place > b {
+            match parts.last_mut() {
+                Some((gone, came)) if a - gone.end < near => {
+                    (gone.end, came.end) = (at, place);
+                }
+                _ => parts.push((a..at, b..place)),
             }
-            (a, b, joined) = (a + 1, b + 1, true);
-            continue;
         }
-        let next = (a..old.len()).find_map(|at| {
-            let places = places.get(old[at].1)?;
-            let place = places.get(places.partition_point(|&place| place < b))?;
-            Some((at, *place))
-        });
-        let (next_a, next_b) = next.unwrap_or((old.len(), new.len()));
-        let text = |part: &[(usize, &str)]| {
-            let lines = part.iter().map(|(_, line)| *line);
-            lines.collect::<Vec<_>>().join("\n")
-        };
-        let before = a.checked_sub(1).map_or("", |last| old[last].1);
-        let (gone, came) = (text(&old[a..next_a]), text(&new[b..next_b]));
-        parts.push(part(&gone, &came, before));
-        (a, b, joined) = (next_a, next_b, false);
+        (a, b) = (at + 1, place + 1);
     }
-    if parts.is_empty() {
-        parts.push("change only the empty lines".to_owned());
+    parts
+}
+
+/// The words that go and that come from `old` to `new`. When one of the texts is long, each part of it that
+/// changes is alone, and the third text has the last words before that part, to find the place.
+fn differing_words(old: &str, new: &str) -> Vec<[String; 3]> {
+    let [old, new] = [old, new].map(|text| text.split_whitespace().collect::<Vec<_>>());
+    let is_long = |words: &[&str]| words.join(" ").chars().count() > LONG;
+    if old == new || !(is_long(&old) || is_long(&new)) {
+        return vec![[old.join(" "), new.join(" "), String::new()]];
     }
+    let parts = changed(&old, &new, 3).into_iter();
+    let parts = parts.map(|(gone, came)| {
+        let before = last_words(&old[..gone.start]);
+        [old[gone].join(" "), new[came].join(" "), before]
+    });
+    parts.collect()
+}
+
+/// The first of `parts`, and the number of the others.
+fn cut(mut parts: Vec<String>, between: &str) -> String {
     if parts.len() > PARTS {
         let more = parts.split_off(PARTS - 1).len();
         parts.push(format!("change {more} other parts"));
     }
-    let text = parts.join("; ");
+    parts.join(between)
+}
+
+/// The lines of `text` that are not empty, and the number of empty lines before each of them.
+fn lines(text: &str) -> (Vec<&str>, Vec<usize>) {
+    let (mut lines, mut spaces, mut empty) = (Vec::new(), Vec::new(), 0);
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            empty += 1;
+        } else {
+            lines.push(line);
+            spaces.push(empty);
+            empty = 0;
+        }
+    }
+    (lines, spaces)
+}
+
+/// What a change from the text `old` to `new` does, such as "Change “a” to “b”; add “c” after “d”".
+pub fn text_change(old: &str, new: &str) -> String {
+    let ((old, was), (new, is)) = (lines(old), lines(new));
+    let (mut parts, mut a, mut b) = (Vec::new(), 0, 0);
+    let end = (old.len()..old.len(), new.len()..new.len());
+    for (gone, came) in changed(&old, &new, 1).into_iter().chain([end]) {
+        // The same lines before this part. With no empty line between them, two paragraphs become one.
+        for (line, at) in (a..gone.start).zip(b..) {
+            if line > 0 && at > 0 && was[line] != is[at] && (line > a || is[at] == 0) {
+                parts.push(format!(
+                    "change the empty lines before {}",
+                    quoted(old[line])
+                ));
+            }
+        }
+        (a, b) = (gone.end, came.end);
+        if !gone.is_empty() || !came.is_empty() {
+            let before = gone.start.checked_sub(1).map_or("", |last| old[last]);
+            let words = differing_words(&old[gone].join("\n"), &new[came].join("\n"));
+            parts.extend(words.iter().map(|words| part(words, before)));
+        }
+    }
+    if parts.is_empty() {
+        parts.push("change only the empty lines".to_owned());
+    }
+    let text = cut(parts, "; ");
     text[..1].to_uppercase() + &text[1..]
 }
 
-/// What a change from the lines `old` to `new` after the line `line` does.
-fn part(old: &str, new: &str, line: &str) -> String {
-    let [gone, came, before] = difference(old, new);
-    let after = match (&*before, &*gone) {
+/// What a change of `differing_words` after the line `line` does.
+fn part([gone, came, before]: &[String; 3], line: &str) -> String {
+    let after = match (&**before, &**gone) {
         // The old text itself tells the place.
         ("", "") => last_words(&line.split_whitespace().collect::<Vec<_>>()),
-        _ => before,
+        _ => before.clone(),
     };
     let after = match &*after {
         "" => String::new(),
         after => format!(" after {}", quoted(after)),
     };
-    match (&*gone, &*came) {
+    match (&**gone, &**came) {
         (gone, came) if gone == came => {
             format!("change the spaces or the lines of {}", quoted(gone))
         }
@@ -152,12 +159,21 @@ fn list(items: &[&Value]) -> String {
 fn list_change(old: &[Value], new: &[Value]) -> String {
     let gone: Vec<_> = old.iter().filter(|item| !new.contains(item)).collect();
     let came: Vec<_> = new.iter().filter(|item| !old.contains(item)).collect();
-    match (&gone[..], &came[..]) {
-        ([], []) => "in another order".to_owned(),
-        ([], came) => format!("with {}", list(came)),
-        (gone, []) => format!("without {}", list(gone)),
-        (gone, came) => format!("without {} and with {}", list(gone), list(came)),
+    let stay = |all: &[Value], other: &[Value]| -> Vec<Value> {
+        let stay = all.iter().filter(|item| other.contains(item));
+        stay.cloned().collect()
+    };
+    let mut parts = Vec::new();
+    if !gone.is_empty() {
+        parts.push(format!("without {}", list(&gone)));
     }
+    if !came.is_empty() {
+        parts.push(format!("with {}", list(&came)));
+    }
+    if stay(old, new) != stay(new, old) {
+        parts.push("in another order".to_owned());
+    }
+    parts.join(" and ")
 }
 
 /// The values of the object `new` that differ from those of `old`, such as ": “Price” from “5” to “6”". It is
@@ -183,16 +199,19 @@ pub fn differences(old: &Value, new: &Value) -> String {
 
 /// What a change of a value from the text `old` to `new` does, or `None` when they are the same.
 fn value_change(old: &str, new: &str) -> Option<String> {
-    let [gone, came, _] = difference(old, new);
-    Some(match (&*gone, &*came) {
-        _ if old == new => return None,
+    if old == new {
+        return None;
+    }
+    let words = differing_words(old, new).into_iter();
+    let parts = words.map(|[gone, came, _]| match (&*gone, &*came) {
         _ if old.is_empty() => format!("from nothing to {}", quoted(new)),
         _ if new.is_empty() => format!("from {} to nothing", quoted(old)),
         (gone, came) if gone == came => "with other spaces".to_owned(),
         ("", came) => format!("with the new part {}", quoted(came)),
         (gone, "") => format!("without the part {}", quoted(gone)),
         (gone, came) => format!("from {} to {}", quoted(gone), quoted(came)),
-    })
+    });
+    Some(cut(parts.collect(), " and "))
 }
 
 /// `value` as a text.
@@ -256,6 +275,13 @@ mod tests {
                 "Add “b” after “a”; change the empty lines before “c”",
             ),
             ("a\n\nb\n\nc", "a\n\nc", "Remove “b”"),
+            // Lines that are there two times.
+            ("---\na b\n---\nc", "a b\n---\nc", "Remove “---”"),
+            (
+                "# Notes\nIntro\nPay 100\n# Notes\nend",
+                "# Plan\nIntro\nPay 900\n# Notes\nend",
+                "Change “# Notes” to “# Plan”; change “Pay 100” to “Pay 900”",
+            ),
             ("a\n", "a\n\n\n", "Change only the empty lines"),
             (
                 "1\na\n2\nb\n3\nc\n4\nd\n5",
@@ -265,6 +291,12 @@ mod tests {
         ] {
             assert_eq!(text_change(old, new), change);
         }
+        // Two changes in one long paragraph.
+        let text = |pay: &str, sign: &str| format!("Pay {pay} to Sam. {long} Do {sign} sign.");
+        assert_eq!(
+            text_change(&text("100", "not"), &text("101", "now")),
+            "Change “100” to “101” after “Pay”; change “not” to “now” after “word word Do”"
+        );
         let cut = quoted("é".repeat(125));
         assert_eq!(cut, format!("“{}…” and 5 more characters", "é".repeat(120)));
         // A text cannot look like the end of the question.
@@ -290,10 +322,16 @@ mod tests {
             differences(&tags(&["a", "b"]), &tags(&["b", "a"])),
             ": “Tags” in another order"
         );
+        assert_eq!(
+            differences(&tags(&["a", "b"]), &tags(&["b", "a", "c"])),
+            ": “Tags” with “c” and in another order"
+        );
         let notes = |text: String| json!({ "Notes": text });
         let more = differences(&notes(long.clone()), &notes(format!("{long} more")));
         assert_eq!(more, ": “Notes” with the new part “more”");
-        let less = differences(&notes(format!("{long} more")), &notes(long));
+        let less = differences(&notes(format!("{long} more")), &notes(long.clone()));
         assert_eq!(less, ": “Notes” without the part “more”");
+        let two = differences(&notes(text("1", "not")), &notes(text("2", "now")));
+        assert_eq!(two, ": “Notes” from “1” to “2” and from “not” to “now”");
     }
 }

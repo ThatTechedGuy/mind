@@ -57,7 +57,8 @@ pub fn restore(mind: &Mind, args: &Args) -> Result<Value> {
     if old != restored.title() {
         summary += &format!(" with its title {}", quoted(old));
     }
-    let (new, _) = mind.change(&summary, |db| {
+    let (_, now) = block_on(mind.pages().open(restored.id()))?;
+    let (new, _) = mind.change(&summary, markdown::write(now.blocks()), |db| {
         HistoryService::new(db).restore(restored.id(), version)
     })?;
     mind.update_links()?;

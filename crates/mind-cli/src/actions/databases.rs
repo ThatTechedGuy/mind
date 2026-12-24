@@ -6,6 +6,8 @@
 //! next change of the same action sees them. `save` writes all of them, but only when the database is still as
 //! the action read it. A part has an id, but its name is easier for an assistant, thus both work.
 
+use std::hash::Hash;
+
 use futures_executor::block_on;
 use mind_core::{
     Change, Choice, DatabaseContent, DatabasesService, Field, FieldKind, PageId, PageTree, View,
@@ -69,19 +71,20 @@ impl Base {
 
     /// Writes the changes, and gives the rows of `titles` their new titles, in one transaction: see
     /// `DatabasesService::save_known`. The user reads `what`, such as "Change the row “Tent”", and `more`,
-    /// such as ": “Price” from “5” to “6”".
+    /// such as ": “Price” from “5” to “6”". See `Mind::change` for `lost`.
     pub fn save(
         self,
         mind: &Mind,
         what: &str,
         more: &str,
+        lost: impl Hash,
         titles: Vec<(PageId, String)>,
     ) -> Result<()> {
         if self.changes.is_empty() && titles.is_empty() {
             return Ok(());
         }
         let summary = format!("{what} in {}{more}", quoted(&self.title));
-        mind.change(&summary, |db| {
+        mind.change(&summary, lost, |db| {
             DatabasesService::new(db).save_known(self.known, self.changes, titles)
         })
     }
@@ -182,7 +185,9 @@ pub fn new(mind: &Mind, args: &Args) -> Result<Value> {
     let name = args.line("title").unwrap_or_default();
     let (inside, place) = place_inside(mind, args)?;
     let summary = format!("Make the database {}{place}", quoted(&name));
-    let made = mind.change(&summary, |db| DatabasesService::new(db).add(&name, inside))?;
+    let made = mind.change(&summary, (), |db| {
+        DatabasesService::new(db).add(&name, inside)
+    })?;
     Ok(page(&made))
 }
 

@@ -377,6 +377,8 @@ fn a_database_works_after_an_undo_and_a_move() {
     home.mind(&["page", "move", &sam]);
     home.mind(&["page", "trash", &bob]);
     assert_eq!(who(), serde_json::Value::Null);
+    // An empty value also keeps the links that do not show.
+    home.mind(&["row", "edit", &row, "--values", "Who="]);
     home.mind(&["row", "edit", &row, "--values", "Who=Ann"]);
     assert_eq!(who(), "Ann");
     home.mind(&["trash", "restore", &bob]);

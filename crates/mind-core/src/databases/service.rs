@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::{
     Change, DatabaseContent, FieldId, Layout, Value,
     rules::{new_title_field, new_view},
-    storage::{check, load, save_with_titles, values_fit, write},
+    storage::{check, load, save, values_fit, write},
 };
 use crate::{Database, Error, Page, PageId, Result, history, pages::service::insert_page};
 
@@ -77,9 +77,8 @@ impl DatabasesService {
         titles: Vec<(PageId, String)>,
     ) -> impl Future<Output = Result<()>> + use<> {
         let author = self.db.author();
-        self.db.write(move |db: &Connection| {
-            save_with_titles(db, id, &changes, &titles, author.as_deref())
-        })
+        self.db
+            .write(move |db: &Connection| save(db, id, &changes, &titles, author.as_deref()))
     }
 
     /// As `save`, for the changes that `DatabaseContent::apply` did first. `back` is what it returned. When
@@ -102,7 +101,7 @@ impl DatabasesService {
                     return Err(Error::Changed);
                 }
             }
-            save_with_titles(db, id, &changes, &titles, author.as_deref())?;
+            save(db, id, &changes, &titles, author.as_deref())?;
             // The transaction ends only with `Ok`.
             match values_fit(db, &changes)? {
                 true => Ok(()),
@@ -124,7 +123,7 @@ impl DatabasesService {
         self.db.write(move |db: &Connection| {
             let id = known.id;
             check(db, Some(known))?;
-            save_with_titles(db, id, &changes, &titles, author.as_deref())
+            save(db, id, &changes, &titles, author.as_deref())
         })
     }
 

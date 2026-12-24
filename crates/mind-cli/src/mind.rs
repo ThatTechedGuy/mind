@@ -4,12 +4,14 @@
 //! yes of the user, and this file gets that yes.
 //! How: `change` tries the change first. In the mode "ask", the core does all its checks and then refuses,
 //! thus the user sees a question only for a change that works. `ask` has the question. After a yes, the
-//! action starts again from the notes of now. The yes counts only when its question is still the same.
+//! action starts again from the notes of now. The yes counts only when its question is still the same, and
+//! also the text or the values that the change takes away: a question shows only the start of a long text.
 
 use std::{
     cell::RefCell,
     env,
     fmt::{self, Display},
+    hash::{DefaultHasher, Hash, Hasher as _},
     path::PathBuf,
 };
 
@@ -59,8 +61,8 @@ pub struct Mind<'a> {
     db: Database,
     /// Whether the assistant no longer waits for the answer.
     stopped: &'a dyn Fn() -> bool,
-    /// The question to which the user said yes.
-    question: RefCell<Option<Question>>,
+    /// The question to which the user said yes, and the hash of what its change takes away.
+    question: RefCell<Option<(Question, u64)>>,
 }
 
 impl<'a> Mind<'a> {
@@ -98,16 +100,24 @@ impl<'a> Mind<'a> {
     }
 
     /// Does the change `job`, which `summary` tells the user, such as "Move “Plan” to the Trash". An action
-    /// makes one change. After the yes of the user, this fails with `again`, and the action calls it one more
-    /// time.
-    pub fn change<T, F>(&self, summary: &str, job: impl FnOnce(&Database) -> F) -> Result<T>
+    /// makes one change. `lost` is all that the change takes away and that `summary` can cut, such as the old
+    /// text. After the yes of the user, this fails with `again`, and the action calls it one more time.
+    pub fn change<T, F>(
+        &self,
+        summary: &str,
+        lost: impl Hash,
+        job: impl FnOnce(&Database) -> F,
+    ) -> Result<T>
     where
         F: Future<Output = mind_core::Result<T>>,
     {
         let db = self.db.with_summary(summary);
-        if let Some(question) = &*self.question.borrow() {
-            // The user changed something that the question told. The assistant must look at it and ask again.
-            if question.summary != summary {
+        let mut hasher = DefaultHasher::new();
+        lost.hash(&mut hasher);
+        let lost = hasher.finish();
+        if let Some((question, was_lost)) = &*self.question.borrow() {
+            // The user changed something that goes. The assistant must look at it and ask again.
+            if question.summary != summary || *was_lost != lost {
                 return Err(Failure::new(full_message(&Error::Changed)));
             }
             return Ok(block_on(job(&db.with_request(question.id)))?);
@@ -117,7 +127,7 @@ impl<'a> Mind<'a> {
             answer => return Ok(answer?),
         }
         let question = Question::ask(&db, summary, self.stopped)?;
-        self.question.replace(Some(question));
+        self.question.replace(Some((question, lost)));
         Err(Failure {
             again: true,
             ..Error::NotAllowedYet.into()

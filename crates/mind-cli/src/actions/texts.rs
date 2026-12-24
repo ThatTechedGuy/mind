@@ -26,17 +26,18 @@ pub fn open(mind: &Mind, id: PageId) -> Result<(Page, Document)> {
     Ok((page, text))
 }
 
-/// Gives the page `page` the changes from `old` to `new`.
+/// Gives the page `page` the changes from `old` to `new`. See `Mind::change` for `lost`.
 pub fn save(
     mind: &Mind,
     page: PageId,
     summary: &str,
+    lost: &str,
     old: Document,
     new: Document,
 ) -> Result<Value> {
     let new = block_on(AssetsService::new(mind.db()).fill_sizes(new))?;
     if new != old {
-        mind.change(summary, |db| {
+        mind.change(summary, lost, |db| {
             PagesService::new(db).save_merged(page, old, new)
         })?;
     }
@@ -93,7 +94,8 @@ pub fn write(mind: &Mind, args: &Args) -> Result<Value> {
     let new = edited(&old, args.need("text"))?;
     let change = text_change(&was, &markdown::write(new.blocks()));
     let summary = format!("{change} in {}", quoted(title(&page)));
-    save(mind, page.id(), &summary, old, new)
+    // The version is that of all the old text.
+    save(mind, page.id(), &summary, "", old, new)
 }
 
 pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
@@ -110,7 +112,8 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
             // An open code fence or tag in `new` also changes the text after it.
             let change = text_change(&markdown, &markdown::write(edited.blocks()));
             let summary = format!("{change} in {}", quoted(title(&page)));
-            return save(mind, page.id(), &summary, text, edited);
+            // The page still has `old`, which the assistant gave.
+            return save(mind, page.id(), &summary, "", text, edited);
         }
         count => format!("“old” is in the page {count} times. Give more of the text around it"),
     };

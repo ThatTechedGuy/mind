@@ -66,12 +66,21 @@ pub fn set(mind: &Mind, args: &Args) -> Result<Value> {
     let mut all = all["settings"].as_array().into_iter().flatten();
     let old = all.find(|setting| setting["name"] == name);
     let old = old.and_then(|setting| setting["value"].as_str());
-    let (old, new) = (quoted(old.unwrap_or_default()), quoted(&value));
-    let summary = format!("Change the setting {} from {old} to {new}", quoted(name));
+    let old = old.unwrap_or_default();
+    let summary = format!(
+        "Change the setting {} from {} to {}",
+        quoted(name),
+        quoted(old),
+        quoted(&value)
+    );
     if name == USER_NAME {
-        mind.change(&summary, |db| PeopleService::new(db).set_my_name(&value))?;
+        mind.change(&summary, old, |db| {
+            PeopleService::new(db).set_my_name(&value)
+        })?;
     } else {
-        mind.change(&summary, |db| SettingsService::new(db).set(name, &value))?;
+        mind.change(&summary, old, |db| {
+            SettingsService::new(db).set(name, &value)
+        })?;
     }
     Ok(json!({ "name": name, "value": value }))
 }
@@ -100,7 +109,7 @@ pub fn undo(mind: &Mind, args: &Args) -> Result<Value> {
         Failure::new("no change has this id, or the change was taken back already")
     })?;
     let summary = format!("Undo of {}: {}", change.author, change.summary);
-    mind.change(&summary, |db| AssistantsService::new(db).undo(wanted))?;
+    mind.change(&summary, (), |db| AssistantsService::new(db).undo(wanted))?;
     mind.update_links()?;
     Ok(json!({ "undone": args.need("change") }))
 }

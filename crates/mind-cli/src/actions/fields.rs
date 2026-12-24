@@ -65,6 +65,15 @@ fn shown(base: &Base, id: FieldId) -> Value {
     })
 }
 
+/// All that goes with the field `id` or with its type, which the user can change during the question.
+fn all_of(base: &Base, id: FieldId) -> String {
+    let rows = base.tree.children(Some(base.id)).iter();
+    let values = rows.filter_map(|&row| Some((row, base.known.value(row, id)?)));
+    let values: Vec<_> = values.collect();
+    let field = base.known.field(id);
+    format!("{field:?} {:?} {values:?}", base.known.choices(id))
+}
+
 pub fn new(mind: &Mind, args: &Args) -> Result<Value> {
     let mut base = Base::open(mind, args)?;
     let name = args.line("name").unwrap_or_default();
@@ -77,7 +86,7 @@ pub fn new(mind: &Mind, args: &Args) -> Result<Value> {
     add_choices(&mut base, &field, args)?;
     let what = format!("Add the field {}", quoted(&field.name));
     let more = differences(&json!({ "name": field.name }), &shown(&base, id));
-    base.save(mind, &what, &more, Vec::new())?;
+    base.save(mind, &what, &more, (), Vec::new())?;
     Ok(facts(&field))
 }
 
@@ -123,7 +132,8 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
         );
     }
     let what = format!("Change the field {}", quoted(&old.name));
-    base.save(mind, &what, &more, Vec::new())?;
+    let old_values = args.text("kind").map(|_| all_of(&base, old.id));
+    base.save(mind, &what, &more, old_values, Vec::new())?;
     let mut answer = facts(&new);
     answer["lost_values"] = lost.into();
     Ok(answer)
@@ -140,7 +150,8 @@ pub fn remove(mind: &Mind, args: &Args) -> Result<Value> {
     }
     base.push(changes);
     let what = format!("Remove the field {}", quoted(&field.name));
-    base.save(mind, &what, "", Vec::new())?;
+    let lost = all_of(&base, field.id);
+    base.save(mind, &what, "", lost, Vec::new())?;
     Ok(facts(&field))
 }
 
@@ -157,10 +168,12 @@ fn change_choice(
     base.push(edit(&base, &choice));
     let facts = |choice: &Choice| json!({ "name": choice.name, "colour": choice.colour.name() });
     let new = base.content.choice(choice.id).map(facts);
+    // A choice that goes also goes out of the values.
+    let lost = new.is_none().then(|| all_of(&base, field.id));
     let more = new.map(|new| differences(&facts(&choice), &new));
     let (choice, field) = (quoted(&choice.name), quoted(&field.name));
     let what = format!("{verb} the choice {choice} of the field {field}");
-    base.save(mind, &what, &more.unwrap_or_default(), Vec::new())?;
+    base.save(mind, &what, &more.unwrap_or_default(), lost, Vec::new())?;
     Ok(json!({ "field": args.need("field"), "choice": args.need("choice") }))
 }
 

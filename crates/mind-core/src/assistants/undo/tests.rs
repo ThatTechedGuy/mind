@@ -367,6 +367,34 @@ fn undo_gives_a_database_its_fields_and_values_back() {
     undo_last(&db, &file);
     assert_eq!(load(), changed);
 
+    // The user gives another row the value that the assistant left in the first one.
+    let (state, changes) = load().add_field(FieldKind::Text);
+    save(&user, changes);
+    let text = |text: &str| Some(Value::Text(text.into()));
+    save(&user, vec![Change::Value(row, state, text("Done"))]);
+    let second = block_on(user.add_row(id, "Second", Vec::new()).1);
+    let second = second.unwrap().id();
+    save(&databases, kind(state, FieldKind::Choice));
+    let same = load().value(row, state).cloned();
+    save(&user, vec![Change::Value(second, state, same)]);
+    let changed = load();
+    undo_last(&db, &file);
+    assert_eq!(load(), changed);
+
+    // The user gives the field another type, which the old value does not fit.
+    let (day, changes) = load().add_field(FieldKind::Text);
+    save(&user, changes);
+    save(&user, vec![Change::Value(row, day, text("hello"))]);
+    save(
+        &databases,
+        vec![Change::Value(row, day, text("2026-12-24"))],
+    );
+    save(&user, kind(day, FieldKind::Date));
+    let changed = load();
+    assert!(changed.value(row, day).is_some());
+    undo_last(&db, &file);
+    assert_eq!(load(), changed);
+
     let before = load();
     let (note, changes) = before.add_field(FieldKind::Text);
     save(&databases, changes);

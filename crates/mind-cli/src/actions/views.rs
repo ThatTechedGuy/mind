@@ -234,6 +234,10 @@ fn save(
     let settings = view.settings.clone();
     base.push(base.content.edit_view(id, |view| view.settings = settings));
     let new = view_facts(&base, &view);
+    // Only the parts that change, thus the user can change another part during the question.
+    let parts = old.iter().filter_map(Value::as_object).flatten();
+    let lost = parts.filter(|(name, value)| new[name.as_str()] != **value);
+    let lost: Vec<_> = lost.map(|(_, value)| value.to_string()).collect();
     let verb = if old.is_some() { "Change" } else { "Add" };
     let old = old.unwrap_or_else(|| json!({ "id": new["id"], "name": view.name }));
     let mut more = differences(&old, &new);
@@ -242,7 +246,13 @@ fn save(
         more += &format!(". It also adds the field {}", quoted(&field.name));
     }
     let name = quoted(old["name"].as_str().unwrap_or_default());
-    base.save(mind, &format!("{verb} the view {name}"), &more, Vec::new())?;
+    base.save(
+        mind,
+        &format!("{verb} the view {name}"),
+        &more,
+        lost,
+        Vec::new(),
+    )?;
     Ok(new)
 }
 
@@ -255,8 +265,9 @@ pub fn remove(mind: &Mind, args: &Args) -> Result<Value> {
             "a database must have one view, thus the last one stays",
         ));
     }
+    let lost = view_facts(&base, &view).to_string();
     base.push(changes);
     let what = format!("Remove the view {}", quoted(&view.name));
-    base.save(mind, &what, "", Vec::new())?;
+    base.save(mind, &what, "", lost, Vec::new())?;
     Ok(json!({ "id": Uuid::from(view.id).to_string(), "name": view.name }))
 }

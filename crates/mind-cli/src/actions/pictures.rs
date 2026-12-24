@@ -37,12 +37,13 @@ pub fn add(mind: &Mind, args: &Args) -> Result<Value> {
         )));
     }
     let bytes = fs::read(path).map_err(|error| failed(path, error))?;
+    // The file can change during the question also.
     let summary = format!(
         "Add the picture {} to {}",
         quoted(path),
         quoted(title(&page))
     );
-    let added = mind.change(&summary, |db| {
+    let added = mind.change(&summary, bytes.clone(), |db| {
         AssetsService::new(db).add_to_page(page.id(), bytes)
     })?;
     Ok(json!({ "picture": format!("mind://file/{}", added.id.uuid()) }))

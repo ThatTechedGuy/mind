@@ -5,7 +5,7 @@
 //! the rows, and a change of the fields or the choices is a change of the database page. A change of a
 //! view changes no time, because it only shows the rows in another way.
 
-use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::collections::HashSet;
 
 use rusqlite::{Connection, OptionalExtension as _};
 
@@ -16,13 +16,15 @@ use crate::{
     pages::service::{now, write_title},
 };
 
-/// Writes `changes` to the database `id`, and the time of the change to the pages that changed. The
-/// caller has the transaction.
+/// Writes `changes` to the database `id`, the time of the change to the pages that changed, and the new
+/// titles of the rows. The caller has the transaction.
 pub(in crate::databases) fn save(
     db: &Connection,
     id: PageId,
     changes: &[Change],
-) -> rusqlite::Result<()> {
+    titles: &[(PageId, String)],
+    author: Option<&str>,
+) -> Result<()> {
     write(db, id, changes)?;
     // A field that goes, or gets another type, changes the values of all the rows. Then only the
     // database is new, or the rows fill the lists of recent pages.
@@ -43,18 +45,6 @@ pub(in crate::databases) fn save(
     for page in edited {
         edit.execute((page.0, now))?;
     }
-    Ok(())
-}
-
-/// Writes `changes` to the database `id`, and the new titles of the rows. The caller has the transaction.
-pub(in crate::databases) fn save_with_titles(
-    db: &Connection,
-    id: PageId,
-    changes: &[Change],
-    titles: &[(PageId, String)],
-    author: Option<&str>,
-) -> Result<()> {
-    save(db, id, changes)?;
     for (row, title) in titles {
         write_title(db, *row, title, author)?;
     }
@@ -69,23 +59,15 @@ pub(in crate::databases) fn values_fit(
 ) -> rusqlite::Result<bool> {
     let mut query =
         db.prepare_cached("SELECT kind, target_id FROM database_field WHERE id = ?1")?;
-    let mut kinds = HashMap::new();
     for change in changes {
         let Change::Value(_, field, Some(value)) = change else {
             continue;
         };
-        let kind = match kinds.entry(*field) {
-            Entry::Occupied(kind) => *kind.get(),
-            Entry::Vacant(entry) => *entry.insert(
-                query
-                    .query_row([field.0], |row| {
-                        let target = row.get::<_, Option<_>>(1)?.map(PageId);
-                        Ok(FieldKind::from_code(row.get(0)?, target))
-                    })
-                    .optional()?
-                    .flatten(),
-            ),
-        };
+        let kind = query.query_row([field.0], |row| {
+            let target = row.get::<_, Option<_>>(1)?.map(PageId);
+            Ok(FieldKind::from_code(row.get(0)?, target))
+        });
+        let kind = kind.optional()?.flatten();
         let is_shown = |kind| from_sql(kind, (&to_sql(value)).into()).is_some();
         if !kind.is_none_or(is_shown) {
             return Ok(false);

@@ -51,6 +51,7 @@ pub(super) fn undo(db: &Connection, id: ChangeId, author: Option<&str>) -> Resul
         .collect::<rusqlite::Result<_>>()?;
     undo_pages(db, id, author)?;
     keep_used_kinds(db, id)?;
+    forget_misfits(db, id)?;
     undo_databases(db, id)?;
     undo_settings(db, id)?;
     let texts: Vec<PageId> = db
@@ -279,7 +280,8 @@ fn keep_used_kinds(db: &Connection, id: ChangeId) -> rusqlite::Result<()> {
     let mut newer = db.prepare_cached(
         "SELECT value FROM field_value WHERE field_id = ?2 AND NOT EXISTS ( \
              SELECT 1 FROM assistant_cell AS cell WHERE cell.change_id = ?1 \
-             AND cell.kind = 'field_value' AND cell.row = hex(field_id) || hex(page_id) \
+             AND cell.kind = 'field_value' \
+             AND cell.row = hex(field_value.field_id) || hex(field_value.page_id) \
              AND cell.name = 'value' AND cell.after IS field_value.value)",
     )?;
     let kind = |row: &Row<'_>, at: usize| -> rusqlite::Result<Option<FieldKind>> {
@@ -317,6 +319,37 @@ fn keep_used_kinds(db: &Connection, id: ChangeId) -> rusqlite::Result<()> {
             )?
             .execute((id.0, field))?;
         }
+    }
+    Ok(())
+}
+
+/// Forgets each old value that does not fit the type that the user gave its field since. The cell would show
+/// empty. After `keep_used_kinds`, a field with a type in the change gets its old type back.
+fn forget_misfits(db: &Connection, id: ChangeId) -> rusqlite::Result<()> {
+    let mut old = db.prepare_cached(
+        "SELECT cell.row, field.kind, field.target_id, cell.before FROM assistant_cell AS cell \
+         JOIN database_field AS field ON field.id = unhex(substr(cell.row, 1, 32)) \
+         WHERE cell.change_id = ?1 AND cell.kind = 'field_value' AND cell.name = 'value' \
+         AND cell.before IS NOT NULL AND NOT EXISTS (SELECT 1 FROM assistant_cell AS kind \
+             WHERE kind.change_id = ?1 AND kind.kind = 'database_field' \
+             AND kind.row = hex(field.id) AND kind.name = 'kind')",
+    )?;
+    let misfits = old.query_map([id.0], |row| {
+        let target = row.get::<_, Option<Uuid>>(2)?.map(PageId);
+        let kind = FieldKind::from_code(row.get(1)?, target);
+        let value = row.get_ref(3)?;
+        let fits = kind.is_none_or(|kind| from_sql(kind, value).is_some());
+        Ok((!fits).then_some(row.get::<_, String>(0)?))
+    })?;
+    for row in misfits
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .into_iter()
+        .flatten()
+    {
+        db.prepare_cached(
+            "DELETE FROM assistant_cell WHERE change_id = ?1 AND kind = 'field_value' AND row = ?2",
+        )?
+        .execute((id.0, row))?;
     }
     Ok(())
 }

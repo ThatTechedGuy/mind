@@ -6,9 +6,9 @@
 //! not move. At the end, each block gets its kind, its depth, and the changed part of its text. A page
 //! in a new order goes and comes again as a whole, because a move goes through all the page.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
-use super::{by_id, difference};
+use super::{by_id, common, difference};
 use crate::{Block, BlockId, Document, Op, replace};
 
 /// The most blocks that move one by one. 200 moves in a page of 10,000 blocks take 3 ms.
@@ -22,8 +22,11 @@ pub fn turn(document: &Document, new: &Document) -> Vec<Op> {
     }
     let new_of = by_id(new);
     let old = by_id(document);
-    // `longest_in_order` reads only the blocks of both pages.
-    let stays = longest_in_order(document, new);
+    // The other blocks of both pages move around these.
+    let [ids, new_ids] =
+        [document, new].map(|page| page.blocks().iter().map(Block::id).collect::<Vec<_>>());
+    let stays = common(&ids, &new_ids).into_iter();
+    let stays: HashSet<BlockId> = stays.map(|(at, _)| ids[at]).collect();
     let both = old.keys().filter(|id| new_of.contains_key(id)).count();
     if both == 0 || both - stays.len() > MOST_MOVES {
         return replace(document, new);
@@ -92,33 +95,6 @@ fn before(document: &Document, index: usize) -> Option<BlockId> {
     index
         .checked_sub(1)
         .map(|index| document.blocks()[index].id())
-}
-
-/// The most blocks of `document` that have the same order in `new`. The other blocks move around them.
-fn longest_in_order(document: &Document, new: &Document) -> HashSet<BlockId> {
-    let places = new.blocks().iter().enumerate();
-    let places: HashMap<BlockId, usize> = places.map(|(index, b)| (b.id(), index)).collect();
-    let ids = document.blocks().iter().map(Block::id);
-    let (ids, order): (Vec<BlockId>, Vec<usize>) =
-        ids.filter_map(|id| Some((id, *places.get(&id)?))).unzip();
-    // `ends[n]` is the item with the smallest place that ends a list of `n + 1` items in order, and
-    // `last` has the item before each item in its list.
-    let (mut ends, mut last) = (Vec::<usize>::new(), vec![None; order.len()]);
-    for (item, &place) in order.iter().enumerate() {
-        let length = ends.partition_point(|&end| order[end] < place);
-        last[item] = length.checked_sub(1).map(|before| ends[before]);
-        match ends.get_mut(length) {
-            Some(end) => *end = item,
-            None => ends.push(item),
-        }
-    }
-    let mut stays = HashSet::new();
-    let mut item = ends.last().copied();
-    while let Some(index) = item {
-        stays.insert(ids[index]);
-        item = last[index];
-    }
-    stays
 }
 
 /// The ops that turn `old` into `new`, which has the same id.

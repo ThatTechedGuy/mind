@@ -152,7 +152,7 @@ pub fn new(mind: &Mind, args: &Args) -> Result<Value> {
         quoted(&base.title)
     );
     let (known, choices) = base.take();
-    let made = mind.change(&summary, |db| {
+    let made = mind.change(&summary, (), |db| {
         let databases = DatabasesService::new(db);
         databases.add_row_known(known, &name, values, choices)
     })?;
@@ -172,14 +172,18 @@ fn with_hidden(
         .field(field)
         .and_then(|field| field.kind.target());
     match (base.content.value(row, field), new) {
-        (Some(CellValue::Pages(old)), Some(CellValue::Pages(mut new))) => {
+        (Some(CellValue::Pages(old)), new) => {
+            let mut new = match new {
+                Some(CellValue::Pages(new)) => new,
+                _ => Vec::new(),
+            };
             let is_shown = |id: &PageId| base.tree.parent(*id) == target;
             let (shown, hidden): (Vec<PageId>, Vec<_>) = old.iter().partition(|id| is_shown(id));
             if new == shown {
                 return Some(CellValue::Pages(old.clone()));
             }
             new.extend(hidden);
-            Some(CellValue::Pages(new))
+            (!new.is_empty()).then_some(CellValue::Pages(new))
         }
         (_, new) => new,
     }
@@ -193,8 +197,10 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
     let mut base = Base::of(mind, tree, database)?;
     let was = shown(&base, row.id(), row.title());
     let (values, name) = values(&mut base, args)?;
+    let mut lost = vec![row.title().to_owned()];
     for (field, value) in values {
         let value = with_hidden(&base, row.id(), field, value);
+        lost.push(format!("{:?}", base.content.value(row.id(), field)));
         if base.content.value(row.id(), field) != value.as_ref() {
             base.push(vec![Change::Value(row.id(), field, value)]);
         }
@@ -203,7 +209,7 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
     let is = shown(&base, row.id(), new.as_deref().unwrap_or(row.title()));
     let titles: Vec<_> = new.into_iter().map(|name| (row.id(), name)).collect();
     let what = format!("Change the row {}", quoted(title(&row)));
-    base.save(mind, &what, &differences(&was, &is), titles)?;
+    base.save(mind, &what, &differences(&was, &is), lost, titles)?;
     mind.update_links()?;
     let changed = block_on(mind.pages().open(row.id()))?.0;
     Ok(page(&changed))

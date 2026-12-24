@@ -8,6 +8,7 @@ mod app;
 mod commands;
 mod databases;
 mod program;
+mod questions;
 mod server;
 #[path = "../../../mind-mac/tests/e2e/support.rs"]
 #[expect(dead_code, reason = "the tests of the app use the other steps")]
