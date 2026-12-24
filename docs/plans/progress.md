@@ -6,11 +6,11 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
 | Slice | Status | Branch | PR | Last step done | Next step |
 |---|---|---|---|---|---|
 | 7 Find and link | Merged | `slice7` | #166 | Merged as `91a5e1b`. Schema version 12. The full suite passes on main: 217 tests | Done |
-| 8 Safe and open | Waits for CI | `slice8` | #169 | Built and reviewed, head `31e153f`. 148 e2e tests pass on the Mac. No test lost. Thread `T-01a2a516-1839-7766-b7ad-54b59a03d769` | Look at the pictures. When Test is green, squash-merge, run the full suite on main, then start 10 |
+| 8 Safe and open | Merged | `slice8` | #169 | Merged as `15a79ec`. Schema version 13. The full suite passes on main: 238 tests | Done |
 | 9 Databases | Merged | `slice9` | #168 | Merged as `9d9efb8`. Schema version 11. The full suite passes on main: 194 tests | Done |
-| 10 AI assistants | Waits for 7, 8, 9 | `slice10` | | | |
+| 10 AI assistants | Running | `slice10` | | Started at 10:02 on Dec 24 from `15a79ec`. Schema version 14. Thread `T-01a2a651-287c-7686-bc58-f2b162e14274` | Wait for its reply, check it, and merge |
 | 11 Sync | Waits for 10 | `slice11` | | | |
-| 12a iPhone base | CI failed | `slice12a` | #167 | The CI job "iPhone app (blocks)" failed at `c1738e7`. The same job passed at `bd28d1e`. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Find the cause and fix it. Merge only when all 7 checks are green |
+| 12a iPhone base | Running, CI failed | `slice12a` | #167 | The CI jobs "iPhone app (blocks)" and "iPhone app (all the others)" failed at `c1738e7`. The cause is not known. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Find the causes, fix them, and merge main into the branch. Merge the PR only when all 7 checks are green |
 | 12b iPhone features | Waits for 11, 12a | `slice12b` | | | |
 
 ## State of the run
@@ -23,6 +23,10 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
   look at the time of its normal reset. About one hour or less: wait. Much longer: use that one reset,
   but only when its date shows that it is the correct one. Write the choice and the wait here.
   Not used.
+- The Mac had no power from about 05:20 to 10:00 on Dec 24, and all work stopped. It is on its charger
+  now. No work was lost.
+- Slice 8 speed with a page of 10,000 blocks: the part of a save on the UI thread stays at 0.07 ms. A
+  whole save takes 0.18 ms, and its maximum went from 3.89 to 7.63 ms. A restore takes 40 ms.
 - Baseline on `939c63f`: all the tests pass, 91 e2e tests in 3.8 s.
 - Slice 7 speed with 50,000 pages, median: usual searches took 54 to 148 ms before and take 15 to 44 ms
   now. Ten words take 58 to 89 ms. The first save of a page of 10,000 blocks went from 220 ms to 360 to
