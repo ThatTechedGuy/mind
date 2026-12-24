@@ -1,5 +1,6 @@
 //! What: This file is responsible for drawing the sidebar. It draws the "Search", "Create page",
-//! and "Library" rows, the two sections of notes, and the "Trash" and "Settings" rows.
+//! and "Library" rows, the two sections of notes, and the "Trash" and "Settings" rows. While sync is on,
+//! the "Settings" row has the sync icon at its right end.
 //! Why: the places and the sizes of the parts are in one file, thus a change to the look of the
 //! sidebar does not touch its state.
 //! How: the `Render` of the sidebar. One list has the rows of the two sections with their headers,
@@ -9,7 +10,7 @@
 //! rows are past that edge. The box of the list and the settings row follows the drag of a page or
 //! of a favourite, and the drop line shows over the list.
 
-use std::ops::Range;
+use std::{ops::Range, rc::Rc};
 
 use gpui_kit::{
     Context, TestSupportExt as _, Window,
@@ -22,13 +23,15 @@ use gpui_kit::{
 
 use super::{Section, Sidebar, SidebarEvent, items::Items};
 use crate::{
-    app::commands::{OpenSettings, OpenTrash},
+    app::commands::{OpenSettings, OpenSync, OpenTrash},
     components::{
         LIBRARY_ICON,
         controls::nav_row,
         scroll_fades::scroll_fades,
         sidebar_parts::{GUTTER, bottom_line, search_box},
+        sync_status::SyncIcon,
     },
+    services::sync::SyncShown,
     theme::{
         BORDER, ROW_HEIGHT, SPACE, SPACE_2XS, SPACE_XS, TAB_BAR_HEIGHT, TOP_BAR_HEIGHT, Theme,
     },
@@ -104,13 +107,28 @@ impl Render for Sidebar {
                         // Space between the line at the bottom of the list and this row.
                         .mt(SPACE_XS),
                     )
-                    .child(nav_row(
-                        "open-settings",
-                        IconName::Settings,
-                        "Settings",
-                        palette,
-                        |_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx),
-                    )),
+                    .child(
+                        // The icon is over the row, thus a click on it does not reach the row.
+                        div()
+                            .relative()
+                            .child(nav_row(
+                                "open-settings",
+                                IconName::Settings,
+                                "Settings",
+                                palette,
+                                |_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx),
+                            ))
+                            .children(self.sync_icon(cx).map(|icon| {
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .right(SPACE)
+                                    .flex()
+                                    .items_center()
+                                    .child(icon)
+                            })),
+                    ),
             )
             // Lets the tests find this element by its id. In the app, it does nothing.
             .test_support()
@@ -118,6 +136,17 @@ impl Render for Sidebar {
 }
 
 impl Sidebar {
+    /// The sync icon at the right end of the "Settings" row, while sync is on. A click opens the Sync tab.
+    fn sync_icon(&self, cx: &Context<Self>) -> Option<SyncIcon> {
+        let SyncShown::On(state) = self.sync.read(cx).shown() else {
+            return None;
+        };
+        Some(SyncIcon {
+            state: state.clone(),
+            on_click: Rc::new(|window, cx| window.dispatch_action(Box::new(OpenSync), cx)),
+        })
+    }
+
     /// The list of the two sections, with its fades, its bottom line, its scrollbar, and the drop
     /// line of a drag.
     fn list(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {

@@ -10,7 +10,7 @@ mod paths;
 
 pub use paths::Paths;
 
-use std::{env, path::Path, process, process::Command, thread};
+use std::{env, path::Path, process, process::Command, sync::Arc, thread};
 
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, Result, Task};
 use mind_core::{Database, PeopleService};
@@ -18,8 +18,10 @@ use mind_core::{Database, PeopleService};
 use crate::{
     containers::main_window::MainWindow,
     services::{
+        keychain::Secrets,
         library::Library,
         preferences::Preferences,
+        sync::Syncing,
         web_views::{self, MakeWebView},
     },
     theme::Theme,
@@ -34,7 +36,9 @@ pub fn run() {
         init(cx);
         start_updater();
         // The window opens after this closure returns, thus the rest waits for the task.
-        let main = open_main_window(Paths::for_user(), web_views::webkit(), cx);
+        let paths = Paths::for_user();
+        let secrets = keychain(&paths);
+        let main = open_main_window(paths, web_views::webkit(), secrets, cx);
         cx.spawn(async move |cx| match main.await {
             Ok((_, main)) => cx.update(|cx| {
                 let people = main.read(cx).people_service(cx).clone();
@@ -114,12 +118,31 @@ pub fn init(cx: &mut App) {
     commands::init(cx);
 }
 
+/// The Keychain item of the setup code of the notes at `paths`. `MIND_KEYCHAIN` can name an unlocked keychain
+/// file in its place, for a trial of sync with temporary folders that must not write to the Keychain of the
+/// user.
+#[cfg(target_os = "macos")]
+fn keychain(paths: &Paths) -> Arc<dyn Secrets> {
+    let account = paths.database.display().to_string();
+    // shortcut: only for trials, and it has no test. Remove it when trials no longer need their own keychain.
+    let file = env::var_os("MIND_KEYCHAIN").map(Into::into);
+    Arc::new(crate::services::keychain::Keychain::new(account, file))
+}
+
+/// The app runs only on macOS. Elsewhere, such as in the tests on Linux, the code stays in memory.
+#[cfg(not(target_os = "macos"))]
+fn keychain(_: &Paths) -> Arc<dyn Secrets> {
+    Arc::new(crate::services::keychain::MemorySecrets::default())
+}
+
 /// Applies the saved theme, and opens the notes database and the main window: the sidebar and
 /// the tabs. The editors make the web views of the artifacts with `web_views`: WebKit in the app,
-/// and a fake in the tests. The task ends when the window is open.
+/// and a fake in the tests. The setup code of sync is in `secrets`: the Keychain in the app, and memory in
+/// the tests. The task ends when the window is open.
 pub fn open_main_window(
     paths: Paths,
     web_views: MakeWebView,
+    secrets: Arc<dyn Secrets>,
     cx: &mut App,
 ) -> Task<Result<(AnyWindowHandle, Entity<MainWindow>)>> {
     let mut settings = Preferences::load(paths.preferences.clone(), cx);
@@ -137,7 +160,8 @@ pub fn open_main_window(
         Err(error) => return Task::ready(Err(error.into())),
     };
     let library = cx.new(|cx| Library::new(&db, web_views, cx));
-    MainWindow::open(paths, library, None, cx)
+    let sync = cx.new(|cx| Syncing::new(&db, paths.database.clone(), secrets, cx));
+    MainWindow::open(paths, library, sync, None, cx)
 }
 
 /// Gives the user the full name of the Mac account, the first time that Mind starts with a

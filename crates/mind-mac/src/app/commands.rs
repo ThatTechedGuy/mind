@@ -29,6 +29,8 @@ gpui_kit::actions!(
         ShowAll,
         /// Opens the settings.
         OpenSettings,
+        /// Opens the Sync tab of the settings, after a click on the sync icon.
+        OpenSync,
         /// Closes the panel over the window, such as the settings or the Trash.
         ClosePanel,
         /// Opens the pages in the Trash.

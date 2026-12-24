@@ -143,7 +143,13 @@ gpui_kit::assets::icon_assets!(
         AtSign,
         Lightbulb,
         Key,
-        Rocket
+        Rocket,
+        // The tab and the states of sync.
+        Cloud,
+        CloudCheck,
+        CloudSync,
+        CloudOff,
+        CloudAlert
     ]
 );
 
@@ -206,6 +212,11 @@ mod tests {
             IconName::Kanban,
             IconName::Database,
             IconName::ArrowUpRight,
+            IconName::Cloud,
+            IconName::CloudCheck,
+            IconName::CloudSync,
+            IconName::CloudOff,
+            IconName::CloudAlert,
         ];
         let kinds = [FieldKind::Title]
             .into_iter()

@@ -12,7 +12,7 @@ use rusqlite::Connection;
 
 use super::{
     rows::{Row, apply, mark_agreed},
-    tests::{agree_all, all_unsent, check, copy, open, rows},
+    tests::{agree_all, all_unsent, check, copy, open, rows, second, send, without_people},
 };
 use crate::{
     AssetsService, AssistantsService, Change, Database, DatabasesService, Error, FieldKind,
@@ -378,4 +378,20 @@ fn random_edits_mark_exactly_the_rows_that_changed() {
         there.retain(|key, _| key.0 != "asset" || after.contains_key(key));
         assert_eq!(there, after, "seed {seed}");
     }
+}
+
+/// A new text of a block comes with words that the other device knows. A received row that an upsert wrote
+/// gave its conflict clause to the trigger of the search words, which then failed on a known word.
+#[test]
+fn a_new_text_with_known_words_comes_to_the_other_device() {
+    let (_folder, db, file) = open();
+    let pages = PagesService::new(&db);
+    let page = block_on(pages.add("Books", vec!["A Pattern Language".into()])).unwrap();
+    agree_all(&db);
+    let (_other_folder, other, other_file) = second(&file);
+    let block = block_on(pages.text(page)).unwrap().blocks()[0].id();
+    let changed = Block::new(block, "A Pattern Language by Alexander".into());
+    block_on(pages.save_blocks(page, vec![(changed, None)], vec![])).unwrap();
+    send(&db, &other);
+    assert_eq!(without_people(&other_file), without_people(&file));
 }

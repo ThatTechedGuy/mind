@@ -1,6 +1,7 @@
 //! What: This file is responsible for a small S3 server in the test program. It keeps its objects in memory.
 //! Why: CI has no Docker. The tests also need failures at an exact step, such as a connection that stops
 //! after the upload, which a real server does not make on request.
+//! The tests of the apps get it with the feature `test-server`.
 //! How: a thread takes the connections, and each connection gets its own thread. The server knows PUT
 //! with `If-None-Match` and GET. It checks the id of the key and the time, but not the signature: the same tests
 //! against SeaweedFS check that.
@@ -20,7 +21,7 @@ use super::remote::Storage;
 
 /// What goes wrong in the next request.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum Fault {
+pub enum Fault {
     /// The server answers with this status and this error, and does nothing.
     Answer(u16, &'static str),
     /// As `Answer`, after this time.
@@ -41,17 +42,20 @@ struct State {
     ahead: SignedDuration,
     /// Takes each second write and tells nothing, as some storages do.
     writes_over: bool,
+    /// Answers 403 for an object that is not there, as S3 does for a key that cannot list the bucket.
+    cannot_list: bool,
     connections: usize,
 }
 
 /// A server with the bucket `mind`. It runs until the test program ends.
-pub(super) struct TestServer {
+pub struct TestServer {
     port: u16,
     state: Arc<Mutex<State>>,
 }
 
 impl TestServer {
-    pub(super) fn start() -> Self {
+    /// Starts a server on a free port of this device.
+    pub fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = Self {
@@ -69,7 +73,8 @@ impl TestServer {
         server
     }
 
-    pub(super) fn storage(&self) -> Storage {
+    /// The storage of the bucket `mind`, with the test key.
+    pub fn storage(&self) -> Storage {
         Storage {
             address: format!("http://127.0.0.1:{}", self.port),
             region: "us-east-1".into(),
@@ -80,20 +85,33 @@ impl TestServer {
     }
 
     /// The next requests go wrong like this, one after the other.
-    pub(super) fn fail(&self, faults: impl IntoIterator<Item = Fault>) {
+    pub fn fail(&self, faults: impl IntoIterator<Item = Fault>) {
         self.state.lock().unwrap().faults.extend(faults);
     }
 
-    pub(super) fn set_ahead(&self, ahead: SignedDuration) {
+    /// Gives the server a clock that is `ahead` of this device.
+    pub fn set_ahead(&self, ahead: SignedDuration) {
         self.state.lock().unwrap().ahead = ahead;
     }
 
-    pub(super) fn write_over(&self) {
+    /// Takes each second write and tells nothing, as some storages do.
+    pub fn write_over(&self) {
         self.state.lock().unwrap().writes_over = true;
     }
 
+    /// Removes the faults that no request took yet, and returns their number.
+    pub fn take_faults(&self) -> usize {
+        let mut state = self.state.lock().unwrap();
+        std::mem::take(&mut state.faults).len()
+    }
+
+    /// Answers 403 for an object that is not there, as S3 does for a key that cannot list the bucket.
+    pub fn forbid_listing(&self) {
+        self.state.lock().unwrap().cannot_list = true;
+    }
+
     /// The number of connections that the clients opened.
-    pub(super) fn connections(&self) -> usize {
+    pub fn connections(&self) -> usize {
         self.state.lock().unwrap().connections
     }
 }
@@ -192,6 +210,7 @@ fn answer(
     } else {
         match state.objects.get(name) {
             Some(bytes) => (200, bytes.clone()),
+            None if state.cannot_list => (403, error("AccessDenied")),
             None => (404, error("NoSuchKey")),
         }
     };

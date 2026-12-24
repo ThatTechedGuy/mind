@@ -37,6 +37,7 @@ use crate::{
     services::{
         alert,
         library::{Library, LibraryEvent},
+        sync::Syncing,
     },
     theme::{
         REM_SIZE, SIDEBAR_WIDTH, TOP_BAR_HEIGHT, TRAFFIC_LIGHTS, Theme, ThemeMode, WINDOW_MIN_SIZE,
@@ -70,6 +71,8 @@ pub struct MainWindow {
     paths: Paths,
     /// The notes of the app, for a new window.
     library: Entity<Library>,
+    /// The sync of the notes, which all the windows share.
+    sync: Entity<Syncing>,
     /// Commands go to the focused view. With no other view to focus, the window focuses this one.
     focus: FocusHandle,
     sidebar: Entity<Sidebar>,
@@ -100,11 +103,12 @@ pub struct MainWindow {
 }
 
 impl MainWindow {
-    /// Makes the view of the notes in `library`, and focuses the window. When `page` is given, its
-    /// tab shows it.
+    /// Makes the view of the notes in `library` with their sync `sync`, and focuses the window. When `page`
+    /// is given, its tab shows it.
     pub fn new(
         paths: Paths,
         library: Entity<Library>,
+        sync: Entity<Syncing>,
         page: Option<Page>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -124,7 +128,7 @@ impl MainWindow {
             let panel = this.panel.as_ref().map(|panel| &panel.focus);
             window.focus(panel.unwrap_or(&this.focus), cx);
         });
-        let sidebar = cx.new(|cx| Sidebar::new(library.clone(), cx));
+        let sidebar = cx.new(|cx| Sidebar::new(library.clone(), sync.clone(), cx));
         let tabs = cx.new(|cx| TabsView::new(library.clone(), SIDEBAR_WIDTH, window, cx));
         // `subscribe_in` gives the listener the window, which the tabs and the title input need.
         let sidebar_events = cx.subscribe_in(&sidebar, window, |this, _, event, window, cx| {
@@ -193,6 +197,7 @@ impl MainWindow {
         Self {
             paths: paths.clone(),
             library,
+            sync,
             focus,
             sidebar,
             sidebar_width: SIDEBAR_WIDTH,
@@ -210,11 +215,12 @@ impl MainWindow {
     }
 
     /// Opens one more main window on the notes in `library`. All the windows share the
-    /// library, thus they share one database and show the same notes. When `page` is given, its
-    /// tab shows it. The task ends when the window is open.
+    /// library and its sync `sync`, thus they share one database and show the same notes. When `page` is
+    /// given, its tab shows it. The task ends when the window is open.
     pub fn open(
         paths: Paths,
         library: Entity<Library>,
+        sync: Entity<Syncing>,
         page: Option<Page>,
         cx: &mut App,
     ) -> Task<Result<(AnyWindowHandle, Entity<MainWindow>)>> {
@@ -236,7 +242,7 @@ impl MainWindow {
             ..WindowOptions::default()
         };
         gpui_kit::open_window(options, cx, |window, cx| {
-            cx.new(|cx| Self::new(paths, library, page, window, cx))
+            cx.new(|cx| Self::new(paths, library, sync, page, window, cx))
         })
     }
 
@@ -247,10 +253,10 @@ impl MainWindow {
 
     /// Opens a new window with the same library. It shows `page`, or an empty tab.
     fn open_window(&self, page: Option<Page>, cx: &mut Context<Self>) {
-        let (paths, library) = (self.paths.clone(), self.library.clone());
+        let (paths, library, sync) = (self.paths.clone(), self.library.clone(), self.sync.clone());
         // The new window opens after this update, because GPUI updates one window at a time.
         cx.defer(move |cx| {
-            let window = Self::open(paths, library, page, cx);
+            let window = Self::open(paths, library, sync, page, cx);
             cx.spawn(async move |cx| {
                 if let Err(error) = window.await {
                     cx.update(|cx| {

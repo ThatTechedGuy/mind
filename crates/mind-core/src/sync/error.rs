@@ -56,6 +56,10 @@ pub enum SyncError {
     #[error("the storage has data that this setup code cannot open")]
     Damaged,
 
+    /// The text is not a setup code of Mind, or a part of it is missing or changed.
+    #[error("this is not a complete setup code of Mind. Copy all of the code again")]
+    BadCode,
+
     /// The storage has no notes of Mind at the place of the setup code.
     #[error("the storage has no notes of Mind at this place. Check the setup code")]
     NotStarted,

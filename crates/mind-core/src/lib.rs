@@ -40,4 +40,9 @@ pub use pages::{
 };
 pub use people::{PeopleService, Person, PersonId};
 pub use settings::{Setting, SettingsService};
-pub use sync::{Conflict, Key, Met, Round, Storage, SyncError, SyncService, Syncer};
+#[cfg(feature = "test-server")]
+pub use sync::test_server;
+pub use sync::{
+    Conflict, Key, Met, Round, SetupCode, Storage, SyncError, SyncLoop, SyncService, SyncState,
+    Syncer,
+};

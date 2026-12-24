@@ -11,7 +11,12 @@
 //! other. `log` keeps the changes of all the devices as a numbered list of such objects, runs the send and
 //! the receive, and merges the changes that two devices made to the same data. `conflicts` keeps the list of
 //! the changes that met. `error` has each failure that the user can see.
+//!
+//! `code` is the setup code, the one text that a second device needs. `setup` checks the storage and the
+//! code before sync goes on, and `run` keeps the rounds going on a thread of their own, with the state for
+//! the icon.
 
+mod code;
 mod conflicts;
 mod crypto;
 mod error;
@@ -21,17 +26,21 @@ mod marks;
 mod random_tests;
 mod remote;
 mod rows;
+mod run;
 mod service;
+mod setup;
 mod tables;
-#[cfg(test)]
-mod test_server;
+#[cfg(any(test, feature = "test-server"))]
+pub mod test_server;
 #[cfg(test)]
 mod tests;
 
+pub use code::SetupCode;
 pub use conflicts::{Conflict, Met};
 pub use crypto::Key;
 pub use error::SyncError;
 pub use log::{Round, Syncer};
 pub(crate) use marks::refresh;
 pub use remote::Storage;
+pub use run::{SyncLoop, SyncState};
 pub use service::SyncService;

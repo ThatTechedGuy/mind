@@ -12,13 +12,13 @@ use super::{MainWindow, Panel, ResizeSidebar};
 use crate::{
     app::commands::{
         ClosePanel, CloseSidePeek, FindInPage, FindPage, NewTab, OpenPageHistory, OpenSettings,
-        OpenTrash, RenameNote, ReopenClosedTab, ShowShortcuts,
+        OpenSync, OpenTrash, RenameNote, ReopenClosedTab, ShowShortcuts,
     },
     components::resize_edge::dragged_size,
     containers::{
         page_history::PageHistory,
         search_window::{SearchEvent, SearchWindow},
-        settings::Settings,
+        settings::{Settings, Tab},
         shortcut_list::ShortcutList,
         trash::Trash,
     },
@@ -162,8 +162,21 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let library = self.library.clone();
-        self.open_panel(|window, cx| Settings::new(library, window, cx), window, cx);
+        self.open_settings_at(Tab::default(), window, cx);
+    }
+
+    pub(super) fn open_sync(&mut self, _: &OpenSync, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_settings_at(Tab::Sync, window, cx);
+    }
+
+    /// Opens the settings on the tab `tab`.
+    fn open_settings_at(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
+        let (library, sync) = (self.library.clone(), self.sync.clone());
+        self.open_panel(
+            move |window, cx| Settings::new(library, sync, tab, window, cx),
+            window,
+            cx,
+        );
     }
 
     pub(super) fn open_trash(

@@ -49,6 +49,8 @@ pub mod search_parts;
 pub mod settings_tab;
 pub mod sidebar_parts;
 pub mod slash_menu;
+pub mod sync_form;
+pub mod sync_status;
 pub mod tab_bar;
 pub mod tab_strip;
 pub mod table_cell;
