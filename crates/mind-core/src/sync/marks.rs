@@ -5,7 +5,8 @@
 //! lost. With sync off, the triggers are not there, thus a save costs nothing more.
 //! How: for each table that syncs, a trigger after an insert, an update, and a removal writes the key of
 //! the row to `sync_row`, and the agreed value of each changed column to `sync_cell`. A row or a value that
-//! has a mark keeps it, thus the agreed version stays until sync sends the row. A column that
+//! has a mark keeps it, thus the agreed version stays until sync sends the row. Each change also writes its
+//! time, for the merge of two changes to one value. A column that
 //! is not in the list, such as the time of the last open, starts no trigger. An `INSERT OR REPLACE` runs
 //! the triggers of the removal only on a connection with `recursive_triggers`, which each connection of
 //! Mind has. shortcut: a REPLACE from a program outside Mind loses the agreed version; add a trigger
@@ -105,14 +106,20 @@ fn triggers() -> Vec<String> {
     for table in TABLES {
         let name = table.name;
         let (new, old) = (key(table, Some("new")), key(table, Some("old")));
-        let inserted = mark(name, &new, 0);
+        let inserted = mark(name, &new, 0, "");
         // A removed row keeps all of its agreed values, thus it can come back as it was.
         let removed = match table.removals_sync {
-            true => format!("{} {}", mark(name, &old, 1), agreed(table, &old, false)),
+            true => format!("{} {}", mark(name, &old, 1, ""), agreed(table, &old, false)),
             false => String::new(),
         };
         let same_key = all(table.key, "old.{c} IS new.{c}", " AND ");
         let changed = all(table.values(), &differs("{c}"), " OR ");
+        let timed = table.values().iter().copied();
+        let timed: Vec<&str> = timed.filter(|c| !NO_TIME.contains(&(name, *c))).collect();
+        let when = match timed.len() == table.values().len() {
+            true => String::new(),
+            false => format!(" AND ({})", all(&timed, &differs("{c}"), " OR ")),
+        };
         sql.push(format!(
             "CREATE TRIGGER sync_{name}_insert AFTER INSERT ON {name} BEGIN {inserted} END"
         ));
@@ -120,7 +127,7 @@ fn triggers() -> Vec<String> {
             "CREATE TRIGGER sync_{name}_update AFTER UPDATE OF {} ON {name} \
              WHEN {same_key} AND ({changed}) BEGIN {} {} END",
             table.values().join(", "),
-            mark(name, &old, 1),
+            mark(name, &old, 1, &when),
             agreed(table, &old, true)
         ));
         // A new key is a new row, and the row of the old key goes.
@@ -138,15 +145,26 @@ fn triggers() -> Vec<String> {
     sql
 }
 
-/// The SQL that marks the row with the key `key` of the table `table`, unless it has a mark. A conflict
-/// clause such as `OR IGNORE` would not do: SQLite takes the clause of the statement that started the
-/// trigger, such as an upsert, in its place.
-fn mark(table: &str, key: &str, existed: u8) -> String {
+/// The SQL that marks the row with the key `key` of the table `table`, unless it has a mark, and keeps the
+/// time of the change when the SQL test `when`, which starts with " AND", is true. A conflict clause such as
+/// `OR IGNORE` would not do: SQLite takes the clause of the statement that started the trigger, such as an
+/// upsert, in its place.
+fn mark(table: &str, key: &str, existed: u8, when: &str) -> String {
     format!(
         "INSERT INTO sync_row (kind, key, existed) SELECT '{table}', {key}, {existed} \
-         WHERE NOT EXISTS (SELECT 1 FROM sync_row WHERE kind = '{table}' AND key = {key});"
+         WHERE NOT EXISTS (SELECT 1 FROM sync_row WHERE kind = '{table}' AND key = {key}); \
+         UPDATE sync_row SET changed_at = {NOW} WHERE kind = '{table}' AND key = {key}{when};"
     )
 }
+
+/// The columns whose change keeps the time of the last change of the row: each save of a text writes the
+/// time of the edit of its page, and an old new title must not become new with it. shortcut: a row has one
+/// time, thus a title and an icon that changed at different times both have the later time; keep a time for
+/// each value if users see an old value win.
+const NO_TIME: &[(&str, &str)] = &[("page", "edited_at")];
+
+/// The SQL of the time now, in milliseconds since 1970, as `pages::service::now` gives it.
+const NOW: &str = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
 
 /// The SQL that keeps the agreed values of the old row with the key `key`: the values that changed, or
 /// all of them. A new row has no agreed values, and a value that is kept stays.

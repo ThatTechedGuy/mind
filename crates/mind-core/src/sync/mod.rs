@@ -8,9 +8,11 @@
 //! writes the marked rows for the send and the receive. `service` turns sync on and off for the apps.
 //! `crypto` seals each object before it leaves the device. `remote` puts sealed objects in the bucket and
 //! gets them back. An object is made one time and never changes, thus two devices cannot write over each
-//! other. `log` keeps the changes of all the devices as a numbered list of such objects, and runs the send
-//! and the receive. `error` has each failure that the user can see.
+//! other. `log` keeps the changes of all the devices as a numbered list of such objects, runs the send and
+//! the receive, and merges the changes that two devices made to the same data. `conflicts` keeps the list of
+//! the changes that met. `error` has each failure that the user can see.
 
+mod conflicts;
 mod crypto;
 mod error;
 mod log;
@@ -26,6 +28,7 @@ mod test_server;
 #[cfg(test)]
 mod tests;
 
+pub use conflicts::{Conflict, Met};
 pub use crypto::Key;
 pub use error::SyncError;
 pub use log::{Round, Syncer};

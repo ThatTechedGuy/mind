@@ -275,13 +275,59 @@ fn merge_block(base: Option<&Block>, mine: &Block, theirs: &Block) -> Block {
     text.with_kind(kind, depth)
 }
 
+/// Whether the changes from `base` to `mine` and from `base` to `theirs` change the same words, thus a merge
+/// keeps both texts, one after the other.
+pub fn texts_meet(base: &str, mine: &str, theirs: &str) -> bool {
+    if mine == base || theirs == base || mine == theirs {
+        return false;
+    }
+    let [(my_old, _), (their_old, _)] = [mine, theirs].map(|new| change(base, new));
+    if !touch(&my_old, &their_old) {
+        return false;
+    }
+    let (my_part, their_part) = parts(base, [mine.len(), theirs.len()], &my_old, &their_old);
+    let (my_text, their_text) = (&mine[my_part], &theirs[their_part]);
+    !my_text.contains(their_text) && !their_text.contains(my_text)
+}
+
+/// The change from `base` to `new` as whole words: the bytes of `base` that are not in `new`, and the bytes
+/// of `new` in their place.
+fn change(base: &str, new: &str) -> (Range<usize>, Range<usize>) {
+    whole_words(base, new, difference(base, new))
+}
+
+/// Whether two changes of one text touch, thus no typed letter can stay apart from the other change.
+fn touch(my_old: &Range<usize>, their_old: &Range<usize>) -> bool {
+    my_old.end >= their_old.start && their_old.end >= my_old.start
+}
+
+/// The parts of two texts, with the lengths `lengths`, that have the whole words of two changes that touch.
+/// Both parts start at one place, and the rest of each text is the same.
+fn parts(
+    base: &str,
+    [my_length, their_length]: [usize; 2],
+    my_old: &Range<usize>,
+    their_old: &Range<usize>,
+) -> (Range<usize>, Range<usize>) {
+    let start = my_old.start.min(their_old.start);
+    let start = base[..start].rfind(char::is_whitespace).map_or(0, |at| {
+        at + base[at..].chars().next().map_or(0, char::len_utf8)
+    });
+    let end = my_old.end.max(their_old.end);
+    let end = base[end..]
+        .find(char::is_whitespace)
+        .map_or(base.len(), |at| end + at);
+    let rest = base.len() - end;
+    (start..my_length - rest, start..their_length - rest)
+}
+
 /// The block `mine` with the text of both. Both texts are not `base`.
-// shortcut: each side is one change from its first to its last new character. When these two parts
-// overlap, the user sees both texts. Compare the words if users and assistants often change different
-// words of one block in the same second.
+// shortcut: each side is one change from its first to its last new word. When these two parts touch, the
+// user sees both texts. Compare the words if users and assistants often change different words of one block
+// in the same second.
 fn merge_text(base: &str, mine: &Block, theirs: &Block) -> Block {
-    let (my_old, my_new) = difference(base, mine.text());
-    let (their_old, their_new) = difference(base, theirs.text());
+    let (my_old, my_new) = change(base, mine.text());
+    let (their_old, their_new) = change(base, theirs.text());
     let mut pieces = Pieces::default();
     // The places that do not touch, thus no typed letter goes into a new word of the other side.
     if my_old.end < their_old.start {
@@ -295,17 +341,8 @@ fn merge_text(base: &str, mine: &Block, theirs: &Block) -> Block {
         pieces.add(mine, my_new.start..mine.text().len());
     } else {
         // The whole words of both parts, or else two halves of words make a new one.
-        let start = my_old.start.min(their_old.start);
-        let start = base[..start].rfind(char::is_whitespace).map_or(0, |at| {
-            at + base[at..].chars().next().map_or(0, char::len_utf8)
-        });
-        let end = my_old.end.max(their_old.end);
-        let end = base[end..]
-            .find(char::is_whitespace)
-            .map_or(base.len(), |at| end + at);
-        let rest = base.len() - end;
-        let my_part = start..mine.text().len() - rest;
-        let their_part = start..theirs.text().len() - rest;
+        let lengths = [mine.text().len(), theirs.text().len()];
+        let (my_part, their_part) = parts(base, lengths, &my_old, &their_old);
         let (my_text, their_text) = (
             &mine.text()[my_part.clone()],
             &theirs.text()[their_part.clone()],
@@ -322,6 +359,35 @@ fn merge_text(base: &str, mine: &Block, theirs: &Block) -> Block {
         pieces.add(theirs, their_part.start..theirs.text().len());
     }
     Block::new(mine.id(), pieces.text).with_spans(pieces.spans)
+}
+
+/// The change `ranges` from `old` to `new`, as `difference` gives it, with each end that is inside a word moved
+/// to the end of the word. Else two new words at one place can become one word: "w15 w16" to "w15 w168 w16" is
+/// "8 w16" after "w16", and a new word of the other side after "w16" goes before the "8".
+fn whole_words(
+    old: &str,
+    new: &str,
+    (mut old_part, mut new_part): (Range<usize>, Range<usize>),
+) -> (Range<usize>, Range<usize>) {
+    let is_word = |letter: Option<char>| letter.is_some_and(|letter| !letter.is_whitespace());
+    // The text before and after the change is the same in both texts, thus both ranges move together.
+    let first = [&old[old_part.clone()], &new[new_part.clone()]].map(|part| part.chars().next());
+    if is_word(old[..old_part.start].chars().next_back()) && first.into_iter().any(is_word) {
+        let start = old[..old_part.start]
+            .char_indices()
+            .rfind(|(_, letter)| letter.is_whitespace())
+            .map_or(0, |(at, letter)| at + letter.len_utf8());
+        let back = old_part.start - start;
+        (old_part.start, new_part.start) = (start, new_part.start - back);
+    }
+    let last =
+        [&old[old_part.clone()], &new[new_part.clone()]].map(|part| part.chars().next_back());
+    if is_word(old[old_part.end..].chars().next()) && last.into_iter().any(is_word) {
+        let rest = &old[old_part.end..];
+        let forward = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        (old_part.end, new_part.end) = (old_part.end + forward, new_part.end + forward);
+    }
+    (old_part, new_part)
 }
 
 /// A text with its styles, from parts of other texts.

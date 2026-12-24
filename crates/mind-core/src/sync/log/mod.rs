@@ -4,12 +4,13 @@
 //! changes, because the storage lets only one of them make each number. A device that joins takes all the
 //! entries from the first one.
 //! How: `Syncer` has its own connection to the file, thus the app does not wait for it, and sees its
-//! changes as those of another program. A round first receives all the new entries, then sends the
-//! unsent rows. Each call waits for the network, thus the caller runs it on a thread of its own. The
+//! changes as those of another program. A round first receives all the new entries, and `merge` keeps the
+//! unsent changes of this device on top of them. Then the round sends the unsent rows. Each call waits for the network, thus the caller runs it on a thread of its own. The
 //! objects are `<folder>/mind`, which shows that the setup code opens the log, and `<folder>/log/<number>`
 //! from 1. Each entry is sealed for its name and the fingerprint of the entry before it.
 
 mod entry;
+mod merge;
 mod place;
 mod receive;
 mod send;
@@ -18,6 +19,7 @@ mod tests;
 
 use std::{fmt, path::Path};
 
+use jiff::Timestamp;
 use rusqlite::Connection;
 
 use super::{
@@ -128,6 +130,12 @@ impl Syncer {
 
     fn start_name(&self) -> String {
         format!("{}/mind", self.folder)
+    }
+
+    /// The time of the storage less the time of this device, in milliseconds. The clock of a device can be
+    /// wrong, thus the times of the changes go into the log in the clock of the storage.
+    fn ahead(&self) -> i64 {
+        self.remote.now().as_millisecond() - Timestamp::now().as_millisecond()
     }
 
     /// The name of the entry `number`.

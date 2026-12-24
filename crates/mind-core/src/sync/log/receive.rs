@@ -5,25 +5,22 @@
 //! How: it gets some entries at the same time, on threads that share the client, and opens them in their
 //! order with the fingerprint of the entry before. Each entry, and the new place of the device, are one
 //! transaction. An entry of another device writes its rows. An entry of this device is one whose answer got
-//! lost, such as in a crash: its rows are then agreed. A row that meets an unsent change of this device
-//! stops the receive, and nothing of the entry is written.
+//! lost, such as in a crash: its rows are then agreed. `merge` keeps the unsent changes of this device on top
+//! of the rows of another device.
 
-use std::{collections::HashSet, thread};
+use std::thread;
 
 use rusqlite::{Connection, TransactionBehavior};
 
 use super::{
     Syncer,
     entry::{self, Entry},
+    merge,
     place::{self, Place},
 };
 use crate::{
     Result,
-    sync::{
-        SyncError,
-        remote::PARALLEL,
-        rows::{self, Row, apply, mark_agreed},
-    },
+    sync::{SyncError, remote::PARALLEL, rows::mark_agreed},
 };
 
 impl Syncer {
@@ -42,7 +39,8 @@ impl Syncer {
                 };
                 let text = self.key.open(name, place.before, &sealed)?;
                 let (entry, next) = (entry::decode(&text)?, place.after(&sealed));
-                take(&mut self.db, &entry, &next)?;
+                let ahead = self.ahead();
+                take(&mut self.db, &entry, &next, ahead)?;
                 taken += usize::from(entry.device != place.device);
                 place = next;
             }
@@ -64,17 +62,18 @@ impl Syncer {
     }
 }
 
-/// Takes `entry`, and saves the place `after` it, in one transaction.
-fn take(db: &mut Connection, entry: &Entry, after: &Place) -> Result<()> {
+/// Takes `entry`, and saves the place `after` it, in one transaction. `ahead` is the time of the storage
+/// less the time of this device, in milliseconds.
+fn take(db: &mut Connection, entry: &Entry, after: &Place, ahead: i64) -> Result<()> {
     let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     if entry.device == after.device {
         mark_agreed(&transaction, &entry.rows)?;
     } else {
-        write(&transaction, &entry.rows)?;
+        merge::write(&transaction, &entry.rows, &entry.times, ahead)?;
     }
     place::save(&transaction, after)?;
-    // The references are checked at the commit. A row that comes can refer to a row that this device
-    // removed and did not send yet, such as a new block of a page that went here.
+    // The references are checked at the commit. The merge brings back each row that a row refers to, thus
+    // this is a fault of the merge, and the receive stops with nothing written.
     match transaction.commit() {
         Err(rusqlite::Error::SqliteFailure(error, _))
             if error.extended_code.get() == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY =>
@@ -83,38 +82,4 @@ fn take(db: &mut Connection, entry: &Entry, after: &Place) -> Result<()> {
         }
         result => Ok(result?),
     }
-}
-
-/// Writes `rows` of another device. It stops when a row meets an unsent change of this device.
-fn write(db: &Connection, rows: &[Row]) -> Result<()> {
-    // Step 4 merges these changes here.
-    for row in rows {
-        let change = rows::change(db, row.table, &row.key)?;
-        if change.is_some_and(|change| change.row.values != row.values) {
-            return Err(SyncError::Conflict.into());
-        }
-    }
-    // A removal can also remove rows of this device that the other device never had, such as the new
-    // blocks of a page that it deleted. shortcut: a page of this device that moves to the top level, because
-    // the page that it was in went, is no conflict; step 4 merges a removal and an edit.
-    let removes = rows.iter().any(|row| row.values.is_none());
-    let before = match removes {
-        true => rows::unsent_keys(db)?,
-        false => HashSet::new(),
-    };
-    apply(db, rows)?;
-    if removes {
-        let after = rows::unsent_keys(db)?;
-        let written: HashSet<_> = rows
-            .iter()
-            .map(|row| (row.table.name, row.key.as_str()))
-            .collect();
-        let gone = before.iter().any(|(table, key)| {
-            !after.contains(&(*table, key.clone())) && !written.contains(&(*table, key.as_str()))
-        });
-        if gone {
-            return Err(SyncError::Conflict.into());
-        }
-    }
-    Ok(())
 }

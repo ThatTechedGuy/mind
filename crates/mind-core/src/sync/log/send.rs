@@ -2,7 +2,8 @@
 //! the log.
 //! Why: the storage lets only one device make each number, thus all the devices agree on the order of the
 //! changes. A device must never lose a change, and never send one twice.
-//! How: one transaction reads a batch of unsent rows. The upload runs with no transaction, thus the app
+//! How: one transaction reads a batch of unsent rows, each with the time of its change in the clock of the
+//! storage. The upload runs with no transaction, thus the app
 //! saves while it waits. When the number is free, a second transaction makes the rows agreed and saves the
 //! new place. A row that changed after the read stays unsent. When the answer gets lost, the rows stay
 //! unsent, and the next receive finds the entry of this device, or no entry.
@@ -47,8 +48,10 @@ impl Syncer {
         if changes.is_empty() {
             return Ok(None);
         }
+        let ahead = self.ahead();
+        let times: Vec<i64> = changes.iter().map(|change| change.at + ahead).collect();
         let rows: Vec<Row> = changes.into_iter().map(|change| change.row).collect();
-        let (text, count) = entry::encode(place.device, &rows, TARGET);
+        let (text, count) = entry::encode(place.device, &rows, &times, TARGET);
         let name = self.entry(place.seen + 1);
         let sealed = self.key.seal(&name, place.before, &text);
         if self.remote.make(&name, &sealed)? == Made::WasThere {

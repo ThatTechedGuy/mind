@@ -12,4 +12,5 @@ mod thinning;
 
 pub use entity::{PageVersion, VersionId};
 pub use service::HistoryService;
-pub(crate) use storage::{before_change, made};
+pub use storage::OTHER_DEVICE;
+pub(crate) use storage::{before_change, keep_both, made};

@@ -169,4 +169,5 @@ pub(crate) const LOCAL: &[&str] = &[
     "sync_row",
     "sync_cell",
     "sync_log",
+    "sync_conflict",
 ];

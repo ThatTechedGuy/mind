@@ -10,6 +10,9 @@
 //! `save_changes` makes the list of the changed blocks from a document and the ids that an app
 //! changed.
 //!
+//! `block` makes a block from the values of a row, also of a row that sync got, and `keep` copies a page
+//! that is not in the database into an old version.
+//!
 //! Another program can change the same page. `save_known` writes only over the versions of the blocks
 //! that the app knows, and else gives the app the page of the database. `save_merged` merges the two
 //! pages itself, for a program that keeps no page open.
@@ -48,21 +51,71 @@ pub(crate) const COLUMNS: &str = "id, text, kind, depth, styles, data, asset";
 /// Reads a block from a row of `COLUMNS`.
 pub(crate) fn read(row: &Row<'_>) -> rusqlite::Result<Block> {
     let code: u8 = row.get(2)?;
+    let (text, data) = (row.get(1)?, row.get_ref(5)?.as_blob()?);
+    let styles = row.get_ref(4)?.as_blob()?;
     // Mind refuses a file of a newer schema, thus each code is known, and its values fit it. A
     // kind that does not is damage, and the open fails.
-    let kind = kind_data::decode(code, row.get_ref(5)?.as_blob()?, row.get(6)?)
-        .ok_or(rusqlite::Error::IntegralValueOutOfRange(2, code.into()))?;
-    let text: String = row.get(1)?;
-    let id = BlockId::from_uuid(row.get(0)?);
+    block(
+        row.get(0)?,
+        text,
+        code,
+        row.get(3)?,
+        styles,
+        data,
+        row.get(6)?,
+    )
+    .ok_or(rusqlite::Error::IntegralValueOutOfRange(2, code.into()))
+}
+
+/// The block with the values of its row, or `None` when the kind `code` and its values `data` and
+/// `asset` do not fit.
+pub(crate) fn block(
+    id: Uuid,
+    text: String,
+    code: u8,
+    depth: u8,
+    styles: &[u8],
+    data: &[u8],
+    asset: Option<Uuid>,
+) -> Option<Block> {
+    let kind = kind_data::decode(code, data, asset)?;
+    let id = BlockId::from_uuid(id);
     // Damaged styles must not stop the note. The block opens as plain text, and the next save of it
     // writes new bytes.
-    let spans = decode(row.get_ref(4)?.as_blob()?, &text).unwrap_or_else(|| {
+    let spans = decode(styles, &text).unwrap_or_else(|| {
         eprintln!("mind: the styles of block {id:?} are damaged, so it shows plain text");
         Spans::default()
     });
-    Ok(Block::new(id, text)
-        .with_spans(spans)
-        .with_kind(kind, row.get(3)?))
+    Some(
+        Block::new(id, text)
+            .with_spans(spans)
+            .with_kind(kind, depth),
+    )
+}
+
+/// Copies the blocks of `document` into the old version `version`, in their order. The caller has the
+/// transaction.
+pub(crate) fn keep(db: &Connection, version: Uuid, document: &Document) -> rusqlite::Result<()> {
+    let mut insert = db.prepare_cached(
+        "INSERT INTO version_block \
+         (version_id, block_id, order_key, text, kind, depth, styles, data, asset) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+    )?;
+    for (index, block) in document.blocks().iter().enumerate() {
+        let kind = block.kind();
+        insert.execute((
+            version,
+            block.id().uuid(),
+            order_key(index),
+            block.text(),
+            kind.code(),
+            block.depth(),
+            encode(block.spans()),
+            kind_data::encode(kind),
+            kind_data::asset(kind),
+        ))?;
+    }
+    Ok(())
 }
 
 impl PagesService {

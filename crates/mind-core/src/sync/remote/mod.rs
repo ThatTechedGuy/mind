@@ -133,10 +133,6 @@ impl Remote {
     }
 
     /// The time of the storage. Before the first answer, it is the time of this device.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "step 4 of sync takes the newest change")
-    )]
     pub(super) fn now(&self) -> Timestamp {
         Timestamp::now() + SignedDuration::from_secs(self.ahead.load(Ordering::Relaxed))
     }

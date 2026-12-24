@@ -64,10 +64,10 @@ pub enum SyncError {
     #[error("sync is off on this device")]
     Off,
 
-    /// A change of another device meets a change of this device that sync did not send yet. Mind keeps both,
-    /// and stops until a version of Mind that merges them.
+    /// After the merge, a row of another device refers to a row that is not there. Mind writes nothing of the
+    /// entry, keeps the changes of this device, and stops.
     #[error(
-        "a change of another device meets a change on this device. Mind keeps both, and stops sync"
+        "Mind cannot merge a change of another device with the changes on this device. It keeps both, and stops sync"
     )]
     Conflict,
 
