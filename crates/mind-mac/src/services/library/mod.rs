@@ -21,12 +21,15 @@
 //! block uses, such as the picture of a removed block. It also keeps the pictures, which all the views
 //! share, and the maker of the web views of the artifacts.
 //!
+//! `outside` sees the changes of other programs, such as the `mind` command, and shows them.
+//!
 //! `notes` keeps the open notes. When the app quits, each note saves its changes, and the app waits
 //! for all the writes.
 
 mod databases;
 mod links;
 mod notes;
+mod outside;
 mod trash;
 mod tree;
 mod undo;
@@ -40,9 +43,9 @@ use std::{
 
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 use mind_core::{
-    AssetsService, Database, DatabasesService, FavouriteRows, HistoryService, Page, PageBatch,
-    PageCopy, PageCursor, PageId, PageQuery, PageStats, PageTree, PagesService, PeopleService,
-    TreeRow,
+    AssetsService, AssistantChange, AssistantsService, Database, DatabasesService, FavouriteRows,
+    HistoryService, Page, PageBatch, PageCopy, PageCursor, PageId, PageQuery, PageStats, PageTree,
+    PagesService, PeopleService, TreeRow,
 };
 use mind_editor::Rename;
 
@@ -80,10 +83,18 @@ pub enum LibraryEvent {
     FavouriteMoved,
     /// The database has new text of a note, thus the links in it can be new.
     NoteSaved,
+    /// The tree is loaded again, such as after a change of another program. These notes went out of it.
+    Reloaded(HashSet<PageId>),
+    /// An assistant changed notes, in one step that Undo takes back.
+    AssistantChanged(AssistantChange),
 }
 
 /// The notes of the app.
 pub struct Library {
+    /// The database, to see the changes of other programs.
+    db: Database,
+    /// The assistants and their changes.
+    assistants_service: AssistantsService,
     /// The pages of the database.
     pages_service: PagesService,
     /// The databases of the user, whose rows are pages.
@@ -132,6 +143,8 @@ impl Library {
     /// of the artifacts with `web_views`.
     pub fn new(db: &Database, web_views: MakeWebView, cx: &mut Context<Self>) -> Self {
         let mut library = Self {
+            db: db.clone(),
+            assistants_service: AssistantsService::new(db),
             pages_service: PagesService::new(db),
             databases_service: DatabasesService::new(db),
             history_service: HistoryService::new(db),
@@ -166,6 +179,7 @@ impl Library {
         library.reload(cx);
         // Mind can have stopped between a rename and the change of its links.
         library.update_links(cx);
+        library.watch(cx);
         // Before the app stops, it saves the text that waits, and waits for all the writes on the
         // way: the end of the app ends the database thread. It waits here, because GPUI waits 200 ms
         // at most, and another program can keep the file busy for longer. The strong handle keeps the
@@ -228,7 +242,10 @@ impl Library {
                             cx.emit(LibraryEvent::Renamed(id, title.to_owned()));
                         }
                     }
+                    let gone = library.tree.pages().iter().map(Page::id);
+                    let gone = gone.filter(|id| tree.page(*id).is_none()).collect();
                     library.show_tree(tree, cx);
+                    cx.emit(LibraryEvent::Reloaded(gone));
                 });
             }
             Err(error) => cx.update(|cx| alert::show("Mind could not load your notes", &error, cx)),

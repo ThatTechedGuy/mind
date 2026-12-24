@@ -236,6 +236,8 @@ impl OpenDatabase {
                     database
                         .library
                         .update(cx, |library, cx| library.reload(cx));
+                    // The steps of Undo start from changes that the file does not have.
+                    database.history = DatabaseHistory::default();
                     database.reload(cx);
                 });
             }
@@ -244,9 +246,9 @@ impl OpenDatabase {
         back
     }
 
-    /// Loads the content from the database file and shows it in place of the content now. The steps of
-    /// Undo go away, because they start from changes that the file does not have.
-    fn reload(&mut self, cx: &mut Context<Self>) {
+    /// Loads the content from the database file and shows it in place of the content now, such as after a
+    /// change of another program. Each step of Undo sets whole values, thus it fits the new content also.
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
         let (content, writes) = (self.service.load(self.content.id()), self.writes);
         let database = cx.entity();
         cx.spawn(async move |_, cx| match content.await {
@@ -256,7 +258,6 @@ impl OpenDatabase {
                     return database.reload(cx);
                 }
                 database.content = content;
-                database.history = DatabaseHistory::default();
                 cx.notify();
             }),
             Err(error) => cx.update(|cx| {

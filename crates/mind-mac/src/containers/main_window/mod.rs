@@ -24,10 +24,11 @@ use gpui_kit::{
     AnyView, AnyWindowHandle, App, Bounds, Entity, FocusHandle, Rems, Result, Subscription, Task,
     TitlebarOptions, Window, WindowBounds, WindowOptions, point, prelude::*,
 };
-use mind_core::{Page, PeopleService};
+use mind_core::{AssistantChange, Page, PeopleService};
 
 use crate::{
     app::Paths,
+    components::UNTITLED,
     containers::{
         search_window::SearchWindow,
         sidebar::{Sidebar, SidebarEvent},
@@ -153,8 +154,10 @@ impl MainWindow {
                 TabsEvent::NewTab => this.open_search("Open in new tab…", window, cx),
                 TabsEvent::OpenInNewWindow(page) => this.open_window(Some(page.clone()), cx),
             });
-        let library_events =
-            cx.subscribe_in(&library, window, |this, _, event, window, cx| match event {
+        let library_events = cx.subscribe_in(
+            &library,
+            window,
+            |this, library, event, window, cx| match event {
                 LibraryEvent::Trashed(ids) => {
                     let message = match ids.len() {
                         1 => "Moved to the Trash".to_owned(),
@@ -173,8 +176,14 @@ impl MainWindow {
                         cx.notify();
                     }
                 }
-                LibraryEvent::Renamed(..) | LibraryEvent::NoteSaved => {}
-            });
+                LibraryEvent::AssistantChanged(change) => {
+                    let message = assistant_message(change, library.read(cx));
+                    this.show_undo(message, window, cx);
+                }
+                LibraryEvent::Renamed(..) | LibraryEvent::NoteSaved | LibraryEvent::Reloaded(_) => {
+                }
+            },
+        );
         if let Some(note) = page {
             tabs.update(cx, |view, cx| view.open(note, window, cx));
         }
@@ -280,5 +289,19 @@ impl MainWindow {
     /// The people service of the notes that this window shows.
     pub(crate) fn people_service<'a>(&self, cx: &'a App) -> &'a PeopleService {
         self.library.read(cx).people_service()
+    }
+}
+
+/// The text of the bar after `change`, such as "Claude Code changed “Plan”".
+fn assistant_message(change: &AssistantChange, library: &Library) -> String {
+    let author = &change.author;
+    match change.pages[..] {
+        [page] => match library.page(page).map(Page::title) {
+            Some("") => format!("{author} changed “{UNTITLED}”"),
+            Some(title) => format!("{author} changed “{title}”"),
+            // The change moved it to the Trash.
+            None => format!("{author} changed 1 page"),
+        },
+        ref pages => format!("{author} changed {} pages", pages.len()),
     }
 }

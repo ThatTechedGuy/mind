@@ -114,6 +114,11 @@ impl Note {
         }
     }
 
+    /// The id of the note.
+    pub fn id(&self) -> PageId {
+        self.id
+    }
+
     /// The text of the note.
     pub fn document(&self) -> &Document {
         &self.document

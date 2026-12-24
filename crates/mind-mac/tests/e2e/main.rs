@@ -39,6 +39,7 @@ mod library_screen;
 mod links;
 mod main_window;
 mod nesting;
+mod outside_changes;
 mod page_branch;
 mod page_drag;
 mod page_history;
