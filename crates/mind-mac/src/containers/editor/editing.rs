@@ -293,20 +293,24 @@ impl EditorView {
         self.block_selection = None;
         self.format_bar.forget();
         self.measure_typed();
+        let mut changed: HashSet<BlockId> = ops.iter().map(Op::block).collect();
         for op in ops {
             if let Op::RemoveBlocks { blocks, .. } = op {
                 self.forget_removed(blocks);
+            } else if let Op::InsertBlocks { blocks, .. } = op {
+                changed.extend(blocks.iter().map(Block::id));
             }
         }
         let document = self.note.read(cx).document();
-        let changed: HashSet<BlockId> = ops.iter().map(Op::block).collect();
         let is_changed = |block: &Block| changed.contains(&block.id());
         let first = document.blocks().iter().position(is_changed);
         let last = document.blocks().iter().rposition(is_changed);
         let mut shown = self.shown.borrow_mut();
         shown.update(document, &self.list);
         if let (Some(first), Some(last)) = (first, last) {
-            self.list.remeasure_items(shown.items(first..last + 1));
+            // A cell shows in the row of its table.
+            let rows = shown.item(first)..shown.item(last) + 1;
+            self.list.remeasure_items(rows);
         }
         self.list.remeasure_items(shown.len()..shown.len() + 1);
         drop(shown);

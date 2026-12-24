@@ -48,7 +48,7 @@ const MODES: [(AccessMode, &str, &str, &str); 3] = [
         AccessMode::Free,
         "assistants-free",
         "Change freely",
-        "You can undo each change.",
+        "You can undo the last change.",
     ),
 ];
 

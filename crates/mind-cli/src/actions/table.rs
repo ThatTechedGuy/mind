@@ -171,7 +171,7 @@ pub static ACTIONS: &[Action] = &[
     writes("trash restore", "Takes pages out of the Trash, with the pages that went with them.", &[PAGES], places::restore),
 
     reads("block list", "Lists the blocks of a page with their ids.", &[PAGE, LIMIT, SKIP], blocks::list),
-    reads("block read", "Reads one block and its children as Mind Markdown.", &[PAGE, BLOCK], blocks::read),
+    reads("block read", "Reads one block and its children as Mind Markdown. The number of a numbered item starts at 1 there.", &[PAGE, BLOCK], blocks::read),
     writes("block add", "Adds blocks to a page. With no place, they go to the end.", &[PAGE, MARKDOWN, BEFORE, AFTER, INSIDE], blocks::add),
     writes("block edit", "Gives a block and its children a new Markdown.", &[PAGE, BLOCK, MARKDOWN], blocks::edit),
     writes("block move", "Moves a block with its children. With no place, it goes to the end.", &[PAGE, BLOCK, BEFORE, AFTER, INSIDE], blocks::move_to),
@@ -252,3 +252,24 @@ pub static ACTIONS: &[Action] = &[
         need("change", Text, "The id from `change list`."),
     ], settings::undo),
 ];
+
+#[cfg(test)]
+mod tests {
+    use mind_core::{FieldKind, Layout};
+    use mind_editor::Colour;
+
+    use super::{databases, fields, views};
+
+    /// clap and MCP refuse a word that is not in these lists, thus each name of the core must be there.
+    #[test]
+    fn the_words_are_the_names_of_the_app() {
+        let simple = FieldKind::SIMPLE.into_iter().map(databases::kind_name);
+        let kinds: Vec<_> = simple.chain(["link to pages".to_owned()]).collect();
+        assert_eq!(databases::KINDS, kinds);
+        assert_eq!(
+            views::LAYOUTS,
+            Layout::ALL.map(|layout| layout.name().to_lowercase())
+        );
+        assert_eq!(fields::COLOURS, Colour::ALL.map(Colour::name));
+    }
+}

@@ -13,11 +13,11 @@ use uuid::Uuid;
 use super::{
     Change, DatabaseContent, FieldId, Layout, Value,
     rules::{new_title_field, new_view},
-    storage::{load, save, write},
+    storage::{check, load, save, save_with_titles, write},
 };
 use crate::{
     Database, Error, Page, PageId, Result, history,
-    pages::service::{insert_page, write_title},
+    pages::service::{check_title, insert_page, write_title},
 };
 
 /// The databases API. A clone is cheap and uses the same database thread.
@@ -79,35 +79,54 @@ impl DatabasesService {
         changes: Vec<Change>,
         titles: Vec<(PageId, String)>,
     ) -> impl Future<Output = Result<()>> + use<> {
-        self.save_when(None, id, changes, titles)
+        let author = self.db.author();
+        self.db.write(move |db: &Connection| {
+            save_with_titles(db, id, &changes, &titles, author.as_deref())
+        })
     }
 
-    /// As `save`, but only when the database is still as in `known`, from which the caller made the changes.
-    /// Else it writes nothing and fails with `Error::Changed`. A change has a whole field or view, thus it
-    /// would take back a newer change of another program.
-    pub fn save_known(
+    /// As `save`, for the changes that `DatabaseContent::apply` did first. `back` is what it returned. When
+    /// another program changed one of the same fields, choices, or views since, it writes nothing and fails
+    /// with `Error::Changed`, because a change has the whole field or view. Of two values of one cell, the
+    /// last one stays.
+    pub fn save_applied(
         &self,
-        known: DatabaseContent,
-        changes: Vec<Change>,
-        titles: Vec<(PageId, String)>,
-    ) -> impl Future<Output = Result<()>> + use<> {
-        let id = known.id;
-        self.save_when(Some(known), id, changes, titles)
-    }
-
-    fn save_when(
-        &self,
-        known: Option<DatabaseContent>,
         id: PageId,
         changes: Vec<Change>,
+        back: Vec<Change>,
         titles: Vec<(PageId, String)>,
     ) -> impl Future<Output = Result<()>> + use<> {
         let author = self.db.author();
         self.db.write(move |db: &Connection| {
-            check(db, known)?;
+            let is_whole = |change: &&Change| !matches!(change, Change::Value(..));
+            if back.iter().any(|change| is_whole(&change)) {
+                let now = load(db, id)?.apply(changes.clone());
+                if !now.iter().filter(is_whole).eq(back.iter().filter(is_whole)) {
+                    return Err(Error::Changed);
+                }
+            }
+            save_with_titles(db, id, &changes, &titles, author.as_deref())
+        })
+    }
+
+    /// As `save`, but only when the database is still as in `known`, from which the caller made the changes.
+    /// Else it writes nothing and fails with `Error::Changed`. A change has a whole field or view, thus it
+    /// would take back a newer change of another program. `title` has a row, its title as the caller knows
+    /// it, and its new title.
+    pub fn save_known(
+        &self,
+        known: DatabaseContent,
+        changes: Vec<Change>,
+        title: Option<(PageId, String, String)>,
+    ) -> impl Future<Output = Result<()>> + use<> {
+        let author = self.db.author();
+        self.db.write(move |db: &Connection| {
+            let id = known.id;
+            check(db, Some(known))?;
             save(db, id, &changes)?;
-            for (row, title) in &titles {
-                write_title(db, *row, title, author.as_deref())?;
+            if let Some((row, old, new)) = title {
+                check_title(db, row, &old)?;
+                write_title(db, row, &new, author.as_deref())?;
             }
             Ok(())
         })
@@ -160,14 +179,6 @@ impl DatabasesService {
             Ok(page)
         });
         (row, added)
-    }
-}
-
-/// Fails when the database is not as in `known`. `None` is a caller that needs no check.
-fn check(db: &Connection, known: Option<DatabaseContent>) -> Result<()> {
-    match known {
-        Some(known) if load(db, known.id)? != known => Err(Error::Changed),
-        _ => Ok(()),
     }
 }
 
@@ -439,9 +450,21 @@ mod tests {
         let old = content.clone();
         let changes = content.rename_field(number, "Price");
         content.apply(changes.clone());
-        block_on(databases.save_known(old.clone(), changes, Vec::new())).unwrap();
+        block_on(databases.save_known(old.clone(), changes, None)).unwrap();
         let late = old.move_field(number, Some(old.fields()[0].id));
-        let saved = block_on(databases.save_known(old.clone(), late, Vec::new()));
+        let saved = block_on(databases.save_known(old.clone(), late, None));
+        assert!(matches!(saved, Err(Error::Changed)));
+        // The app does its changes first. Another program changed the name of the field at the same time.
+        let mut app = old.clone();
+        let changes = app.rename_field(number, "Mine");
+        let value = Change::Value(row, number, None);
+        for (changes, fits) in [(changes, false), (vec![value], true)] {
+            let back = app.apply(changes.clone());
+            let saved = block_on(databases.save_applied(id, changes, back, Vec::new()));
+            assert_eq!(saved.is_ok(), fits);
+        }
+        let title = Some((row, "An older title".to_owned(), "New".to_owned()));
+        let saved = block_on(databases.save_known(content.clone(), Vec::new(), title));
         assert!(matches!(saved, Err(Error::Changed)));
         let added = block_on(databases.add_row_known(old, "x", Vec::new(), Vec::new()));
         assert!(matches!(added, Err(Error::Changed)));

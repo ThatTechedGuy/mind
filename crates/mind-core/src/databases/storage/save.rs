@@ -10,7 +10,11 @@ use std::collections::HashSet;
 use rusqlite::Connection;
 
 use super::values::to_sql;
-use crate::{PageId, databases::Change, pages::service::now};
+use crate::{
+    PageId, Result,
+    databases::Change,
+    pages::service::{now, write_title},
+};
 
 /// Writes `changes` to the database `id`, and the time of the change to the pages that changed. The
 /// caller has the transaction.
@@ -38,6 +42,21 @@ pub(in crate::databases) fn save(
     let mut edit = db.prepare_cached("UPDATE page SET edited_at = ?2 WHERE id = ?1")?;
     for page in edited {
         edit.execute((page.0, now))?;
+    }
+    Ok(())
+}
+
+/// Writes `changes` to the database `id`, and the new titles of the rows. The caller has the transaction.
+pub(in crate::databases) fn save_with_titles(
+    db: &Connection,
+    id: PageId,
+    changes: &[Change],
+    titles: &[(PageId, String)],
+    author: Option<&str>,
+) -> Result<()> {
+    save(db, id, changes)?;
+    for (row, title) in titles {
+        write_title(db, *row, title, author)?;
     }
     Ok(())
 }

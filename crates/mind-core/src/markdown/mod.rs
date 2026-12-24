@@ -22,7 +22,8 @@ mod write;
 use mind_editor::{Block, BlockId, Document};
 
 /// The Markdown of `blocks`, which are whole branches: each block with all its children. The
-/// depths count from the first block.
+/// depths count from the first block. The Markdown of the first branches of a page is the start of the
+/// Markdown of the page.
 pub fn write(blocks: &[Block]) -> String {
     write::write(blocks)
 }

@@ -124,14 +124,20 @@ pub fn info(mind: &Mind, args: &Args) -> Result<Value> {
     Ok(value)
 }
 
+/// The parent of a new page, and its text for a question, such as " in “Work”".
+pub fn place_inside(mind: &Mind, args: &Args) -> Result<(Option<PageId>, String)> {
+    let Some(inside) = args.page("inside")? else {
+        return Ok((None, String::new()));
+    };
+    let place = format!(" in {}", quoted(title(page_of(&mind.tree()?, inside)?)));
+    Ok((Some(inside), place))
+}
+
 pub fn new(mind: &Mind, args: &Args) -> Result<Value> {
     let name = args.line("title").unwrap_or_default();
-    let inside = args.page("inside")?;
-    if let Some(inside) = inside {
-        page_of(&mind.tree()?, inside)?;
-    }
+    let (inside, place) = place_inside(mind, args)?;
     let text = args.text("text").unwrap_or_default();
-    let mut summary = format!("Make the page {}", quoted(&name));
+    let mut summary = format!("Make the page {}{place}", quoted(&name));
     if !text.is_empty() {
         summary += &format!(" with the text {}", quoted(text));
     }
@@ -152,7 +158,7 @@ pub fn rename(mind: &Mind, args: &Args) -> Result<Value> {
     let mut renamed = page_of(&mind.tree()?, args.need_page("page")?)?.clone();
     let summary = format!("Rename {} to {}", quoted(title(&renamed)), quoted(&name));
     mind.change(&summary, |db| {
-        PagesService::new(db).rename(renamed.id(), &name)
+        PagesService::new(db).rename_known(renamed.id(), renamed.title(), &name)
     })?;
     mind.update_links()?;
     renamed.set_title(name);

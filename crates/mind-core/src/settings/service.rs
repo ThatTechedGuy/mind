@@ -53,11 +53,7 @@ impl SettingsService {
     /// Replaces the settings with `settings`, those of the app now. A value that an assistant set and that
     /// the app does not have yet stays. Only the app calls it.
     pub fn publish(&self, settings: Vec<Setting>) -> impl Future<Output = Result<()>> + use<> {
-        let by_user = self.db.author().is_none();
-        self.db.write(move |db: &Connection| {
-            if !by_user {
-                return Err(Error::OnlyTheUser);
-            }
+        self.db.write_as_user(move |db: &Connection| {
             db.prepare_cached("DELETE FROM setting WHERE asked = 0")?
                 .execute([])?;
             let mut add = db.prepare_cached(

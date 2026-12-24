@@ -91,7 +91,8 @@ into Terminal. There you also choose what assistants can do:
 
 - **Only read:** they change nothing.
 - **Ask before each change:** Mind shows each change first, thus Mind must be open.
-- **Change freely:** you can undo each change. This is the first setting.
+- **Change freely:** you can undo the last change in Mind, and each change with `mind change undo`. This is
+  the first setting.
 
 You can also pick the pages in which they can write. An assistant can move a note to the Trash, but only
 you can delete it for ever. These rules are for the assistants that use Mind through its own program. A

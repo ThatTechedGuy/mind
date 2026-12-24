@@ -8,7 +8,7 @@
 use rusqlite::Connection;
 
 use super::{Access, ChangeId, guard::access, undo::undo};
-use crate::{Database, Error, Result};
+use crate::{Database, Result};
 
 /// The assistants API. A clone is cheap and uses the same database thread.
 #[derive(Debug, Clone)]
@@ -29,11 +29,7 @@ impl AssistantsService {
 
     /// Gives assistants the access `new`. Only the user can do this.
     pub fn set_access(&self, new: Access) -> impl Future<Output = Result<()>> + use<> {
-        let by_user = self.db.author().is_none();
-        self.db.write(move |db: &Connection| {
-            if !by_user {
-                return Err(Error::OnlyTheUser);
-            }
+        self.db.write_as_user(move |db: &Connection| {
             db.prepare_cached("UPDATE assistant_access SET mode = ?1, everywhere = ?2")?
                 .execute((new.mode.code(), new.pages.is_none()))?;
             db.prepare_cached("DELETE FROM assistant_page")?

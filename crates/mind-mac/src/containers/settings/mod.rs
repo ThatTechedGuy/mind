@@ -14,6 +14,7 @@ use gpui_kit::{
     base::input::{InputEvent, InputState},
     div,
     prelude::*,
+    relative,
 };
 use std::rc::Rc;
 
@@ -170,6 +171,8 @@ impl Settings {
         div()
             .flex_none()
             .w(SETTINGS_TAB_LIST_WIDTH)
+            // At a large zoom in a small window, the open tab needs the space more than its list.
+            .max_w(relative(0.36))
             .h_full()
             .flex()
             .flex_col()

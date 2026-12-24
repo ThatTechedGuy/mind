@@ -69,16 +69,10 @@ pub enum Error {
     #[error("assistants cannot write here: the user picked other pages in Settings → Assistants")]
     OutsideAllowedPages,
 
-    /// The mode of the access is "ask", and no open app shows the question.
-    #[error("Mind must be open, because the user wants to allow each change")]
-    MindIsClosed,
-
-    /// The user said no to the change, or did not answer.
-    #[error("the user did not allow this change")]
-    Refused,
-
-    /// Another program or the user changed the database after the caller read it.
-    #[error("the database changed at the same time. Read it again, and then try again")]
+    /// Another program or the user changed the same thing after the caller read it.
+    #[error(
+        "another program changed the notes at the same time. Read them again, and then try again"
+    )]
     Changed,
 
     /// Only the user can do this, such as to delete a page for ever.

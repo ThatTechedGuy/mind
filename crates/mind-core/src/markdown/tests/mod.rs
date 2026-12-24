@@ -57,6 +57,13 @@ fn an_edit_changes_only_the_text_that_changed() {
         );
         assert_eq!(write(&read(&markdown)), markdown, "{seed}");
 
+        // A part of the page from its start has the start of the Markdown.
+        let end =
+            (0..=page.len()).filter(|&at| page.get(at).is_none_or(|block| block.depth() == 0));
+        let ends: Vec<usize> = end.collect();
+        let start = write(&page[..ends[random.below(ends.len())]]);
+        assert!(markdown.starts_with(&start), "{seed}\n{markdown}\n{start}");
+
         // The depths count from the first block, thus a branch alone has the same Markdown.
         let at = random.below(page.len());
         let branch = &page[at..old.children_end(at)];

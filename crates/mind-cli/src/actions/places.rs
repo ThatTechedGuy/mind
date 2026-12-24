@@ -1,8 +1,8 @@
 //! What: This file is responsible for the actions on the places of pages: a move in the tree, the Trash, and
 //! the favourites.
 //! Why: these actions change where a page shows, and not what it has.
-//! How: the rules of a move are those of a drag in the app: `PageTree` gives the places to write for a drop
-//! at a spot. An assistant cannot delete a page for ever. The core also refuses it.
+//! How: the rules of a move are those of a drag in the app: the core moves a page to a spot of the tree. An
+//! assistant cannot delete a page for ever. The core also refuses it.
 
 use futures_executor::block_on;
 use mind_core::{DropSpot, PageId, PageTree, PagesService, TreeRow, date_time};
@@ -41,13 +41,13 @@ pub fn move_to(mind: &Mind, args: &Args) -> Result<Value> {
             ));
         }
     };
-    let Some(places) = tree.places_after_drop(moved.id(), spot) else {
+    if !tree.can_drop(moved.id(), spot) {
         return Err(Failure::new(
             "the page is at this place now, or the place is inside the page itself",
         ));
-    };
+    }
     mind.change(&format!("Move {name} {place}"), |db| {
-        PagesService::new(db).set_places(places.clone())
+        PagesService::new(db).move_page(moved.id(), spot)
     })?;
     Ok(page(moved))
 }

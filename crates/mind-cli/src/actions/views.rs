@@ -234,17 +234,15 @@ fn save(
     let settings = view.settings.clone();
     base.push(base.content.edit_view(id, |view| view.settings = settings));
     let new = view_facts(&base, &view);
-    let (what, more) = match &old {
-        Some(old) => {
-            let name = quoted(old["name"].as_str().unwrap_or_default());
-            (format!("Change the view {name}"), differences(old, &new))
-        }
-        None => (
-            format!("Add the view {}", quoted(&view.name)),
-            String::new(),
-        ),
-    };
-    base.save(mind, &what, &more, Vec::new())?;
+    let verb = if old.is_some() { "Change" } else { "Add" };
+    let old = old.unwrap_or_else(|| json!({ "id": new["id"], "name": view.name }));
+    let mut more = differences(&old, &new);
+    let fields = base.content.fields().iter();
+    for field in fields.filter(|field| base.known.field(field.id).is_none()) {
+        more += &format!(". It also adds the field {}", quoted(&field.name));
+    }
+    let name = quoted(old["name"].as_str().unwrap_or_default());
+    base.save(mind, &format!("{verb} the view {name}"), &more, None)?;
     Ok(new)
 }
 
@@ -259,6 +257,6 @@ pub fn remove(mind: &Mind, args: &Args) -> Result<Value> {
     }
     base.push(changes);
     let what = format!("Remove the view {}", quoted(&view.name));
-    base.save(mind, &what, "", Vec::new())?;
+    base.save(mind, &what, "", None)?;
     Ok(json!({ "id": Uuid::from(view.id).to_string(), "name": view.name }))
 }

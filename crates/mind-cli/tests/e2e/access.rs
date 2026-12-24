@@ -12,7 +12,10 @@ use std::{
 
 use futures_executor::block_on;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use mind_core::{Access, AccessMode, AssistantsService, DatabasesService, Request, RequestState};
+use mind_core::{
+    Access, AccessMode, AssistantsService, DatabasesService, DropSpot, Request, RequestState,
+    TreeRow,
+};
 use uuid::Uuid;
 
 use crate::{
@@ -103,7 +106,7 @@ fn the_user_allows_each_change(cx: &mut TestAppContext) {
 
     cx.executor().allow_parking();
     let (window, _) = open_app(home.paths(), cx);
-    let question = "Change “a tent” to “two tents” in “Trip”";
+    let question = "Change “Book a tent” to “Book two tents” in “Trip”";
     let refused = answer(home.start(&edit), (question, "Don’t allow"), window, cx);
     assert!(
         refused.contains("the user did not allow this change"),
@@ -148,7 +151,7 @@ fn a_question_tells_what_changes() {
             &[
                 "row", "edit", &tent, "--title", "Big", "--values", "Price=", "--values", "Is=Open",
             ],
-            "Change the row “Tent” in “Camping”: “title” from “Tent” to “Big”, “Price” from “cheap” to \
+            "Change the row “Tent” in “Camping”: “Name” from “Tent” to “Big”, “Price” from “cheap” to \
              nothing, “Is” from nothing to “Open”",
         ),
         (
@@ -160,7 +163,7 @@ fn a_question_tells_what_changes() {
                 "field", "edit", db, "Price", "--kind", "number", "--name", "Cost", "--before", "",
             ],
             "Change the field “Price” in “Camping”: “name” from “Price” to “Cost”, “type” from “text” to \
-             “number”, “next field” from “Is” to nothing. It removes 1 values",
+             “number”, “next field” from “Is” to nothing. It removes 1 value",
         ),
         (
             &["field", "edit", db, "Is", "--choices", "Done"],
@@ -218,7 +221,7 @@ fn a_question_tells_what_changes() {
     block_on(user.answer(question.id, true)).unwrap();
     let error = errors(&child.wait_with_output().unwrap());
     assert!(
-        error.contains("the database changed at the same time"),
+        error.contains("another program changed the notes at the same time"),
         "{error}"
     );
     let view = home.json(&["database", "read", db])["views"][0].clone();
@@ -231,6 +234,107 @@ fn a_question_tells_what_changes() {
         RequestState::Refused,
         "the yes is gone"
     );
+}
+
+/// A question tells all that changes, also when a text of the assistant changes the blocks after it, and when
+/// a field has the name of a part of an answer.
+#[test]
+fn a_question_hides_no_change() {
+    let home = Home::new();
+    let trip = home.made(&["page", "new", "Trip", "--text", "one\n\ntwo\n\nthree"]);
+    let db = home.made(&["database", "new", "Camping"]);
+    let db = db.as_str();
+    for name in ["title", "id"] {
+        home.mind(&["field", "new", db, name, "text"]);
+    }
+    let two = [0, 1].map(|_| home.made(&["field", "new", db, "Price", "text"]));
+    let tent = home.made(&["row", "new", db, "Tent", "--values", "title=x"]);
+    let price = format!("{}=5", two[1]);
+    set(&home, AccessMode::Ask, None);
+    let user = AssistantsService::new(&home.db);
+    let cases: [(&[&str], &str); 4] = [
+        (
+            &["page", "edit", &trip, "two", "```"],
+            "Change “one two three” to “one ``` three ```” in “Trip”",
+        ),
+        (
+            &[
+                "row", "edit", &tent, "--title", "Hidden", "--values", "id=7",
+            ],
+            "Change the row “Tent” in “Camping”: “Name” from “Tent” to “Hidden”, “id” from nothing to “7”",
+        ),
+        (
+            &["row", "edit", &tent, "--values", &price],
+            &format!(
+                "Change the row “Tent” in “Camping”: “Price ({})” from nothing to “5”",
+                two[1]
+            ),
+        ),
+        (
+            &["view", "new", db, "Plan", "--layout", "board"],
+            "Add the view “Plan” in “Camping”: “layout” from nothing to “board”, “group” from nothing to \
+             “Status”. It also adds the field “Status”",
+        ),
+    ];
+    for (args, expected) in cases {
+        let child = home.start(args);
+        let question = question(&user);
+        assert_eq!(question.summary, expected);
+        block_on(user.answer(question.id, false)).unwrap();
+        child.wait_with_output().unwrap();
+    }
+}
+
+/// The user renames or moves a page while the question is open. The yes was for the page as it was, thus it
+/// takes nothing of the user back.
+#[test]
+fn a_yes_takes_no_newer_change_back() {
+    let home = Home::new();
+    let [a, b, c, x] = ["A", "B", "C", "X"].map(|title| home.made(&["page", "new", title]));
+    let id = |page: &str| Uuid::parse_str(page).unwrap().into();
+    let spot = |page: &str| TreeRow {
+        id: id(page),
+        depth: 0,
+        open: None,
+    };
+    // Many moves into one gap: then the next one there gives the pages after it new places also.
+    let below = || DropSpot::Below(spot(&a));
+    let tree = || block_on(home.pages().tree()).unwrap();
+    for moved in [&c, &x].into_iter().cycle() {
+        let places = tree().places_after_drop(id(&b), below());
+        if places.is_some_and(|places| places.len() > 1) {
+            break;
+        }
+        block_on(home.pages().move_page(id(moved), below())).unwrap();
+    }
+    let db = home.made(&["database", "new", "Camping"]);
+    let tent = home.made(&["row", "new", &db, "Tent"]);
+    set(&home, AccessMode::Ask, None);
+    let user = AssistantsService::new(&home.db);
+
+    let child = home.start(&["page", "move", &b, "--after", &a]);
+    let question_1 = question(&user);
+    let into = DropSpot::Inside(spot(&db));
+    block_on(home.pages().move_page(id(&c), into)).unwrap();
+    block_on(user.answer(question_1.id, true)).unwrap();
+    assert_eq!(errors(&child.wait_with_output().unwrap()), "");
+    assert_eq!(tree().parent(id(&c)), Some(id(&db)));
+
+    for args in [
+        &["page", "rename", &b, "Of the assistant"][..],
+        &["row", "edit", &tent, "--title", "Of the assistant"],
+    ] {
+        let child = home.start(args);
+        let question = question(&user);
+        let page = args.iter().find_map(|arg| Uuid::parse_str(arg).ok());
+        let page = page.unwrap().into();
+        block_on(home.pages().rename(page, "Of the user")).unwrap();
+        block_on(user.answer(question.id, true)).unwrap();
+        let error = errors(&child.wait_with_output().unwrap());
+        assert!(error.contains("another program changed"), "{error}");
+        let title = block_on(home.pages().open(page)).unwrap().0;
+        assert_eq!(title.title(), "Of the user");
+    }
 }
 
 /// Waits for the next question of the program.

@@ -17,7 +17,7 @@ use rusqlite::Connection;
 use crate::{
     page_links,
     page_tree::wait_for_rows,
-    support::{TempFolder, click, keys, label, open_app, wait_for_saved, wait_until},
+    support::{TempFolder, click, keys, label, open_app, wait_until},
 };
 
 /// The time until the app looks for changes, until the save of a note, and until a new title goes to the
@@ -32,6 +32,24 @@ fn texts(window: &Window) -> Vec<String> {
     blocks
         .map_while(|block| label(window, ("block", block)))
         .collect()
+}
+
+/// Waits until the database has `want` as the texts of the page `id`. The app runs during the wait, because a
+/// merge comes after the answer to a save, and one more save comes after the merge.
+fn wait_for_saved(
+    service: &PagesService,
+    id: PageId,
+    want: &[&str],
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+) {
+    wait_until(window, cx, |_| {
+        let text = block_on(service.text(id)).unwrap();
+        text.blocks()
+            .iter()
+            .map(Block::text)
+            .eq(want.iter().copied())
+    });
 }
 
 /// Makes a page with the text `lines`, opens it in the app, and returns the pages of the assistant.
@@ -80,7 +98,7 @@ fn typing_and_a_change_of_an_assistant_both_stay(cx: &mut TestAppContext) {
         let typed = ["above", "one", "good two typed!", "three more"];
         wait_until(window, cx, |window| texts(window) == typed);
         cx.executor().advance_clock(SAVE);
-        wait_for_saved(&claude, id, &typed);
+        wait_for_saved(&claude, id, &typed, window, cx);
 
         cx.executor().advance_clock(LOOK);
         wait_until(window, cx, |window| {
@@ -89,7 +107,7 @@ fn typing_and_a_change_of_an_assistant_both_stay(cx: &mut TestAppContext) {
         click("undo", window, cx);
         let undone = ["one", "two typed!", "three"];
         wait_until(window, cx, |window| texts(window) == undone);
-        wait_for_saved(&claude, id, &undone);
+        wait_for_saved(&claude, id, &undone, window, cx);
         // The save after Undo writes nothing over it.
         cx.executor().advance_clock(SAVE);
         cx.run_until_parked();
@@ -98,6 +116,23 @@ fn typing_and_a_change_of_an_assistant_both_stay(cx: &mut TestAppContext) {
             .unwrap();
         cx.run_until_parked();
     }
+}
+
+/// The assistant changes a block. The user types in the same block and closes the tab at once, before the app
+/// looks for changes. The text of both goes to the database, although no view shows the note.
+#[gpui_kit::test]
+fn text_typed_before_a_tab_closes_joins_a_change_of_an_assistant(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let (claude, id, window) = open_page(&folder, &["one", "two"], cx);
+    click(("block", 1u32), window, cx);
+    let base = block_on(claude.text(id)).unwrap();
+    let mut blocks = base.blocks().to_vec();
+    blocks[1] = Block::new(blocks[1].id(), "good two".into());
+    block_on(claude.save_merged(id, base, Document::new(blocks))).unwrap();
+    keys(&["cmd-right", "' typed"], window, cx);
+    click(("close-tab", 0u32), window, cx);
+    wait_until(window, cx, |window| texts(window).is_empty());
+    wait_for_saved(&claude, id, &["one", "good two typed"], window, cx);
 }
 
 /// The assistant gives the open page a new title, makes a page inside it, and moves the open page to the
@@ -155,7 +190,7 @@ fn a_change_after_a_new_title_in_a_link_comes_one_time(cx: &mut TestAppContext) 
     page_links::rename("Goals", window, cx);
     cx.executor().advance_clock(LINKS);
     wait_until(window, cx, |window| texts(window) == ["See Goals"]);
-    wait_for_saved(&user, ids[1], &["See Goals"]);
+    wait_for_saved(&user, ids[1], &["See Goals"], window, cx);
     cx.run_until_parked();
 
     let base = block_on(claude.text(ids[1])).unwrap();
@@ -214,7 +249,7 @@ fn a_block_that_comes_back_during_a_save_stays(cx: &mut TestAppContext) {
         cx.executor().advance_clock(SAVE);
     }
     let all = ["one", "two", "three typed"];
-    wait_for_saved(&claude, id, &all);
+    wait_for_saved(&claude, id, &all, window, cx);
     wait_until(window, cx, |window| texts(window) == all);
     let kind = block_on(claude.text(id)).unwrap().blocks()[2].kind();
     assert_eq!(kind, BlockKind::Heading1);
@@ -249,7 +284,7 @@ fn the_caret_stays_in_its_block_when_an_assistant_moves_blocks(cx: &mut TestAppC
         wait_until(window, cx, |window| texts(window) == want);
         cx.executor().advance_clock(SAVE);
         let want: Vec<_> = want.iter().map(String::as_str).collect();
-        wait_for_saved(&claude, id, &want);
+        wait_for_saved(&claude, id, &want, window, cx);
         cx.run_until_parked();
     }
 }

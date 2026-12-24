@@ -22,4 +22,4 @@ pub use model::{
 };
 pub use rules::{DatabaseHistory, DatabaseStep, FieldEdit, Paste, PickOption, RowGroup};
 pub use service::DatabasesService;
-pub(crate) use storage::copy_fields;
+pub(crate) use storage::{copy_fields, from_sql};

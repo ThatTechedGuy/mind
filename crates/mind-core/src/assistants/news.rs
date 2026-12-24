@@ -12,7 +12,7 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::{AssistantChange, AssistantsService, ChangeId};
-use crate::{Error, PageId, Result, pages::model::time};
+use crate::{PageId, Result, pages::model::time};
 
 impl AssistantsService {
     /// Returns the last change of an assistant, for the first call of `changes_after`.
@@ -81,11 +81,7 @@ impl AssistantsService {
 
     /// Removes the marks of `blocks`, because the user saw them. Only an app of the user calls it.
     pub fn seen(&self, blocks: Vec<BlockId>) -> impl Future<Output = Result<()>> + use<> {
-        let by_user = self.db.author().is_none();
-        self.db.unguarded().write(move |db: &Connection| {
-            if !by_user {
-                return Err(Error::OnlyTheUser);
-            }
+        self.db.write_as_user(move |db: &Connection| {
             let mut remove = db.prepare_cached("DELETE FROM assistant_mark WHERE block_id = ?1")?;
             for block in blocks {
                 remove.execute([block.uuid()])?;

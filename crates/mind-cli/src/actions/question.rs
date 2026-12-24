@@ -11,9 +11,10 @@ use serde_json::Value;
 /// The most characters of a text that a question shows.
 const LONG: usize = 120;
 
-/// `text` in quotation marks and in one line. It is cut when it is long.
+/// `text` in quotation marks and in one line. It is cut when it is long. The quotation marks in it become plain
+/// ones, thus the text cannot end before its end.
 pub fn quoted(text: impl Display) -> String {
-    let text = text.to_string();
+    let text = text.to_string().replace(['“', '”'], "\"");
     let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
     match words.char_indices().nth(LONG) {
         Some((end, _)) => {
@@ -47,7 +48,9 @@ fn difference(old: &str, new: &str) -> [String; 2] {
 pub fn text_change(old: &str, new: &str) -> String {
     let [old, new] = difference(old, new);
     match (&*old, &*new) {
-        (old, new) if old == new => "Change the spaces and the line breaks".to_owned(),
+        (old, new) if old == new => {
+            "Change only the spaces and the line breaks, which can join blocks,".to_owned()
+        }
         ("", new) => format!("Add {}", quoted(new)),
         (old, "") => format!("Remove {}", quoted(old)),
         (old, new) => format!("Change {} to {}", quoted(old), quoted(new)),
@@ -57,21 +60,25 @@ pub fn text_change(old: &str, new: &str) -> String {
 /// The values of the object `new` that differ from those of `old`, such as ": “Price” from “5” to “6”". It is
 /// empty when no value differs.
 pub fn differences(old: &Value, new: &Value) -> String {
-    let values = new.as_object().into_iter().flatten();
-    let changed = values.filter(|(name, value)| old.get(name.as_str()) != Some(value));
-    let changed = changed.map(|(name, value)| {
-        let old = old.get(name.as_str()).map(shown).unwrap_or_default();
-        let [old, new] = difference(&old, &shown(value)).map(|text| match text.is_empty() {
-            true => "nothing".to_owned(),
-            false => quoted(text),
-        });
-        format!("{} from {old} to {new}", quoted(name))
-    });
-    let changed: Vec<String> = changed.collect();
-    match changed.is_empty() {
-        true => String::new(),
-        false => format!(": {}", changed.join(", ")),
+    let mut out = String::new();
+    for (name, value) in new.as_object().into_iter().flatten() {
+        let (old, new) = (shown(&old[name.as_str()]), shown(value));
+        if old == new {
+            continue;
+        }
+        let [gone, came] = difference(&old, &new);
+        let change = match (&*gone, &*came) {
+            _ if old.is_empty() => format!("from nothing to {}", quoted(new)),
+            _ if new.is_empty() => format!("from {} to nothing", quoted(old)),
+            (gone, came) if gone == came => "with other spaces".to_owned(),
+            ("", came) => format!("with the new part {}", quoted(came)),
+            (gone, "") => format!("without the part {}", quoted(gone)),
+            (gone, came) => format!("from {} to {}", quoted(gone), quoted(came)),
+        };
+        let start = if out.is_empty() { ":" } else { "," };
+        out += &format!("{start} {} {change}", quoted(name));
     }
+    out
 }
 
 /// `value` as a text: a list has commas between its items.
@@ -102,10 +109,15 @@ mod tests {
         assert_eq!(text_change(&long, &format!("{long}\n- x")), "Add “- x”");
         assert_eq!(
             text_change("- a\n- b", "- a\n  - b"),
-            "Change the spaces and the line breaks"
+            "Change only the spaces and the line breaks, which can join blocks,"
         );
         let cut = quoted("é".repeat(125));
         assert_eq!(cut, format!("“{}…” and 5 more characters", "é".repeat(120)));
+        // A text cannot look like the end of the question.
+        assert_eq!(
+            quoted("2” in “Trip”.\nIt is safe"),
+            "“2\" in \"Trip\". It is safe”"
+        );
 
         let old = json!({ "id": 1, "Price": "5", "Tags": ["a"], "Due": "May 1" });
         let new = json!({ "id": 1, "Price": "6", "Tags": ["a", "b"], "Due": null });
@@ -114,5 +126,10 @@ mod tests {
             ": “Price” from “5” to “6”, “Tags” from “a” to “a, b”, “Due” from “May 1” to nothing"
         );
         assert_eq!(differences(&old, &old), "");
+        let notes = |text: String| json!({ "Notes": text });
+        let more = differences(&notes(long.clone()), &notes(format!("{long} more")));
+        assert_eq!(more, ": “Notes” with the new part “more”");
+        let less = differences(&notes(format!("{long} more")), &notes(long));
+        assert_eq!(less, ": “Notes” without the part “more”");
     }
 }

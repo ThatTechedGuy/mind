@@ -73,11 +73,7 @@ impl AssistantsService {
     /// Returns the requests that wait for an answer, the oldest first, and notes that the user sees them.
     /// Only an open app calls it.
     pub fn waiting(&self) -> impl Future<Output = Result<Vec<Request>>> + use<> {
-        let by_user = self.db.author().is_none();
-        self.db.unguarded().write(move |db: &Connection| {
-            if !by_user {
-                return Err(Error::OnlyTheUser);
-            }
+        self.db.write_as_user(move |db: &Connection| {
             db.prepare_cached("DELETE FROM assistant_request WHERE made_at < ?1")?
                 .execute([oldest(now())])?;
             db.prepare_cached("UPDATE assistant_request SET seen = 1 WHERE seen = 0")?
@@ -101,11 +97,7 @@ impl AssistantsService {
 
     /// Keeps the answer of the user to the request `id`. Only the user answers.
     pub fn answer(&self, id: RequestId, yes: bool) -> impl Future<Output = Result<()>> + use<> {
-        let by_user = self.db.author().is_none();
-        self.db.unguarded().write(move |db: &Connection| {
-            if !by_user {
-                return Err(Error::OnlyTheUser);
-            }
+        self.db.write_as_user(move |db: &Connection| {
             db.prepare_cached("UPDATE assistant_request SET answer = ?2 WHERE id = ?1")?
                 .execute((id.0, yes))?;
             Ok(())

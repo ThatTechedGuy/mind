@@ -86,18 +86,23 @@ impl DatabaseHistory {
         self.redo.retain(|step| step.restore != [row]);
     }
 
-    /// Forgets the steps that write to a field that `content` does not have, such as after an assistant
-    /// removed it. A step that makes the field again lets the steps before it work.
-    pub fn forget_gone(&mut self, content: &DatabaseContent) {
+    /// Forgets the steps that write to a field that another program removed: `old` has it, and `new` does
+    /// not. When the user removed a field, the step that makes it again lets the steps before it work.
+    pub fn forget_gone(&mut self, old: &DatabaseContent, new: &DatabaseContent) {
+        let ids = |content: &DatabaseContent| -> HashSet<FieldId> {
+            content.fields().iter().map(|field| field.id).collect()
+        };
+        let gone = &ids(old) - &ids(new);
         for list in [&mut self.undo, &mut self.redo] {
-            let fields = content.fields().iter().map(|field| field.id);
-            let mut fields: HashSet<FieldId> = fields.collect();
+            let mut fields = ids(new);
             let mut keeps = |step: &DatabaseStep| {
                 let mut after = fields.clone();
                 let works = step.changes.iter().all(|change| match change {
                     Change::Field(id, Some(_)) => {
-                        after.insert(*id);
-                        true
+                        !gone.contains(id) && {
+                            after.insert(*id);
+                            true
+                        }
                     }
                     Change::Field(id, None) => {
                         after.remove(id);
@@ -302,8 +307,8 @@ mod tests {
         }
     }
 
-    /// An assistant removes a field. The steps for its values go, because the file refuses them, and the
-    /// other steps stay. The user can still take the removal of a field back, and then its values.
+    /// An assistant removes a field. The steps for its values go, because the file refuses them, and the step
+    /// for its name, which would make the field again with no values. The other steps stay. The user can still take the removal of a field back, and then its values.
     #[test]
     fn a_step_for_a_field_that_is_gone_goes() {
         let mut sample = Sample::new(2, 3);
@@ -319,6 +324,7 @@ mod tests {
             content.apply(vec![Change::Value(row, field, value(name))]);
             let undo = content.apply(vec![Change::Value(row, field, value("new"))]);
             steps.push((field, undo));
+            steps.push((field, content.apply(content.rename_field(field, name))));
             if removed {
                 steps.push((field, content.apply(content.remove_field(field))));
             }
@@ -329,9 +335,10 @@ mod tests {
                 ..DatabaseStep::default()
             });
         }
+        let old = content.clone();
         content.apply(content.remove_field(steps[0].0));
-        history.forget_gone(content);
-        for (_, changes) in steps[1..].iter().rev() {
+        history.forget_gone(&old, content);
+        for (_, changes) in steps[2..].iter().rev() {
             assert_eq!(&history.take(false).unwrap().changes, changes);
         }
         assert_eq!(history.take(false), None);

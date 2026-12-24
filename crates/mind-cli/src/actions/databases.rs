@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::{
     args::Args,
-    pages::{id, page},
+    pages::{id, page, place_inside},
     question::quoted,
     views::view_facts,
 };
@@ -29,7 +29,7 @@ pub struct Base {
     /// The content with the changes.
     pub content: DatabaseContent,
     /// The content from the file.
-    known: DatabaseContent,
+    pub known: DatabaseContent,
     changes: Vec<Change>,
 }
 
@@ -67,22 +67,23 @@ impl Base {
         (self.known, self.changes)
     }
 
-    /// Writes the changes, and gives the rows of `titles` new titles, in one transaction. The user reads
-    /// `what`, such as "Change the row “Tent”", and `more`, such as ": “Price” from “5” to “6”".
+    /// Writes the changes, and gives the row of `title` its new title, in one transaction: see
+    /// `DatabasesService::save_known`. The user reads `what`, such as "Change the row “Tent”", and `more`,
+    /// such as ": “Price” from “5” to “6”".
     pub fn save(
         self,
         mind: &Mind,
         what: &str,
         more: &str,
-        titles: Vec<(PageId, String)>,
+        title: Option<(PageId, String, String)>,
     ) -> Result<()> {
-        if self.changes.is_empty() && titles.is_empty() {
+        if self.changes.is_empty() && title.is_none() {
             return Ok(());
         }
         let summary = format!("{what} in {}{more}", quoted(&self.title));
         mind.change(&summary, |db| {
             let (known, changes) = (self.known.clone(), self.changes.clone());
-            DatabasesService::new(db).save_known(known, changes, titles.clone())
+            DatabasesService::new(db).save_known(known, changes, title.clone())
         })
     }
 
@@ -180,11 +181,8 @@ pub fn kind_name(kind: FieldKind) -> String {
 
 pub fn new(mind: &Mind, args: &Args) -> Result<Value> {
     let name = args.line("title").unwrap_or_default();
-    let inside = args.page("inside")?;
-    if let Some(inside) = inside {
-        page_of(&mind.tree()?, inside)?;
-    }
-    let summary = format!("Make the database {}", quoted(&name));
+    let (inside, place) = place_inside(mind, args)?;
+    let summary = format!("Make the database {}{place}", quoted(&name));
     let made = mind.change(&summary, |db| DatabasesService::new(db).add(&name, inside))?;
     Ok(page(&made))
 }

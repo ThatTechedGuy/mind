@@ -361,3 +361,31 @@ fn a_merge_of_two_changes_to_a_table_keeps_the_table_whole() {
     }
     assert!(whole > 2_500);
 }
+
+/// Each side removes another tab, or one side adds a tab and the other one removes the tabs that were
+/// there. A tabs block with no tab does not stay, because the editor never makes one.
+#[test]
+fn a_merge_leaves_no_tabs_block_without_a_tab() {
+    let block = |text: &str, kind, depth| {
+        Block::new(BlockId::new(), text.to_owned()).with_kind(kind, depth)
+    };
+    let all = [
+        block("top", BlockKind::Paragraph, 0),
+        block("", BlockKind::Tabs { active: 0 }, 0),
+        block("A", BlockKind::Tab, 1),
+        block("a", BlockKind::Paragraph, 2),
+        block("B", BlockKind::Tab, 1),
+        block("b", BlockKind::Paragraph, 2),
+        block("end", BlockKind::Paragraph, 0),
+    ];
+    let page =
+        |blocks: &[usize]| Document::new(blocks.iter().map(|&index| all[index].clone()).collect());
+    let (whole, a, b) = (
+        page(&[0, 1, 2, 3, 4, 5, 6]),
+        page(&[0, 1, 2, 3, 6]),
+        page(&[0, 1, 4, 5, 6]),
+    );
+    assert_eq!(merge(&whole, &a, &b), page(&[0, 6]));
+    assert_eq!(merge(&whole, &b, &a), page(&[0, 6]));
+    assert_eq!(merge(&a, &a, &whole), whole);
+}

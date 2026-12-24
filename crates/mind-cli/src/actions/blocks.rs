@@ -40,24 +40,35 @@ fn at_depth(blocks: Vec<Block>, depth: u8) -> Result<Vec<Block>> {
 }
 
 /// Puts `new` into `blocks` at the place that the arguments tell: before a block, after it, or as its last
-/// child. With no place, it goes to the end of the page.
-fn put(args: &Args, mut blocks: Vec<Block>, new: Vec<Block>) -> Result<Document> {
+/// child. With no place, it goes to the end of the page. Also returns the place for a question, such as
+/// "before “a” in".
+fn put(args: &Args, mut blocks: Vec<Block>, new: Vec<Block>) -> Result<(Document, String)> {
     let place = |name: &str| args.block(name);
     let text = Document::new(blocks.clone());
     let depth = |at: &Range<usize>| text.blocks()[at.start].depth();
-    let (at, depth) = match (place("before")?, place("after")?, place("inside")?) {
-        (None, None, None) => (blocks.len(), 0),
+    let near = |word: &str, at: &Range<usize>| {
+        format!(
+            "{word} {} in",
+            quoted(markdown::write(&text.blocks()[at.clone()]))
+        )
+    };
+    let (at, depth, place) = match (place("before")?, place("after")?, place("inside")?) {
+        (None, None, None) => (blocks.len(), 0, "to the end of".to_owned()),
         (Some(next), None, None) => {
             let next = branch(&text, next)?;
-            (next.start, depth(&next))
+            (next.start, depth(&next), near("before", &next))
         }
         (None, Some(last), None) => {
             let last = branch(&text, last)?;
-            (last.end, depth(&last))
+            (last.end, depth(&last), near("after", &last))
         }
         (None, None, Some(parent)) => {
             let parent = branch(&text, parent)?;
-            (parent.end, depth(&parent).saturating_add(1))
+            (
+                parent.end,
+                depth(&parent).saturating_add(1),
+                near("into", &parent),
+            )
         }
         _ => {
             return Err(Failure::new(
@@ -69,7 +80,7 @@ fn put(args: &Args, mut blocks: Vec<Block>, new: Vec<Block>) -> Result<Document>
     let new = Document::new(blocks);
     // `edit` finds a block at a place that its parent does not allow.
     match markdown::edit(&new, "") {
-        Some(_) => Ok(new),
+        Some(_) => Ok((new, place)),
         None => Err(Failure::new("a block of this kind cannot go there")),
     }
 }
@@ -128,9 +139,9 @@ pub fn add(mind: &Mind, args: &Args) -> Result<Value> {
         return Err(Failure::new("“text” has no block"));
     }
     let ids = tops(&new);
-    let text = put(args, old.blocks().to_vec(), new)?;
+    let (text, place) = put(args, old.blocks().to_vec(), new)?;
     let name = quoted(title(&page));
-    let summary = format!("Add {} to {name}", quoted(args.need("text")));
+    let summary = format!("Add {} {place} {name}", quoted(args.need("text")));
     saved(mind, page.id(), &summary, (old, text), ids)
 }
 
@@ -142,7 +153,7 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
     let part = Document::new(at_depth(blocks[branch.clone()].to_vec(), 0)?);
     let new = edited(&part, args.need("text"))?.blocks().to_vec();
     let ids = tops(&new);
-    let change = text_change(&markdown::write(part.blocks()), args.need("text"));
+    let change = text_change(&markdown::write(part.blocks()), &markdown::write(&new));
     blocks.splice(branch, at_depth(new, depth)?);
     let new = Document::new(blocks);
     // The new kind of the block can be wrong for its parent, such as a paragraph for a row of a table.
@@ -161,8 +172,8 @@ pub fn move_to(mind: &Mind, args: &Args) -> Result<Value> {
     let moved: Vec<Block> = blocks.drain(branch).collect();
     let (ids, was) = (tops(&moved), quoted(markdown::write(&moved)));
     // A place next to a block that moves also is not there now.
-    let new = put(args, blocks, moved)?;
-    let summary = format!("Move {was} in {}", quoted(title(&page)));
+    let (new, place) = put(args, blocks, moved)?;
+    let summary = format!("Move {was} {place} {}", quoted(title(&page)));
     saved(mind, page.id(), &summary, (old, new), ids)
 }
 

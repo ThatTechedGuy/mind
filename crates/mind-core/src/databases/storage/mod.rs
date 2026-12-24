@@ -11,5 +11,6 @@ mod save;
 mod values;
 
 pub(crate) use copy::copy_fields;
-pub(super) use load::load;
-pub(super) use save::{save, write};
+pub(super) use load::{check, load};
+pub(super) use save::{save, save_with_titles, write};
+pub(crate) use values::from_sql;

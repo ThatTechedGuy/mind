@@ -351,3 +351,28 @@ fn two_things_with_one_name_are_never_mixed_up() {
     ]);
     assert_eq!([&view["filters"][0], &view["sorts"][0]], [&*filter, &*sort]);
 }
+
+/// An Undo can leave a database with no view, and Mind then shows a table. The assistant can still change the
+/// database. A page that left the linked database is not in the value that the assistant reads.
+#[test]
+fn a_database_works_after_an_undo_and_a_move() {
+    let home = Home::new();
+    let people = home.made(&["database", "new", "People"]);
+    let sam = home.made(&["row", "new", &people, "Sam"]);
+    let db = home.made(&["database", "new", "Tasks"]);
+    let db = db.as_str();
+    home.mind(&["view", "new", db, "Board"]);
+    let made = &all(&home.json(&["change", "list"]), "changes", "id")[0];
+    home.mind(&["view", "remove", db, "Table"]);
+    home.mind(&["change", "undo", made]);
+    home.mind(&["field", "new", db, "Who", "link to pages", "--to", &people]);
+    let row = home.made(&["row", "new", db, "Call", "--values", "Who=Sam"]);
+    let read = home.json(&["database", "read", db]);
+    assert_eq!(all(&read, "views", "name"), ["Table"]);
+
+    let who = || home.json(&["row", "list", db])["rows"][0]["values"]["Who"].clone();
+    assert_eq!(who(), "Sam");
+    home.mind(&["page", "move", &sam]);
+    assert_eq!(who(), serde_json::Value::Null);
+    home.mind(&["row", "edit", &row, "--values", "Who="]);
+}

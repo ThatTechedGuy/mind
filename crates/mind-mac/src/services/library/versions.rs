@@ -46,13 +46,26 @@ impl Library {
         // The version gets the titles of now in its links. The work starts after that job, because the
         // save of the text also waits for it.
         self.update_links(cx);
+        self.restore_when_saved(id, version, cx);
+    }
+
+    /// Restores the version after the save of the text of now.
+    fn restore_when_saved(&mut self, id: PageId, version: VersionId, cx: &mut Context<Self>) {
         let note = self.open_note(id);
         self.when_answered(cx, async move |this, cx| {
             // The save shows the alert when it fails.
-            if save_all(note, cx).await {
-                // This fails only when the library is gone.
-                let _ = this.update(cx, |library, cx| library.restore_saved(id, version, cx));
+            if !save_all(note.clone(), cx).await {
+                return;
             }
+            // This fails only when the library is gone.
+            let _ = this.update(cx, |library, cx| {
+                // The text still waits when a job that changes the links started since. That job is before
+                // the next try.
+                match note.is_some_and(|note| note.read(cx).is_unsaved()) {
+                    true => library.restore_when_saved(id, version, cx),
+                    false => library.restore_saved(id, version, cx),
+                }
+            });
         });
     }
 

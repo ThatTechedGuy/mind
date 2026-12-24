@@ -217,11 +217,12 @@ impl OpenDatabase {
         if !changes.is_empty() {
             cx.notify();
         }
-        let saved = self
-            .service
-            .save(self.content.id(), changes.clone(), titles.clone());
+        let back = self.content.apply(changes.clone());
+        let saved =
+            self.service
+                .save_applied(self.content.id(), changes, back.clone(), titles.clone());
         let back = DatabaseStep {
-            changes: self.content.apply(changes),
+            changes: back,
             titles: self
                 .library
                 .update(cx, |library, cx| library.set_titles(titles, cx)),
@@ -259,7 +260,7 @@ impl OpenDatabase {
                     return database.reload(cx);
                 }
                 // The database refuses a value of a field that another program removed.
-                database.history.forget_gone(&content);
+                database.history.forget_gone(&database.content, &content);
                 database.content = content;
                 cx.notify();
             }),

@@ -90,6 +90,7 @@ pub fn merge(base: &Document, mine: &Document, theirs: &Document) -> Document {
         );
     }
     fill_rows(&mut blocks);
+    remove_empty_tabs(&mut blocks);
     if blocks.is_empty() {
         // Each side removed the blocks that the other side kept. A page always has a block.
         blocks.push(Block::new(BlockId::new(), String::new()));
@@ -266,6 +267,19 @@ fn fill_rows(blocks: &mut Vec<Block>) {
             });
         }
         blocks.splice(table + 1..=table + len, rows.into_iter().flatten());
+    }
+}
+
+/// Removes each tabs block with no tab in it, such as when each side removed the other one of two tabs.
+fn remove_empty_tabs(blocks: &mut Vec<Block>) {
+    for index in (0..blocks.len()).rev() {
+        let depth = blocks[index].depth();
+        let has_tab = blocks
+            .get(index + 1)
+            .is_some_and(|next| next.depth() > depth);
+        if matches!(blocks[index].kind(), BlockKind::Tabs { .. }) && !has_tab {
+            blocks.remove(index);
+        }
     }
 }
 

@@ -299,6 +299,37 @@ fn undo_gives_a_database_its_fields_and_values_back() {
     undo_last(&db, &file);
     assert_eq!(load(), before);
 
+    // A link to pages has one more column than the other types.
+    let (link, changes) = before.add_field(FieldKind::Relation(id));
+    save(&user, changes);
+    let pages = Some(Value::Pages(vec![row]));
+    save(&user, vec![Change::Value(row, link, pages)]);
+    let before = load();
+    let tree = block_on(PagesService::new(&db).tree()).unwrap();
+    save(
+        &databases,
+        before.change_kind(&tree, link, FieldKind::Text).changes,
+    );
+    assert_eq!(load().value(row, link), Some(&Value::Text("Row".into())));
+    undo_last(&db, &file);
+    assert_eq!(load(), before);
+
+    // The user writes a value that only the new type can have. The field keeps that type, and all its values
+    // stay on the screen. The other changes go back.
+    save(
+        &databases,
+        before.change_kind(&tree, number, FieldKind::Text).changes,
+    );
+    let words = Some(Value::Text("about six".into()));
+    save(&user, vec![Change::Value(row, number, words.clone())]);
+    let changed = load();
+    undo_last(&db, &file);
+    assert_eq!(load(), changed);
+    let field = Change::Field(number, before.field(number).cloned());
+    let value = Change::Value(row, number, before.value(row, number).cloned());
+    save(&user, vec![field, value]);
+    assert_eq!(load(), before);
+
     let (note, changes) = before.add_field(FieldKind::Text);
     save(&databases, changes);
     let mine = Value::Text("mine".into());

@@ -12,6 +12,7 @@ use mind_core::{
     ViewSettings,
 };
 use serde_json::{Map, Value, json};
+use uuid::Uuid;
 
 use super::{
     args::Args,
@@ -71,16 +72,30 @@ fn values_of(base: &Base, rows: &[PageId], fields: &[&Field]) -> Vec<Map<String,
     all
 }
 
-/// What a question tells of the row `row` with the title `title`. A value that is not there is `null`.
+/// What a question tells of the row `row` with the title `title`: the texts that the app shows. When two
+/// things have one name, its id comes after it.
 fn shown(base: &Base, row: PageId, title: &str) -> Value {
+    let with_id = |text: &str, exact: &str| match exact == text || exact.is_empty() {
+        true => text.to_owned(),
+        false => format!("{text} ({exact})"),
+    };
     let fields: Vec<&Field> = base.content.fields().iter().collect();
-    let mut all = json!({ "title": title });
     let values = values_of(base, &[row], &fields).remove(0);
-    for field in &fields[1..] {
+    let all = fields.iter().map(|field| {
         let name = base.name(field);
-        all[&*name] = values.get(&name).cloned().unwrap_or_default();
-    }
-    all
+        let text = match field.kind {
+            FieldKind::Title => title.to_owned(),
+            _ => {
+                let exact = values.get(&name).and_then(Value::as_str);
+                with_id(
+                    &base.content.text(&base.tree, row, field),
+                    exact.unwrap_or_default(),
+                )
+            }
+        };
+        (with_id(&field.name, &name), text.into())
+    });
+    Value::Object(all.collect())
 }
 
 /// Reads the values of the arguments, and pushes the new choices to `base`. The title of the arguments
@@ -113,11 +128,14 @@ pub fn new(mind: &Mind, args: &Args) -> Result<Value> {
     let values: Vec<_> = values
         .filter_map(|(id, value)| Some((id, value?)))
         .collect();
-    let given = args.values("values");
-    let given: Map<_, _> = given
-        .map(|(name, text)| (name.to_owned(), text.into()))
-        .collect();
-    let more = differences(&Value::Null, &given.into());
+    // The question reads the values from a row that only the memory has.
+    let row = PageId::from(Uuid::nil());
+    let was = shown(&base, row, &name);
+    for (field, value) in &values {
+        let change = Change::Value(row, *field, Some(value.clone()));
+        base.content.apply(vec![change]);
+    }
+    let more = differences(&was, &shown(&base, row, &name));
     let summary = format!(
         "Add the row {} to {}{more}",
         quoted(&name),
@@ -146,9 +164,9 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
     }
     let new = name.filter(|name| name != row.title());
     let is = shown(&base, row.id(), new.as_deref().unwrap_or(row.title()));
-    let titles: Vec<_> = new.into_iter().map(|name| (row.id(), name)).collect();
+    let title_change = new.map(|name| (row.id(), row.title().to_owned(), name));
     let what = format!("Change the row {}", quoted(title(&row)));
-    base.save(mind, &what, &differences(&was, &is), titles)?;
+    base.save(mind, &what, &differences(&was, &is), title_change)?;
     mind.update_links()?;
     let changed = block_on(mind.pages().open(row.id()))?.0;
     Ok(page(&changed))

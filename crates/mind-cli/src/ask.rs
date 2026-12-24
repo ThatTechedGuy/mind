@@ -4,7 +4,8 @@
 //! not see a question that no longer does anything.
 //! How: `Question` takes its question back when it goes away, also after an error. A signal, such as the one
 //! that Terminal sends for ⌃C, would end the program with no such step. Thus a thread waits for the signals
-//! from the first question on: it takes the open question back and then ends the program.
+//! from the first question on: it takes the open question back and then ends the program. A signal right
+//! after the yes can come too late: then the change is there, and the user can undo it.
 
 use std::{
     future::poll_fn,
@@ -16,11 +17,13 @@ use std::{
 };
 
 use futures_executor::block_on;
-use mind_core::{AssistantsService, Database, Error, RequestId, RequestState, Result};
+use mind_core::{AssistantsService, Database, RequestId, RequestState};
 use tokio::{
     runtime::Builder,
     signal::unix::{SignalKind, signal},
 };
+
+use crate::mind::{Failure, Result};
 
 /// The time that an open app has to show a question. It looks for one each 250 ms.
 const APP_TIME: Duration = Duration::from_secs(5);
@@ -71,17 +74,20 @@ impl Question {
         };
         let question = Self { id };
         let asked = Instant::now();
-        loop {
+        let error = loop {
             match block_on(assistants.request_state(id))? {
                 RequestState::Allowed => return Ok(question),
-                RequestState::Refused => return Err(Error::Refused),
+                RequestState::Refused => break "the user did not allow this change",
                 RequestState::Sent if asked.elapsed() > APP_TIME => {
-                    return Err(Error::MindIsClosed);
+                    break "Mind must be open, because the user wants to allow each change";
                 }
-                RequestState::Sent | RequestState::Seen if stopped() => return Err(Error::Refused),
+                RequestState::Sent | RequestState::Seen if stopped() => {
+                    break "the assistant stopped before the user allowed this change";
+                }
                 RequestState::Sent | RequestState::Seen => thread::sleep(LOOK),
             }
-        }
+        };
+        Err(Failure::new(error))
     }
 }
 

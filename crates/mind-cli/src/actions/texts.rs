@@ -67,11 +67,14 @@ pub fn read(mind: &Mind, args: &Args) -> Result<Value> {
     let shown = range(args, count, count);
     let is_all = shown == (0..count);
     tops.push(blocks.len());
-    let markdown = markdown::write(&blocks[tops[shown.start]..tops[shown.end]]);
+    // The part as it is in the whole text, where a list can start before it. Thus `edit` finds it.
+    let before = markdown::write(&blocks[..tops[shown.start]]);
+    let markdown = markdown::write(&blocks[..tops[shown.end]]);
+    let markdown = markdown[before.len()..].trim_start_matches('\n');
     let mut answer = json!({ "id": id(page.id()), "title": page.title() });
     // A write with the version of a part would remove the other parts.
     match is_all {
-        true => answer["version"] = version(&markdown).into(),
+        true => answer["version"] = version(markdown).into(),
         false => answer["total"] = count.into(),
     }
     answer[MARKDOWN] = markdown.into();
@@ -104,8 +107,9 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
         0 => "“old” is not in the page. Read the page again".to_owned(),
         1 => {
             let edited = edited(&text, &markdown.replacen(old, new, 1))?;
-            let name = quoted(title(&page));
-            let summary = format!("{} in {name}", text_change(old, new));
+            // An open code fence or tag in `new` also changes the text after it.
+            let change = text_change(&markdown, &markdown::write(edited.blocks()));
+            let summary = format!("{change} in {}", quoted(title(&page)));
             return save(mind, page.id(), &summary, text, edited);
         }
         count => format!("“old” is in the page {count} times. Give more of the text around it"),

@@ -26,7 +26,7 @@ pub(super) fn to_sql(value: &Value) -> SqlValue {
 }
 
 /// The value of a field of the kind `kind`, or `None` when `value` does not fit the kind.
-pub(super) fn from_sql(kind: FieldKind, value: ValueRef<'_>) -> Option<Value> {
+pub(crate) fn from_sql(kind: FieldKind, value: ValueRef<'_>) -> Option<Value> {
     let value = match kind {
         FieldKind::Title => return None,
         FieldKind::Text | FieldKind::Link => Value::Text(value.as_str().ok()?.to_owned()),

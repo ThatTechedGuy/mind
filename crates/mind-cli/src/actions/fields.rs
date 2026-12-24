@@ -67,7 +67,8 @@ pub fn new(mind: &Mind, args: &Args) -> Result<Value> {
     let field = field.expect("the field is in the content now");
     add_choices(&mut base, &field, args)?;
     let what = format!("Add the field {}", quoted(&field.name));
-    base.save(mind, &what, "", Vec::new())?;
+    let more = differences(&json!({ "name": field.name }), &shown(&base, id));
+    base.save(mind, &what, &more, None)?;
     Ok(facts(&field))
 }
 
@@ -107,10 +108,13 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
     add_choices(&mut base, &new, args)?;
     let mut more = differences(&was, &shown(&base, old.id));
     if lost > 0 {
-        more += &format!(". It removes {lost} values");
+        more += &format!(
+            ". It removes {lost} value{}",
+            if lost == 1 { "" } else { "s" }
+        );
     }
     let what = format!("Change the field {}", quoted(&old.name));
-    base.save(mind, &what, &more, Vec::new())?;
+    base.save(mind, &what, &more, None)?;
     let mut answer = facts(&new);
     answer["lost_values"] = lost.into();
     Ok(answer)
@@ -127,7 +131,7 @@ pub fn remove(mind: &Mind, args: &Args) -> Result<Value> {
     }
     base.push(changes);
     let what = format!("Remove the field {}", quoted(&field.name));
-    base.save(mind, &what, "", Vec::new())?;
+    base.save(mind, &what, "", None)?;
     Ok(facts(&field))
 }
 
@@ -147,7 +151,7 @@ fn change_choice(
     let more = new.map(|new| differences(&facts(&choice), &new));
     let (choice, field) = (quoted(&choice.name), quoted(&field.name));
     let what = format!("{verb} the choice {choice} of the field {field}");
-    base.save(mind, &what, &more.unwrap_or_default(), Vec::new())?;
+    base.save(mind, &what, &more.unwrap_or_default(), None)?;
     Ok(json!({ "field": args.need("field"), "choice": args.need("choice") }))
 }
 

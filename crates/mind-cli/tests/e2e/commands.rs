@@ -130,6 +130,18 @@ fn a_write_never_removes_words_that_the_assistant_did_not_read() {
     assert_eq!(part["total"], 5);
 }
 
+/// A part of a page has the numbers of the whole page, thus an edit of its text changes the right item.
+#[test]
+fn a_part_of_a_page_has_its_own_place() {
+    let home = Home::new();
+    let list = "1. a\n2. b\n3. a\n4. c";
+    let id = home.made(&["page", "new", "Plan", "--text", list]);
+    let part = home.json(&["page", "read", &id, "--skip", "2"]);
+    assert_eq!(part["markdown"], "3. a\n4. c\n");
+    home.mind(&["page", "edit", &id, "3. a", "3. A"]);
+    assert_eq!(home.markdown(&id), "1. a\n2. b\n3. A\n4. c");
+}
+
 /// The texts of the blocks in `answer`.
 fn all_texts(answer: &serde_json::Value) -> Vec<String> {
     all(answer, "blocks", "text")
@@ -279,13 +291,18 @@ fn pages_have_places_links_and_versions() {
     let last = &all(&home.json(&["change", "list"]), "changes", "id")[0];
     home.mind(&["change", "undo", last]);
     assert_eq!(home.markdown(&a), "of the assistant");
+    let time = &all(&home.json(&["history", "list", &a]), "versions", "edited");
+    assert!(time[1].contains("20"));
     let changes = home.json(&["change", "list", "--limit", "2"]);
+    let what = all(&changes, "changes", "what");
+    let start = "Undo of Claude Code: Restore the version of ";
+    assert!(
+        what[0].starts_with(start) && what[0].ends_with(" of “Alpha”"),
+        "{what:?}"
+    );
     assert_eq!(
-        all(&changes, "changes", "what"),
-        [
-            "Undo of Claude Code: Restore an old version of “Alpha”",
-            "Change “of the user” to “of the assistant” in “Alpha”"
-        ]
+        what[1],
+        "Change “of the user” to “of the assistant” in “Alpha”"
     );
     assert!(all(&changes, "changes", "made")[0].contains("20"));
     let error = home.error(&["change", "undo", last]);

@@ -30,6 +30,10 @@ impl Library {
     /// Returns the open note `id`, for a view. When the note is not open, it is made from
     /// `document`, which the database gave. Else `document` is older than the open note, and
     /// the open note stays.
+    ///
+    /// shortcut: when another program changes the note between the read of `document` and this call, the note
+    /// shows the older text until the next change from outside. A save still merges both. Load the text
+    /// again here if a user sees it.
     pub fn note(&mut self, id: PageId, document: Document, cx: &mut Context<Self>) -> Entity<Note> {
         if let Some(note) = self.open_note(id) {
             return note;

@@ -20,7 +20,8 @@ use uuid::Uuid;
 
 use super::page_row::{COLUMNS, read};
 use crate::{
-    Error, Favourite, FavouritePlace, Page, PageId, PagePlace, PageTree, PagesService, Result,
+    DropSpot, Error, Favourite, FavouritePlace, Page, PageId, PagePlace, PageTree, PagesService,
+    Result,
     pages::{
         model::time,
         rules::order_keys::{key_between, keys_after, short_key_between},
@@ -188,6 +189,20 @@ impl PagesService {
     pub fn set_places(&self, places: Vec<PagePlace>) -> impl Future<Output = Result<()>> + use<> {
         self.db
             .write(move |db: &Connection| move_pages(db, &places))
+    }
+
+    /// Moves the page to `spot` in the tree that the database has now, in one transaction. The places of an
+    /// older tree can also have other pages, and would take a newer move of them back. It fails with
+    /// `Error::Changed` when the page cannot go there or is there.
+    pub fn move_page(
+        &self,
+        id: PageId,
+        spot: DropSpot,
+    ) -> impl Future<Output = Result<()>> + use<> {
+        self.db.write(move |db: &Connection| {
+            let places = PageTree::new(list(db)?).places_after_drop(id, spot);
+            move_pages(db, &places.ok_or(Error::Changed)?)
+        })
     }
 
     /// Writes the order keys that `PageTree::favourites_after_drop` or

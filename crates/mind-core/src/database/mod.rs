@@ -157,6 +157,20 @@ impl Database {
         }
     }
 
+    /// As `write`, for a job that only the user can do. It fails for an assistant.
+    pub(crate) fn write_as_user<T, F>(&self, job: F) -> impl Future<Output = Result<T>> + use<T, F>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection) -> Result<T> + Send + 'static,
+    {
+        let by_user = self.author.is_none();
+        self.unguarded()
+            .write(move |db: &Connection| match by_user {
+                true => job(db),
+                false => Err(Error::OnlyTheUser),
+            })
+    }
+
     /// Sends `job`, which changes the database, to the database thread, and returns a future with its
     /// result. The job runs in one transaction, thus a crash or an error leaves none of its changes.
     /// A change of an assistant must have the access that the user gave, and is kept for Undo.

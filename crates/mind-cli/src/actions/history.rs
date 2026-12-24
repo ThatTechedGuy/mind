@@ -28,28 +28,28 @@ pub fn list(mind: &Mind, args: &Args) -> Result<Value> {
     }))
 }
 
-/// The version of the arguments, which must be one of the page `page`.
-fn version(mind: &Mind, page: PageId, args: &Args) -> Result<VersionId> {
+/// The version of the arguments, which must be one of the page `page`, and its time.
+fn version(mind: &Mind, page: PageId, args: &Args) -> Result<(VersionId, String)> {
     let version = VersionId::from(id(args.need("version"))?);
     let versions = block_on(HistoryService::new(mind.db()).list(page))?;
-    match versions.iter().any(|known| known.id() == Some(version)) {
-        true => Ok(version),
-        false => Err(Failure::new("the page has no old version with this id")),
+    match versions.iter().find(|known| known.id() == Some(version)) {
+        Some(known) => Ok((version, date_time(known.edited()))),
+        None => Err(Failure::new("the page has no old version with this id")),
     }
 }
 
 pub fn read(mind: &Mind, args: &Args) -> Result<Value> {
     let page = page_with_text(mind, args.need_page("page")?)?.id();
-    let version = version(mind, page, args)?;
+    let (version, _) = version(mind, page, args)?;
     let (title, text) = block_on(HistoryService::new(mind.db()).open(page, Some(version)))?;
     Ok(json!({ "title": title, MARKDOWN: markdown::write(text.blocks()) }))
 }
 
 pub fn restore(mind: &Mind, args: &Args) -> Result<Value> {
     let mut restored = page_with_text(mind, args.need_page("page")?)?;
-    let version = version(mind, restored.id(), args)?;
+    let (version, time) = version(mind, restored.id(), args)?;
     let name = quoted(title(&restored));
-    let (new, _) = mind.change(&format!("Restore an old version of {name}"), |db| {
+    let (new, _) = mind.change(&format!("Restore the version of {time} of {name}"), |db| {
         HistoryService::new(db).restore(restored.id(), version)
     })?;
     mind.update_links()?;

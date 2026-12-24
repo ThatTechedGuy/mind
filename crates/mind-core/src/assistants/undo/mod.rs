@@ -5,7 +5,8 @@
 //! the value that the assistant left. The text of a page goes through `mind_editor::merge`, with the text
 //! after the change as the start of both sides, thus the new text of the user stays also in the same
 //! block. A page that the assistant made goes to the Trash, because the user can have written in it. The
-//! pages that the user put into it move to its place first. A new field or choice stays when the user gave it a value since.
+//! pages that the user put into it move to its place first. A new field or choice stays when the user gave
+//! it a value since. A new type of a field stays when a value since does not fit the old type.
 
 #[cfg(test)]
 mod tests;
@@ -13,7 +14,7 @@ mod tests;
 use std::collections::{HashMap, HashSet};
 
 use mind_editor::{Block, BlockId, Document, merge};
-use rusqlite::{Connection, OptionalExtension as _, types::Value};
+use rusqlite::{Connection, OptionalExtension as _, Row, types::Value};
 use uuid::Uuid;
 
 use super::{
@@ -21,7 +22,9 @@ use super::{
     guard::{TABLES, Table},
 };
 use crate::{
-    PageId, PagePlace, Result, history,
+    PageId, PagePlace, Result,
+    databases::{FieldKind, from_sql},
+    history,
     pages::{
         service::{now, write_title},
         storage::{
@@ -44,6 +47,7 @@ pub(super) fn undo(db: &Connection, id: ChangeId, author: Option<&str>) -> Resul
         .query_map([id.0], |row| row.get(0).map(PageId))?
         .collect::<rusqlite::Result<_>>()?;
     undo_pages(db, id, author)?;
+    keep_used_kinds(db, id)?;
     undo_databases(db, id)?;
     undo_settings(db, id)?;
     let texts: Vec<PageId> = db
@@ -58,10 +62,11 @@ pub(super) fn undo(db: &Connection, id: ChangeId, author: Option<&str>) -> Resul
     }
     free_pages(db, &made)?;
     trash_pages(db, &made, now)?;
-    db.prepare_cached(
+    db.prepare_cached(&format!(
         "DELETE FROM assistant_mark WHERE block_id IN (SELECT unhex(row) FROM assistant_cell \
-         WHERE change_id = ?1 AND kind = 'block')",
-    )?
+         WHERE change_id = ?1 AND kind = 'block' \
+         UNION ALL SELECT id FROM block WHERE page_id IN ({MADE_PAGES}))"
+    ))?
     .execute([id.0])?;
     db.prepare_cached("DELETE FROM assistant_change WHERE id = ?1")?
         .execute([id.0])?;
@@ -249,6 +254,51 @@ fn undo_text(
     Ok(())
 }
 
+/// Forgets the new type of each field that has a value from after the change, when the value does not fit the
+/// old type. With the old type, the app would not show that value. The values of the field then also stay.
+fn keep_used_kinds(db: &Connection, id: ChangeId) -> rusqlite::Result<()> {
+    let old = "SELECT max(iif(name = 'kind', before, NULL)) AS kind, \
+         max(iif(name = 'target_id', before, NULL)) AS target, row \
+         FROM assistant_cell WHERE change_id = ?1 AND kind = 'database_field' GROUP BY row";
+    let mut fields = db.prepare_cached(&format!(
+        "SELECT field.id, old.kind, old.target, field.kind, field.target_id FROM ({old}) AS old \
+         JOIN database_field AS field ON hex(field.id) = old.row WHERE old.kind <> field.kind"
+    ))?;
+    let mut newer = db.prepare_cached(
+        "SELECT value FROM field_value WHERE field_id = ?2 AND NOT EXISTS ( \
+             SELECT 1 FROM assistant_cell AS cell WHERE cell.change_id = ?1 \
+             AND cell.kind = 'field_value' AND cell.row = hex(field_id) || hex(page_id) \
+             AND cell.name = 'value' AND cell.after IS field_value.value)",
+    )?;
+    let kind = |row: &Row<'_>, at: usize| -> rusqlite::Result<Option<FieldKind>> {
+        let target: Option<Uuid> = row.get(at + 1)?;
+        Ok(FieldKind::from_code(row.get(at)?, target.map(PageId)))
+    };
+    let kinds = fields.query_map([id.0], |row| {
+        Ok((row.get::<_, Uuid>(0)?, kind(row, 1)?, kind(row, 3)?))
+    })?;
+    for found in kinds {
+        let (field, Some(old), Some(new)) = found? else {
+            continue;
+        };
+        // The ids in a value are choices, or pages of one database.
+        let same_ids = old.has_choices() == new.has_choices() && old.target() == new.target();
+        let mut values = newer.query((id.0, field))?;
+        while let Some(row) = values.next()? {
+            if !same_ids || from_sql(old, row.get_ref(0)?).is_none() {
+                db.prepare_cached(
+                    "DELETE FROM assistant_cell WHERE change_id = ?1 AND ( \
+                         (kind = 'database_field' AND row = hex(?2) AND name IN ('kind', 'target_id')) \
+                         OR (kind = 'field_value' AND substr(row, 1, 32) = hex(?2)))",
+                )?
+                .execute((id.0, field))?;
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Takes back the fields, the choices, the views, and the values of the databases.
 fn undo_databases(db: &Connection, id: ChangeId) -> rusqlite::Result<()> {
     let tables: Vec<&Table> = TABLES
@@ -282,9 +332,12 @@ fn undo_databases(db: &Connection, id: ChangeId) -> rusqlite::Result<()> {
             db.prepare_cached(&format!(
                 "UPDATE {name} SET {column} = cell.before FROM assistant_cell AS cell \
                  WHERE cell.change_id = ?1 AND cell.kind = '{name}' AND cell.name = '{column}' \
-                 AND cell.before IS NOT NULL AND cell.after IS NOT NULL \
-                 AND {name}.{column} IS cell.after AND {}",
-                key_is(table)
+                 AND {name}.{column} IS cell.after AND {} \
+                 AND NOT EXISTS (SELECT 1 FROM assistant_cell AS made WHERE made.change_id = ?1 \
+                     AND made.kind = cell.kind AND made.row = cell.row AND made.name = '{}' \
+                     AND (made.before IS NULL OR made.after IS NULL))",
+                key_is(table),
+                table.columns[0]
             ))?
             .execute([id.0])?;
         }

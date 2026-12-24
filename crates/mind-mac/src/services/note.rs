@@ -250,7 +250,7 @@ impl Note {
             let _ = this.update(cx, |note, cx| match text {
                 Ok(text) if note.jobs == jobs => note.meet(text, cx),
                 Ok(_) => note.reload(cx),
-                Err(error) => eprintln!("mind: the note did not load again: {error}"),
+                Err(error) => alert::show("Mind could not load the note again", &error, cx),
             });
         })
         .detach();
@@ -258,7 +258,8 @@ impl Note {
 
     /// Takes the text `theirs`, which the database has now, and merges it with the text of the user.
     fn meet(&mut self, theirs: Document, cx: &mut Context<Self>) {
-        if theirs == self.saved {
+        // A page that was deleted for ever has no block. Its views close when the tree loads again.
+        if theirs == self.saved || theirs.blocks().is_empty() {
             return;
         }
         let merged = merge(&self.saved, &self.document, &theirs);
@@ -310,6 +311,11 @@ impl Note {
     /// Whether a job on its way changes the text in the database.
     fn is_busy(&self) -> bool {
         self.sending.is_some() || self.link_jobs > 0
+    }
+
+    /// Whether a part of the text waits for its save.
+    pub(super) fn is_unsaved(&self) -> bool {
+        !self.unsaved.is_empty()
     }
 
     /// Saves the changes now, such as when a view closes. Returns the wait for the save on its way, or
@@ -375,7 +381,11 @@ impl Note {
                 self.saved = with_renames(sending.after);
                 cx.emit(Saved);
             }
-            Ok(Some(theirs)) => self.meet(with_renames(theirs), cx),
+            Ok(Some(theirs)) => {
+                self.meet(with_renames(theirs), cx);
+                // The last view can be closed, and the timer does not hold the note. `after_job` saves now.
+                self.save_timer = None;
+            }
             Err(error) => {
                 self.unsaved.extend(sending.blocks);
                 match sending.again {
