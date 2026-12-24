@@ -47,6 +47,9 @@ use crate::{
 /// How long the Undo bar shows after a move or a move to the Trash.
 const UNDO_TIME: Duration = Duration::from_secs(8);
 
+/// The time between two looks for an active window, while the user is in another app.
+const ACTIVE_EACH: Duration = Duration::from_millis(500);
+
 /// The value that a drag of the edge of the sidebar carries.
 struct ResizeSidebar;
 
@@ -259,7 +262,8 @@ impl MainWindow {
         });
     }
 
-    /// Shows the Undo bar with `message`, for some seconds. Only the window of the user shows it:
+    /// Shows the Undo bar with `message`, for some seconds. After a change of an assistant, the user can be in
+    /// another app: the time starts when a window is active again. Only the window of the user shows it:
     /// all the windows share the library, thus all get the event. The bar of another window goes
     /// away, because Undo takes back only the last step.
     fn show_undo(&mut self, message: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -270,7 +274,11 @@ impl MainWindow {
             return;
         }
         let hide = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(UNDO_TIME).await;
+            let timer = |time| cx.background_executor().timer(time);
+            while cx.update(|cx| cx.active_window().is_none()) {
+                timer(ACTIVE_EACH).await;
+            }
+            timer(UNDO_TIME).await;
             let _ = this.update(cx, |this, cx| {
                 this.undo = None;
                 cx.notify();

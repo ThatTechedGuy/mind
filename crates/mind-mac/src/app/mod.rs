@@ -8,7 +8,7 @@ pub mod assets;
 pub mod commands;
 mod paths;
 
-pub use paths::{Paths, mind_command};
+pub use paths::Paths;
 
 use std::{env, path::Path, process, process::Command, thread};
 

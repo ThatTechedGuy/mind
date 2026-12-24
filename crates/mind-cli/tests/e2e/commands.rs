@@ -64,18 +64,15 @@ fn an_edit_keeps_what_markdown_cannot_show() {
     let text = home.markdown(&id);
     let version = home.json(&["page", "read", &id])["version"].clone();
     let version = version.as_str().unwrap();
-    let write = ["page", "write", &id, "-", "--version", version];
+    let write = ["page", "write", &id, version, "-"];
     let output = home.run_with(&write, &text.replace("one", "- 1"));
     assert!(output.status.success());
     let after = blocks(&home, &id);
     assert_eq!(after[0].kind(), BlockKind::BulletItem);
     assert_eq!(after[1..], new[1..]);
     // The page changed since `version`, thus the same write again does nothing.
-    let error = home.error(&["page", "write", &id, "x", "--version", version]);
-    assert!(
-        error.contains("the page changed since you read it"),
-        "{error}"
-    );
+    let error = home.error(&["page", "write", &id, version, "x"]);
+    assert!(error.contains("not the version of the text now"), "{error}");
 
     let toggle = old[4].id().uuid().to_string();
     let two = old[1].id().uuid().to_string();
@@ -87,8 +84,55 @@ fn an_edit_keeps_what_markdown_cannot_show() {
     let copy = home.file("x", b"").replace("/x", "/copy.png");
     home.mind(&["picture", "save", picture, &copy]);
     assert_eq!(fs::read(&copy).unwrap(), PNG);
-    let error = home.error(&["picture", "save", picture, &copy]);
-    assert!(error.contains("exists"), "{error}");
+    for (path, expected) in [
+        (&*copy, "exists"),
+        ("copy.png", "is not a full path"),
+        (&*copy.replace("png", "zshrc"), "must end with .png"),
+    ] {
+        let error = home.error(&["picture", "save", picture, path]);
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+/// The assistant reads a page, the user adds words, and the assistant edits another part. A write with a
+/// version from before the words does nothing, also after that edit. A part of a page has no version.
+#[test]
+fn a_write_never_removes_words_that_the_assistant_did_not_read() {
+    let home = Home::new();
+    let id = home.made(&[
+        "page",
+        "new",
+        "Trip",
+        "--text",
+        "one\n\n- two\n  - three\n\nfour",
+    ]);
+    let read = home.json(&["page", "read", &id]);
+    let page = page_id(&id);
+    let base = block_on(home.pages().text(page)).unwrap();
+    let mut new = base.blocks().to_vec();
+    new.push(Block::new(BlockId::new(), "of the user".into()));
+    block_on(home.pages().save_merged(page, base, Document::new(new))).unwrap();
+    let edited = home.json(&["page", "edit", &id, "one", "ONE"]);
+    assert_eq!(edited["version"], serde_json::Value::Null);
+    let version = read["version"].as_str().unwrap();
+    home.error(&["page", "write", &id, version, "mine"]);
+    let all = "ONE\n\n- two\n  - three\n\nfour\n\nof the user";
+    assert_eq!(home.markdown(&id), all);
+
+    let part = home.json(&["page", "read", &id, "--skip", "1", "--limit", "2"]);
+    assert_eq!(part["markdown"], "- two\n  - three\n\nfour\n");
+    assert_eq!(
+        [&part["total"], &part["version"]],
+        [&4.into(), &serde_json::Value::Null]
+    );
+    let part = home.json(&["block", "list", &id, "--skip", "4", "--limit", "9"]);
+    assert_eq!(all_texts(&part), ["of the user"]);
+    assert_eq!(part["total"], 5);
+}
+
+/// The texts of the blocks in `answer`.
+fn all_texts(answer: &serde_json::Value) -> Vec<String> {
+    all(answer, "blocks", "text")
 }
 
 /// Blocks go to a place, change with their children, and go away. A place that the kind does not allow is
@@ -215,7 +259,9 @@ fn pages_have_places_links_and_versions() {
     let base = block_on(home.pages().open(page)).unwrap().1;
     let mine = Document::new(markdown::read("of the user"));
     block_on(home.pages().save_merged(page, base, mine)).unwrap();
-    home.mind(&["page", "write", &a, "of the assistant"]);
+    let version = home.json(&["page", "read", &a])["version"].clone();
+    let version = version.as_str().unwrap();
+    home.mind(&["page", "write", &a, version, "of the assistant"]);
     let versions = home.json(&["history", "list", &a]);
     let by = all(&versions, "versions", "by");
     assert_eq!(by[..2], ["Claude Code", "the user"]);
@@ -233,6 +279,15 @@ fn pages_have_places_links_and_versions() {
     let last = &all(&home.json(&["change", "list"]), "changes", "id")[0];
     home.mind(&["change", "undo", last]);
     assert_eq!(home.markdown(&a), "of the assistant");
+    let changes = home.json(&["change", "list", "--limit", "2"]);
+    assert_eq!(
+        all(&changes, "changes", "what"),
+        [
+            "Undo of Claude Code: Restore an old version of “Alpha”",
+            "Change “of the user” to “of the assistant” in “Alpha”"
+        ]
+    );
+    assert!(all(&changes, "changes", "made")[0].contains("20"));
     let error = home.error(&["change", "undo", last]);
     assert!(error.contains("taken back already"), "{error}");
 }
@@ -264,9 +319,20 @@ fn many_writers_lose_no_line() {
 fn a_wrong_input_changes_nothing() {
     let home = Home::new();
     let id = home.made(&["page", "new", "Plan"]);
+    let twice = home.made(&["page", "new", "Twice", "--text", "xaaay"]);
     let gone = Uuid::now_v7().to_string();
     let text = home.file("notes.txt", b"no picture");
-    let cases: [(&[&str], &str); 9] = [
+    let cases: [(&[&str], &str); 13] = [
+        (&["page", "write", &id, "v1", "x"], "Read the page again"),
+        (
+            &["page", "edit", &id, "-", "-"],
+            "only one text can come from stdin",
+        ),
+        (&["page", "edit", &twice, "aa", "b"], "in the page 2 times"),
+        (
+            &["page", "icon", &id, "not an emoji"],
+            "an icon is one emoji",
+        ),
         (&["page", "read", "Plan"], "“Plan” is not an id of Mind"),
         (&["page", "read", &gone], "no page has this id"),
         (&["page", "trash", &id, &gone], "no page has this id"),

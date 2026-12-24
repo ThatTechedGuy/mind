@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 use rusqlite::{Connection, OptionalExtension as _};
 use uuid::Uuid;
 
-use super::{Access, AccessMode, RequestId};
+use super::{Access, AccessMode, RequestId, requests::oldest};
 use crate::{
     Error, PageId, Result,
     pages::{model::TRASH_TIME, service::now},
@@ -119,6 +119,10 @@ pub(super) const TABLES: &[Table] = &[
     },
 ];
 
+/// The columns of a block that make one value together: styles are places in the text, and the data fits the
+/// kind.
+const TOGETHER: [&[&str]; 2] = [&["text", "styles"], &["kind", "data", "asset"]];
+
 /// The changes of a row that have a trigger.
 const EVENTS: [&str; 3] = ["INSERT", "UPDATE", "DELETE"];
 
@@ -137,11 +141,11 @@ pub(super) fn access(db: &Connection) -> rusqlite::Result<Access> {
     })
 }
 
-/// Runs `job`, a change of the assistant `author`, with the access of the user. The caller has the
-/// transaction, and takes it back after an error.
+/// Runs `job`, a change of the assistant `author` that `summary` tells, with the access of the user. The
+/// caller has the transaction, and takes it back after an error.
 pub(crate) fn guard<T>(
     db: &Connection,
-    author: &str,
+    (author, summary): (&str, &str),
     request: Option<RequestId>,
     job: impl FnOnce(&Connection) -> Result<T>,
 ) -> Result<T> {
@@ -169,7 +173,7 @@ pub(crate) fn guard<T>(
     if mode == AccessMode::Ask {
         use_request(db, author, request)?;
     }
-    keep(db, author)?;
+    keep(db, author, summary)?;
     db.execute_batch("DROP TABLE temp.touched")?;
     Ok(result)
 }
@@ -178,9 +182,10 @@ pub(crate) fn guard<T>(
 fn use_request(db: &Connection, author: &str, request: Option<RequestId>) -> Result<()> {
     let request = request.ok_or(Error::NotAllowedYet)?;
     db.prepare_cached(
-        "DELETE FROM assistant_request WHERE id = ?1 AND author = ?2 AND answer = 1 RETURNING 1",
+        "DELETE FROM assistant_request \
+         WHERE id = ?1 AND author = ?2 AND answer = 1 AND made_at >= ?3 RETURNING 1",
     )?
-    .query_row((request.0, author), |_| Ok(()))
+    .query_row((request.0, author, oldest(now())), |_| Ok(()))
     .optional()?
     .ok_or(Error::NotAllowedYet)
 }
@@ -255,18 +260,18 @@ fn is_outside(db: &Connection) -> rusqlite::Result<bool> {
     )
 }
 
-/// Keeps the values of the change for Undo, as long as the Trash keeps a page, and marks its blocks. A job that changed nothing leaves no
-/// change.
-fn keep(db: &Connection, author: &str) -> rusqlite::Result<()> {
+/// Keeps the values of the change for Undo, as long as the Trash keeps a page, and marks its blocks. A job
+/// that changed nothing leaves no change.
+fn keep(db: &Connection, author: &str, summary: &str) -> rusqlite::Result<()> {
     let (id, now) = (Uuid::now_v7(), now());
     db.prepare_cached("DELETE FROM assistant_change WHERE made_at < ?1")?
         .execute([now - TRASH_TIME.as_millis() as i64])?;
     db.prepare_cached(
-        "INSERT INTO assistant_change (id, author, made_at) \
-         SELECT ?1, ?2, ?3 WHERE EXISTS \
+        "INSERT INTO assistant_change (id, author, summary, made_at) \
+         SELECT ?1, ?2, ?3, ?4 WHERE EXISTS \
          (SELECT 1 FROM touched WHERE before IS NOT after AND name <> 'edited_at')",
     )?
-    .execute((id, author, now))?;
+    .execute((id, author, summary, now))?;
     // Undo is a change also, thus the time of the last change does not go back.
     db.execute(
         "INSERT INTO assistant_cell (change_id, kind, row, name, page_id, before, after) \
@@ -274,6 +279,18 @@ fn keep(db: &Connection, author: &str) -> rusqlite::Result<()> {
          WHERE before IS NOT after AND name <> 'edited_at'",
         [id],
     )?;
+    for columns in TOGETHER {
+        let names = format!("'{}'", columns.join("', '"));
+        for column in columns {
+            db.prepare_cached(&format!(
+                "INSERT OR IGNORE INTO assistant_cell (change_id, kind, row, name, page_id, before, after) \
+                 SELECT ?1, 'block', cell.row, '{column}', cell.page_id, block.{column}, block.{column} \
+                 FROM assistant_cell AS cell JOIN block ON block.id = unhex(cell.row) \
+                 WHERE cell.change_id = ?1 AND cell.kind = 'block' AND cell.name IN ({names})"
+            ))?
+            .execute([id])?;
+        }
+    }
     // A new order key alone, such as after a move of another block, shows nothing new in the block.
     db.execute(
         "INSERT OR REPLACE INTO assistant_mark (block_id, author) \
@@ -420,16 +437,20 @@ mod tests {
 
         set(&db, AccessMode::Ask, None);
         assert!(matches!(rename(&claude), Err(Error::NotAllowedYet)));
-        let ask = |answer: Option<bool>| {
+        let ask_at = |made_at: i64, answer: Option<bool>| {
             let id = Uuid::now_v7();
             file.execute(
                 "INSERT INTO assistant_request (id, author, summary, made_at, answer) \
-                 VALUES (?1, 'Claude Code', 'Rename', 0, ?2)",
-                (id, answer),
+                 VALUES (?1, 'Claude Code', 'Rename', ?2, ?3)",
+                (id, made_at, answer),
             )
             .unwrap();
             super::RequestId(id)
         };
+        let ask = |answer| ask_at(super::now(), answer);
+        // A yes is for the change of now.
+        let old = claude.with_request(ask_at(super::now() - 300_001, Some(true)));
+        assert!(matches!(rename(&old), Err(Error::NotAllowedYet)));
         for answer in [None, Some(false)] {
             let asked = claude.with_request(ask(answer));
             assert!(matches!(rename(&asked), Err(Error::NotAllowedYet)));

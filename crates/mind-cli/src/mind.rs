@@ -3,52 +3,52 @@
 //! Why: each action must keep the access of the user in the same way. The core refuses a change with no
 //! yes of the user, and this file gets that yes.
 //! How: `change` tries the change first. In the mode "ask", the core does all its checks and then refuses,
-//! thus the user sees a question only for a change that works. The open app shows the question, and this
-//! file looks for the answer some times each second.
+//! thus the user sees a question only for a change that works. `ask` has the question.
 
 use std::{
     env,
     fmt::{self, Display},
     path::PathBuf,
-    thread,
-    time::{Duration, Instant},
 };
 
 use futures_executor::block_on;
-use mind_core::{
-    AssistantsService, Database, Error, Page, PageId, PageTree, PagesService, RequestState,
-    full_message,
-};
+use mind_core::{Database, Error, Page, PageId, PageTree, PagesService, full_message};
 
-/// The time that an open app has to show a question. It looks for one each 250 ms.
-const APP_TIME: Duration = Duration::from_secs(5);
-
-/// The time between two looks for the answer of the user.
-const LOOK: Duration = Duration::from_millis(100);
+use crate::ask::Question;
 
 /// A result of an action.
 pub type Result<T> = std::result::Result<T, Failure>;
 
 /// Why an action failed, as a text for the assistant.
 #[derive(Debug)]
-pub struct Failure(String);
+pub struct Failure {
+    message: String,
+    /// Whether the notes changed during the action, thus the same action can work now.
+    pub again: bool,
+}
 
 impl Failure {
     /// A failure with the text `message`.
     pub fn new(message: impl Into<String>) -> Self {
-        Self(message.into())
+        Self {
+            message: message.into(),
+            again: false,
+        }
     }
 }
 
 impl Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.message)
     }
 }
 
 impl From<Error> for Failure {
     fn from(error: Error) -> Self {
-        Self(full_message(&error))
+        Self {
+            message: full_message(&error),
+            again: matches!(error, Error::Changed),
+        }
     }
 }
 
@@ -98,32 +98,16 @@ impl<'a> Mind<'a> {
     where
         F: Future<Output = mind_core::Result<T>>,
     {
-        if (self.stopped)() {
-            return Err(Error::Refused.into());
-        }
-        match block_on(job(&self.db)) {
+        let db = self.db.with_summary(summary);
+        match block_on(job(&db)) {
             Err(Error::NotAllowedYet) => {}
             answer => return Ok(answer?),
         }
-        let assistants = AssistantsService::new(&self.db);
-        let request = block_on(assistants.ask(summary))?;
-        let asked = Instant::now();
-        loop {
-            let problem = match block_on(assistants.request_state(request))? {
-                RequestState::Allowed => {
-                    return Ok(block_on(job(&self.db.with_request(request)))?);
-                }
-                RequestState::Refused => return Err(Error::Refused.into()),
-                RequestState::Sent if asked.elapsed() > APP_TIME => Some(Error::MindIsClosed),
-                _ if (self.stopped)() => Some(Error::Refused),
-                RequestState::Sent | RequestState::Seen => None,
-            };
-            if let Some(problem) = problem {
-                block_on(assistants.take_back(request))?;
-                return Err(problem.into());
-            }
-            thread::sleep(LOOK);
-        }
+        let question = Question::ask(&db, summary, self.stopped)?;
+        // The yes is for this change. When the notes changed during the question, the assistant must look at
+        // them and ask again.
+        block_on(job(&db.with_request(question.id)))
+            .map_err(|error| Failure::new(full_message(&error)))
     }
 
     /// Gives the links to a renamed page its new title. It follows from a change, thus it needs no yes.

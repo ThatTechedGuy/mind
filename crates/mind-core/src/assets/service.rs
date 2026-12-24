@@ -102,7 +102,9 @@ impl AssetsService {
         self.db.call(move |db: &mut Connection| {
             let (code, bytes): (u8, Vec<u8>) = db
                 .prepare_cached("SELECT format, bytes FROM asset WHERE id = ?1")?
-                .query_row([id.uuid()], |row| Ok((row.get(0)?, row.get(1)?)))?;
+                .query_row([id.uuid()], |row| Ok((row.get(0)?, row.get(1)?)))
+                .optional()?
+                .ok_or(Error::NoSuchFile)?;
             // Mind refuses a file of a newer schema, thus each code is known.
             let format = AssetFormat::from_code(code).ok_or(Error::NotAPicture)?;
             Ok((format, bytes))

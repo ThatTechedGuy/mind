@@ -2,9 +2,9 @@
 //! Why: an assistant changes a text while the user writes in it. No action can lose the words of the user.
 //! How: `open` gives the text of now. The action makes the new text from it, and `save` gives the page only
 //! the difference, thus a change that came between them stays. Between a read and a write of an assistant
-//! more time goes by: `version` finds a change in that time.
+//! more time goes by: a write needs the version of the text that the assistant read, and only `read` gives it.
 
-use std::time::UNIX_EPOCH;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
 use futures_executor::block_on;
 use mind_core::{AssetsService, Page, PageId, PagesService, markdown};
@@ -12,8 +12,9 @@ use mind_editor::Document;
 use serde_json::{Value, json};
 
 use super::{
-    args::{Args, quoted},
-    pages::{id, page_with_text},
+    args::Args,
+    pages::{id, page_with_text, range},
+    question::{quoted, text_change},
     text::MARKDOWN,
 };
 use crate::mind::{Failure, Mind, Result, title};
@@ -39,7 +40,7 @@ pub fn save(
             PagesService::new(db).save_merged(page, old.clone(), new.clone())
         })?;
     }
-    Ok(json!({ "id": id(page), "version": version(mind, page)? }))
+    Ok(json!({ "id": id(page) }))
 }
 
 /// `old` after its Markdown became `new`.
@@ -49,38 +50,46 @@ pub fn edited(old: &Document, new: &str) -> Result<Document> {
     })
 }
 
-/// A text that is new after each change of the page: the time of the change, in milliseconds.
-fn version(mind: &Mind, id: PageId) -> Result<String> {
-    let edited = block_on(mind.pages().edited(id))?;
-    let since = edited.duration_since(UNIX_EPOCH).unwrap_or_default();
-    Ok(since.as_millis().to_string())
+/// The version of the text `markdown`. Two builds of `mind` can give two versions of one text. Then the
+/// assistant only reads the page again. The letter keeps an assistant from a number with other digits.
+fn version(markdown: &str) -> String {
+    let mut hasher = DefaultHasher::new();
+    markdown.hash(&mut hasher);
+    format!("v{:016x}", hasher.finish())
 }
 
 pub fn read(mind: &Mind, args: &Args) -> Result<Value> {
-    let page = page_with_text(mind, args.need_page("page")?)?;
-    // The version comes before the text. A change between them makes the version old, and not the text.
-    let version = version(mind, page.id())?;
-    let (page, text) = block_on(mind.pages().open(page.id()))?;
-    Ok(json!({
-        "id": id(page.id()),
-        "title": page.title(),
-        "version": version,
-        MARKDOWN: markdown::write(text.blocks()),
-    }))
+    let (page, text) = open(mind, args.need_page("page")?)?;
+    let blocks = text.blocks();
+    let is_top = |at: &usize| *at == 0 || blocks[*at].depth() == 0;
+    let mut tops: Vec<usize> = (0..blocks.len()).filter(is_top).collect();
+    let count = tops.len();
+    let shown = range(args, count, count);
+    let is_all = shown == (0..count);
+    tops.push(blocks.len());
+    let markdown = markdown::write(&blocks[tops[shown.start]..tops[shown.end]]);
+    let mut answer = json!({ "id": id(page.id()), "title": page.title() });
+    // A write with the version of a part would remove the other parts.
+    match is_all {
+        true => answer["version"] = version(&markdown).into(),
+        false => answer["total"] = count.into(),
+    }
+    answer[MARKDOWN] = markdown.into();
+    Ok(answer)
 }
 
 pub fn write(mind: &Mind, args: &Args) -> Result<Value> {
     let (page, old) = open(mind, args.need_page("page")?)?;
-    // The check comes after the read. A change after it stays, because `save` merges.
-    if let Some(known) = args.text("version")
-        && known != version(mind, page.id())?
-    {
+    let was = markdown::write(old.blocks());
+    // A change after this check stays, because `save` merges.
+    if args.need("version") != version(&was) {
         return Err(Failure::new(
-            "the page changed since you read it. Read it again, and then write",
+            "this is not the version of the text now. Read the page again, and then write",
         ));
     }
     let new = edited(&old, args.need("text"))?;
-    let summary = format!("Write a new text in {}", quoted(title(&page)));
+    let change = text_change(&was, &markdown::write(new.blocks()));
+    let summary = format!("{change} in {}", quoted(title(&page)));
     save(mind, page.id(), &summary, old, new)
 }
 
@@ -88,13 +97,15 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
     let (page, text) = open(mind, args.need_page("page")?)?;
     let markdown = markdown::write(text.blocks());
     let (old, new) = (args.need("old"), args.need("new"));
-    let wrong = match markdown.matches(old).count() {
+    // `matches` does not find the second "aa" in "aaa".
+    let starts = markdown.char_indices().map(|(at, _)| &markdown[at..]);
+    let wrong = match starts.filter(|rest| rest.starts_with(old)).count() {
         _ if old.is_empty() => "“old” is empty".to_owned(),
         0 => "“old” is not in the page. Read the page again".to_owned(),
         1 => {
             let edited = edited(&text, &markdown.replacen(old, new, 1))?;
             let name = quoted(title(&page));
-            let summary = format!("Change {} to {} in {name}", quoted(old), quoted(new));
+            let summary = format!("{} in {name}", text_change(old, new));
             return save(mind, page.id(), &summary, text, edited);
         }
         count => format!("“old” is in the page {count} times. Give more of the text around it"),

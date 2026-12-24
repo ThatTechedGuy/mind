@@ -8,9 +8,9 @@
 //! its id before the database makes it. Thus its step goes in at once, and an early Undo needs no wait:
 //! the database does its jobs in order.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, mem};
 
-use crate::{PageId, databases::Change};
+use crate::{DatabaseContent, FieldId, PageId, databases::Change};
 
 /// The most steps that the history keeps.
 const LIMIT: usize = 200;
@@ -86,6 +86,43 @@ impl DatabaseHistory {
         self.redo.retain(|step| step.restore != [row]);
     }
 
+    /// Forgets the steps that write to a field that `content` does not have, such as after an assistant
+    /// removed it. A step that makes the field again lets the steps before it work.
+    pub fn forget_gone(&mut self, content: &DatabaseContent) {
+        for list in [&mut self.undo, &mut self.redo] {
+            let fields = content.fields().iter().map(|field| field.id);
+            let mut fields: HashSet<FieldId> = fields.collect();
+            let mut keeps = |step: &DatabaseStep| {
+                let mut after = fields.clone();
+                let works = step.changes.iter().all(|change| match change {
+                    Change::Field(id, Some(_)) => {
+                        after.insert(*id);
+                        true
+                    }
+                    Change::Field(id, None) => {
+                        after.remove(id);
+                        true
+                    }
+                    Change::Choice(_, Some(choice)) => after.contains(&choice.field),
+                    Change::Value(_, field, Some(_)) => after.contains(field),
+                    Change::Choice(_, None) | Change::Value(_, _, None) | Change::View(..) => true,
+                });
+                if works {
+                    fields = after;
+                }
+                works
+            };
+            // The last step is the first one that Undo does.
+            let mut kept: Vec<DatabaseStep> = mem::take(list)
+                .into_iter()
+                .rev()
+                .filter(|step| keeps(step))
+                .collect();
+            kept.reverse();
+            *list = kept;
+        }
+    }
+
     /// Whether an Undo can still move the new row `row` to the Trash.
     pub fn has_row(&self, row: PageId) -> bool {
         self.undo.iter().any(|step| step.trash == [row])
@@ -123,7 +160,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::databases::fixtures::Sample;
+    use crate::databases::{FieldKind, Value, fixtures::Sample};
 
     /// What the user did: a new title of the page, a new row, or a move of a row to the Trash.
     #[derive(Debug, Clone, PartialEq)]
@@ -263,6 +300,41 @@ mod tests {
                 assert_eq!(app.rows, rows, "seed {seed}: {act}");
             }
         }
+    }
+
+    /// An assistant removes a field. The steps for its values go, because the file refuses them, and the
+    /// other steps stay. The user can still take the removal of a field back, and then its values.
+    #[test]
+    fn a_step_for_a_field_that_is_gone_goes() {
+        let mut sample = Sample::new(2, 3);
+        sample.fill();
+        let content = &mut sample.content;
+        let row = PageId(Uuid::now_v7());
+        let mut history = DatabaseHistory::default();
+        let mut steps = Vec::new();
+        for (name, removed) in [("theirs", false), ("mine", true), ("stays", false)] {
+            let (field, changes) = content.add_field(FieldKind::Text);
+            content.apply(changes);
+            let value = |text: &str| Some(Value::Text(text.into()));
+            content.apply(vec![Change::Value(row, field, value(name))]);
+            let undo = content.apply(vec![Change::Value(row, field, value("new"))]);
+            steps.push((field, undo));
+            if removed {
+                steps.push((field, content.apply(content.remove_field(field))));
+            }
+        }
+        for (_, changes) in &steps {
+            history.push(DatabaseStep {
+                changes: changes.clone(),
+                ..DatabaseStep::default()
+            });
+        }
+        content.apply(content.remove_field(steps[0].0));
+        history.forget_gone(content);
+        for (_, changes) in steps[1..].iter().rev() {
+            assert_eq!(&history.take(false).unwrap().changes, changes);
+        }
+        assert_eq!(history.take(false), None);
     }
 
     #[test]

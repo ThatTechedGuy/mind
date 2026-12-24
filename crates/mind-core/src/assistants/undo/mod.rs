@@ -4,8 +4,8 @@
 //! How: `assistant_cell` has each value before and after the change. A value goes back when it is still
 //! the value that the assistant left. The text of a page goes through `mind_editor::merge`, with the text
 //! after the change as the start of both sides, thus the new text of the user stays also in the same
-//! block. A page that the assistant made goes to the Trash, because the user can have written in it. A
-//! new field or choice stays when the user gave it a value since.
+//! block. A page that the assistant made goes to the Trash, because the user can have written in it. The
+//! pages that the user put into it move to its place first. A new field or choice stays when the user gave it a value since.
 
 #[cfg(test)]
 mod tests;
@@ -13,7 +13,7 @@ mod tests;
 use std::collections::{HashMap, HashSet};
 
 use mind_editor::{Block, BlockId, Document, merge};
-use rusqlite::{Connection, types::Value};
+use rusqlite::{Connection, OptionalExtension as _, types::Value};
 use uuid::Uuid;
 
 use super::{
@@ -24,7 +24,11 @@ use crate::{
     PageId, PagePlace, Result, history,
     pages::{
         service::{now, write_title},
-        storage::{blocks, trash::trash_pages, tree::move_pages},
+        storage::{
+            blocks,
+            trash::trash_pages,
+            tree::{last_tree_key, move_pages},
+        },
     },
 };
 
@@ -52,6 +56,7 @@ pub(super) fn undo(db: &Connection, id: ChangeId, author: Option<&str>) -> Resul
     for page in texts {
         undo_text(db, id, page, author, now)?;
     }
+    free_pages(db, &made)?;
     trash_pages(db, &made, now)?;
     db.prepare_cached(
         "DELETE FROM assistant_mark WHERE block_id IN (SELECT unhex(row) FROM assistant_cell \
@@ -60,6 +65,47 @@ pub(super) fn undo(db: &Connection, id: ChangeId, author: Option<&str>) -> Resul
     .execute([id.0])?;
     db.prepare_cached("DELETE FROM assistant_change WHERE id = ?1")?
         .execute([id.0])?;
+    Ok(())
+}
+
+/// Moves the pages of the user out of the branches of `made`, which go to the Trash. They go to the end of the
+/// pages around the branch. A row stays in its database, because its values are there.
+fn free_pages(db: &Connection, made: &[PageId]) -> Result<()> {
+    let mut inside = db.prepare_cached(
+        "SELECT id, EXISTS (SELECT 1 FROM assistant_cell WHERE page_id = page.id \
+             AND kind = 'page' AND name = 'id' AND before IS NULL) \
+         FROM page WHERE parent_id = ?1 AND trashed_at IS NULL \
+         AND NOT (SELECT is_database FROM page WHERE id = ?1) ORDER BY tree_key, id",
+    )?;
+    let (mut next, mut gone, mut of_user) = (made.to_vec(), HashSet::new(), Vec::new());
+    while let Some(page) = next.pop() {
+        if !gone.insert(page) {
+            continue;
+        }
+        for found in inside.query_map([page.0], |row| Ok((PageId(row.get(0)?), row.get(1)?)))? {
+            match found? {
+                (id, true) => next.push(id),
+                (id, false) => of_user.push((id, page)),
+            }
+        }
+    }
+    let mut above = db.prepare_cached(
+        "SELECT id FROM page WHERE id = (SELECT parent_id FROM page WHERE id = ?1)",
+    )?;
+    for (id, page) in of_user {
+        let mut parent = Some(page);
+        while let Some(page) = parent.filter(|page| gone.contains(page)) {
+            let next = above.query_row([page.0], |row| row.get(0)).optional()?;
+            parent = next.map(PageId);
+        }
+        let tree_key = last_tree_key(db, parent)?;
+        let place = PagePlace {
+            id,
+            parent,
+            tree_key,
+        };
+        move_pages(db, &[place])?;
+    }
     Ok(())
 }
 

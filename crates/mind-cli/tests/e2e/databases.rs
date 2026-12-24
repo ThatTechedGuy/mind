@@ -3,6 +3,8 @@
 //! text that fits nothing must change nothing.
 //! How: the test builds one database step by step, and reads it back after each step.
 
+use std::thread;
+
 use crate::program::{Home, all};
 
 /// Fields, rows, filters, sorts, and views, from an empty database to a board.
@@ -158,7 +160,19 @@ fn an_assistant_builds_a_database() {
     assert_eq!(read["fields"][2]["choices"][1]["colour"], "red");
 
     let changes = home.json(&["change", "list"])["total"].clone();
-    let cases: [(&[&str], &str); 10] = [
+    let cases: [(&[&str], &str); 13] = [
+        (
+            &["field", "edit", db, "Cost", "--before", "Name"],
+            "the title is always the first field",
+        ),
+        (
+            &["field", "edit", db, "Name", "--before", "Cost"],
+            "the title is always the first field",
+        ),
+        (
+            &["row", "list", db, "--filters", "Is packed is No"],
+            "write “Is packed is not Yes”",
+        ),
         (
             &["row", "new", db, "x", "--values", "Cost=much"],
             "Cost: “much” is not a number",
@@ -186,11 +200,154 @@ fn an_assistant_builds_a_database() {
             &["field", "new", db, "x", "link to pages"],
             "needs a database in “to”",
         ),
-        (&["page", "write", db, "x"], "this page is a database"),
+        (&["page", "write", db, "v1", "x"], "this page is a database"),
     ];
     for (args, expected) in cases {
         let error = home.error(args);
         assert!(error.contains(expected), "{args:?}: {error}");
     }
     assert_eq!(home.json(&["change", "list"])["total"], changes);
+}
+
+/// Six programs change one view, each another setting of it, and six programs add a row with a new choice.
+/// Each change has the whole view, thus one that comes from an old copy would take the others back.
+#[test]
+fn many_writers_lose_no_change_of_a_database() {
+    let home = Home::new();
+    let db = home.made(&["database", "new", "Tasks"]);
+    let db = db.as_str();
+    for name in ["Status", "Area"] {
+        home.mind(&["field", "new", db, name, "one choice", "--choices", "Open"]);
+    }
+    home.mind(&["field", "new", db, "Price", "number"]);
+    let edits: [&[&str]; 6] = [
+        &[
+            "view",
+            "edit",
+            db,
+            "Table",
+            "--filters",
+            "Price is not empty",
+        ],
+        &["view", "edit", db, "Table", "--sorts", "Price descending"],
+        &["view", "edit", db, "Table", "--hidden", "Area"],
+        &["view", "edit", db, "Table", "--group", "Status"],
+        &["field", "edit", db, "Price", "--before", "Area"],
+        &["choice", "edit", db, "Area", "Open", "--colour", "red"],
+    ];
+    thread::scope(|scope| {
+        for (n, edit) in edits.into_iter().enumerate() {
+            let home = &home;
+            scope.spawn(move || home.mind(edit));
+            let values = [format!("Status=New {n}"), "Area=Shared".to_owned()];
+            scope.spawn(move || {
+                let [status, area] = &values;
+                let row = [
+                    "row", "new", db, "Row", "--values", status, "--values", area,
+                ];
+                home.mind(&row)
+            });
+        }
+    });
+    let read = home.json(&["database", "read", db]);
+    let view = &read["views"][0];
+    assert_eq!(view["filters"][0], "Price is not empty", "{view}");
+    assert_eq!(view["sorts"][0], "Price descending", "{view}");
+    assert_eq!([&view["hidden"][0], &view["group"]], ["Area", "Status"]);
+    let fields = all(&read, "fields", "name");
+    assert_eq!(fields, ["Name", "Status", "Price", "Area"]);
+    assert_eq!(read["fields"][3]["choices"][0]["colour"], "red");
+    // "Shared" is one choice, although six programs made it at the same time.
+    assert_eq!(
+        all(&read["fields"][3], "choices", "name"),
+        ["Open", "Shared"]
+    );
+    let mut made = all(&read["fields"][1], "choices", "name");
+    made.sort();
+    assert_eq!(made[..2], ["New 0", "New 1"]);
+    assert_eq!((made.len(), &read["rows"]), (7, &6.into()));
+}
+
+/// Two rows, two choices, and two fields have the same name. A list shows their ids, and the text of a list
+/// gives the same value back. A name that two of them have is an error. A value can start with "-".
+#[test]
+fn two_things_with_one_name_are_never_mixed_up() {
+    let home = Home::new();
+    let people = home.made(&["database", "new", "People"]);
+    let [_, second] = [0, 1].map(|_| home.made(&["row", "new", &people, "Sam"]));
+    let db = home.made(&["database", "new", "Tasks"]);
+    let db = db.as_str();
+    home.mind(&["field", "new", db, "Who", "link to pages", "--to", &people]);
+    home.mind(&[
+        "field",
+        "new",
+        db,
+        "Tag",
+        "one choice",
+        "--choices",
+        "-a",
+        "--choices",
+        "b",
+    ]);
+    let choices = &home.json(&["database", "read", db])["fields"][2];
+    let b = &all(choices, "choices", "id")[1];
+    home.mind(&["choice", "edit", db, "Tag", "b", "--name", "-A"]);
+    let [first, price] = [0, 1].map(|_| home.made(&["field", "new", db, "-Price", "number"]));
+
+    let error = home.error(&["row", "new", db, "x", "--values", "Who=Sam"]);
+    assert!(
+        error.contains("more than one has the name “Sam”"),
+        "{error}"
+    );
+    let who = format!("Who={second}");
+    let row = home.made(&["row", "new", db, "Call", "--values", &who]);
+    for value in [
+        format!("Tag={b}"),
+        format!("{first}=5"),
+        format!("{price}=7"),
+    ] {
+        home.mind(&["row", "edit", &row, "--values", &value]);
+    }
+    let values = || home.json(&["row", "list", db])["rows"][0]["values"].clone();
+    let before = values();
+    assert_eq!([&before["Who"], &before["Tag"]], [&*second, &**b]);
+    assert_eq!([&before[&first], &before[&price]], ["5", "7"]);
+    let edit = ["row", "edit", &row, "--title", "Phone"]
+        .map(str::to_owned)
+        .to_vec();
+    let given = before.as_object().unwrap().iter();
+    let given = given.flat_map(|(name, value)| {
+        [
+            "--values".to_owned(),
+            format!("{name}={}", value.as_str().unwrap()),
+        ]
+    });
+    let edit: Vec<String> = edit.into_iter().chain(given).collect();
+    home.mind(&edit.iter().map(String::as_str).collect::<Vec<_>>());
+    assert_eq!(values(), before);
+
+    let rows = |filter: &str| home.json(&["row", "list", db, "--filters", filter])["total"].clone();
+    assert_eq!(rows(&format!("{first} is 5")), 1);
+    assert_eq!(rows(&format!("{price} is 5")), 0);
+    for args in [
+        ["row", "list", db, "--filters", "-Price is 5"],
+        ["row", "list", db, "--sorts", "-Price descending"],
+        ["row", "edit", &row, "--values", "-Price=1"],
+    ] {
+        let error = home.error(&args);
+        assert!(error.contains("more than one field"), "{error}");
+    }
+    let filter = format!("{price} is more than 6");
+    let sort = format!("{first} descending");
+    let view = home.json(&[
+        "view",
+        "edit",
+        db,
+        "Table",
+        "--filters",
+        &filter,
+        "--sorts",
+        &sort,
+    ]);
+    assert_eq!([&view["filters"][0], &view["sorts"][0]], [&*filter, &*sort]);
 }

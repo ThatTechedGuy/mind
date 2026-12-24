@@ -12,7 +12,7 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::{AssistantChange, AssistantsService, ChangeId};
-use crate::{PageId, Result};
+use crate::{Error, PageId, Result, pages::model::time};
 
 impl AssistantsService {
     /// Returns the last change of an assistant, for the first call of `changes_after`.
@@ -38,12 +38,15 @@ impl AssistantsService {
             )?;
             let mut changes = db
                 .prepare_cached(
-                    "SELECT id, author FROM assistant_change WHERE id > coalesce(?1, x'') ORDER BY id",
+                    "SELECT id, author, summary, made_at FROM assistant_change \
+                     WHERE id > coalesce(?1, x'') ORDER BY id",
                 )?
                 .query_map([last.map(|last| last.0)], |row| {
                     Ok(AssistantChange {
                         id: ChangeId(row.get(0)?),
                         author: row.get(1)?,
+                        summary: row.get(2)?,
+                        made: time(row.get(3)?),
                         pages: Vec::new(),
                     })
                 })?
@@ -76,9 +79,13 @@ impl AssistantsService {
         })
     }
 
-    /// Removes the marks of `blocks`, because the user saw them.
+    /// Removes the marks of `blocks`, because the user saw them. Only an app of the user calls it.
     pub fn seen(&self, blocks: Vec<BlockId>) -> impl Future<Output = Result<()>> + use<> {
+        let by_user = self.db.author().is_none();
         self.db.unguarded().write(move |db: &Connection| {
+            if !by_user {
+                return Err(Error::OnlyTheUser);
+            }
             let mut remove = db.prepare_cached("DELETE FROM assistant_mark WHERE block_id = ?1")?;
             for block in blocks {
                 remove.execute([block.uuid()])?;

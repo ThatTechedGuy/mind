@@ -4,7 +4,7 @@
 //! How: each function reads the tree of the pages, and then makes one call of the pages service. A new page
 //! can have text, thus `new` reads Markdown as the actions on the text do.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, ops::Range};
 
 use futures_executor::block_on;
 use mind_core::{
@@ -14,7 +14,7 @@ use mind_editor::{Block, BlockId, Document, link};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::args::{Args, quoted};
+use super::{args::Args, question::quoted};
 use crate::mind::{Failure, Mind, Result, page_of, title};
 
 /// The pages that a list gives when the assistant does not tell a number.
@@ -37,11 +37,16 @@ pub fn page(page: &Page) -> Value {
     value
 }
 
-/// The part of `items` that the arguments `skip` and `limit` ask for, as JSON with the number of all.
+/// The part of `count` things that the arguments `skip` and `limit` ask for.
+pub fn range(args: &Args, count: usize, limit: usize) -> Range<usize> {
+    let start = args.count("skip", 0).min(count);
+    start..start.saturating_add(args.count("limit", limit)).min(count)
+}
+
+/// The part of `items` that the arguments ask for, as JSON with the number of all.
 pub fn part<T>(args: &Args, name: &str, items: &[T], item: impl Fn(&T) -> Value) -> Value {
-    let rest = items.iter().skip(args.count("skip", 0));
-    let shown: Vec<Value> = rest.take(args.count("limit", LIMIT)).map(item).collect();
-    json!({ "total": items.len(), name: shown })
+    let shown = &items[range(args, items.len(), LIMIT)];
+    json!({ "total": items.len(), name: shown.iter().map(item).collect::<Vec<_>>() })
 }
 
 pub fn list(mind: &Mind, args: &Args) -> Result<Value> {
@@ -125,13 +130,17 @@ pub fn new(mind: &Mind, args: &Args) -> Result<Value> {
     if let Some(inside) = inside {
         page_of(&mind.tree()?, inside)?;
     }
-    let mut blocks = markdown::read(args.text("text").unwrap_or_default());
+    let text = args.text("text").unwrap_or_default();
+    let mut summary = format!("Make the page {}", quoted(&name));
+    if !text.is_empty() {
+        summary += &format!(" with the text {}", quoted(text));
+    }
+    let mut blocks = markdown::read(text);
     if blocks.is_empty() {
         // Each page has at least one paragraph.
         blocks.push(Block::new(BlockId::new(), String::new()));
     }
     let text = block_on(AssetsService::new(mind.db()).fill_sizes(Document::new(blocks)))?;
-    let summary = format!("Make the page {}", quoted(&name));
     let made = mind.change(&summary, |db| {
         PagesService::new(db).add_text(&name, text.clone(), inside)
     })?;
@@ -155,7 +164,7 @@ pub fn icon(mind: &Mind, args: &Args) -> Result<Value> {
     let mut changed = page_of(&mind.tree()?, args.need_page("page")?)?.clone();
     let name = quoted(title(&changed));
     let summary = match &new {
-        Some(icon) => format!("Give {name} the icon {icon}"),
+        Some(icon) => format!("Give {name} the icon {}", quoted(icon)),
         None => format!("Remove the icon of {name}"),
     };
     mind.change(&summary, |db| {

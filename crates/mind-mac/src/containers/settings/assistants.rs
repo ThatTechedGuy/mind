@@ -15,12 +15,11 @@ use gpui_kit::{
 use mind_core::{Access, AssistantsService, PageQuery};
 
 use crate::{
-    app::mind_command,
     components::{
         assistants_form::{AssistantsForm, NamedPage},
         shown_title,
     },
-    services::{alert, library::Library},
+    services::{alert, library::Library, mind_command::mind_command},
 };
 
 /// The most pages that the search shows.

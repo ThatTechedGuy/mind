@@ -3,12 +3,18 @@
 //! Why: Claude Code and Amp start `mind mcp` and find all the actions, with no shell and no help pages.
 //! How: `rmcp` speaks the protocol. Each call opens the notes and runs the action on a thread that can wait,
 //! because the user can need minutes to answer a question. Two changes never run at the same time, but a
-//! read does not wait for them. When the assistant stops, an open question goes away.
+//! read does not wait for them. When the assistant closes stdin, `Input` tells it to an open question, which
+//! then goes away. The library alone would wait some seconds for the answer.
 
 use std::{
     borrow::Cow,
     io,
-    sync::{Arc, Mutex},
+    pin::Pin,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    task::{Context, Poll},
     time::Duration,
 };
 
@@ -23,12 +29,16 @@ use rmcp::{
     transport::stdio,
 };
 use serde_json::{Map, Value, json};
-use tokio::{runtime::Builder, task::spawn_blocking};
+use tokio::{
+    io::{AsyncRead, ReadBuf},
+    runtime::Builder,
+    task::spawn_blocking,
+};
 
 use crate::{
     actions::{ACTIONS, Action, Kind, Param, text},
     author,
-    mind::Mind,
+    mind::{Failure, Mind},
 };
 
 /// What an assistant reads one time, before it uses the tools.
@@ -41,8 +51,8 @@ colour=\"blue\">, <toggle>, <tabs>, <tab>, and <inside> for the children of a bl
 colour=\"red\"> are for a part of a line. Read a page that has a tag before you write one. A link to a page is \
 [Title](mind://page/<id>), and a picture is ![](mind://file/<id>).
 
-To change a text, use page_edit with the exact Markdown from page_read. The user can write in the same page \
-at the same time: both changes stay.
+To change a text, use page_edit with the exact Markdown from page_read. page_write replaces all the text, and \
+needs the version from page_read. The user can write in the same page at the same time: both changes stay.
 
 A database is a page, and its rows are pages inside it. Fields, choices, and views have names, and the values \
 of a row are texts.
@@ -56,7 +66,13 @@ const LAST_TIME: Duration = Duration::from_secs(1);
 pub fn serve() -> io::Result<()> {
     let runtime = Builder::new_current_thread().enable_all().build()?;
     let served = runtime.block_on(async {
-        let server = Server::default().serve(stdio()).await;
+        let server = Server::default();
+        let (stdin, stdout) = stdio();
+        let input = Input {
+            stdin,
+            closed: server.closed.clone(),
+        };
+        let server = server.serve((input, stdout)).await;
         let server = server.map_err(io::Error::other)?;
         server.waiting().await.map_err(io::Error::other)
     });
@@ -64,10 +80,34 @@ pub fn serve() -> io::Result<()> {
     served.map(|_| ())
 }
 
-/// The server. The lock is for the calls that change the notes.
+/// Stdin. It notes in `closed` that the assistant closed it.
+struct Input<T> {
+    stdin: T,
+    closed: Arc<AtomicBool>,
+}
+
+impl<T: AsyncRead + Unpin> AsyncRead for Input<T> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let before = buffer.filled().len();
+        let read = Pin::new(&mut self.stdin).poll_read(cx, buffer);
+        if read.is_ready() && buffer.filled().len() == before {
+            self.closed.store(true, Ordering::Relaxed);
+        }
+        read
+    }
+}
+
+/// The server.
 #[derive(Default)]
 struct Server {
+    /// The lock for the calls that change the notes.
     writes: Arc<Mutex<()>>,
+    /// Whether the assistant closed stdin.
+    closed: Arc<AtomicBool>,
 }
 
 impl ServerHandler for Server {
@@ -99,11 +139,15 @@ impl ServerHandler for Server {
         })?;
         let author = author::of_client(context.client_info());
         let args = request.arguments.unwrap_or_default();
-        let writes = self.writes.clone();
+        let (writes, closed) = (self.writes.clone(), self.closed.clone());
         let answer = spawn_blocking(move || {
-            let stopped = || context.ct.is_cancelled();
             // The build stops at a panic, thus no thread can leave the lock broken.
             let _writes = (!action.reads).then(|| writes.lock());
+            // The assistant can stop a call that waits for the lock.
+            if context.ct.is_cancelled() {
+                return Err(Failure::new("the assistant stopped this call"));
+            }
+            let stopped = || context.ct.is_cancelled() || closed.load(Ordering::Relaxed);
             Mind::open(&author, &stopped).and_then(|mind| action.run(&mind, args))
         });
         let answer = answer

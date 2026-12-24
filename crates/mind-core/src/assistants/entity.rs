@@ -3,7 +3,7 @@
 //! Why: the settings, the guard, and the `mind` command must read the access in the same way.
 //! How: plain values. The numbers of the modes are in the database, thus they never change.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, time::SystemTime};
 
 use uuid::Uuid;
 
@@ -73,6 +73,10 @@ pub struct AssistantChange {
     pub id: ChangeId,
     /// The name of the assistant.
     pub author: String,
+    /// What the assistant did, such as "Rename “Plan” to “Goals”".
+    pub summary: String,
+    /// The time of the change.
+    pub made: SystemTime,
     /// The pages that changed. A changed value of a database is a change of its row.
     pub pages: Vec<PageId>,
 }

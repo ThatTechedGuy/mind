@@ -118,6 +118,34 @@ fn a_mark_stays_until_the_user_looks_at_the_block(cx: &mut TestAppContext) {
     assert_eq!(left(), 1, "nobody looked at the window");
 }
 
+/// The assistant changes a page while the user is in another app. The Undo bar waits for the user, and its
+/// time starts when the user comes back.
+#[gpui_kit::test]
+fn the_undo_bar_waits_for_the_user(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let (claude, id, window) = open_page(&folder, vec![Block::new(BlockId::new(), "a".into())], cx);
+    let activate = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, _| window.activate_window())
+            .unwrap();
+    };
+    activate(cx);
+    VisualTestContext::from_window(window, cx).deactivate_window();
+    change(&claude, id, &[0]);
+    cx.executor().advance_clock(LOOK);
+    let bar = |window: &mut gpui_kit::Window| label(window, "undo-toast").is_some();
+    wait_until(window, cx, bar);
+    for _ in 0..60 {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+    }
+    wait_until(window, cx, bar);
+    activate(cx);
+    cx.executor().advance_clock(Duration::from_secs(7));
+    wait_until(window, cx, bar);
+    cx.executor().advance_clock(Duration::from_secs(2));
+    wait_until(window, cx, |window| !bar(window));
+}
+
 /// A changed cell marks its row.
 #[gpui_kit::test]
 fn a_changed_cell_marks_its_row(cx: &mut TestAppContext) {

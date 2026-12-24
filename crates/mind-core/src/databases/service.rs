@@ -16,7 +16,7 @@ use super::{
     storage::{load, save, write},
 };
 use crate::{
-    Database, Page, PageId, Result, history,
+    Database, Error, Page, PageId, Result, history,
     pages::service::{insert_page, write_title},
 };
 
@@ -79,8 +79,32 @@ impl DatabasesService {
         changes: Vec<Change>,
         titles: Vec<(PageId, String)>,
     ) -> impl Future<Output = Result<()>> + use<> {
+        self.save_when(None, id, changes, titles)
+    }
+
+    /// As `save`, but only when the database is still as in `known`, from which the caller made the changes.
+    /// Else it writes nothing and fails with `Error::Changed`. A change has a whole field or view, thus it
+    /// would take back a newer change of another program.
+    pub fn save_known(
+        &self,
+        known: DatabaseContent,
+        changes: Vec<Change>,
+        titles: Vec<(PageId, String)>,
+    ) -> impl Future<Output = Result<()>> + use<> {
+        let id = known.id;
+        self.save_when(Some(known), id, changes, titles)
+    }
+
+    fn save_when(
+        &self,
+        known: Option<DatabaseContent>,
+        id: PageId,
+        changes: Vec<Change>,
+        titles: Vec<(PageId, String)>,
+    ) -> impl Future<Output = Result<()>> + use<> {
         let author = self.db.author();
         self.db.write(move |db: &Connection| {
+            check(db, known)?;
             save(db, id, &changes)?;
             for (row, title) in &titles {
                 write_title(db, *row, title, author.as_deref())?;
@@ -100,12 +124,25 @@ impl DatabasesService {
         title: &str,
         values: Vec<(FieldId, Value)>,
     ) -> (PageId, impl Future<Output = Result<Page>> + use<>) {
-        self.add_row_with(id, title, values, Vec::new())
+        self.add_row_when(None, id, title, values, Vec::new())
     }
 
-    /// As `add_row`, but first does `changes`, such as the new choices of `values`.
-    pub fn add_row_with(
+    /// As `add_row`, but first does `changes`, such as the new choices of `values`, and only when the
+    /// database is still as in `known`: see `save_known`.
+    pub fn add_row_known(
         &self,
+        known: DatabaseContent,
+        title: &str,
+        values: Vec<(FieldId, Value)>,
+        changes: Vec<Change>,
+    ) -> impl Future<Output = Result<Page>> + use<> {
+        let id = known.id;
+        self.add_row_when(Some(known), id, title, values, changes).1
+    }
+
+    fn add_row_when(
+        &self,
+        known: Option<DatabaseContent>,
         id: PageId,
         title: &str,
         values: Vec<(FieldId, Value)>,
@@ -114,6 +151,7 @@ impl DatabasesService {
         let (title, row) = (title.to_owned(), PageId(Uuid::now_v7()));
         let author = self.db.author();
         let added = self.db.write(move |db: &Connection| {
+            check(db, known)?;
             let page = insert_page(db, row, title, &[String::new()], Some(id), false)?;
             let values = values.into_iter();
             changes.extend(values.map(|(field, value)| Change::Value(row, field, Some(value))));
@@ -122,6 +160,14 @@ impl DatabasesService {
             Ok(page)
         });
         (row, added)
+    }
+}
+
+/// Fails when the database is not as in `known`. `None` is a caller that needs no check.
+fn check(db: &Connection, known: Option<DatabaseContent>) -> Result<()> {
+    match known {
+        Some(known) if load(db, known.id)? != known => Err(Error::Changed),
+        _ => Ok(()),
     }
 }
 
@@ -134,7 +180,7 @@ mod tests {
 
     use super::DatabasesService;
     use crate::{
-        Change, Database, DatabaseContent, Direction, FieldKind, Filter, FilterTest, Layout,
+        Change, Database, DatabaseContent, Direction, Error, FieldKind, Filter, FilterTest, Layout,
         PageId, PagesService, Sort, Value,
         databases::fixtures::{Sample, in_order},
     };
@@ -388,6 +434,18 @@ mod tests {
             block_on(pages.tree()).unwrap().page(row).unwrap().title(),
             "Old"
         );
+
+        // A change that comes from an old copy of the database would take a newer one back.
+        let old = content.clone();
+        let changes = content.rename_field(number, "Price");
+        content.apply(changes.clone());
+        block_on(databases.save_known(old.clone(), changes, Vec::new())).unwrap();
+        let late = old.move_field(number, Some(old.fields()[0].id));
+        let saved = block_on(databases.save_known(old.clone(), late, Vec::new()));
+        assert!(matches!(saved, Err(Error::Changed)));
+        let added = block_on(databases.add_row_known(old, "x", Vec::new(), Vec::new()));
+        assert!(matches!(added, Err(Error::Changed)));
+        assert_eq!(block_on(databases.load(id)).unwrap(), content);
 
         let changes = vec![Change::Value(row, number, Some(Value::Number(5.0)))];
         block_on(databases.save(id, changes, Vec::new())).unwrap();

@@ -7,13 +7,13 @@
 use std::{
     collections::BTreeSet,
     io::{BufRead as _, BufReader, Write as _},
-    process::{Child, ChildStdin, ChildStdout},
+    process::{Child, ChildStdin, ChildStdout, Command},
     thread,
     time::{Duration, Instant},
 };
 
 use futures_executor::block_on;
-use mind_core::{Access, AccessMode, AssistantsService};
+use mind_core::{Access, AccessMode, AssistantsService, Request};
 use serde_json::{Value, json};
 
 use crate::program::{Home, all};
@@ -120,9 +120,11 @@ fn an_assistant_uses_each_tool() {
         read.starts_with("id: ") && read.ends_with("\n\none\n\ntwo\n"),
         "{read}"
     );
+    let version = mcp.get("version", "page_read", json!({ "page": page }));
     let edit = json!({ "page": page, "old": "two", "new": "**2** \"b\"\n\n- [ ] three" });
-    let version = mcp.get("version", "page_edit", edit);
-    let write = json!({ "page": copy, "text": "new", "version": null });
+    mcp.call("page_edit", edit).unwrap();
+    let now = mcp.get("version", "page_read", json!({ "page": copy }));
+    let write = json!({ "page": copy, "text": "new", "version": now });
     mcp.call("page_write", write).unwrap();
     mcp.call("page_rename", json!({ "page": copy, "title": "Copy" }))
         .unwrap();
@@ -142,7 +144,7 @@ fn an_assistant_uses_each_tool() {
     assert!(found.contains(&page), "{found}");
 
     let blocks = mcp.call("block_list", json!({ "page": page })).unwrap();
-    let block: Value = serde_json::from_str(blocks.lines().nth(1).unwrap()).unwrap();
+    let block: Value = serde_json::from_str(blocks.lines().nth(2).unwrap()).unwrap();
     let block = json!({ "page": page, "block": block["id"] });
     let with = |more: Value| {
         let mut args = block.clone();
@@ -170,7 +172,7 @@ fn an_assistant_uses_each_tool() {
     assert!(
         mcp.call("page_write", late)
             .unwrap_err()
-            .contains("Read it again")
+            .contains("Read the page again")
     );
 
     for (tool, args) in [
@@ -194,8 +196,9 @@ fn an_assistant_uses_each_tool() {
     let user = home.pages();
     let id = block_on(user.add("Mine", vec!["of the user".into()])).unwrap();
     let id = uuid::Uuid::from(id).to_string();
-    mcp.call("page_write", json!({ "page": id, "text": "x" }))
-        .unwrap();
+    let version = mcp.get("version", "page_read", json!({ "page": id }));
+    let write = json!({ "page": id, "text": "x", "version": version });
+    mcp.call("page_write", write).unwrap();
     let versions = mcp.call("history_list", json!({ "page": id })).unwrap();
     assert!(versions.contains("Claude Code"), "{versions}");
     let old: Value = serde_json::from_str(versions.lines().nth(3).unwrap()).unwrap();
@@ -284,6 +287,11 @@ fn an_assistant_uses_each_tool() {
     assert!(!mcp.call("setting_list", json!({})).unwrap().contains("Sam"));
     assert_eq!(mcp.get("mode", "access", json!({})), "change freely");
     assert_eq!(mcp.called, names, "the test calls each tool");
+    // The client can call a tool that only reads with no question to the user. "picture_save" writes a file.
+    let tools = tools["tools"].as_array().unwrap().iter();
+    let reads = tools.filter(|tool| tool["annotations"]["readOnlyHint"] == true);
+    let reads: BTreeSet<&str> = reads.map(|tool| tool["name"].as_str().unwrap()).collect();
+    assert!(reads.contains("page_read") && !reads.contains("picture_save"));
 
     let error = mcp.call("page_list", json!({ "limmit": 1 })).unwrap_err();
     assert!(error.contains("has no “limmit”"), "{error}");
@@ -301,27 +309,45 @@ fn an_assistant_uses_each_tool() {
     mcp.stop();
 }
 
-/// The assistant goes away while the user sees its question. The server stops, and the question is taken
-/// back. The name is the one that the client told.
-#[test]
-fn a_stopped_assistant_leaves_no_question() {
-    let home = Home::new();
+/// The user wants a question before each change.
+fn ask_each_time(home: &Home) -> AssistantsService {
     let user = AssistantsService::new(&home.db);
-    let ask = Access {
+    let access = Access {
         mode: AccessMode::Ask,
         pages: None,
     };
-    block_on(user.set_access(ask)).unwrap();
-    let (mut mcp, _) = Client::new(&home, "My\n helper");
-    let call = json!({ "name": "page_new", "arguments": { "title": "x" } });
-    mcp.send(json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": call }));
-    let waiting = || block_on(user.waiting()).unwrap();
+    block_on(user.set_access(access)).unwrap();
+    user
+}
+
+/// Waits until the app has `count` questions for the user, and returns them.
+fn wait_for_questions(user: &AssistantsService, count: usize) -> Vec<Request> {
     let start = Instant::now();
-    while waiting().is_empty() {
-        assert!(start.elapsed() < Duration::from_secs(10));
+    loop {
+        let waiting = block_on(user.waiting()).unwrap();
+        if waiting.len() == count {
+            return waiting;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10), "{waiting:?}");
         thread::sleep(Duration::from_millis(10));
     }
-    assert_eq!(waiting()[0].author, "My helper");
+}
+
+/// The request number `id` to make a page with the title `title`.
+fn new_page(id: u64, title: &str) -> Value {
+    let call = json!({ "name": "page_new", "arguments": { "title": title } });
+    json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": call })
+}
+
+/// The assistant goes away while the user sees its question: it closes stdin, or a signal stops the server
+/// or a command. The question goes at once. The name is the one that the client told.
+#[test]
+fn a_stopped_assistant_leaves_no_question() {
+    let home = Home::new();
+    let user = ask_each_time(&home);
+    let (mut mcp, _) = Client::new(&home, "My\n helper");
+    mcp.send(new_page(9, "x"));
+    assert_eq!(wait_for_questions(&user, 1)[0].author, "My helper");
     // A read does not wait for the answer.
     assert!(
         mcp.call("page_list", json!({}))
@@ -330,10 +356,59 @@ fn a_stopped_assistant_leaves_no_question() {
     );
     let start = Instant::now();
     mcp.stop();
-    assert!(
-        start.elapsed() < Duration::from_secs(8),
-        "{:?}",
-        start.elapsed()
+    assert!(start.elapsed() < Duration::from_secs(2));
+    wait_for_questions(&user, 0);
+
+    let signal = |signal: &str, mut child: Child| {
+        wait_for_questions(&user, 1);
+        let pid = child.id().to_string();
+        let sent = Command::new("kill").args([signal, &pid]).status().unwrap();
+        assert!(sent.success() && !child.wait().unwrap().success());
+        wait_for_questions(&user, 0);
+    };
+    let (mut mcp, _) = Client::new(&home, "claude-code");
+    mcp.send(new_page(9, "x"));
+    signal("-TERM", mcp.server);
+    signal("-INT", home.start(&["page", "new", "x"]));
+    signal("-HUP", home.start(&["page", "new", "x"]));
+}
+
+/// The assistant sends three changes at once, and stops two of them: the one that the user sees, and one that
+/// waits for it. The third one does its work after the yes.
+#[test]
+fn a_cancelled_call_changes_nothing() {
+    let home = Home::new();
+    let user = ask_each_time(&home);
+    let (mut mcp, _) = Client::new(&home, "claude-code");
+    mcp.send(new_page(11, "one"));
+    assert_eq!(
+        wait_for_questions(&user, 1)[0].summary,
+        "Make the page “one”"
     );
-    assert!(waiting().is_empty());
+    mcp.send(new_page(12, "two"));
+    // The server takes the calls in the order in which they come. The answer to this read comes after it.
+    mcp.call("page_list", json!({})).unwrap();
+    for id in [12, 11] {
+        let params = json!({ "requestId": id });
+        let cancelled = "notifications/cancelled";
+        mcp.send(json!({ "jsonrpc": "2.0", "method": cancelled, "params": params }));
+    }
+    mcp.call("page_list", json!({})).unwrap();
+    wait_for_questions(&user, 0);
+    mcp.send(new_page(13, "three"));
+    let question = wait_for_questions(&user, 1).remove(0);
+    assert_eq!(question.summary, "Make the page “three”");
+    block_on(user.answer(question.id, true)).unwrap();
+    let mut line = String::new();
+    mcp.output.read_line(&mut line).unwrap();
+    assert!(
+        line.contains("\"id\":13") && line.contains("three"),
+        "{line}"
+    );
+    let tree = block_on(home.pages().list()).unwrap();
+    assert_eq!(
+        tree.iter().map(|page| page.title()).collect::<Vec<_>>(),
+        ["three"]
+    );
+    mcp.stop();
 }

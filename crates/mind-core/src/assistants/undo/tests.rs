@@ -6,7 +6,9 @@
 use std::{env, fs, path::PathBuf};
 
 use futures_executor::block_on;
-use mind_editor::{Block, BlockId, BlockKind, Document, merge};
+use mind_editor::{
+    Block, BlockId, BlockKind, Document, InlineStyle, Mark, Marks, Span, Spans, merge,
+};
 use rusqlite::Connection;
 use uuid::Uuid;
 
@@ -104,6 +106,73 @@ fn undo_gives_the_old_text_back_and_keeps_the_text_of_the_user() {
     fs::remove_dir_all(folder).unwrap();
 }
 
+/// The assistant changes the text or the kind of a block, and then the user changes the styles or the kind.
+/// The styles are places in the text, thus Undo must move them with their words.
+#[test]
+fn undo_keeps_the_styles_and_the_kind_of_the_user() {
+    let (folder, db, file) = open();
+    let (user, claude) = (
+        PagesService::new(&db),
+        PagesService::new(&db.by("Claude Code")),
+    );
+    let bold = InlineStyle {
+        marks: Marks::default().with(Mark::Bold),
+        ..InlineStyle::default()
+    };
+    // The bold words of the block.
+    let words = |block: &Block| -> Vec<String> {
+        let spans = block.spans().iter();
+        spans
+            .map(|span| block.text()[span.range.clone()].to_owned())
+            .collect()
+    };
+    for (text, new, styled, left) in [
+        (
+            "one two three",
+            "good one two three",
+            &["two"][..],
+            &["two"][..],
+        ),
+        (
+            "one two three",
+            "one two three four",
+            &["one", "four"],
+            &["one"],
+        ),
+        ("one two", "one two", &["two"], &["two"]),
+    ] {
+        let id = block_on(user.add("Plan", vec![text.into()])).unwrap();
+        let open = || block_on(user.open(id)).unwrap().1;
+        let old = open().blocks()[0].clone();
+        let save = |pages: &PagesService, block: Block| {
+            let ids = vec![block.id()];
+            block_on(pages.save_changes(id, &Document::new(vec![block]), ids)).unwrap();
+        };
+        // A new kind with data takes the place of a kind with none.
+        save(
+            &claude,
+            Block::new(old.id(), new.into()).with_kind(BlockKind::Quote, 0),
+        );
+        let spans = styled.iter().map(|word| {
+            let start = new.find(word).unwrap();
+            Span {
+                range: start..start + word.len(),
+                style: bold.clone(),
+            }
+        });
+        let toggle = BlockKind::Toggle { open: true };
+        let mine = Block::new(old.id(), new.into())
+            .with_spans(Spans::from_spans(spans).unwrap())
+            .with_kind(toggle, 0);
+        save(&user, mine);
+        undo_last(&db, &file);
+        let block = open().blocks()[0].clone();
+        assert_eq!((block.text(), block.kind()), (text, toggle));
+        assert_eq!(words(&block), left);
+    }
+    fs::remove_dir_all(folder).unwrap();
+}
+
 /// One change of each other kind, and Undo of it. Undo does not touch what the user changed since: a
 /// new title stays, and a page of the assistant goes to the Trash with the text of the user.
 #[test]
@@ -150,6 +219,21 @@ fn undo_takes_back_only_what_the_assistant_left() {
     assert!(tree().page(made).is_none());
     let trashed = block_on(user.trashed("")).unwrap();
     assert_eq!(trashed[0].page().title(), "Also mine");
+    // The page of the user goes out of the page of the assistant, and its own inside pages stay in it. The
+    // page that the assistant put next to it goes with the first one.
+    let made = block_on(pages.create(Some(work))).unwrap().id();
+    let sql = "SELECT id FROM assistant_change ORDER BY id DESC LIMIT 1";
+    let first = file.query_row(sql, [], |row| row.get(0)).unwrap();
+    let theirs = block_on(pages.create(Some(made))).unwrap().id();
+    let [mine, inner] =
+        [made, theirs].map(|above| block_on(user.create(Some(above))).unwrap().id());
+    let deep = block_on(user.create(Some(mine))).unwrap().id();
+    block_on(AssistantsService::new(&db).undo(ChangeId(first))).unwrap();
+    let now = tree();
+    assert_eq!(now.children(Some(work)), [plan, mine, inner]);
+    assert_eq!(now.children(Some(mine)), [deep]);
+    assert!(now.page(made).is_none() && now.page(theirs).is_none());
+
     // The user moved the parent into the page since, thus the old place would make a loop.
     let other = block_on(user.create(None)).unwrap().id();
     block_on(pages.set_places(place(Some(other)))).unwrap();

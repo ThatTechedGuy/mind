@@ -362,7 +362,7 @@ const STEPS: &[&str] = &[
     // `everywhere` is 1 when assistants can write in all the pages. It is not the same as an empty
     // `assistant_page`: when the last allowed page is deleted for ever, assistants can write nowhere.
     //
-    // `assistant_change` has one row for each transaction of an assistant, and `assistant_cell` has
+    // `assistant_change` has one row for each transaction of an assistant, with a text for the list, and `assistant_cell` has
     // each value that it changed, before and after, for Undo. `row` is the key of the row in
     // hexadecimal digits. `ANY` keeps the type of the value. A new row has NULL before, and a removed
     // row has NULL after. The values of a page that is deleted for ever go with it.
@@ -389,6 +389,7 @@ const STEPS: &[&str] = &[
     CREATE TABLE assistant_change (
         id      BLOB PRIMARY KEY NOT NULL,
         author  TEXT NOT NULL,
+        summary TEXT NOT NULL,
         made_at INTEGER NOT NULL
     ) STRICT;
     CREATE TABLE assistant_cell (

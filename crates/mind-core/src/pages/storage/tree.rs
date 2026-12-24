@@ -40,10 +40,7 @@ pub(in crate::pages) fn list(db: &Connection) -> rusqlite::Result<Vec<Page>> {
 
 /// The order key of a new page at the end of the pages inside `parent`, or at the end of the top
 /// level for `None`.
-pub(in crate::pages) fn last_tree_key(
-    db: &Connection,
-    parent: Option<PageId>,
-) -> rusqlite::Result<String> {
+pub(crate) fn last_tree_key(db: &Connection, parent: Option<PageId>) -> rusqlite::Result<String> {
     let last: Option<String> = match parent {
         Some(parent) => db
             .prepare_cached("SELECT max(tree_key) FROM page WHERE parent_id = ?1")?

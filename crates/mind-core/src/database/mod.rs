@@ -36,6 +36,8 @@ pub struct Database {
     author: Option<Arc<str>>,
     /// The request that the user said yes to, for one change in the mode "ask".
     request: Option<RequestId>,
+    /// What the assistant does with this handle, such as "Rename “Plan” to “Goals”".
+    summary: Option<Arc<str>>,
 }
 
 impl Database {
@@ -77,6 +79,7 @@ impl Database {
             jobs,
             author: None,
             request: None,
+            summary: None,
         })
     }
 
@@ -84,9 +87,17 @@ impl Database {
     /// gives its name to each change of the services that get this handle.
     pub fn by(&self, author: &str) -> Self {
         Self {
-            jobs: self.jobs.clone(),
             author: Some(author.into()),
-            request: None,
+            ..self.clone()
+        }
+    }
+
+    /// The same database for the change of an assistant that `summary` tells. The list of the changes shows
+    /// the text.
+    pub fn with_summary(&self, summary: &str) -> Self {
+        Self {
+            summary: Some(summary.into()),
+            ..self.clone()
         }
     }
 
@@ -154,14 +165,17 @@ impl Database {
         T: Send + 'static,
         F: FnOnce(&Connection) -> Result<T> + Send + 'static,
     {
-        let (author, request) = (self.author(), self.request);
+        let (author, request, summary) = (self.author(), self.request, self.summary.clone());
         self.call(move |db: &mut Connection| {
             // The write lock at the start. A transaction that takes it at its first write fails at
             // once, with no wait, when another program, such as the `mind` command, wrote after the
             // transaction started to read.
             let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let result = match author {
-                Some(author) => assistants::guard(&transaction, &author, request, job)?,
+                Some(author) => {
+                    let summary = summary.as_deref().unwrap_or_default();
+                    assistants::guard(&transaction, (&author, summary), request, job)?
+                }
                 None => job(&transaction)?,
             };
             transaction.commit()?;

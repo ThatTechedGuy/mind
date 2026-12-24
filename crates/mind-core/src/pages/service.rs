@@ -15,6 +15,7 @@ use std::{sync::Arc, time::SystemTime};
 
 use mind_editor::Document;
 use rusqlite::Connection;
+use unicode_segmentation::UnicodeSegmentation as _;
 use uuid::Uuid;
 
 use super::{
@@ -27,7 +28,8 @@ use super::{
     },
 };
 use crate::{
-    Database, Page, PageCopy, PageId, PagePlace, PageStats, Result, databases::copy_fields, history,
+    Database, Error, Page, PageCopy, PageId, PagePlace, PageStats, Result, databases::copy_fields,
+    history,
 };
 
 /// The pages API. A clone is cheap and uses the same database thread.
@@ -78,9 +80,9 @@ impl PagesService {
         })
     }
 
-    /// Gives the page a new icon, such as an emoji. `None` removes the icon: the apps show the
-    /// page icon. The database does the calls in the order that they come, thus the last icon
-    /// stays.
+    /// Gives the page a new icon: one emoji, or the name of a line icon of the apps. `None` removes the
+    /// icon: the apps show the page icon. The database does the calls in the order that they come, thus the
+    /// last icon stays.
     pub fn set_icon(
         &self,
         id: PageId,
@@ -88,6 +90,9 @@ impl PagesService {
     ) -> impl Future<Output = Result<()>> + use<> {
         let icon = icon.map(str::to_owned);
         self.db.write(move |db: &Connection| {
+            if icon.as_deref().is_some_and(|icon| !is_icon(icon)) {
+                return Err(Error::NotAnIcon);
+            }
             db.prepare_cached("UPDATE page SET icon = ?2, edited_at = ?3 WHERE id = ?1")?
                 .execute((id.0, &icon, now()))?;
             Ok(())
@@ -348,6 +353,18 @@ pub(crate) fn copy_page(
     )?
     .execute((id.0, copy.0))?;
     Ok(page)
+}
+
+/// Whether `icon` is one emoji, or the name of a line icon, such as `icon:rocket`. A longer text would push the
+/// title away in each list.
+fn is_icon(icon: &str) -> bool {
+    match icon.strip_prefix("icon:") {
+        Some(name) => {
+            (1..=40).contains(&name.len())
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        }
+        None => icon.graphemes(true).count() == 1 && !icon.trim().is_empty(),
+    }
 }
 
 /// The time now, in milliseconds since 1970: the form of the times in the database.

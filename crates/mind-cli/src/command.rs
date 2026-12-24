@@ -89,9 +89,10 @@ fn arg(param: &Param) -> Arg {
         Kind::Count => arg.value_parser(value_parser!(u64)),
         Kind::Flag => arg.action(ArgAction::SetTrue),
         Kind::Texts if param.needed => arg.num_args(1..),
-        Kind::Texts => arg.action(ArgAction::Append),
+        Kind::Texts => arg.action(ArgAction::Append).allow_hyphen_values(true),
         Kind::Values => arg
             .action(ArgAction::Append)
+            .allow_hyphen_values(true)
             .value_name("FIELD=VALUE")
             .value_parser(|text: &str| match text.split_once('=') {
                 Some((name, value)) => Ok((name.to_owned(), value.to_owned())),
@@ -110,6 +111,16 @@ pub fn action(matches: &ArgMatches) -> io::Result<Option<(&'static Action, Map<S
     let Some(action) = ACTIONS.iter().find(|action| action.name == name) else {
         return Ok(None);
     };
+    let stdin = action.params.iter().filter(|param| {
+        matches!(param.kind, Kind::Markdown)
+            && matches
+                .get_one::<String>(param.name)
+                .is_some_and(|text| text == "-")
+    });
+    // The second one would get an empty text, which can remove a part of a note.
+    if stdin.count() > 1 {
+        return Err(io::Error::other("only one text can come from stdin"));
+    }
     let mut args = Map::new();
     for param in action.params {
         if let Some(value) = value(param, matches)? {

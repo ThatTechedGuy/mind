@@ -13,6 +13,7 @@ mod history;
 mod pages;
 mod pictures;
 mod places;
+mod question;
 mod rows;
 mod settings;
 mod table;
@@ -26,6 +27,9 @@ use crate::mind::{Mind, Result};
 use args::Args;
 pub use table::ACTIONS;
 
+/// The most times that an action starts again. Each time, another change was written, thus more is not usual.
+const TRIES: usize = 100;
+
 /// One thing that the user can do in Mind, for an assistant.
 pub struct Action {
     /// The words of the command, such as "page rename". The tool has the name "page_rename".
@@ -34,15 +38,23 @@ pub struct Action {
     pub help: &'static str,
     /// The parameters. The needed ones come first.
     pub params: &'static [Param],
-    /// Whether it changes nothing.
+    /// Whether it changes nothing, in the notes and on the disk.
     pub reads: bool,
     run: fn(&Mind, &Args) -> Result<Value>,
 }
 
 impl Action {
-    /// Does the action with the arguments `given`.
+    /// Does the action with the arguments `given`. An action reads the notes and then writes them. When
+    /// somebody else changed them between the two, nothing is written, and the action starts again.
     pub fn run(&self, mind: &Mind, given: Map<String, Value>) -> Result<Value> {
-        (self.run)(mind, &Args::new(self, given)?)
+        let args = Args::new(self, given)?;
+        let mut tries = 0..TRIES;
+        loop {
+            match (self.run)(mind, &args) {
+                Err(failure) if failure.again && tries.next().is_some() => {}
+                answer => return answer,
+            }
+        }
     }
 
     /// The name of the tool of MCP.

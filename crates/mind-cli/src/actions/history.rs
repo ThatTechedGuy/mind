@@ -9,8 +9,9 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    args::{Args, id, quoted},
+    args::{Args, id},
     pages::{page, page_with_text, part},
+    question::quoted,
     text::MARKDOWN,
 };
 use crate::mind::{Failure, Mind, Result, title};

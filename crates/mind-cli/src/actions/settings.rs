@@ -8,13 +8,15 @@
 use futures_executor::block_on;
 use mind_core::{
     Access, AccessMode, AssistantsService, ChangeId, PageTree, PeopleService, SettingsService,
+    date_time,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    args::{Args, id, quoted},
+    args::{Args, id},
     pages::{self, part},
+    question::quoted,
 };
 use crate::mind::{Failure, Mind, Result, title};
 
@@ -60,7 +62,7 @@ pub fn list(mind: &Mind, _: &Args) -> Result<Value> {
 pub fn set(mind: &Mind, args: &Args) -> Result<Value> {
     let name = args.need("name");
     let value = args.line("value").unwrap_or_default();
-    let summary = format!("Set the setting {name} to {}", quoted(&value));
+    let summary = format!("Set the setting {} to {}", quoted(name), quoted(&value));
     if name == USER_NAME {
         mind.change(&summary, |db| PeopleService::new(db).set_my_name(&value))?;
     } else {
@@ -78,6 +80,8 @@ pub fn changes(mind: &Mind, args: &Args) -> Result<Value> {
         json!({
             "id": Uuid::from(change.id).to_string(),
             "by": change.author,
+            "made": date_time(change.made),
+            "what": change.summary,
             "pages": pages.collect::<Vec<_>>(),
         })
     }))
@@ -90,13 +94,7 @@ pub fn undo(mind: &Mind, args: &Args) -> Result<Value> {
     let change = change.ok_or_else(|| {
         Failure::new("no change has this id, or the change was taken back already")
     })?;
-    let tree = mind.tree()?;
-    let names = change.pages.iter().filter_map(|&page| tree.page(page));
-    let names: Vec<String> = names.map(|page| quoted(title(page))).collect();
-    let summary = match names.is_empty() {
-        true => format!("Undo a change of {}", change.author),
-        false => format!("Undo a change of {} in {}", change.author, names.join(", ")),
-    };
+    let summary = format!("Undo of {}: {}", change.author, change.summary);
     mind.change(&summary, |db| AssistantsService::new(db).undo(wanted))?;
     mind.update_links()?;
     Ok(json!({ "undone": args.need("change") }))

@@ -3,16 +3,17 @@
 //! How: `DatabaseContent` has the rules, as for the app. One action can make some changes, such as a new
 //! name and new choices, and all of them are one transaction. A change of type tells how many values go.
 
-use mind_core::{Change, Field};
+use mind_core::{Change, Choice, Field, FieldId, FieldKind};
 use mind_editor::Colour;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    args::{Args, quoted},
-    databases::{Base, kind},
+    args::Args,
+    databases::{Base, kind, kind_name},
+    question::{differences, quoted},
 };
-use crate::mind::{Failure, Mind, Result};
+use crate::mind::{Failure, Mind, Result, title};
 
 /// The names of the colours of a choice.
 pub const COLOURS: &[&str] = &[
@@ -37,6 +38,24 @@ fn facts(field: &Field) -> Value {
     json!({ "id": Uuid::from(field.id).to_string(), "name": field.name })
 }
 
+/// What a question tells of the field `id`.
+fn shown(base: &Base, id: FieldId) -> Value {
+    let fields = base.content.fields();
+    let at = fields.iter().position(|field| field.id == id);
+    let Some((field, rest)) = at.and_then(|at| fields[at..].split_first()) else {
+        return Value::Null;
+    };
+    let target = field.kind.target().and_then(|to| base.tree.page(to));
+    let choices = base.content.choices(id).into_iter();
+    json!({
+        "name": field.name,
+        "type": kind_name(field.kind),
+        "links to": target.map(title),
+        "choices": choices.map(|choice| &*choice.name).collect::<Vec<_>>(),
+        "next field": rest.first().map(|next| &*next.name),
+    })
+}
+
 pub fn new(mind: &Mind, args: &Args) -> Result<Value> {
     let mut base = Base::open(mind, args)?;
     let name = args.line("name").unwrap_or_default();
@@ -47,21 +66,19 @@ pub fn new(mind: &Mind, args: &Args) -> Result<Value> {
     let field = base.content.field(id).cloned();
     let field = field.expect("the field is in the content now");
     add_choices(&mut base, &field, args)?;
-    base.save(
-        mind,
-        &format!("Add the field {}", quoted(&field.name)),
-        Vec::new(),
-    )?;
+    let what = format!("Add the field {}", quoted(&field.name));
+    base.save(mind, &what, "", Vec::new())?;
     Ok(facts(&field))
 }
 
 pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
     let mut base = Base::open(mind, args)?;
     let old = base.field(args.need("field"))?;
+    let was = shown(&base, old.id);
     let mut lost = 0;
     if let Some(name) = args.text("kind") {
         let kind = kind(&base.tree, name, args.page("to")?)?;
-        if old.kind == mind_core::FieldKind::Title {
+        if old.kind == FieldKind::Title {
             return Err(Failure::new("the title keeps its type"));
         }
         let edit = base.content.change_kind(&base.tree, old.id, kind);
@@ -76,19 +93,24 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
     if let Some(before) = args.text("before") {
         let before = match before {
             "" => None,
-            next => Some(base.field(next)?.id),
+            next => Some(base.field(next)?),
         };
+        let is_title = |field: &Field| field.kind == FieldKind::Title;
+        if is_title(&old) || before.as_ref().is_some_and(is_title) {
+            return Err(Failure::new("the title is always the first field"));
+        }
+        let before = before.map(|field| field.id);
         base.push(base.content.move_field(old.id, before));
     }
     let new = base.content.field(old.id).cloned();
     let new = new.expect("the field is still in the content");
     add_choices(&mut base, &new, args)?;
-    let values = match lost {
-        0 => String::new(),
-        lost => format!(", which removes {lost} values,"),
-    };
-    let summary = format!("Change the field {}{values}", quoted(&old.name));
-    base.save(mind, &summary, Vec::new())?;
+    let mut more = differences(&was, &shown(&base, old.id));
+    if lost > 0 {
+        more += &format!(". It removes {lost} values");
+    }
+    let what = format!("Change the field {}", quoted(&old.name));
+    base.save(mind, &what, &more, Vec::new())?;
     let mut answer = facts(&new);
     answer["lost_values"] = lost.into();
     Ok(answer)
@@ -104,8 +126,8 @@ pub fn remove(mind: &Mind, args: &Args) -> Result<Value> {
         ));
     }
     base.push(changes);
-    let summary = format!("Remove the field {}", quoted(&field.name));
-    base.save(mind, &summary, Vec::new())?;
+    let what = format!("Remove the field {}", quoted(&field.name));
+    base.save(mind, &what, "", Vec::new())?;
     Ok(facts(&field))
 }
 
@@ -114,15 +136,18 @@ fn change_choice(
     mind: &Mind,
     args: &Args,
     verb: &str,
-    edit: impl Fn(&Base, &mind_core::Choice) -> Vec<Change>,
+    edit: impl Fn(&Base, &Choice) -> Vec<Change>,
 ) -> Result<Value> {
     let mut base = Base::open(mind, args)?;
     let field = base.field(args.need("field"))?;
     let choice = base.choice(&field, args.need("choice"))?;
     base.push(edit(&base, &choice));
+    let facts = |choice: &Choice| json!({ "name": choice.name, "colour": choice.colour.name() });
+    let new = base.content.choice(choice.id).map(facts);
+    let more = new.map(|new| differences(&facts(&choice), &new));
     let (choice, field) = (quoted(&choice.name), quoted(&field.name));
-    let summary = format!("{verb} the choice {choice} of the field {field}");
-    base.save(mind, &summary, Vec::new())?;
+    let what = format!("{verb} the choice {choice} of the field {field}");
+    base.save(mind, &what, &more.unwrap_or_default(), Vec::new())?;
     Ok(json!({ "field": args.need("field"), "choice": args.need("choice") }))
 }
 

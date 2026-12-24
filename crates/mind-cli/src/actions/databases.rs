@@ -3,8 +3,8 @@
 //! Why: the actions on fields, rows, and views all open a database, find a part of it by name, and save
 //! their changes in one transaction.
 //! How: `Base` has the content of the database. `push` does changes in the memory and keeps them, thus the
-//! next change of the same action sees them. `save` writes all of them. A part has an id, but its name is
-//! easier for an assistant, thus both work.
+//! next change of the same action sees them. `save` writes all of them, but only when the database is still as
+//! the action read it. A part has an id, but its name is easier for an assistant, thus both work.
 
 use futures_executor::block_on;
 use mind_core::{
@@ -14,8 +14,9 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    args::{Args, quoted},
+    args::Args,
     pages::{id, page},
+    question::quoted,
     views::view_facts,
 };
 use crate::mind::{Failure, Mind, Result, page_of, title};
@@ -25,7 +26,10 @@ pub struct Base {
     pub id: PageId,
     pub title: String,
     pub tree: PageTree,
+    /// The content with the changes.
     pub content: DatabaseContent,
+    /// The content from the file.
+    known: DatabaseContent,
     changes: Vec<Change>,
 }
 
@@ -41,10 +45,12 @@ impl Base {
         if !page.is_database() {
             return Err(Failure::new("this page is not a database"));
         }
+        let content = block_on(DatabasesService::new(mind.db()).load(id))?;
         Ok(Self {
             id,
             title: title(page).to_owned(),
-            content: block_on(DatabasesService::new(mind.db()).load(id))?,
+            known: content.clone(),
+            content,
             tree,
             changes: Vec::new(),
         })
@@ -56,25 +62,38 @@ impl Base {
         self.changes.extend(changes);
     }
 
-    /// The changes to save.
-    pub fn take(&mut self) -> Vec<Change> {
-        std::mem::take(&mut self.changes)
+    /// The content from the file, and the changes to it.
+    pub fn take(self) -> (DatabaseContent, Vec<Change>) {
+        (self.known, self.changes)
     }
 
-    /// Writes the changes, and gives the rows of `titles` new titles, in one transaction.
+    /// Writes the changes, and gives the rows of `titles` new titles, in one transaction. The user reads
+    /// `what`, such as "Change the row “Tent”", and `more`, such as ": “Price” from “5” to “6”".
     pub fn save(
-        &mut self,
+        self,
         mind: &Mind,
-        summary: &str,
+        what: &str,
+        more: &str,
         titles: Vec<(PageId, String)>,
     ) -> Result<()> {
-        let changes = self.take();
-        if changes.is_empty() && titles.is_empty() {
+        if self.changes.is_empty() && titles.is_empty() {
             return Ok(());
         }
-        mind.change(&format!("{summary} in {}", quoted(&self.title)), |db| {
-            DatabasesService::new(db).save(self.id, changes.clone(), titles.clone())
+        let summary = format!("{what} in {}{more}", quoted(&self.title));
+        mind.change(&summary, |db| {
+            let (known, changes) = (self.known.clone(), self.changes.clone());
+            DatabasesService::new(db).save_known(known, changes, titles.clone())
         })
+    }
+
+    /// The name of `field` for an assistant: its id when another field has the same name.
+    pub fn name(&self, field: &Field) -> String {
+        let name = field.name.to_lowercase();
+        let fields = self.content.fields().iter();
+        match fields.filter(|one| one.name.to_lowercase() == name).count() {
+            1 => field.name.clone(),
+            _ => Uuid::from(field.id).to_string(),
+        }
     }
 
     /// The field `wanted`, an id or a name.
@@ -155,7 +174,7 @@ pub fn kind(tree: &PageTree, name: &str, to: Option<PageId>) -> Result<FieldKind
 }
 
 /// The name of `kind` in the arguments.
-fn kind_name(kind: FieldKind) -> String {
+pub fn kind_name(kind: FieldKind) -> String {
     kind.name().to_lowercase()
 }
 
@@ -183,8 +202,10 @@ pub fn read(mind: &Mind, args: &Args) -> Result<Value> {
         }
         if field.kind.has_choices() {
             let choices = base.content.choices(field.id).into_iter();
-            let choices = choices
-                .map(|choice| json!({ "name": choice.name, "colour": choice.colour.name() }));
+            let choices = choices.map(|choice| {
+                let id = Uuid::from(choice.id).to_string();
+                json!({ "id": id, "name": choice.name, "colour": choice.colour.name() })
+            });
             value["choices"] = choices.collect();
         }
         value

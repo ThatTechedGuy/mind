@@ -31,7 +31,7 @@ const fn reads(
     }
 }
 
-/// An action that changes the notes.
+/// An action that changes the notes, or writes a file.
 const fn writes(
     name: &'static str,
     help: &'static str,
@@ -89,7 +89,7 @@ const FILTERS: Param = may(
     "filters",
     Texts,
     "A row must pass all of them. Each is a field, a test, and a value, as “Status is Done”, “Price is \
-     more than 5”, “Due is before 2026-05-01”, “Name contains tax”, or “Due is empty”.",
+     more than 5”, “Due is before 2026-05-01”, “Packed is not Yes”, “Name contains tax”, or “Due is empty”.",
 );
 const SORTS: Param = may(
     "sorts",
@@ -107,7 +107,8 @@ const VALUES: Param = may(
     "values",
     Values,
     "A text for the name of each field. Many choices have commas between them. A date is as 2026-05-01, \
-     and a checkbox is Yes or No. A new choice is made. An empty text clears the value.",
+     and a checkbox is Yes or No. A new choice is made. An empty text clears the value. When two things have \
+     one name, use the id.",
 );
 const TARGET: Param = may(
     "to",
@@ -131,7 +132,11 @@ pub static ACTIONS: &[Action] = &[
         may("favourites", Flag, "Only the favourites."),
         may("limit", Count, "The most pages to give. Absent: 20."),
     ], pages::find),
-    reads("page read", "Reads the text of a page as Mind Markdown, with its version for `page write`.", &[PAGE], texts::read),
+    reads("page read", "Reads the text of a page as Mind Markdown, with its version for `page write`. A part of the text has no version.", &[
+        PAGE,
+        may("limit", Count, "The most blocks of the top level to give, for a long page. Absent: all."),
+        may("skip", Count, "The number of blocks of the top level to skip."),
+    ], texts::read),
     reads("page info", "Tells the path, the times, and the number of words of a page.", &[PAGE], pages::info),
     writes("page new", "Makes a page, with a text or empty. Inside a database, it is a row.", &[
         need("title", Text, "The title."),
@@ -143,9 +148,10 @@ pub static ACTIONS: &[Action] = &[
         need("old", Markdown, "The Markdown to change, exactly as `page read` gives it. It must be there one time."),
         need("new", Markdown, "The new Markdown for it."),
     ], texts::edit),
-    writes("page write", "Gives a page a new text. The blocks that stay the same keep all that Markdown cannot show.", &[
-        PAGE, MARKDOWN,
-        may("version", Text, "The version from `page read`. When the page changed since, nothing is written. Always give it after a read."),
+    writes("page write", "Gives a page a new text in the place of all its text. The blocks that stay the same keep all that Markdown cannot show.", &[
+        PAGE,
+        need("version", Text, "The version from `page read`. When the page changed since, nothing is written."),
+        MARKDOWN,
     ], texts::write),
     writes("page rename", "Gives a page a new title. The links to it change also.", &[
         PAGE, need("title", Text, "The new title."),
@@ -164,7 +170,7 @@ pub static ACTIONS: &[Action] = &[
     ], places::trashed),
     writes("trash restore", "Takes pages out of the Trash, with the pages that went with them.", &[PAGES], places::restore),
 
-    reads("block list", "Lists the blocks of a page with their ids.", &[PAGE], blocks::list),
+    reads("block list", "Lists the blocks of a page with their ids.", &[PAGE, LIMIT, SKIP], blocks::list),
     reads("block read", "Reads one block and its children as Mind Markdown.", &[PAGE, BLOCK], blocks::read),
     writes("block add", "Adds blocks to a page. With no place, they go to the end.", &[PAGE, MARKDOWN, BEFORE, AFTER, INSIDE], blocks::add),
     writes("block edit", "Gives a block and its children a new Markdown.", &[PAGE, BLOCK, MARKDOWN], blocks::edit),
@@ -230,9 +236,9 @@ pub static ACTIONS: &[Action] = &[
     writes("picture add", "Adds a picture to the end of a page.", &[
         PAGE, need("file", Text, "The full path of a PNG, JPEG, GIF, or WebP file on this Mac."),
     ], pictures::add),
-    reads("picture save", "Writes a picture of a page to a new file. It never writes over a file.", &[
+    writes("picture save", "Writes a picture of a page to a new file. It never writes over a file.", &[
         need("picture", Text, "The address in the Markdown, as mind://file/<id>."),
-        need("file", Text, "The full path of the new file on this Mac."),
+        need("file", Text, "The full path of the new file on this Mac. It ends as the picture, such as with .png."),
     ], pictures::save),
 
     reads("setting list", "Lists the settings of Mind with their values and choices.", &[], settings::list),

@@ -18,7 +18,7 @@ use crate::{Error, Result, pages::service::now};
 pub const REQUEST_TIME: Duration = Duration::from_secs(5 * 60);
 
 /// The time of the oldest request that still waits at `now`.
-fn oldest(now: i64) -> i64 {
+pub(super) fn oldest(now: i64) -> i64 {
     now - REQUEST_TIME.as_millis() as i64
 }
 
@@ -60,11 +60,12 @@ impl AssistantsService {
         })
     }
 
-    /// Takes the request `id` back, such as when Mind is closed.
+    /// Takes the request `id` of this assistant back, such as when Mind is closed.
     pub fn take_back(&self, id: RequestId) -> impl Future<Output = Result<()>> + use<> {
+        let author = self.db.author();
         self.db.unguarded().write(move |db: &Connection| {
-            db.prepare_cached("DELETE FROM assistant_request WHERE id = ?1")?
-                .execute([id.0])?;
+            db.prepare_cached("DELETE FROM assistant_request WHERE id = ?1 AND author = ?2")?
+                .execute((id.0, author.as_deref()))?;
             Ok(())
         })
     }
@@ -167,6 +168,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state(old), RequestState::Refused);
+        // An assistant cannot take the question of another one back.
+        let other = AssistantsService::new(&app.by("Claude Code"));
+        block_on(other.take_back(yes)).unwrap();
+        assert_eq!(state(yes), RequestState::Sent);
         let waiting = block_on(user.waiting()).unwrap();
         let shown: Vec<_> = waiting
             .iter()
@@ -205,6 +210,11 @@ mod tests {
             marks().into_iter().collect::<Vec<_>>(),
             [(changed, "Amp".to_owned())]
         );
+        assert!(matches!(
+            block_on(theirs.seen(vec![changed])),
+            Err(Error::OnlyTheUser)
+        ));
+        assert_eq!(marks().len(), 1);
         block_on(user.seen(vec![changed])).unwrap();
         assert!(marks().is_empty());
         fs::remove_dir_all(folder).unwrap();

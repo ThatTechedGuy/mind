@@ -49,6 +49,10 @@ pub enum Error {
     #[error("Mind has no file with this address")]
     NoSuchFile,
 
+    /// The icon of a page is not one emoji.
+    #[error("an icon is one emoji")]
+    NotAnIcon,
+
     /// A move would put a page inside itself.
     #[error("a page cannot go inside itself")]
     InsideItself,
@@ -72,6 +76,10 @@ pub enum Error {
     /// The user said no to the change, or did not answer.
     #[error("the user did not allow this change")]
     Refused,
+
+    /// Another program or the user changed the database after the caller read it.
+    #[error("the database changed at the same time. Read it again, and then try again")]
+    Changed,
 
     /// Only the user can do this, such as to delete a page for ever.
     #[error("only the user can do this, in Mind")]

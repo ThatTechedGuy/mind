@@ -2,8 +2,9 @@
 //! Why: an assistant reads and writes the values as the texts that the app shows, thus it needs no ids of
 //! choices and no other form for each type.
 //! How: `DatabaseContent` turns a text into a value, as for a paste. A text that does not fit the type of
-//! the field is an error, and nothing changes. A new name of a choice makes the choice. A row is a page,
-//! thus the actions on pages move, trash, and restore it.
+//! the field is an error, and nothing changes. A new name of a choice makes the choice. When two choices, two
+//! pages, or two fields have one name, a list shows their ids: a text of a list always reads as the same
+//! value. A row is a page, thus the actions on pages move, trash, and restore it.
 
 use futures_executor::block_on;
 use mind_core::{
@@ -13,9 +14,10 @@ use mind_core::{
 use serde_json::{Map, Value, json};
 
 use super::{
-    args::{Args, quoted},
+    args::Args,
     databases::Base,
-    pages::{id, page, part},
+    pages::{LIMIT, id, page, range},
+    question::{differences, quoted},
     views::set,
 };
 use crate::mind::{Failure, Mind, Result, page_of, title};
@@ -44,18 +46,41 @@ pub fn list(mind: &Mind, args: &Args) -> Result<Value> {
     let fields: Vec<&Field> = (base.content.shown_fields(&view))
         .filter(|field| field.kind != FieldKind::Title)
         .collect();
-    Ok(part(args, "rows", &rows, |&row| {
-        let values = fields.iter().filter_map(|field| {
-            let text = base.content.text(&base.tree, row, field);
-            (!text.is_empty()).then(|| (field.name.clone(), text.into()))
-        });
-        let shown = base.tree.page(row);
-        json!({
-            "id": id(row),
-            "title": shown.map_or("", |page| page.title()),
-            "values": values.collect::<Map<_, _>>(),
-        })
-    }))
+    let shown = &rows[range(args, rows.len(), LIMIT)];
+    let values = values_of(&base, shown, &fields).into_iter();
+    let shown = shown.iter().zip(values).map(|(&row, values)| {
+        let title = base.tree.page(row).map_or("", |page| page.title());
+        json!({ "id": id(row), "title": title, "values": values })
+    });
+    Ok(json!({ "total": rows.len(), "rows": shown.collect::<Vec<_>>() }))
+}
+
+/// The values of each of `rows`, as texts that `values` reads as the same values.
+fn values_of(base: &Base, rows: &[PageId], fields: &[&Field]) -> Vec<Map<String, Value>> {
+    let mut all = vec![Map::new(); rows.len()];
+    for field in fields {
+        let name = base.name(field);
+        let values = rows.iter().map(|&row| base.content.value(row, field.id));
+        let texts = base.content.exact_texts(&base.tree, field, values);
+        for (values, text) in all.iter_mut().zip(texts) {
+            if !text.is_empty() {
+                values.insert(name.clone(), text.into());
+            }
+        }
+    }
+    all
+}
+
+/// What a question tells of the row `row` with the title `title`. A value that is not there is `null`.
+fn shown(base: &Base, row: PageId, title: &str) -> Value {
+    let fields: Vec<&Field> = base.content.fields().iter().collect();
+    let mut all = json!({ "title": title });
+    let values = values_of(base, &[row], &fields).remove(0);
+    for field in &fields[1..] {
+        let name = base.name(field);
+        all[&*name] = values.get(&name).cloned().unwrap_or_default();
+    }
+    all
 }
 
 /// Reads the values of the arguments, and pushes the new choices to `base`. The title of the arguments
@@ -88,12 +113,20 @@ pub fn new(mind: &Mind, args: &Args) -> Result<Value> {
     let values: Vec<_> = values
         .filter_map(|(id, value)| Some((id, value?)))
         .collect();
-    let choices = base.take();
-    let summary = format!("Add the row {} to {}", quoted(&name), quoted(&base.title));
+    let given = args.values("values");
+    let given: Map<_, _> = given
+        .map(|(name, text)| (name.to_owned(), text.into()))
+        .collect();
+    let more = differences(&Value::Null, &given.into());
+    let summary = format!(
+        "Add the row {} to {}{more}",
+        quoted(&name),
+        quoted(&base.title)
+    );
+    let (known, choices) = base.take();
     let made = mind.change(&summary, |db| {
         let databases = DatabasesService::new(db);
-        let (_, added) = databases.add_row_with(base.id, &name, values.clone(), choices.clone());
-        added
+        databases.add_row_known(known.clone(), &name, values.clone(), choices.clone())
     })?;
     Ok(page(&made))
 }
@@ -104,6 +137,7 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
     let database = tree.parent(row.id());
     let database = database.ok_or_else(|| Failure::new("this page is not a row of a database"))?;
     let mut base = Base::of(mind, tree, database)?;
+    let was = shown(&base, row.id(), row.title());
     let (values, name) = values(&mut base, args)?;
     for (field, value) in values {
         if base.content.value(row.id(), field) != value.as_ref() {
@@ -111,12 +145,10 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
         }
     }
     let new = name.filter(|name| name != row.title());
+    let is = shown(&base, row.id(), new.as_deref().unwrap_or(row.title()));
     let titles: Vec<_> = new.into_iter().map(|name| (row.id(), name)).collect();
-    base.save(
-        mind,
-        &format!("Change the row {}", quoted(title(&row))),
-        titles,
-    )?;
+    let what = format!("Change the row {}", quoted(title(&row)));
+    base.save(mind, &what, &differences(&was, &is), titles)?;
     mind.update_links()?;
     let changed = block_on(mind.pages().open(row.id()))?.0;
     Ok(page(&changed))

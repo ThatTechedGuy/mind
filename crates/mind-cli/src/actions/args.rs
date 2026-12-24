@@ -5,8 +5,6 @@
 //! How: both give a JSON object. `Args::new` compares it with the parameters of the action. A misspelled
 //! name is an error, because the action would else do something other than the assistant wants.
 
-use std::fmt::Display;
-
 use mind_core::PageId;
 use mind_editor::{BlockId, link};
 use serde_json::{Map, Value};
@@ -169,15 +167,5 @@ fn checked(param: &Param, value: Value) -> Option<Value> {
                 .collect(),
             _ => None,
         },
-    }
-}
-
-/// `text` in quotation marks, in one line, and cut when it is long. It is for a question to the user.
-pub fn quoted(text: impl Display) -> String {
-    let words = text.to_string();
-    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
-    match words.char_indices().nth(120) {
-        Some((end, _)) => format!("“{}…”", &words[..end]),
-        None => format!("“{words}”"),
     }
 }

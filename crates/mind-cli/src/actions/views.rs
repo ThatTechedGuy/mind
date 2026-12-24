@@ -2,16 +2,17 @@
 //! filter and a sort as a text, such as "Status is Done" and "Price descending".
 //! Why: an assistant knows the words that the app shows. A filter as JSON would need the ids of the field
 //! and of the choice.
-//! How: the text of a filter starts with the name of a field. The longest name that fits wins, and then the
-//! longest test, thus "Due is not empty" is not the test "is not".
+//! How: the text of a filter starts with the name or the id of a field. The longest name that fits wins, and
+//! then the longest test, thus "Due is not empty" is not the test "is not".
 
-use mind_core::{Direction, Field, Filter, FilterTest, Layout, Sort, View};
+use mind_core::{Direction, Field, FieldKind, Filter, FilterTest, Layout, Sort, View};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    args::{Args, quoted},
+    args::Args,
     databases::Base,
+    question::{differences, quoted},
 };
 use crate::mind::{Failure, Mind, Result};
 
@@ -44,10 +45,28 @@ fn after<'a>(text: &'a str, start: &str) -> Option<&'a str> {
 /// Reads a filter, such as "Price is more than 5".
 fn filter(base: &Base, text: &str) -> Result<Filter> {
     let fields = base.content.fields().iter();
-    let starts = fields.filter_map(|field| Some((field, after(text.trim(), &field.name)?)));
-    let Some((field, rest)) = starts.max_by_key(|(field, _)| field.name.len()) else {
-        let start = "starts with no field of the database";
-        return Err(Failure::new(format!("the filter “{text}” {start}")));
+    let mut starts: Vec<(usize, &Field, &str)> = fields
+        .flat_map(|field| {
+            [
+                (field, field.name.clone()),
+                (field, Uuid::from(field.id).into()),
+            ]
+        })
+        .filter_map(|(field, name)| Some((name.len(), field, after(text.trim(), &name)?)))
+        .collect();
+    starts.sort_by_key(|(length, _, _)| *length);
+    let (field, rest) = match starts[..] {
+        [.., (one, _, _), (other, field, _)] if one == other => {
+            let name = &field.name;
+            return Err(Failure::new(format!(
+                "more than one field has the name “{name}”. Give the id, which `database read` shows"
+            )));
+        }
+        [.., (_, field, rest)] => (field, rest),
+        [] => {
+            let start = "starts with no field of the database";
+            return Err(Failure::new(format!("the filter “{text}” {start}")));
+        }
     };
     let tests = FilterTest::of(field.kind).iter();
     let starts = tests.filter_map(|test| Some((*test, after(rest, test.name(field.kind))?)));
@@ -75,7 +94,11 @@ fn filter(base: &Base, text: &str) -> Result<Filter> {
             }
             // "No" of a checkbox has no value in Mind.
             if value.is_none() {
-                return Err(Failure::new(format!("“{text}” needs a value")));
+                let name = &field.name;
+                return Err(Failure::new(match field.kind {
+                    FieldKind::Checkbox => format!("write “{name} is not Yes” for “{text}”"),
+                    _ => format!("“{text}” needs a value"),
+                }));
             }
             value
         }
@@ -89,17 +112,20 @@ fn filter(base: &Base, text: &str) -> Result<Filter> {
 
 /// Reads a sort, such as "Price" or "Price descending".
 fn sort(base: &Base, text: &str) -> Result<Sort> {
-    let found = DIRECTIONS.into_iter().find_map(|(end, direction)| {
-        let name = text.strip_suffix(end)?;
-        Some((base.field(name).ok()?, direction))
-    });
-    let (field, direction) = match found {
-        Some(found) => found,
-        None => (base.field(text)?, Direction::Ascending),
-    };
+    let whole = base.field(text);
+    for (end, direction) in DIRECTIONS {
+        if let Some(name) = text.strip_suffix(end) {
+            let field = base.field(name);
+            // A field can have the name "Going ascending".
+            if field.is_ok() || whole.is_err() {
+                let field = field?.id;
+                return Ok(Sort { field, direction });
+            }
+        }
+    }
     Ok(Sort {
-        field: field.id,
-        direction,
+        field: whole?.id,
+        direction: Direction::Ascending,
     })
 }
 
@@ -135,22 +161,18 @@ pub fn set(base: &Base, args: &Args, view: &mut View) -> Result<()> {
 
 /// The id and the settings of `view`, with the texts that `set` reads.
 pub fn view_facts(base: &Base, view: &View) -> Value {
-    let name = |field: &Field| field.name.clone();
+    let name = |field: &Field| base.name(field);
     let filters = view.settings.filters.iter().filter_map(|filter| {
         let field = base.content.field(filter.field)?;
-        let value = filter.value.as_ref();
-        let value = value.map(|value| base.content.value_text(&base.tree, value));
+        let value = [filter.value.as_ref()];
+        let value = base.content.exact_texts(&base.tree, field, value).concat();
         let test = filter.test.name(field.kind);
-        Some(
-            format!("{} {test} {}", field.name, value.unwrap_or_default())
-                .trim()
-                .to_owned(),
-        )
+        Some(format!("{} {test} {value}", name(field)).trim().to_owned())
     });
     let sorts = view.settings.sorts.iter().filter_map(|sort| {
         let field = base.content.field(sort.field)?;
         let (end, _) = DIRECTIONS[usize::from(sort.direction == Direction::Descending)];
-        Some(format!("{}{end}", field.name))
+        Some(format!("{}{end}", name(field)))
     });
     let hidden = view.settings.hidden.iter();
     let hidden = hidden.filter_map(|id| base.content.field(*id)).map(name);
@@ -177,12 +199,13 @@ pub fn new(mind: &Mind, args: &Args) -> Result<Value> {
     let mut base = Base::open(mind, args)?;
     let (id, changes) = base.content.add_view(layout(args).unwrap_or(Layout::Table));
     base.push(changes);
-    save(mind, args, base, id, "Add")
+    save(mind, args, base, id, None)
 }
 
 pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
     let mut base = Base::open(mind, args)?;
-    let id = base.view(args.need("view"))?.id;
+    let old = base.view(args.need("view"))?;
+    let (id, old) = (old.id, view_facts(&base, &old));
     if let Some(layout) = layout(args) {
         // A board needs a field of one choice for its columns.
         if base.content.group_fields(layout).next().is_none() && layout == Layout::Board {
@@ -190,16 +213,17 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
         }
         base.push(base.content.edit_view(id, |view| view.layout = layout));
     }
-    save(mind, args, base, id, "Change")
+    save(mind, args, base, id, Some(old))
 }
 
-/// Gives the view `id` the name and the settings of the arguments, and saves the database.
+/// Gives the view `id` the name and the settings of the arguments, and saves the database. `old` has the facts
+/// of a view that is not new.
 fn save(
     mind: &Mind,
     args: &Args,
     mut base: Base,
     id: mind_core::ViewId,
-    verb: &str,
+    old: Option<Value>,
 ) -> Result<Value> {
     if let Some(name) = args.line("name") {
         base.push(base.content.rename_view(id, &name));
@@ -209,9 +233,19 @@ fn save(
     set(&base, args, &mut view)?;
     let settings = view.settings.clone();
     base.push(base.content.edit_view(id, |view| view.settings = settings));
-    let summary = format!("{verb} the view {}", quoted(&view.name));
-    base.save(mind, &summary, Vec::new())?;
-    Ok(view_facts(&base, &view))
+    let new = view_facts(&base, &view);
+    let (what, more) = match &old {
+        Some(old) => {
+            let name = quoted(old["name"].as_str().unwrap_or_default());
+            (format!("Change the view {name}"), differences(old, &new))
+        }
+        None => (
+            format!("Add the view {}", quoted(&view.name)),
+            String::new(),
+        ),
+    };
+    base.save(mind, &what, &more, Vec::new())?;
+    Ok(new)
 }
 
 pub fn remove(mind: &Mind, args: &Args) -> Result<Value> {
@@ -224,7 +258,7 @@ pub fn remove(mind: &Mind, args: &Args) -> Result<Value> {
         ));
     }
     base.push(changes);
-    let summary = format!("Remove the view {}", quoted(&view.name));
-    base.save(mind, &summary, Vec::new())?;
+    let what = format!("Remove the view {}", quoted(&view.name));
+    base.save(mind, &what, "", Vec::new())?;
     Ok(json!({ "id": Uuid::from(view.id).to_string(), "name": view.name }))
 }

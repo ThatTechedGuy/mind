@@ -12,7 +12,9 @@ use mind_editor::{Block, BlockId, Document};
 use serde_json::{Value, json};
 
 use super::{
-    args::{Args, quoted},
+    args::Args,
+    pages::{LIMIT, range},
+    question::{quoted, text_change},
     text::MARKDOWN,
     texts::{edited, open, save},
 };
@@ -74,15 +76,18 @@ fn put(args: &Args, mut blocks: Vec<Block>, new: Vec<Block>) -> Result<Document>
 
 pub fn list(mind: &Mind, args: &Args) -> Result<Value> {
     let (_, text) = open(mind, args.need_page("page")?)?;
-    let blocks = text.blocks().iter().map(|block| {
-        json!({
-            "id": block.id().uuid().to_string(),
-            "kind": block.kind().name(),
-            "depth": block.depth(),
-            "text": block.text(),
-        })
-    });
-    Ok(json!({ "blocks": blocks.collect::<Vec<_>>() }))
+    let count = text.blocks().len();
+    let blocks = text.blocks()[range(args, count, LIMIT)]
+        .iter()
+        .map(|block| {
+            json!({
+                "id": block.id().uuid().to_string(),
+                "kind": block.kind().name(),
+                "depth": block.depth(),
+                "text": block.text(),
+            })
+        });
+    Ok(json!({ "total": count, "blocks": blocks.collect::<Vec<_>>() }))
 }
 
 pub fn read(mind: &Mind, args: &Args) -> Result<Value> {
@@ -137,7 +142,7 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
     let part = Document::new(at_depth(blocks[branch.clone()].to_vec(), 0)?);
     let new = edited(&part, args.need("text"))?.blocks().to_vec();
     let ids = tops(&new);
-    let was = quoted(markdown::write(part.blocks()));
+    let change = text_change(&markdown::write(part.blocks()), args.need("text"));
     blocks.splice(branch, at_depth(new, depth)?);
     let new = Document::new(blocks);
     // The new kind of the block can be wrong for its parent, such as a paragraph for a row of a table.
@@ -145,7 +150,7 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
         return Err(Failure::new("a block of this kind cannot go there"));
     }
     let name = quoted(title(&page));
-    let summary = format!("Change {was} to {} in {name}", quoted(args.need("text")));
+    let summary = format!("{change} in {name}");
     saved(mind, page.id(), &summary, (old, new), ids)
 }
 

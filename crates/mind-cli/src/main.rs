@@ -6,6 +6,7 @@
 //! this file prints the answer. An error goes to stderr, and the program then ends with the code 1.
 
 mod actions;
+mod ask;
 mod author;
 mod command;
 mod mind;
@@ -51,6 +52,6 @@ fn run(
     action: &actions::Action,
     args: serde_json::Map<String, serde_json::Value>,
 ) -> Result<serde_json::Value> {
-    // A command that the assistant stops ends with its process.
+    // A signal stops a command: see `ask`.
     action.run(&Mind::open(&author::of_shell(), &|| false)?, args)
 }
