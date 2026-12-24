@@ -338,6 +338,22 @@ pub(super) fn png(width: u32) -> Vec<u8> {
     bytes
 }
 
+/// Gives `to` each picture of `from` that it does not have, as the receive gets them from the storage
+/// before it takes the rows.
+pub(super) fn pictures(from: &Connection, to: &Database) {
+    let mut found = from.prepare("SELECT id, format, bytes FROM asset").unwrap();
+    let found = found.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)));
+    let all: Vec<(Vec<u8>, i64, Vec<u8>)> = found.unwrap().map(Result::unwrap).collect();
+    block_on(to.write(move |db: &Connection| {
+        for (id, format, bytes) in &all {
+            let sql = "INSERT OR IGNORE INTO asset (id, format, bytes) VALUES (?1, ?2, ?3)";
+            db.execute(sql, (id, format, bytes))?;
+        }
+        Ok(())
+    }))
+    .unwrap();
+}
+
 /// Random edits, as the user and as an assistant, through each service. Sync sends exactly the rows that
 /// changed, each with its agreed version from before. A second device that takes them has the same data,
 /// and nothing to send.
@@ -350,6 +366,7 @@ fn random_edits_mark_exactly_the_rows_that_changed() {
         agree_all(&db);
         let before = copy(&file);
         let (_other_folder, other, other_file) = open();
+        pictures(&file, &other);
         let first = rows(&before);
         block_on(other.write(move |db: &Connection| Ok(apply(db, &first)?))).unwrap();
 
@@ -369,6 +386,7 @@ fn random_edits_mark_exactly_the_rows_that_changed() {
         let (sent_here, sent_there) = (sent.clone(), sent);
         block_on(db.write(move |db: &Connection| Ok(mark_agreed(db, &sent_here)?))).unwrap();
         assert_eq!(all_unsent(&db), [], "seed {seed}");
+        pictures(&file, &other);
         block_on(other.write(move |db: &Connection| Ok(apply(db, &sent_there)?))).unwrap();
         // The other device has its own person, which it did not send, and the pictures that went here.
         let mut there = copy(&other_file);
@@ -392,6 +410,6 @@ fn a_new_text_with_known_words_comes_to_the_other_device() {
     let block = block_on(pages.text(page)).unwrap().blocks()[0].id();
     let changed = Block::new(block, "A Pattern Language by Alexander".into());
     block_on(pages.save_blocks(page, vec![(changed, None)], vec![])).unwrap();
-    send(&db, &other);
+    send(&db, &file, &other);
     assert_eq!(without_people(&other_file), without_people(&file));
 }

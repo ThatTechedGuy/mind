@@ -4,7 +4,10 @@
 //! How: the tests use the server of the test program. With `MIND_TEST_S3`, the address of a real S3 server
 //! with the bucket `mind`, the key `mind`, and the secret `mind-secret`, they use that server also.
 
-use std::{env, thread, time::Duration};
+use std::{
+    env, thread,
+    time::{Duration, Instant},
+};
 
 use jiff::{SignedDuration, Timestamp};
 use uuid::Uuid;
@@ -75,6 +78,10 @@ fn large_and_empty_objects_come_back() {
             let name = new_name();
             assert_eq!(remote.make(&name, &bytes).unwrap(), Made::New);
             assert!(remote.get(&name).unwrap().unwrap() == bytes, "{storage:?}");
+            // A send after a stop: the storage refuses at once, and the client gets the answer.
+            let again = Instant::now();
+            assert_eq!(remote.make(&name, &bytes).unwrap(), Made::WasThere);
+            assert!(again.elapsed() < Duration::from_secs(10), "{storage:?}");
         }
         let too_large = remote.make(&new_name(), &vec![0; LARGEST + 1]);
         assert!(matches!(too_large, Err(SyncError::TooLarge)));
@@ -175,6 +182,10 @@ fn a_failure_is_no_empty_storage() {
         matches!(answer, Err(SyncError::Refused { status: 404, .. })),
         "{answer:?}"
     );
+    // A cut in the answer for an object that is not there is no answer.
+    server.fail([Fault::CutAfter]);
+    let answer = remote.get(&new_name());
+    assert!(matches!(answer, Err(SyncError::Offline(_))), "{answer:?}");
     let slow = get(Fault::Wait(Duration::from_millis(200)));
     assert_eq!(slow.unwrap().unwrap(), b"notes");
 

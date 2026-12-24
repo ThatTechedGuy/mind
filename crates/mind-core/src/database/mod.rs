@@ -208,8 +208,13 @@ pub(crate) fn connect(path: &Path) -> Result<Connection> {
     }
     let mut db = Connection::open(path)?;
     // Some programs that change pages of thousands of blocks at once wait some seconds for each other. The 5 seconds of
-    // `rusqlite` can be too short on a slow Mac.
-    db.busy_timeout(Duration::from_secs(60))?;
+    // `rusqlite` can be too short on a slow Mac. A write that waits tries again each millisecond, for about
+    // 60 s, thus a save starts as soon as the sync ends a write of a picture. The timeout of SQLite waits up to
+    // 100 ms between two tries.
+    db.busy_handler(Some(|tries: i32| {
+        std::thread::sleep(Duration::from_millis(1));
+        tries < 60_000
+    }))?;
     // SQLite checks the `REFERENCES` rules only when this is on, and only for this connection.
     db.pragma_update(None, "foreign_keys", true)?;
     // An `INSERT OR REPLACE` that removes a row then runs the triggers of the removal, thus sync and the

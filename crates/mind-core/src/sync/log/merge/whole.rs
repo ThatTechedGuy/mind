@@ -31,8 +31,8 @@ pub(super) struct Link {
     pub(super) parent: &'static str,
 }
 
-/// The references between the tables that sync. A block refers also to its picture, which step 5 of sync
-/// sends.
+/// The references between the tables that sync. A block refers also to its picture, which the receive gets
+/// from the storage, thus a picture that this device removed comes back without a merge.
 pub(super) const LINKS: &[Link] = &[
     Link {
         child: "page",
@@ -367,7 +367,8 @@ mod tests {
     use super::LINKS;
     use crate::sync::{tables::TABLES, tests::open};
 
-    /// `LINKS` has each `REFERENCES` between two tables that sync, but the picture of a block.
+    /// `LINKS` has each `REFERENCES` between two tables that sync, but the picture of a block, which comes
+    /// from the storage.
     #[test]
     fn the_links_are_the_references_of_the_schema() {
         let (_folder, _db, file) = open();

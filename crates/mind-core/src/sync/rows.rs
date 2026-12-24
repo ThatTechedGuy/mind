@@ -91,7 +91,8 @@ pub(crate) fn unsent(db: &Connection, limit: usize) -> rusqlite::Result<Vec<Chan
                     true => Some(agreed(db, table, &key, values.as_deref())?),
                     false => None,
                 };
-                if agreed == values {
+                // A removal of a picture does not sync, also when it came during a send.
+                if agreed == values || (values.is_none() && !table.removals_sync) {
                     forget(db, table, &key)?;
                     forgot = true;
                     continue;
@@ -209,6 +210,12 @@ fn write(db: &Connection, row: &Row) -> rusqlite::Result<()> {
         db.prepare_cached(&sql)?.execute([&row.key])?;
         return Ok(());
     };
+    // A row that is there with these values needs no write. An update copies the whole row, such as the
+    // bytes of a picture that the receive got before the entry. A row with an order key in a parent gets
+    // its own key in `place`, thus it is written.
+    if table.order_in.is_none() && now(db, table, &row.key)?.as_ref() == Some(values) {
+        return Ok(());
+    }
     let keys = all(table.key, "{c}", ", ");
     let numbers =
         (0..table.key.len()).map(|index| format!("unhex(substr(?1, {}, 32))", 1 + 32 * index));

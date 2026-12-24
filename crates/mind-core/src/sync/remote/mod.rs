@@ -14,6 +14,7 @@ mod tests;
 
 use std::{
     fmt,
+    io::Read as _,
     sync::atomic::{AtomicI64, Ordering},
     time::Duration,
 };
@@ -24,7 +25,7 @@ use ureq::{Agent, Body, http::Response};
 
 use super::SyncError;
 
-/// The largest object of the sync, in bytes. A picture has at most 20 MB, and a longer entry is split.
+/// The largest object of the sync, in bytes. An entry with more rows is split, and a picture goes in parts.
 pub(super) const LARGEST: usize = 64 * 1024 * 1024;
 
 /// The largest number of requests that the sync sends at the same time. The client keeps a connection open
@@ -212,9 +213,19 @@ impl Remote {
                 error => Err(error),
             };
         }
+        // The whole length at once: a vector that doubles as it fills keeps twice the bytes of a large object.
+        let length = answer.body().content_length().unwrap_or(0) as usize;
+        if length > LARGEST {
+            return Err(SyncError::TooLarge);
+        }
+        let mut bytes = Vec::with_capacity(length);
         let body = answer.body_mut().with_config().limit(LARGEST as u64);
-        match body.read_to_vec() {
-            Ok(bytes) => Ok(Some(bytes)),
+        match body
+            .reader()
+            .read_to_end(&mut bytes)
+            .map_err(ureq::Error::from)
+        {
+            Ok(_) => Ok(Some(bytes)),
             Err(ureq::Error::BodyExceedsLimit(_)) => Err(SyncError::TooLarge),
             Err(error) => Err(SyncError::Offline(error.into())),
         }
@@ -267,8 +278,11 @@ fn time_of(answer: &Response<Body>) -> Option<Timestamp> {
 /// It reads the whole body, or else the next request needs a new connection.
 fn refusal(answer: &mut Response<Body>) -> SyncError {
     let status = answer.status().as_u16();
-    // An answer with no body still has its status.
-    let text = answer.body_mut().read_to_string().unwrap_or_default();
+    // An answer with no body still has its status. A cut in the body is a lost connection.
+    let text = match answer.body_mut().read_to_string() {
+        Ok(text) => text,
+        Err(error) => return SyncError::Offline(error.into()),
+    };
     let code = text
         .split_once("<Code>")
         .and_then(|(_, rest)| rest.split_once("</Code>"))

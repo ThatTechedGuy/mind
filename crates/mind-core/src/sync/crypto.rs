@@ -1,4 +1,5 @@
-//! What: This file is responsible for the encryption of the objects that the sync puts in the storage.
+//! What: This file is responsible for the encryption of the objects that the sync puts in the storage. It
+//! also gives the names of the objects of the pictures.
 //! Why: only the devices of the user can read the notes. The storage must also not be able to change an
 //! object, to swap two of them, or to take one out of the list unseen. It can hide the newest ones, because
 //! nothing after them shows the gap. Thus a device must remember the last object that it saw.
@@ -6,12 +7,14 @@
 //! bits, thus a random one for each object is safe. A sealed object is a byte for the format, the nonce, and
 //! the text with its tag. The tag also covers the name of the object and the fingerprint of the object before
 //! it, which are not in the object. Thus an object opens only at its own place and after its own neighbour.
+//! The encryption runs in the memory of the result, thus a large picture is in memory only two times. The name
+//! of a picture is a SHA-256 of the key and its id, thus the storage cannot tell the id, or its time.
 
 use std::fmt;
 
 use chacha20poly1305::{
-    KeyInit, XChaCha20Poly1305, XNonce,
-    aead::{Aead, Generate, Payload},
+    KeyInit, Tag, XChaCha20Poly1305, XNonce,
+    aead::{AeadInOut, Generate},
 };
 use sha2::{Digest, Sha256};
 
@@ -20,8 +23,9 @@ use super::SyncError;
 /// The format of the sealed objects. A device stops at a format that it does not know.
 const FORMAT: u8 = 1;
 
-/// The bytes of a nonce.
+/// The bytes of a nonce, and of a tag.
 const NONCE: usize = 24;
+const TAG: usize = 16;
 
 /// The key of the notes in the storage. Only the setup code has it.
 #[derive(Clone)]
@@ -59,16 +63,33 @@ impl Key {
     }
 
     /// Seals `text` for the object `name`. `before` is the object before it in a list.
+    /// The encryption runs in the bytes of the result, thus a large text is in memory only one more time.
     pub(super) fn seal(&self, name: &str, before: Option<Fingerprint>, text: &[u8]) -> Vec<u8> {
         let nonce = XNonce::generate();
-        let payload = Payload {
-            msg: text,
-            aad: &place(name, before),
-        };
-        let sealed = XChaCha20Poly1305::new(&self.0.into())
-            .encrypt(&nonce, payload)
+        let mut sealed = Vec::with_capacity(1 + NONCE + text.len() + TAG);
+        sealed.push(FORMAT);
+        sealed.extend_from_slice(&nonce);
+        sealed.extend_from_slice(text);
+        let tag = XChaCha20Poly1305::new(&self.0.into())
+            .encrypt_inout_detached(
+                &nonce,
+                &place(name, before),
+                (&mut sealed[1 + NONCE..]).into(),
+            )
             .expect("the text is shorter than 256 GB");
-        [&[FORMAT][..], &nonce, &sealed].concat()
+        sealed.extend_from_slice(&tag);
+        sealed
+    }
+
+    /// A name for the object of the row `key`, which only this key gives. The storage cannot tell the row
+    /// from it, or the time of its id.
+    pub(super) fn hide(&self, key: &str) -> String {
+        let digest = Sha256::new()
+            .chain_update(b"Mind name\0")
+            .chain_update(self.0)
+            .chain_update(key.as_bytes())
+            .finalize();
+        super::rows::hex(&digest[..16])
     }
 
     /// The text of the object `sealed`, which must be exactly what `seal` made for this `name` and `before`.
@@ -78,23 +99,34 @@ impl Key {
         before: Option<Fingerprint>,
         sealed: &[u8],
     ) -> Result<Vec<u8>, SyncError> {
-        let (&format, rest) = sealed.split_first().ok_or(SyncError::Damaged)?;
-        // The tag does not cover this byte, thus each other value is an error.
-        match format {
-            FORMAT => {}
-            0 => return Err(SyncError::Damaged),
-            _ => return Err(SyncError::NewerFormat),
+        self.open_owned(name, before, sealed.to_vec())
+    }
+
+    /// As `open`, but the text takes the place of `sealed` in its memory.
+    pub(super) fn open_owned(
+        &self,
+        name: &str,
+        before: Option<Fingerprint>,
+        mut sealed: Vec<u8>,
+    ) -> Result<Vec<u8>, SyncError> {
+        // The tag does not cover the format, thus each other value is an error.
+        match sealed.first() {
+            Some(&FORMAT) => {}
+            Some(0) | None => return Err(SyncError::Damaged),
+            Some(_) => return Err(SyncError::NewerFormat),
         }
-        let (nonce, text) = rest
-            .split_first_chunk::<NONCE>()
-            .ok_or(SyncError::Damaged)?;
-        let payload = Payload {
-            msg: text,
-            aad: &place(name, before),
+        let Some(end) = sealed.len().checked_sub(TAG).filter(|end| *end > NONCE) else {
+            return Err(SyncError::Damaged);
         };
+        let nonce = XNonce::try_from(&sealed[1..1 + NONCE]).expect("a nonce");
+        let tag = Tag::try_from(&sealed[end..]).expect("a tag");
+        let text = &mut sealed[1 + NONCE..end];
         XChaCha20Poly1305::new(&self.0.into())
-            .decrypt(&XNonce::from(*nonce), payload)
-            .map_err(|_| SyncError::Damaged)
+            .decrypt_inout_detached(&nonce, &place(name, before), text.into(), &tag)
+            .map_err(|_| SyncError::Damaged)?;
+        sealed.truncate(end);
+        sealed.drain(..1 + NONCE);
+        Ok(sealed)
     }
 }
 

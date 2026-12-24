@@ -5,12 +5,15 @@
 //! entries from the first one.
 //! How: `Syncer` has its own connection to the file, thus the app does not wait for it, and sees its
 //! changes as those of another program. A round first receives all the new entries, and `merge` keeps the
-//! unsent changes of this device on top of them. Then the round sends the unsent rows. Each call waits for the network, thus the caller runs it on a thread of its own. The
-//! objects are `<folder>/mind`, which shows that the setup code opens the log, and `<folder>/log/<number>`
-//! from 1. Each entry is sealed for its name and the fingerprint of the entry before it.
+//! unsent changes of this device on top of them. Then the round sends the unsent rows. Each call waits for
+//! the network, thus the caller runs it on a thread of its own. The objects are `<folder>/mind`, which shows
+//! that the setup code opens the log, `<folder>/log/<number>` from 1, and the objects of the pictures in
+//! `<folder>/pictures/`, which `pictures` sends and gets. Each entry is sealed for its name and the
+//! fingerprint of the entry before it.
 
 mod entry;
 mod merge;
+mod pictures;
 mod place;
 mod receive;
 mod send;

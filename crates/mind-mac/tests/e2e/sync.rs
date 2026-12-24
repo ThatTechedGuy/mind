@@ -1,5 +1,6 @@
 //! What: This file is responsible for testing sync in the app: the setup in Settings, a second Mac that joins
-//! with the code, the icon of each state, "Try again", the code after Touch ID, and turn off.
+//! with the code, a picture that goes to the other Mac, the icon of each state, "Try again", the code after
+//! Touch ID, and turn off.
 //! Why: the user sets up sync only in the app. A wrong setup must tell why and change no notes, and Mind
 //! must not go online for sync while it is off.
 //! How: the S3 server of the test program is the storage, and memory is the Keychain. The second Mac is a
@@ -17,7 +18,7 @@ use futures_executor::block_on;
 use futures_util::FutureExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
 use mind_core::{
-    Database, PageId, PagesService, SetupCode, SyncLoop, SyncService,
+    AssetsService, Database, PageId, PagesService, SetupCode, SyncLoop, SyncService,
     test_server::{Fault, TestServer},
 };
 use mind_mac::services::{
@@ -356,6 +357,68 @@ fn a_restart_goes_on_with_the_code_in_the_keychain(cx: &mut TestAppContext) {
     click("sync-try-again", window, cx);
     wait_for_state("Synced", window, cx);
     assert_eq!(label_of(window, cx, "sync-icon").as_deref(), Some("Synced"));
+}
+
+/// A picture of 5 MB that another program adds to a page while the app syncs reaches the second Mac with its
+/// page, and a picture of the second Mac reaches the file of the app. The storage has neither picture.
+#[gpui_kit::test]
+fn a_picture_reaches_the_other_mac_with_its_page(cx: &mut TestAppContext) {
+    let server = TestServer::start();
+    let (folder, secrets) = (TempFolder::new(), Arc::new(MemorySecrets::default()));
+    let (window, page) = open_sync_tab(&folder, &secrets, cx);
+    start(&server, |_| {}, window, cx);
+    wait_for_state("Synced", window, cx);
+    let code = secrets.code.lock().unwrap().clone().unwrap();
+    let code = SetupCode::parse(&code).unwrap();
+    let other = TempFolder::new();
+    let other_db = Database::open(other.paths().database).unwrap();
+    block_on(SyncService::new(&other_db).check(&code, false)).unwrap();
+    block_on(SyncService::new(&other_db).turn_on()).unwrap();
+    let _sync = SyncLoop::start(other.paths().database, code, |_| {});
+
+    let (here, there) = (picture(1, 5 << 20), picture(2, 100_000));
+    let db = Database::open(folder.paths().database).unwrap();
+    block_on(AssetsService::new(&db).add_to_page(page, here.clone())).unwrap();
+    // The picture comes first, and then the line that shows it.
+    let other_file = Connection::open(other.paths().database).unwrap();
+    let blocks = "SELECT count(*) FROM block WHERE asset IS NOT NULL";
+    wait_until(window, cx, |_| {
+        let used: i64 = other_file.query_row(blocks, [], |row| row.get(0)).unwrap();
+        used == 1
+    });
+    assert_eq!(pictures(&other_file), std::slice::from_ref(&here));
+
+    block_on(AssetsService::new(&other_db).add_to_page(page, there.clone())).unwrap();
+    let file = Connection::open(folder.paths().database).unwrap();
+    wait_until(window, cx, |_| pictures(&file).len() == 2);
+    assert!(pictures(&file).contains(&there));
+    let objects = server.objects();
+    for bytes in objects.values() {
+        assert!(!bytes.windows(64).any(|part| part == &here[1000..1064]));
+        assert!(!bytes.windows(64).any(|part| part == &there[1000..1064]));
+    }
+    assert!(objects.keys().any(|name| name.contains("/pictures/")));
+}
+
+/// A PNG picture of `size` bytes, whose bytes after the head come from `seed`.
+fn picture(seed: u64, size: usize) -> Vec<u8> {
+    let mut bytes = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x04\0\0\0\x02".to_vec();
+    let mut state = seed | 1;
+    while bytes.len() < size {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        bytes.extend_from_slice(&state.to_le_bytes());
+    }
+    bytes.truncate(size);
+    bytes
+}
+
+/// The bytes of each picture in `file`, in the order of their ids.
+fn pictures(file: &Connection) -> Vec<Vec<u8>> {
+    let mut rows = file.prepare("SELECT bytes FROM asset ORDER BY id").unwrap();
+    let rows = rows.query_map([], |row| row.get(0)).unwrap();
+    rows.map(Result::unwrap).collect()
 }
 
 /// The label of the element `id`, after a new frame.

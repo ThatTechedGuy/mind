@@ -3,8 +3,9 @@
 //! after the upload, which a real server does not make on request.
 //! The tests of the apps get it with the feature `test-server`.
 //! How: a thread takes the connections, and each connection gets its own thread. The server knows PUT
-//! with `If-None-Match` and GET. It checks the id of the key and the time, but not the signature: the same tests
-//! against SeaweedFS check that.
+//! with `If-None-Match` and GET. It refuses an object that it has before it reads the bytes, as S3 does, and
+//! it counts the requests at one time. It checks the id of the key and the time, but not the signature: the
+//! same tests against SeaweedFS check that.
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -32,6 +33,8 @@ pub enum Fault {
     CutAfter,
     /// The server waits before it does the request.
     Wait(Duration),
+    /// The connection stops after this number of bytes of the upload, or of the answer.
+    CutInside(usize),
 }
 
 #[derive(Default)]
@@ -45,6 +48,11 @@ struct State {
     /// Answers 403 for an object that is not there, as S3 does for a key that cannot list the bucket.
     cannot_list: bool,
     connections: usize,
+    /// The names of the objects that the server made, in their order.
+    made: Vec<String>,
+    /// The requests at this moment, and the most at one time.
+    open: usize,
+    most_open: usize,
 }
 
 /// A server with the bucket `mind`. It runs until the test program ends.
@@ -114,14 +122,54 @@ impl TestServer {
     pub fn connections(&self) -> usize {
         self.state.lock().unwrap().connections
     }
+
+    /// The names of the objects that the server made, in their order.
+    pub fn made(&self) -> Vec<String> {
+        self.state.lock().unwrap().made.clone()
+    }
+
+    /// The most requests at one time since the last call.
+    pub fn most_open(&self) -> usize {
+        let mut state = self.state.lock().unwrap();
+        let open = state.open;
+        std::mem::replace(&mut state.most_open, open)
+    }
+
+    /// The bytes of each object, by name.
+    pub fn objects(&self) -> HashMap<String, Vec<u8>> {
+        self.state.lock().unwrap().objects.clone()
+    }
+
+    /// Puts `bytes` in the place of the object `name`, or removes it, as a storage that a person changed.
+    pub fn set_object(&self, name: &str, bytes: Option<Vec<u8>>) {
+        let objects = &mut self.state.lock().unwrap().objects;
+        match bytes {
+            Some(bytes) => objects.insert(name.to_owned(), bytes),
+            None => objects.remove(name),
+        };
+    }
 }
 
 /// Answers the requests of one connection, one after the other, until the client or a fault closes it.
 fn serve(stream: &TcpStream, state: &Mutex<State>) -> io::Result<()> {
     state.lock().unwrap().connections += 1;
     let mut reader = BufReader::new(stream);
-    while answer(&mut reader, stream, state)? {}
-    Ok(())
+    loop {
+        // The request starts with its first byte, thus a connection that waits is no request.
+        if reader.fill_buf()?.is_empty() {
+            return Ok(());
+        }
+        {
+            let mut state = state.lock().unwrap();
+            state.open += 1;
+            state.most_open = state.most_open.max(state.open);
+        }
+        let open = answer(&mut reader, stream, state);
+        state.lock().unwrap().open -= 1;
+        if !open? {
+            return Ok(());
+        }
+    }
 }
 
 /// Reads one request and answers it. Returns whether the connection stays open.
@@ -171,6 +219,10 @@ fn answer(
     let is_now = DateTime::strptime("%Y%m%dT%H%M%SZ", parameter("X-Amz-Date"))
         .and_then(|time| TimeZone::UTC.to_timestamp(time))
         .is_ok_and(|time| now.duration_since(time).abs().as_mins() < 15);
+    let is_there = {
+        let state = state.lock().unwrap();
+        state.objects.contains_key(name) && !state.writes_over
+    };
     let refusal =
         if let Some(Fault::Answer(status, code) | Fault::SlowAnswer(_, status, code)) = fault {
             Some((status, error(code)))
@@ -180,6 +232,9 @@ fn answer(
             Some((403, error("AccessDenied")))
         } else if bucket != "mind" {
             Some((404, error("NoSuchBucket")))
+        } else if method == "PUT" && is_there && header("if-none-match") == Some("*") {
+            // As S3, before the bytes come.
+            Some((412, error("PreconditionFailed")))
         } else {
             None
         };
@@ -192,6 +247,12 @@ fn answer(
         if header("expect").is_some() {
             stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
         }
+        if let Some(Fault::CutInside(bytes)) = fault
+            && method == "PUT"
+        {
+            reader.read_exact(&mut body[..bytes.min(length)])?;
+            return Ok(false);
+        }
         reader.read_exact(&mut body)?;
     }
 
@@ -199,11 +260,15 @@ fn answer(
     let (status, body): (u16, Vec<u8>) = if let Some(refusal) = refusal {
         refusal
     } else if method == "PUT" {
-        let is_there = state.objects.contains_key(name);
-        match is_there && !state.writes_over && header("if-none-match") == Some("*") {
+        // Another upload of the same name can end first.
+        match state.objects.contains_key(name)
+            && !state.writes_over
+            && header("if-none-match") == Some("*")
+        {
             true => (412, error("PreconditionFailed")),
             false => {
                 state.objects.insert(name.to_owned(), body);
+                state.made.push(name.to_owned());
                 (200, Vec::new())
             }
         }
@@ -229,6 +294,7 @@ fn answer(
         // An upload has no body in its answer, thus the cut is in the headers.
         Some(Fault::CutAfter) if method == "PUT" => 10,
         Some(Fault::CutAfter) => bytes.len() - 1,
+        Some(Fault::CutInside(cut)) => cut.min(bytes.len() - 1),
         _ => bytes.len(),
     };
     stream.write_all(&bytes[..end])?;
