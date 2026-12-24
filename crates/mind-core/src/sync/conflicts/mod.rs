@@ -3,7 +3,14 @@
 //! Why: a merge keeps the work of both devices, but a value can lose, a page can come back, or a move can go
 //! back. The user must be able to see what happened and find the other version.
 //! How: one row of `sync_conflict` for each change that met. The merge writes the rows in the transaction of
-//! the entry, thus the list and the notes always agree. The list stays on this device.
+//! the entry, thus the list and the notes always agree. The list stays on this device. When the list loads,
+//! `facts` finds what the change is now, such as the title of its page, and `words` tells it in two
+//! sentences, thus each app shows the same words.
+
+mod facts;
+mod words;
+
+use std::collections::HashSet;
 
 use mind_editor::BlockId;
 use rusqlite::{Connection, params_from_iter, types::Value};
@@ -12,7 +19,7 @@ use uuid::Uuid;
 use crate::{PageId, VersionId, sync::rows::hex};
 
 /// What happened when a change of this device met a change of another device.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Met {
     /// Both devices changed one block, or one table, of a page. The page has the work of both, and both whole
     /// versions are in its history.
@@ -66,7 +73,7 @@ pub struct Conflict {
     pub met: Met,
     /// The time of the merge, in milliseconds of the clock of the storage.
     pub at: i64,
-    /// The page that the user sees, if any. It can be gone.
+    /// The page that the user sees, if any. It can be gone. For a line, it is the page of the line now.
     pub page: Option<PageId>,
     /// The block of a `Met::Merged`, when the devices changed the same block.
     pub block: Option<BlockId>,
@@ -74,10 +81,52 @@ pub struct Conflict {
     pub table: String,
     /// The column of a `Met::Newest`, such as "title".
     pub column: Option<String>,
-    /// The value of a `Met::Newest` that lost, as text. An id is a UUID.
+    /// The value of a `Met::Newest` that lost, as the user reads it: a title, the title of a page, or the
+    /// names of choices. `None` when it was empty.
     pub other: Option<String>,
-    /// The version of the other device in the history of the page, for a `Met::Merged`.
+    /// The version of the other device in the history of the page, for a `Met::Merged`. `None` also when
+    /// the history does not have it now.
     pub version: Option<VersionId>,
+    /// The title of `page` now. `None` when the page is gone, or the change has no page.
+    pub title: Option<String>,
+    /// Whether `page` is in the Trash now.
+    pub trashed: bool,
+    /// Whether the line `block` is still there, in `page`.
+    pub line_here: bool,
+    /// What happened, in one sentence: "Both devices changed the same words in “Trip”."
+    pub summary: String,
+    /// The other version, or where it is, in one or two sentences.
+    pub detail: String,
+}
+
+/// What the list knows of a change that met, in addition to its `Conflict`, for its words.
+#[derive(Debug, Clone, PartialEq)]
+struct Facts {
+    /// The name of the field, view, choice, or person of the row now. For a value of a database, the name of
+    /// its field.
+    name: Option<String>,
+    /// The value of a `Met::Newest` that lost.
+    other: Other,
+}
+
+/// A value that lost, as the user reads it.
+#[derive(Debug, Clone, PartialEq)]
+enum Other {
+    /// It had no value, such as no icon, no parent page, or an empty cell.
+    Empty,
+    /// The text of the value.
+    Text(String),
+    /// A value that cannot show now, such as the old parent page or a choice that was deleted since.
+    Gone,
+}
+
+impl Other {
+    fn text(&self) -> Option<&str> {
+        match self {
+            Self::Text(text) => Some(text),
+            Self::Empty | Self::Gone => None,
+        }
+    }
 }
 
 /// A change that met, as the merge keeps it.
@@ -93,14 +142,20 @@ pub(crate) struct Note {
     pub(crate) version: Option<Uuid>,
 }
 
-/// Keeps `notes`, made at `at` in the clock of the storage. The caller has the transaction.
+/// Keeps `notes`, made at `at` in the clock of the storage. Two parts of a merge can tell the same change, such
+/// as a page that came back for its own edit and for the edit of a line in it: the list keeps it one time.
+/// The caller has the transaction.
 pub(crate) fn keep(db: &Connection, notes: &[Note], at: i64) -> rusqlite::Result<()> {
     let mut insert = db.prepare_cached(
         "INSERT INTO sync_conflict \
          (id, made_at, reason, page_id, kind, key, name, other, version_id) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )?;
+    let mut kept = HashSet::new();
     for note in notes {
+        if !kept.insert((note.met, note.table, &note.key, note.column)) {
+            continue;
+        }
         insert.execute(params_from_iter([
             Value::Blob(Uuid::now_v7().as_bytes().to_vec()),
             Value::Integer(at),
@@ -121,7 +176,7 @@ fn id(id: Option<Uuid>) -> Value {
     id.map_or(Value::Null, |id| Value::Blob(id.as_bytes().to_vec()))
 }
 
-/// All the changes that met, the newest first.
+/// All the changes that met, the newest first, with what they are now and their words.
 pub(crate) fn list(db: &Connection) -> rusqlite::Result<Vec<Conflict>> {
     let mut rows = db.prepare_cached(
         "SELECT id, reason, made_at, page_id, kind, key, name, other, version_id \
@@ -133,7 +188,7 @@ pub(crate) fn list(db: &Connection) -> rusqlite::Result<Vec<Conflict>> {
         let block = (table == "block")
             .then(|| Uuid::try_parse(&key).ok().map(BlockId::from_uuid))
             .flatten();
-        Ok(Conflict {
+        let conflict = Conflict {
             id: row.get(0)?,
             // A newer Mind can keep a reason that this one does not know: it shows as a merge.
             met: Met::from_code(row.get(1)?).unwrap_or(Met::Merged),
@@ -142,11 +197,26 @@ pub(crate) fn list(db: &Connection) -> rusqlite::Result<Vec<Conflict>> {
             block,
             table,
             column: row.get(6)?,
-            other: text(row.get(7)?),
+            other: None,
             version: row.get::<_, Option<Uuid>>(8)?.map(VersionId),
-        })
+            title: None,
+            trashed: false,
+            line_here: false,
+            summary: String::new(),
+            detail: String::new(),
+        };
+        Ok((conflict, key, row.get::<_, Value>(7)?))
     })?;
-    found.collect()
+    let found = found.collect::<rusqlite::Result<Vec<_>>>()?;
+    found
+        .into_iter()
+        .map(|(mut conflict, key, other)| {
+            let facts = facts::find(db, &mut conflict, &key, other)?;
+            conflict.other = facts.other.text().map(str::to_owned);
+            (conflict.summary, conflict.detail) = words::words(&conflict, &facts);
+            Ok(conflict)
+        })
+        .collect()
 }
 
 /// Forgets the changes `ids` of the list. The caller has the transaction.

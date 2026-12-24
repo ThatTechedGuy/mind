@@ -1,14 +1,18 @@
-//! What: This file is responsible for the marks on the blocks that an assistant changed. A mark shows
-//! until the user looks at the block.
-//! Why: the user must find the change in a long note. A mark that never goes away would tell nothing.
-//! How: the library has the marks. While the note has marks, a timer runs. A marked block that is on the
-//! screen at two ticks in a row, in the active window, is seen. A tick asks for a new frame, thus the
-//! next tick knows whether the note still draws: the note of a tab in the background does not. A row of
-//! a table shows the marks of its cells.
+//! What: This file is responsible for the marks on the blocks. The mark of a block that an assistant changed
+//! shows until the user looks at the block. The mark of a line with both versions of the same words, after a
+//! merge of sync, shows until the user changes its words.
+//! Why: the user must find the change in a long note. A mark that never goes away would tell nothing. Two
+//! versions of the same words need a choice of the user, thus a look does not end that mark.
+//! How: the library has the marks. While the note has marks of assistants, a timer runs. A marked block that
+//! is on the screen at two ticks in a row, in the active window, is seen. A tick asks for a new frame, thus
+//! the next tick knows whether the note still draws: the note of a tab in the background does not. A row of
+//! a table shows the marks of its cells. The library ends the mark of the same words when the note changes
+//! the words of its line.
 
 use std::{collections::HashSet, time::Duration};
 
 use super::*;
+use crate::{components::change_bar::ChangeBar, theme::PURPLE};
 
 /// The time between two ticks.
 const LOOK_TIME: Duration = Duration::from_secs(2);
@@ -45,10 +49,31 @@ impl EditorView {
         })
     }
 
-    /// The assistant that changed block `block`, until the user looks at the block.
-    pub(super) fn changed_by(&self, block: usize, cx: &App) -> Option<SharedString> {
+    /// The bar of block `block`: the mark of the same words of two devices, or the mark of the assistant that
+    /// changed it.
+    pub(super) fn bar(&self, block: usize, cx: &App) -> Option<ChangeBar> {
+        let library = self.library.read(cx);
+        let document = self.note.read(cx).document();
+        let end = match document.blocks()[block].kind() == BlockKind::TableRow {
+            true => document.children_end(block),
+            false => block + 1,
+        };
+        // An old version of the note has the blocks of now, but the marks are not a part of it.
+        let met = self.backlinks.is_some()
+            && document.blocks()[block..end]
+                .iter()
+                .any(|block| library.is_met(block.id()));
+        if met {
+            return Some(ChangeBar {
+                label: "Both versions of the same words are in this line".into(),
+                colour: PURPLE,
+            });
+        }
         let (_, author) = self.marks_of(block, cx).next()?;
-        Some(author.clone().into())
+        Some(ChangeBar {
+            label: format!("Changed by {author}").into(),
+            colour: Theme::global(cx).palette().accent,
+        })
     }
 
     /// Starts the ticks when the note has marks. The view calls it in each frame.

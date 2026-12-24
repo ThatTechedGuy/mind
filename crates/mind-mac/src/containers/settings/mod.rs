@@ -94,8 +94,8 @@ impl Settings {
             open_tab: tab,
             scroll: ScrollHandle::new(),
             name,
-            assistants: cx.new(|cx| AssistantsTab::new(library, window, cx)),
-            sync: cx.new(|cx| SyncTab::new(sync, window, cx)),
+            assistants: cx.new(|cx| AssistantsTab::new(library.clone(), window, cx)),
+            sync: cx.new(|cx| SyncTab::new(sync, library, window, cx)),
             _name_edits: name_edits,
         }
     }

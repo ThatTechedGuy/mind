@@ -191,6 +191,25 @@ impl EditorView {
         self.scroll_to.set(Some((start, SCROLL_FRAMES)));
     }
 
+    /// Shows the block `id`, as a match shows: it opens the toggles and the tabs that hide it, puts the caret
+    /// at its end, scrolls to it, and takes the keys. Thus Enter adds a line after it, and keeps its words. A
+    /// block that is gone changes nothing.
+    pub fn show_block(&mut self, id: BlockId, window: &mut Window, cx: &mut Context<Self>) {
+        let document = self.note.read(cx).document();
+        let Some(block) = document.index_of(id) else {
+            return;
+        };
+        let (ops, end) = (
+            fold::reveal(document, block),
+            document.blocks()[block].text().len(),
+        );
+        self.apply(ops, cx);
+        self.select(Selection::caret(Caret::new(block, end)), false, cx);
+        self.scroll_to
+            .set(Some((Caret::new(block, 0), SCROLL_FRAMES)));
+        window.focus(&self.focus, cx);
+    }
+
     /// Tells the bar that the text of the note changed.
     pub(super) fn find_edited(&mut self) {
         if let Some(find) = &mut self.find {

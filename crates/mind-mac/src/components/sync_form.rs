@@ -1,14 +1,15 @@
 //! What: This file is responsible for the Sync tab of the settings. With sync off, the user picks the first
 //! Mac or another Mac. The first Mac has the fields of the storage, and another Mac has the field of a setup
 //! code. With sync on, it has the state of sync, the storage, the setup
-//! code after Touch ID, and the button that turns sync off.
+//! code after Touch ID, and the button that turns sync off. The list of the changes that met shows under the
+//! state, thus a click on the sync icon shows it at once.
 //! Why: the user starts sync on the first Mac with an S3 bucket, and on each other Mac with the code. Without
 //! the code nobody can read the bucket, thus the tab asks the user to keep it in a password manager.
 //! How: a component. The settings own the fields, the work on its way, and its error, and give each click to
 //! a callback. An error shows under the part that failed.
 
 use gpui_kit::{
-    App, Div, Entity, SharedString, TestSupportExt as _, Window,
+    AnyElement, App, Div, Entity, SharedString, TestSupportExt as _, Window,
     base::input::InputState,
     component::{
         Disableable as _, Icon, Sizable as _,
@@ -102,15 +103,19 @@ pub struct SyncForm {
     pub code: Option<SharedString>,
     /// What each button does.
     pub callbacks: SyncCallbacks,
+    /// The list of the changes that met. It shows under the state while sync is on, and at the end while
+    /// sync is off.
+    pub met: Option<AnyElement>,
 }
 
 impl RenderOnce for SyncForm {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
         let tab = settings_tab("Sync", palette);
+        let met = self.met.take();
         match self.state.clone() {
-            None => tab.child(self.off(palette)),
-            Some(state) => tab.child(self.on(&state, palette, cx)),
+            None => tab.child(self.off(palette)).children(met),
+            Some(state) => tab.child(self.on(&state, met, palette, cx)),
         }
     }
 }
@@ -233,8 +238,8 @@ impl SyncForm {
             .child(self.action(SyncStep::Join, &self.callbacks.on_join, "sync-join", "Join"))
     }
 
-    /// The tab while sync is on.
-    fn on(&self, state: &SyncState, palette: &Palette, cx: &App) -> Div {
+    /// The tab while sync is on, with the changes that met `met` under the state.
+    fn on(&self, state: &SyncState, met: Option<AnyElement>, palette: &Palette, cx: &App) -> Div {
         let look = sync_look(state);
         let callbacks = &self.callbacks;
         let code_shown = self.code.is_some();
@@ -245,6 +250,7 @@ impl SyncForm {
         let on_turn_off = callbacks.on_turn_off.clone();
         div()
             .child(self.state_row(&look, palette))
+            .children(met)
             .children(
                 self.place
                     .clone()

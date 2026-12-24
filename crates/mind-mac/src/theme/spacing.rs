@@ -200,8 +200,12 @@ pub const DRAG_SCROLL_STEP: Rems = dp(12.);
 /// The corner radius of the buttons of the block handle.
 pub const RADIUS_HANDLE: Rems = dp(4.);
 
-/// The width of the bar at the left of a block that an assistant changed.
+/// The width of the bar at the left of a block that an assistant changed, or of a line with both versions of
+/// the same words.
 pub const CHANGE_BAR_WIDTH: Rems = dp(2.);
+
+/// The size of the dot on the sync icon when changes met.
+pub const MET_DOT: Rems = dp(6.);
 
 /// The width of the line at the left of a quote.
 pub const QUOTE_LINE_WIDTH: Rems = dp(3.);

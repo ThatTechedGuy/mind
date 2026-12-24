@@ -15,12 +15,45 @@ impl TabsView {
     /// Shows `page` in the active tab. When a tab already shows it, that tab becomes active, and
     /// the note stays where the user left it.
     pub fn open(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        // A line that waits for an earlier open must not show at this one.
+        self.reveal = None;
         if let Some(index) = self.tab_of(page.id()) {
             self.activate(index, cx);
             return;
         }
         self.tabs[self.active].history.visit(Visit::Page(page.id()));
         self.show_page(page, window, cx);
+    }
+
+    /// Shows `page` in the active tab as `open` does, and then its line `block`, when there is one.
+    pub fn open_at(
+        &mut self,
+        page: Page,
+        block: Option<BlockId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = page.id();
+        self.open(page, window, cx);
+        // The load ends later, thus it finds the line.
+        self.reveal = block.map(|block| (id, block));
+        // A tab that showed the note already has its editor. Else the load shows the line.
+        if let Some(editor) = self.tabs[self.active].editor.clone() {
+            self.reveal_in(id, &editor, window, cx);
+        }
+    }
+
+    /// Shows the line that waits for the note `id` in `editor`, the editor of that note.
+    fn reveal_in(
+        &mut self,
+        id: PageId,
+        editor: &Entity<EditorView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some((_, block)) = self.reveal.take_if(|(page, _)| *page == id) {
+            editor.update(cx, |editor, cx| editor.show_block(block, window, cx));
+        }
     }
 
     /// Shows `page` in the active tab, which keeps its history.
@@ -142,6 +175,7 @@ impl TabsView {
                         if let Some(database) = database {
                             this.show_fields((id, load), database, &editor, window, cx);
                         }
+                        this.reveal_in(id, &editor, window, cx);
                         cx.notify();
                     });
                 }

@@ -172,12 +172,16 @@ fn cells(device: &Device, page: PageId) -> (Vec<String>, usize) {
 }
 
 /// Different cells of a table both stay. A new row on one device and a new column on the other give two
-/// tables, as in slice 10, with a mark on the page.
+/// tables, as in slice 10, with an item for the page. A line that both change has an item of its own.
 #[test]
 fn other_cells_stay_and_new_rows_and_columns_give_two_tables() {
     let log = Log::new(TestServer::start().storage());
     let (devices, mut syncers, _) = two_devices(&log);
     let page = table_page(&devices[0]);
+    let pages = |at: usize| PagesService::new(&devices[at].db);
+    let last = block_on(pages(0).text(page)).unwrap().blocks()[6].id();
+    let note = Block::new(BlockId::new(), "the cat sat".into());
+    block_on(pages(0).save_blocks(page, vec![(note, Some(last))], vec![])).unwrap();
     syncers[0].round().unwrap();
     syncers[1].round().unwrap();
     edit(&devices[0], page, 2, Some("a1"));
@@ -188,7 +192,6 @@ fn other_cells_stay_and_new_rows_and_columns_give_two_tables() {
         (vec!["a1".into(), "b".into(), "c".into(), "d2".into()], 1)
     );
 
-    let pages = |at: usize| PagesService::new(&devices[at].db);
     let text = block_on(pages(0).text(page)).unwrap();
     let row = Block::new(BlockId::new(), String::new()).with_kind(BlockKind::TableRow, 1);
     let new = |text: &str| Block::new(BlockId::new(), text.into()).with_kind(BlockKind::CELL, 2);
@@ -204,6 +207,16 @@ fn other_cells_stay_and_new_rows_and_columns_give_two_tables() {
     let column =
         [(3, "x"), (6, "y")].map(|(after, name)| (new(name), Some(text.blocks()[after].id())));
     block_on(pages(1).save_blocks(page, column.to_vec(), vec![])).unwrap();
+    // Both devices also change the same words of the line under the table, thus the page has two items.
+    let line = |at: usize| {
+        let text = block_on(pages(at).text(page)).unwrap();
+        text.blocks()
+            .iter()
+            .position(|block| block.text() == "the cat sat")
+            .unwrap()
+    };
+    edit(&devices[0], page, line(0), Some("the cart sat"));
+    edit(&devices[1], page, line(1), Some("the cast sat"));
     exchange(&devices, &mut syncers);
     let (cells, tables) = cells(&devices[0], page);
     assert_eq!(tables, 2, "{cells:?}");
@@ -211,10 +224,10 @@ fn other_cells_stay_and_new_rows_and_columns_give_two_tables() {
         assert!(cells.contains(&cell.to_owned()), "{cell} in {cells:?}");
     }
     let met = met(&devices[1]);
-    assert_eq!(
-        (met.len(), met[0].met, met[0].table.as_str()),
-        (1, Met::Merged, "page")
-    );
+    assert!(met.iter().all(|item| item.met == Met::Merged), "{met:?}");
+    let mut tables: Vec<&str> = met.iter().map(|item| item.table.as_str()).collect();
+    tables.sort();
+    assert_eq!(tables, ["block", "page"]);
 }
 
 /// Moves the time of the unsent change of the row `ids` of `table` on `device`: later or earlier than the

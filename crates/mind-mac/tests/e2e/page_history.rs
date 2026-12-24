@@ -376,7 +376,7 @@ fn a_restore_of_a_closed_page_shows_its_links_again(cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, cx| {
         assert_eq!(label(window, "page-title").as_deref(), Some("Lisbon"));
         assert!(window.try_find("backlinks").is_none());
-        window.dispatch_action(Box::new(OpenPageHistory(trip)), cx);
+        window.dispatch_action(Box::new(OpenPageHistory(trip, None)), cx);
     })
     .unwrap();
     wait_until(window, cx, |window| {

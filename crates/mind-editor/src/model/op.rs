@@ -209,6 +209,37 @@ impl Op {
         }
     }
 
+    /// Whether the op changes the words of a block or removes a block, such as typing or a cut. `document` is
+    /// the document after the op. A split or a join changes words only when words move: Enter at the end of a
+    /// line, or Backspace that joins an empty line, keeps them. A move, a new kind, a new style, or an indent
+    /// keeps the words.
+    // shortcut: the app gives the document after all the ops of one update, thus a redo of Enter and of
+    // typing counts the Enter as a change, and Enter at the start of a line moves its words and counts too;
+    // give each op its own document if a mark of the same words goes too early for users.
+    pub fn changes_text(&self, document: &Document) -> bool {
+        let text_of = |id: &BlockId| {
+            document
+                .index_of(*id)
+                .map(|at| document.blocks()[at].text())
+        };
+        match self {
+            Self::InsertText { .. } | Self::DeleteText { .. } | Self::RemoveBlocks { .. } => true,
+            Self::SplitBlock { new, .. } => text_of(new).is_some_and(|text| !text.is_empty()),
+            Self::JoinBlocks { block, at, .. } => {
+                text_of(block).is_some_and(|text| text.len() > *at)
+            }
+            Self::SetKinds { .. }
+            | Self::SetStyles { .. }
+            | Self::Indent { .. }
+            | Self::MoveBlocks { .. }
+            | Self::InsertBlocks { .. }
+            | Self::InsertColumn { .. }
+            | Self::RemoveColumn { .. }
+            | Self::MoveColumn { .. }
+            | Self::ReorderChildren { .. } => false,
+        }
+    }
+
     /// Gives `save` each block whose row a save must write after this op. `document` is the
     /// document after the op, and `index` is the index that `Document::apply` returned. A change of
     /// styles or of kinds gives only the blocks with new styles or kinds, such as the two ends of a
@@ -369,5 +400,57 @@ impl Op {
                 by: -by,
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Block, Document};
+
+    /// Whether `op` changes the words of the document with the lines `texts`, after it applies.
+    fn changes(texts: &[&str], op: impl Fn(&[BlockId]) -> Op) -> bool {
+        let blocks: Vec<Block> = texts
+            .iter()
+            .map(|text| Block::new(BlockId::new(), (*text).to_owned()))
+            .collect();
+        let ids: Vec<BlockId> = blocks.iter().map(Block::id).collect();
+        let mut document = Document::new(blocks);
+        let op = op(&ids);
+        document.apply(&op);
+        op.changes_text(&document)
+    }
+
+    /// Only a split or a join that moves words changes the text. Enter at the start of a line moves all its
+    /// words to the new line, thus it counts.
+    #[test]
+    fn a_split_or_a_join_changes_the_text_only_when_words_move() {
+        let split = |at| {
+            move |ids: &[BlockId]| Op::SplitBlock {
+                block: ids[0],
+                at,
+                new: BlockId::new(),
+                kind: BlockKind::Paragraph,
+                depth: 0,
+            }
+        };
+        assert!(!changes(&["the cat"], split(7)));
+        assert!(changes(&["the cat"], split(3)));
+        assert!(changes(&["the cat"], split(0)));
+        let join = |ids: &[BlockId]| Op::JoinBlocks {
+            block: ids[0],
+            at: 7,
+            second: ids[1],
+            kind: BlockKind::Paragraph,
+            depth: 0,
+        };
+        assert!(!changes(&["the cat", ""], join));
+        assert!(changes(&["the cat", " sat"], join));
+        let kind = |ids: &[BlockId]| Op::SetKinds {
+            block: ids[0],
+            from: vec![BlockKind::Paragraph],
+            to: vec![BlockKind::Heading1],
+        };
+        assert!(!changes(&["the cat"], kind));
     }
 }

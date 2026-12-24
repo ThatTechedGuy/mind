@@ -114,6 +114,18 @@ impl HistoryService {
             // The text comes after the title, because the page can link to itself.
             let (_, document) = storage::read(db, version)?;
             blocks::replace(db, page, &document, now)?;
+            // The user chose this version, thus the changes of sync that met in it are done. So are the changes
+            // of a merge that came after this version, because the merged text is gone now. The merge keeps
+            // the version of this device, then the other version, then starts the merged text, all at one
+            // time, thus the time and the id together give their order. The list stays on this device and is
+            // not in the guard, thus Undo of a restore by an assistant does not bring the items back.
+            db.prepare_cached(
+                "DELETE FROM sync_conflict WHERE version_id IN (SELECT other.id \
+                 FROM page_version AS other, page_version AS chosen WHERE chosen.id = ?1 \
+                 AND other.page_id = chosen.page_id \
+                 AND (other.started_at, other.id) >= (chosen.edited_at, chosen.id))",
+            )?
+            .execute([version.0])?;
             // The last step, because it can remove the version of this restore.
             storage::thin(db, page, now)?;
             Ok((title, document))

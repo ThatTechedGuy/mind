@@ -84,22 +84,11 @@ impl DatabaseContent {
 
     /// The text of `value` as the views show it. A choice or a page that is gone has no text.
     pub fn value_text(&self, tree: &PageTree, value: &Value) -> String {
-        match value {
-            Value::Text(text) => text.clone(),
-            Value::Number(number) => number.to_string(),
-            Value::Choices(choices) => {
-                let names = choices.iter().filter_map(|id| self.choice(*id));
-                join(names.map(|choice| choice.name.as_str()))
-            }
-            Value::Date(date) => date.strftime("%b %-d, %Y").to_string(),
-            Value::Checked => "Yes".to_owned(),
-            Value::Pages(pages) => join(
-                pages
-                    .iter()
-                    .filter_map(|id| tree.page(*id))
-                    .map(|page| page.title()),
-            ),
-        }
+        value_words(
+            value,
+            |id| self.choice(id).map(|choice| choice.name.as_str()),
+            |id| tree.page(id).map(|page| page.title()),
+        )
     }
 
     /// The value that the user typed as `text` in a cell or a filter of `field`, `Ok(None)` for an
@@ -171,6 +160,23 @@ impl DatabaseContent {
         values
             .map(|value| value.map(&mut exact).unwrap_or_default())
             .collect()
+    }
+}
+
+/// The text of `value` as the views show it. `choice` gives the name of a choice, and `page` the title of a
+/// page. A choice or a page that is gone has no text.
+pub(crate) fn value_words<'a>(
+    value: &Value,
+    choice: impl Fn(ChoiceId) -> Option<&'a str>,
+    page: impl Fn(PageId) -> Option<&'a str>,
+) -> String {
+    match value {
+        Value::Text(text) => text.clone(),
+        Value::Number(number) => number.to_string(),
+        Value::Choices(choices) => join(choices.iter().filter_map(|id| choice(*id))),
+        Value::Date(date) => date.strftime("%b %-d, %Y").to_string(),
+        Value::Checked => "Yes".to_owned(),
+        Value::Pages(pages) => join(pages.iter().filter_map(|id| page(*id))),
     }
 }
 

@@ -22,8 +22,9 @@
 //! share, and the maker of the web views of the artifacts.
 //!
 //! `outside` sees the changes of other programs, such as the `mind` command, and shows them. `marks`
-//! keeps the marks on the blocks that an assistant changed, `requests` shows the questions of the
-//! assistants, and `settings` shares the settings of the app with them.
+//! keeps the marks on the blocks that an assistant changed, `met` keeps the changes that met in a merge of
+//! sync, `requests` shows the questions of the assistants, and `settings` shares the settings of the app
+//! with them.
 //!
 //! `notes` keeps the open notes. When the app quits, each note saves its changes, and the app waits
 //! for all the writes.
@@ -31,6 +32,7 @@
 mod databases;
 mod links;
 mod marks;
+mod met;
 mod notes;
 mod outside;
 mod requests;
@@ -43,13 +45,13 @@ mod versions;
 use std::{
     collections::{HashMap, HashSet},
     mem,
-    time::{Duration, SystemTime},
+    time::Duration,
 };
 
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 use mind_core::{
     AssetsService, AssistantChange, AssistantsService, Database, DatabasesService, FavouriteRows,
-    HistoryService, Page, PageBatch, PageCopy, PageCursor, PageId, PageQuery, PageStats, PageTree,
+    HistoryService, Page, PageBatch, PageCopy, PageCursor, PageId, PageQuery, PageTree,
     PagesService, PeopleService, Setting, TreeRow,
 };
 use mind_editor::{BlockId, Rename};
@@ -129,6 +131,8 @@ pub struct Library {
     open_notes: HashMap<PageId, WeakEntity<Note>>,
     /// The blocks of the open notes that an assistant changed: see `marks`.
     marks: HashMap<PageId, HashMap<BlockId, String>>,
+    /// The changes that met in a merge of sync: see `met`.
+    met: met::ChangesMet,
     /// Whether a question of an assistant is on the screen: see `requests`.
     asking: bool,
     /// The settings that the database has for the assistants: see `settings`.
@@ -171,6 +175,7 @@ impl Library {
             answers: Task::ready(()),
             open_notes: HashMap::new(),
             marks: HashMap::new(),
+            met: met::ChangesMet::default(),
             asking: false,
             shared_settings: Vec::new(),
             renamed: HashMap::new(),
@@ -292,29 +297,6 @@ impl Library {
         after: Option<PageCursor>,
     ) -> impl Future<Output = mind_core::Result<PageBatch>> + use<> {
         self.pages_service.find(query, after)
-    }
-
-    /// Returns the first `count` paragraphs of the note `id`, for a preview.
-    pub fn preview(
-        &self,
-        id: PageId,
-        count: usize,
-    ) -> impl Future<Output = mind_core::Result<Vec<String>>> + use<> {
-        self.pages_service.preview(id, count)
-    }
-
-    /// Returns the time of the last change of the note `id`, for the bar of its tab.
-    pub fn edited(
-        &self,
-        id: PageId,
-    ) -> impl Future<Output = mind_core::Result<SystemTime>> + use<> {
-        self.pages_service.edited(id)
-    }
-
-    /// Returns the time of the last change and the counts of words and characters of the note
-    /// `id`, for its menu.
-    pub fn stats(&self, id: PageId) -> impl Future<Output = mind_core::Result<PageStats>> + use<> {
-        self.pages_service.stats(id)
     }
 
     /// The pictures of the notes, for the views of the notes.

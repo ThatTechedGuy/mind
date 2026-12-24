@@ -4,24 +4,29 @@
 //! here. A failure must tell what is wrong next to the part that failed.
 //! How: a view. It gives each click to `Syncing`, which owns sync for all the windows, and shows the answer.
 //! The code shows after a new start and after Touch ID, and goes when the settings close. Turn off asks
-//! first, because the code then leaves the Keychain.
+//! first, because the code then leaves the Keychain. Under the form, it shows the changes that met, which
+//! the library keeps, also while sync is off. A click on an item opens its page, its line, the Trash, or
+//! the other version, through the commands of the window.
 
 use std::rc::Rc;
 
 use gpui_kit::{
-    Context, Entity, PromptLevel, SharedString, Subscription, Window, base::input::InputState,
-    prelude::*,
+    AnyElement, App, AppContext as _, Context, Entity, PromptLevel, SharedString, Subscription,
+    UniformListScrollHandle, Window, base::input::InputState, prelude::*,
 };
-use mind_core::Storage;
+use mind_core::{Conflict, Storage};
 
 use crate::{
+    app::commands::{OpenPageAt, OpenPageHistory, OpenTrash},
     components::{
-        OnClick,
+        OnClick, OnPick,
+        met_list::{MetItem, MetList},
         sync_form::{StorageFields, SyncCallbacks, SyncForm, SyncStep},
         sync_status::sentence,
     },
     services::{
         alert,
+        library::Library,
         sync::{SyncShown, Syncing},
     },
 };
@@ -29,6 +34,10 @@ use crate::{
 /// The Sync tab.
 pub(super) struct SyncTab {
     sync: Entity<Syncing>,
+    /// The notes, which keep the changes that met.
+    library: Entity<Library>,
+    /// The scroll position of the changes that met.
+    met_scroll: UniformListScrollHandle,
     storage: StorageFields,
     join_code: Entity<InputState>,
     /// Whether the user picked "Another Mac syncs already".
@@ -36,13 +45,18 @@ pub(super) struct SyncTab {
     busy: Option<SyncStep>,
     error: Option<(SyncStep, SharedString)>,
     code: Option<SharedString>,
-    /// Draws the tab again when the state of sync changes.
-    _sync: Subscription,
+    /// Draws the tab again when the state of sync or the changes that met change.
+    _sync: [Subscription; 2],
 }
 
 impl SyncTab {
-    /// Makes the tab of `sync`.
-    pub(super) fn new(sync: Entity<Syncing>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// Makes the tab of `sync`, with the changes that met of `library`.
+    pub(super) fn new(
+        sync: Entity<Syncing>,
+        library: Entity<Library>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut input = |placeholder: &str, masked: bool| {
             let placeholder = placeholder.to_owned();
             cx.new(|cx| {
@@ -60,8 +74,13 @@ impl SyncTab {
         };
         let join_code = input("mind-sync-1:…", false);
         Self {
-            _sync: cx.observe(&sync, |_, _, cx| cx.notify()),
+            _sync: [
+                cx.observe(&sync, |_, _, cx| cx.notify()),
+                cx.observe(&library, |_, _, cx| cx.notify()),
+            ],
             sync,
+            library,
+            met_scroll: UniformListScrollHandle::new(),
             storage,
             join_code,
             join: false,
@@ -186,6 +205,52 @@ impl SyncTab {
         .detach();
     }
 
+    /// The list of the changes that met, when it has items.
+    fn met_list(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let list = self.library.read(cx).changes_met().clone();
+        if list.is_empty() {
+            return None;
+        }
+        let items = list.iter().map(|item| MetItem {
+            summary: item.summary.clone().into(),
+            detail: item.detail.clone().into(),
+            opens: item.title.is_some(),
+            has_version: item.version.is_some() && !item.trashed,
+        });
+        // The callbacks use the list of this frame, thus a list that loads again cannot change the item.
+        let pick = |work: fn(&Conflict, &mut Window, &mut App)| -> OnPick<usize> {
+            let list = list.clone();
+            Rc::new(move |index, window, cx| work(&list[index], window, cx))
+        };
+        let library = self.library.downgrade();
+        let forget = move |ids: Vec<uuid::Uuid>, cx: &mut App| {
+            let _ = library.update(cx, |library, cx| library.forget_met(ids, cx));
+        };
+        let on_remove: OnPick<usize> = {
+            let (list, forget) = (list.clone(), forget.clone());
+            Rc::new(move |index, _, cx| forget(vec![list[index].id], cx))
+        };
+        let all: Vec<_> = list.iter().map(|item| item.id).collect();
+        let remove_all: OnClick = Rc::new(move |_, cx| forget(all.clone(), cx));
+        Some(
+            MetList {
+                items: items.collect(),
+                scroll: self.met_scroll.clone(),
+                on_open: pick(open_item),
+                on_version: pick(|item, window, cx| {
+                    if let Some(page) = item.page {
+                        window.dispatch_action(Box::new(OpenPageHistory(page, item.version)), cx);
+                    }
+                }),
+                on_remove,
+                on_remove_all: Rc::new(move |window, cx| {
+                    ask_remove_all(remove_all.clone(), window, cx)
+                }),
+            }
+            .into_any_element(),
+        )
+    }
+
     /// A callback that runs `work` on this tab.
     fn callback(
         &self,
@@ -197,6 +262,36 @@ impl SyncTab {
             let _ = this.update(cx, |this, cx| work(this, window, cx));
         })
     }
+}
+
+/// Opens the place of `item`: its page at its line, or the Trash when the page is there.
+fn open_item(item: &Conflict, window: &mut Window, cx: &mut App) {
+    match (item.page, item.trashed) {
+        (Some(_), true) => window.dispatch_action(Box::new(OpenTrash), cx),
+        (Some(page), false) => {
+            let line = item.block.filter(|_| item.line_here);
+            window.dispatch_action(Box::new(OpenPageAt(page, line)), cx);
+        }
+        (None, _) => {}
+    }
+}
+
+/// Asks first, then removes all the changes that met with `remove_all`.
+fn ask_remove_all(remove_all: OnClick, window: &mut Window, cx: &mut App) {
+    let answer = window.prompt(
+        PromptLevel::Info,
+        "Remove all the changes from the list?",
+        Some("Your notes do not change, and the page history keeps the other versions."),
+        &["Remove All", "Cancel"],
+        cx,
+    );
+    let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        if answer.await == Ok(0) {
+            let _ = handle.update(cx, |_, window, cx| remove_all(window, cx));
+        }
+    })
+    .detach();
 }
 
 /// The text of a failure as a sentence: "The storage has no bucket with this name."
@@ -253,6 +348,7 @@ impl Render for SyncTab {
             error: self.error.clone(),
             code: self.code.clone(),
             callbacks,
+            met: self.met_list(cx),
         }
         .into_any_element()
     }

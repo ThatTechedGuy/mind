@@ -145,7 +145,7 @@ pub(super) fn finish(db: &Connection, merge: &PageMerge, now: i64) -> Result<Vec
         let version = keep_both(db, merge.page, mine, theirs, now)?;
         let mut keys: Vec<(&'static str, String)> =
             merge.met.iter().map(|key| ("block", key.clone())).collect();
-        if merge.doubled && keys.is_empty() {
+        if merge.doubled {
             keys.push(("page", merge.page.0.simple().to_string().to_uppercase()));
         }
         notes.extend(keys.into_iter().map(|(table, key)| Note {

@@ -1,20 +1,22 @@
 //! What: This file is responsible for the look of the state of sync: its icon, its words, and its reason. It
-//! also draws the sync icon of the sidebar.
-//! Why: the sidebar and Settings must show the same icon and the same words for each state.
+//! also draws the sync icon of the sidebar, with a dot when changes met.
+//! Why: the sidebar and Settings must show the same icon and the same words for each state. The user must
+//! see that two devices changed the same thing, also when the window shows no page of it.
 //! How: `sync_look` gives the look of a state. `SyncIcon` is a small icon button with the look in its
-//! tooltip. A click opens the Sync tab, which has the reason and "Try again".
+//! tooltip, and a purple dot with the count of the changes that met. A click opens the Sync tab, which has
+//! the reason, "Try again", and the list of the changes that met.
 
 use std::time::Duration;
 
 use gpui_kit::{
     App, SharedString, TestSupportExt as _, Window, assets::IconName, component::tooltip::Tooltip,
-    prelude::*,
+    div, prelude::*,
 };
 use mind_core::SyncState;
 
 use crate::{
     components::{OnClick, controls::icon_button},
-    theme::{ICON_BUTTON, RED, Theme},
+    theme::{ICON_BUTTON, MET_DOT, PURPLE, RADIUS_FULL, RED, Theme},
 };
 
 /// How a state of sync looks.
@@ -89,6 +91,8 @@ fn wait(time: Duration) -> String {
 pub struct SyncIcon {
     /// The state that the icon shows.
     pub state: SyncState,
+    /// The number of the changes that met.
+    pub met: usize,
     /// Opens the Sync tab.
     pub on_click: OnClick,
 }
@@ -97,13 +101,30 @@ impl RenderOnce for SyncIcon {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = Theme::global(cx).palette();
         let look = sync_look(&self.state);
-        let tip: SharedString = match &look.reason {
-            Some(reason) => format!("{}: {reason}", look.title).into(),
-            None => look.title.into(),
+        let tip = match &look.reason {
+            Some(reason) => format!("{}: {reason}", look.title),
+            None => look.title.to_owned(),
+        };
+        let tip: SharedString = match self.met {
+            0 => tip.into(),
+            1 => format!("{tip}. 1 change met: click to see it.").into(),
+            count => format!("{tip}. {count} changes met: click to see them.").into(),
         };
         let on_click = self.on_click;
         icon_button("sync-icon", look.icon, ICON_BUTTON, palette)
             .when(look.stopped, |this| this.text_color(RED))
+            .relative()
+            .when(self.met > 0, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .size(MET_DOT)
+                        .rounded(RADIUS_FULL)
+                        .bg(PURPLE),
+                )
+            })
             .on_click(move |_, window, cx| {
                 // The "Settings" row under the icon would open the first tab.
                 cx.stop_propagation();

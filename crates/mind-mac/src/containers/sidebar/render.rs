@@ -136,13 +136,15 @@ impl Render for Sidebar {
 }
 
 impl Sidebar {
-    /// The sync icon at the right end of the "Settings" row, while sync is on. A click opens the Sync tab.
+    /// The sync icon at the right end of the "Settings" row, while sync is on, with a dot when changes met. A
+    /// click opens the Sync tab.
     fn sync_icon(&self, cx: &Context<Self>) -> Option<SyncIcon> {
         let SyncShown::On(state) = self.sync.read(cx).shown() else {
             return None;
         };
         Some(SyncIcon {
             state: state.clone(),
+            met: self.library.read(cx).changes_met().len(),
             on_click: Rc::new(|window, cx| window.dispatch_action(Box::new(OpenSync), cx)),
         })
     }

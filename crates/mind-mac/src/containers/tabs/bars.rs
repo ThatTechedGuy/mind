@@ -86,7 +86,7 @@ impl TabsView {
                 .map(|page| {
                     let id = page.id();
                     Rc::new(move |window: &mut Window, cx: &mut App| {
-                        window.dispatch_action(Box::new(OpenPageHistory(id)), cx);
+                        window.dispatch_action(Box::new(OpenPageHistory(id, None)), cx);
                     }) as _
                 }),
             on_trash: Rc::new(move |_, cx| {

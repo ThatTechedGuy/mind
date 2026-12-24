@@ -4,8 +4,8 @@
 //! last change of an assistant must be one click away from Undo.
 //! How: `watch` asks the database for its number of outside changes some times each second, which reads no
 //! table. When it is new, `reload_all` loads the tree, the open notes, and the open databases again. An
-//! open note merges the new text with the text of the user. The sync will call `reload_all` also. The
-//! changes of the assistants then go to the Undo bar.
+//! open note merges the new text with the text of the user. The changes of sync come in the same way, with
+//! the list of the changes that met. The changes of the assistants then go to the Undo bar.
 
 use std::time::Duration;
 
@@ -25,10 +25,11 @@ impl Library {
     }
 
     /// Looks for changes of other programs as long as the library lives.
-    pub(super) fn watch(&self, cx: &mut Context<Self>) {
+    pub(super) fn watch(&mut self, cx: &mut Context<Self>) {
         let (db, assistants) = (self.db.clone(), self.assistants_service.clone());
         self.take_settings(cx);
         self.ask_user(cx);
+        self.load_met(cx);
         cx.observe_global::<Theme>(Self::share_settings).detach();
         // The database does its jobs in order, thus these two come before the load of the tree ends.
         let (first, last) = (db.outside_changes(), assistants.last_change());
@@ -54,6 +55,7 @@ impl Library {
                     library.ask_user(cx);
                     library.take_settings(cx);
                     library.reload_all(cx);
+                    library.load_met(cx);
                 });
                 match assistants.changes_after(last).await {
                     Ok(changes) => {
