@@ -10,8 +10,14 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
 | 9 Databases | Merged | `slice9` | #168 | Merged as `9d9efb8`. Schema version 11. The full suite passes on main: 194 tests | Done |
 | 10 AI assistants | Running | `slice10` | | Started at 10:02 on Dec 24 from `15a79ec`. Schema version 14. Thread `T-01a2a651-287c-7686-bc58-f2b162e14274` | Wait for its reply, check it, and merge |
 | 11 Sync | Waits for 10 | `slice11` | | | |
-| 12a iPhone base | Running, CI failed | `slice12a` | #167 | The CI jobs "iPhone app (blocks)" and "iPhone app (all the others)" failed at `c1738e7`. The cause is not known. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Find the causes, fix them, and merge main into the branch. Merge the PR only when all 7 checks are green |
-| 12b iPhone features | Waits for 11, 12a | `slice12b` | | | |
+| 12a iPhone base | **On hold** | `slice12a` | #167, open | Stopped at `c1738e7`. The CI jobs "iPhone app (blocks)" and "iPhone app (all the others)" failed there. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Do not merge, change, or delete. Wait for the owner's answer |
+| 12b iPhone features | **On hold** | | | Not started | Do not start |
+
+## Hold on Slice 12
+
+On Dec 24 at about 10:00 the owner said: "Do not start slice 12 yet delete all code". Slice 12 is on hold,
+with 12a in it. Do not merge #167, also when its checks are green. Delete nothing until the owner tells
+what "delete all code" covers. Slices 10 and 11 go on, and use nothing from `slice12a`.
 
 ## State of the run
 
