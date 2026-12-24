@@ -106,6 +106,15 @@ impl Database {
         self.author.clone()
     }
 
+    /// A number that is new after each change that another program made to the file, such as the `mind`
+    /// command. A change from this handle or its clones keeps it. The call reads no table, thus an app
+    /// can ask some times each second.
+    pub fn outside_changes(&self) -> impl Future<Output = Result<i64>> + use<> {
+        self.call(|db: &mut Connection| {
+            Ok(db.pragma_query_value(None, "data_version", |row| row.get(0))?)
+        })
+    }
+
     /// Sends `job` to the database thread, and returns a future with its result.
     /// The future does not borrow `self`.
     pub(crate) fn call<T, F>(&self, job: F) -> impl Future<Output = Result<T>> + use<T, F>

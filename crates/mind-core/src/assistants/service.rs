@@ -13,7 +13,7 @@ use crate::{Database, Error, Result};
 /// The assistants API. A clone is cheap and uses the same database thread.
 #[derive(Debug, Clone)]
 pub struct AssistantsService {
-    db: Database,
+    pub(super) db: Database,
 }
 
 impl AssistantsService {

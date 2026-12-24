@@ -53,6 +53,41 @@ pub struct Access {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ChangeId(pub(crate) Uuid);
 
+/// A change that an assistant made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssistantChange {
+    /// The id, for Undo.
+    pub id: ChangeId,
+    /// The name of the assistant.
+    pub author: String,
+    /// The pages that changed. A changed value of a database is a change of its row.
+    pub pages: Vec<PageId>,
+}
+
+/// A change that an assistant asks for in the mode "ask".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Request {
+    /// The id, for the answer.
+    pub id: RequestId,
+    /// The name of the assistant.
+    pub author: String,
+    /// What the assistant wants to do, such as "Move “Plan” to the Trash".
+    pub summary: String,
+}
+
+/// The state of a request, as the assistant sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RequestState {
+    /// No open app showed the question yet.
+    Sent,
+    /// The user sees the question.
+    Seen,
+    /// The user said yes.
+    Allowed,
+    /// The user said no, or the question is too old.
+    Refused,
+}
+
 /// The id of a change that an assistant asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RequestId(pub(crate) Uuid);
