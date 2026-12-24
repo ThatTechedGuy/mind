@@ -48,6 +48,16 @@ impl Key {
         Self(chacha20poly1305::Key::generate().into())
     }
 
+    /// The key with the bytes `bytes`, from a setup code.
+    pub(super) fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
+    /// The bytes of the key, for a setup code.
+    pub(super) fn bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
     /// Seals `text` for the object `name`. `before` is the object before it in a list.
     pub(super) fn seal(&self, name: &str, before: Option<Fingerprint>, text: &[u8]) -> Vec<u8> {
         let nonce = XNonce::generate();

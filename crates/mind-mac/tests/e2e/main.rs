@@ -64,6 +64,7 @@ mod small_window;
 mod style_keys;
 mod styles;
 mod support;
+mod sync;
 mod tab_blocks;
 mod table_cells;
 mod table_drag;

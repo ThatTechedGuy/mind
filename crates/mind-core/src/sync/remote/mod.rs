@@ -1,4 +1,5 @@
 //! What: This file is responsible for the requests to the storage of the sync, such as an Amazon S3 bucket.
+//! It also makes the storage from the fields of a setup screen.
 //! Why: the sync needs only two requests: make an object that is not there, and get an object. All the
 //! devices agree on the order of the changes, because the storage lets only one of them make an object.
 //! How: `rusty-s3` signs a request, and `ureq` sends it and waits. The sync has its own threads, thus no async
@@ -71,6 +72,38 @@ impl fmt::Debug for Storage {
             .field("region", &self.region)
             .field("bucket", &self.bucket)
             .finish_non_exhaustive()
+    }
+}
+
+impl Storage {
+    /// The storage of the fields of a setup screen, with no spaces at the ends. An empty address is Amazon S3 in
+    /// the region. `None` when the region, the bucket, or a key is empty.
+    pub fn from_fields(
+        address: &str,
+        region: &str,
+        bucket: &str,
+        key_id: &str,
+        secret: &str,
+    ) -> Option<Self> {
+        let [address, region, bucket, key_id, secret] =
+            [address, region, bucket, key_id, secret].map(|field| field.trim().to_owned());
+        if [&region, &bucket, &key_id, &secret]
+            .iter()
+            .any(|field| field.is_empty())
+        {
+            return None;
+        }
+        let address = match address.is_empty() {
+            true => format!("https://s3.{region}.amazonaws.com"),
+            false => address,
+        };
+        Some(Self {
+            address,
+            region,
+            bucket,
+            key_id,
+            secret,
+        })
     }
 }
 

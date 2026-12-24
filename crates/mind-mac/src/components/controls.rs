@@ -2,7 +2,7 @@
 //! pointer states of a control, a button with only an icon, a button of a bar, the icon of a menu
 //! item, the "Page history" and "Move to trash" items, a checkbox, a row that does one thing, the
 //! frame of a floating panel, the panel of a modal, the box of a text field, the header of a
-//! section, a part that shows on hover, and the focus ring.
+//! section, a part that shows on hover, the focus ring, and a text with a button that copies it.
 //! Why: each view drew these parts itself, and the copies went out of step: the bar of the
 //! selected Library rows had a grey "Move to trash", while the menus had a red one. One copy
 //! of each part keeps all the views the same.
@@ -17,6 +17,7 @@ use gpui_kit::{
     component::{
         Icon,
         button::{Button, ButtonCustomVariant, ButtonRounded, ButtonVariants as _},
+        clipboard::Clipboard,
         menu::PopupMenuItem,
     },
     div,
@@ -27,9 +28,9 @@ use gpui_kit::{
 use crate::{
     components::OnClick,
     theme::{
-        BORDER, CONTROL_HEIGHT, ICON_SIZE, MODAL_HEIGHT, MODAL_WIDTH, Palette, RADIUS_CHECKBOX,
-        RADIUS_LARGE, RADIUS_SMALL, RED, ROW_HEIGHT, SPACE, SPACE_IN_BORDER, SPACE_XS, TEXT_BODY,
-        TEXT_SMALL, Theme, WEIGHT_MEDIUM, modal_shadow,
+        BORDER, CODE_FONT, CONTROL_HEIGHT, ICON_SIZE, MODAL_HEIGHT, MODAL_WIDTH, Palette,
+        RADIUS_CHECKBOX, RADIUS_LARGE, RADIUS_SMALL, RED, ROW_HEIGHT, SPACE, SPACE_IN_BORDER,
+        SPACE_M, SPACE_XS, TEXT_BODY, TEXT_SMALL, Theme, WEIGHT_MEDIUM, modal_shadow,
     },
 };
 
@@ -295,4 +296,28 @@ pub fn field_box(id: impl Into<ElementId>, palette: &Palette) -> Stateful<Div> {
         .rounded(RADIUS_SMALL)
         .border(BORDER)
         .border_color(palette.border_primary)
+}
+
+/// A text to copy, such as a command, in `font-mono` in a field box, with a button that copies it. A long
+/// text wraps, thus the user sees all of it. The tests find it by `id` and its text.
+pub fn copy_field(id: &str, text: &str, palette: &Palette) -> impl IntoElement + Styled {
+    field_box(SharedString::from(id.to_owned()), palette)
+        .py(SPACE_XS)
+        .gap(SPACE_M)
+        .bg(palette.bg_base)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .font_family(CODE_FONT)
+                .text_size(TEXT_SMALL)
+                .child(text.to_owned()),
+        )
+        .child(
+            Clipboard::new(SharedString::from(format!("copy-{id}")))
+                .value(text.to_owned())
+                .tooltip("Copy"),
+        )
+        .test_support()
+        .aria_label(text.to_owned())
 }

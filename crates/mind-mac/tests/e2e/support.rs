@@ -12,7 +12,10 @@ use std::{
     path::PathBuf,
     process,
     rc::{Rc, Weak},
-    sync::atomic::{AtomicU32, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
     thread,
     time::Duration,
 };
@@ -26,7 +29,10 @@ use mind_core::{Page, PageId, PagesService};
 use mind_mac::{
     app::{self, Paths},
     containers::main_window::MainWindow,
-    services::web_views::{self, MakeWebView, WebView},
+    services::{
+        keychain::{MemorySecrets, Secrets},
+        web_views::{self, MakeWebView, WebView},
+    },
 };
 
 /// A folder of temporary files for one test. It is deleted when the test ends.
@@ -147,10 +153,29 @@ pub fn open_app_with(
     web_views: &Rc<FakeWebViews>,
     cx: &mut TestAppContext,
 ) -> (AnyWindowHandle, Entity<MainWindow>) {
-    let maker = web_views.maker();
+    let secrets = Arc::new(MemorySecrets::default());
+    open_app_fully(paths, web_views.maker(), secrets, cx)
+}
+
+/// Starts the app with the setup code of sync in `secrets`, in place of the Keychain, and opens its main
+/// window.
+pub fn open_app_with_secrets(
+    paths: Paths,
+    secrets: Arc<dyn Secrets>,
+    cx: &mut TestAppContext,
+) -> (AnyWindowHandle, Entity<MainWindow>) {
+    open_app_fully(paths, Rc::<FakeWebViews>::default().maker(), secrets, cx)
+}
+
+fn open_app_fully(
+    paths: Paths,
+    maker: MakeWebView,
+    secrets: Arc<dyn Secrets>,
+    cx: &mut TestAppContext,
+) -> (AnyWindowHandle, Entity<MainWindow>) {
     let window = cx.update(|cx| {
         app::init(cx);
-        app::open_main_window(paths, maker, cx)
+        app::open_main_window(paths, maker, secrets, cx)
     });
     cx.foreground_executor()
         .block_test(window)

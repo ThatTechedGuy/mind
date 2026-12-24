@@ -40,6 +40,7 @@ impl Render for MainWindow {
             .when(self.panel.is_some(), |root| root.key_context(PANEL_CONTEXT))
             // `cx.listener` connects a command to a method of this view.
             .on_action(cx.listener(Self::open_settings))
+            .on_action(cx.listener(Self::open_sync))
             .on_action(cx.listener(Self::close_panel))
             .on_action(cx.listener(Self::open_trash))
             .on_action(cx.listener(Self::open_page_history))

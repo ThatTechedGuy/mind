@@ -35,6 +35,12 @@ sha2 = "0.11.3"
 # The requests of the sync: `rusty-s3` signs them, and `ureq` sends them. Both need no async runtime.
 rusty-s3 = { version = "0.12.0", default-features = false, features = ["rustcrypto"] }
 ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
+# The setup code of sync is text that the user copies, thus its bytes are in URL-safe Base64.
+base64 = "0.22.1"
+
+[features]
+# A small S3 server in memory, for the tests of the apps.
+test-server = []
 
 [dev-dependencies]
 # `block_on` lets the seed example wait for the database without an app.

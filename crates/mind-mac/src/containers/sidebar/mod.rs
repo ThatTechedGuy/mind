@@ -7,7 +7,7 @@
 //! again when the library changes. The library keeps the rows of the tree and the open pages, thus
 //! all the windows show the same tree. When there are favourites, a "Favourites" section above the
 //! "Private" header shows them, with the notes inside them. The view tells the main window which
-//! note or screen to show with a `SidebarEvent`.
+//! note or screen to show with a `SidebarEvent`. While sync is on, the "Settings" row shows its icon.
 //!
 //! `render` draws the sidebar, `items` puts the two sections in one list, and `rows` draws the rows
 //! of the list. `create` makes the new notes, `drag` moves a note or a favourite, `rename` renames a
@@ -28,7 +28,10 @@ use mind_core::{Page, PageId};
 
 use crate::{
     components::sidebar_parts::RowIds,
-    services::library::{Library, Section},
+    services::{
+        library::{Library, Section},
+        sync::Syncing,
+    },
 };
 
 /// What the sidebar asks the main window to do.
@@ -74,6 +77,8 @@ impl Section {
 pub struct Sidebar {
     /// The notes of the app. All the windows share it.
     library: Entity<Library>,
+    /// The sync of the notes, for its icon.
+    sync: Entity<Syncing>,
     /// The note of the active tab. Its row has the selected colour.
     open: Option<PageId>,
     /// The scroll position of the list. The list and its scrollbar share it.
@@ -88,11 +93,13 @@ pub struct Sidebar {
     drag: Option<drag::PageDrag>,
     /// Draws the rows again when the library changes.
     _library: Subscription,
+    /// Draws the icon again when the state of sync changes.
+    _sync: Subscription,
 }
 
 impl Sidebar {
-    /// Makes the sidebar of the notes in `library`.
-    pub fn new(library: Entity<Library>, cx: &mut Context<Self>) -> Self {
+    /// Makes the sidebar of the notes in `library`, with the icon of their sync `sync`.
+    pub fn new(library: Entity<Library>, sync: Entity<Syncing>, cx: &mut Context<Self>) -> Self {
         let observer = cx.observe(&library, |sidebar, library, cx| {
             // The row of the open menu or the rename can have gone: its note went to the
             // Trash or out of the favourites, or a page above it closed.
@@ -123,6 +130,8 @@ impl Sidebar {
         });
         Self {
             library,
+            _sync: cx.observe(&sync, |_, _, cx| cx.notify()),
+            sync,
             open: None,
             scroll: UniformListScrollHandle::new(),
             rename: None,

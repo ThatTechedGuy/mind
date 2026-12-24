@@ -275,3 +275,18 @@ fn requests_share_a_connection() {
     }
     assert_eq!(server.connections(), 1);
 }
+
+#[test]
+fn the_fields_of_a_setup_give_a_storage_only_when_complete() {
+    let storage = Storage::from_fields(" ", " eu-west-1 ", "notes", "id", "secret").unwrap();
+    assert_eq!(storage.address, "https://s3.eu-west-1.amazonaws.com");
+    assert_eq!(storage.region, "eu-west-1");
+    let here = Storage::from_fields("http://127.0.0.1:8333", "r", "b", "k", "s").unwrap();
+    assert_eq!(here.address, "http://127.0.0.1:8333");
+    for empty in 1..5 {
+        let mut fields = ["a", "r", "b", "k", "s"];
+        fields[empty] = "  ";
+        let [address, region, bucket, key_id, secret] = fields;
+        assert!(Storage::from_fields(address, region, bucket, key_id, secret).is_none());
+    }
+}

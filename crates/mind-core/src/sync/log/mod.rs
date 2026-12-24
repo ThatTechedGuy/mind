@@ -82,12 +82,17 @@ impl Syncer {
     /// Starts the log, for the first device. It checks that the storage lets only one device make an
     /// object. When the log is there, it only checks that the key opens it.
     pub fn start(&mut self) -> Result<()> {
-        let name = self.start_name();
-        if self.remote.get(&name)?.is_none() {
-            self.remote
-                .make_first(&name, &self.key.seal(&name, None, START))?;
-        }
-        self.check()
+        start(&self.remote, &self.key, &self.folder)?;
+        self.checked = true;
+        Ok(())
+    }
+
+    /// A number that is new after each change of another connection to the file, such as a save of the
+    /// app. The call reads no table.
+    pub fn outside_changes(&self) -> Result<i64> {
+        Ok(self
+            .db
+            .pragma_query_value(None, "data_version", |row| row.get(0))?)
     }
 
     /// Takes all the new entries of the other devices, and then sends all the unsent changes of this device.
@@ -119,17 +124,9 @@ impl Syncer {
 
     /// Checks that the log is there, and that the key opens it.
     fn check(&mut self) -> Result<()> {
-        let name = self.start_name();
-        let sealed = self.remote.get(&name)?.ok_or(SyncError::NotStarted)?;
-        if self.key.open(&name, None, &sealed)? != START {
-            return Err(SyncError::Damaged.into());
-        }
+        check(&self.remote, &self.key, &self.folder)?;
         self.checked = true;
         Ok(())
-    }
-
-    fn start_name(&self) -> String {
-        format!("{}/mind", self.folder)
     }
 
     /// The time of the storage less the time of this device, in milliseconds. The clock of a device can be
@@ -140,6 +137,30 @@ impl Syncer {
 
     /// The name of the entry `number`.
     fn entry(&self, number: i64) -> String {
-        format!("{}/log/{number}", self.folder)
+        entry_name(&self.folder, number)
     }
+}
+
+/// Starts the log in `folder` when it is not there, and checks that `key` opens it.
+pub(in crate::sync) fn start(remote: &Remote, key: &Key, folder: &str) -> Result<(), SyncError> {
+    let name = format!("{folder}/mind");
+    if remote.get(&name)?.is_none() {
+        remote.make_first(&name, &key.seal(&name, None, START))?;
+    }
+    check(remote, key, folder)
+}
+
+/// Checks that the log in `folder` is there, and that `key` opens it.
+pub(in crate::sync) fn check(remote: &Remote, key: &Key, folder: &str) -> Result<(), SyncError> {
+    let name = format!("{folder}/mind");
+    let sealed = remote.get(&name)?.ok_or(SyncError::NotStarted)?;
+    match key.open(&name, None, &sealed)? == START {
+        true => Ok(()),
+        false => Err(SyncError::Damaged),
+    }
+}
+
+/// The name of the entry `number` of the log in `folder`.
+pub(in crate::sync) fn entry_name(folder: &str, number: i64) -> String {
+    format!("{folder}/log/{number}")
 }

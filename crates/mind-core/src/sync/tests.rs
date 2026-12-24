@@ -109,7 +109,7 @@ pub(super) fn rows(copy: &FullCopy) -> Vec<Row> {
 }
 
 /// A second device that has the data of `file`, which the devices agree on.
-fn second(file: &Connection) -> (Folder, Database, Connection) {
+pub(super) fn second(file: &Connection) -> (Folder, Database, Connection) {
     let (folder, db, other) = open();
     let first = rows(&copy(file));
     block_on(db.write(move |db: &Connection| Ok(apply(db, &first)?))).unwrap();
@@ -117,7 +117,7 @@ fn second(file: &Connection) -> (Folder, Database, Connection) {
 }
 
 /// Sends the unsent rows of `from` to `to`.
-fn send(from: &Database, to: &Database) {
+pub(super) fn send(from: &Database, to: &Database) {
     let sent: Vec<Row> = all_unsent(from)
         .into_iter()
         .map(|change| change.row)
@@ -128,7 +128,7 @@ fn send(from: &Database, to: &Database) {
 }
 
 /// The data of `file` with no person, because each device has its own.
-fn without_people(file: &Connection) -> FullCopy {
+pub(super) fn without_people(file: &Connection) -> FullCopy {
     let mut data = copy(file);
     data.retain(|key, _| key.0 != "person");
     data

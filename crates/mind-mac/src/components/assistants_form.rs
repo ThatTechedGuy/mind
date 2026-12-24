@@ -8,25 +8,21 @@
 use std::{collections::BTreeSet, rc::Rc};
 
 use gpui_kit::{
-    AnyElement, App, Div, Entity, SharedString, TestSupportExt as _, Window,
-    assets::IconName,
-    base::input::InputState,
-    component::{clipboard::Clipboard, switch::Switch},
-    div,
-    prelude::*,
+    AnyElement, App, Div, Entity, SharedString, TestSupportExt as _, Window, assets::IconName,
+    base::input::InputState, component::switch::Switch, div, prelude::*,
 };
 use mind_core::{Access, AccessMode, PageId};
 
 use crate::{
     components::{
         OnClick, OnPick,
-        controls::{field_box, icon_button},
+        controls::{copy_field, field_box, icon_button},
         option_row::option_row,
         settings_tab::{setting_label, setting_row, settings_tab},
     },
     theme::{
-        CODE_FONT, CONTROL_HEIGHT, ICON_BUTTON, Palette, ROW_HEIGHT, SPACE, SPACE_L, SPACE_M,
-        SPACE_XL, SPACE_XS, TEXT_SMALL, Theme,
+        CONTROL_HEIGHT, ICON_BUTTON, Palette, ROW_HEIGHT, SPACE, SPACE_L, SPACE_XL, SPACE_XS,
+        TEXT_SMALL, Theme,
     },
 };
 
@@ -234,27 +230,8 @@ impl AssistantsForm {
 
 /// The command that adds Mind to the assistant `name`, with a button that copies it.
 fn setup_row(name: &'static str, command: &str, palette: &Palette) -> Div {
-    div().pt(SPACE_L).child(name).child(
-        field_box(name, palette)
-            .mt(SPACE_XS)
-            .py(SPACE_XS)
-            .gap(SPACE_M)
-            .bg(palette.bg_base)
-            .child(
-                // A long path wraps, thus the user sees all of the command.
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .font_family(CODE_FONT)
-                    .text_size(TEXT_SMALL)
-                    .child(command.to_owned()),
-            )
-            .child(
-                Clipboard::new(SharedString::from(format!("copy-{name}")))
-                    .value(command.to_owned())
-                    .tooltip("Copy"),
-            )
-            .test_support()
-            .aria_label(command.to_owned()),
-    )
+    div()
+        .pt(SPACE_L)
+        .child(name)
+        .child(copy_field(name, command, palette).mt(SPACE_XS))
 }
