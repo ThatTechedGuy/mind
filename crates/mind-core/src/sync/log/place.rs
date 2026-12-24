@@ -11,7 +11,7 @@ use super::entry::Device;
 use crate::{Result, sync::SyncError, sync::crypto::Fingerprint};
 
 /// The place of this device in the log.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Clone, Copy)]
 pub(super) struct Place {
     pub(super) device: Device,
     /// The number of the last entry that the device took, or 0.

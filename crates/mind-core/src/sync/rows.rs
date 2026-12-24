@@ -9,6 +9,8 @@
 //! that comes moves out of its way. `change` gives the unsent change of one row, which the receive compares
 //! with the row that comes. Each call runs in the transaction of the caller.
 
+use std::collections::HashSet;
+
 use rusqlite::{Connection, OptionalExtension as _, params_from_iter, types::Value};
 
 use crate::pages::rules::order_keys::key_between;
@@ -103,6 +105,23 @@ pub(crate) fn unsent(db: &Connection, limit: usize) -> rusqlite::Result<Vec<Chan
 pub(crate) fn any_unsent(db: &Connection) -> rusqlite::Result<bool> {
     db.prepare_cached("SELECT EXISTS (SELECT 1 FROM sync_row)")?
         .query_row([], |row| row.get(0))
+}
+
+/// The keys of the unsent rows of this device that are there, by table. It reads no values.
+pub(crate) fn unsent_keys(db: &Connection) -> rusqlite::Result<HashSet<(&'static str, String)>> {
+    let mut keys = HashSet::new();
+    for table in TABLES {
+        let mut rows = db.prepare_cached(&format!(
+            "SELECT r.key FROM sync_row AS r JOIN {} AS t ON {} WHERE r.kind = ?1",
+            table.name,
+            by_key(table, "t.", "r.key")
+        ))?;
+        let found = rows.query_map([table.name], |row| row.get(0))?;
+        for key in found {
+            keys.insert((table.name, key?));
+        }
+    }
+    Ok(keys)
 }
 
 /// The unsent change of this device to the row `key` of `table`, or `None` when the row is at its agreed
@@ -287,11 +306,7 @@ fn agreed(
 }
 
 /// The values of the row `key` now, or `None` when it is not there.
-pub(crate) fn now(
-    db: &Connection,
-    table: &Table,
-    key: &str,
-) -> rusqlite::Result<Option<Vec<Value>>> {
+fn now(db: &Connection, table: &Table, key: &str) -> rusqlite::Result<Option<Vec<Value>>> {
     let sql = format!(
         "SELECT {} FROM {} WHERE {}",
         table.values().join(", "),

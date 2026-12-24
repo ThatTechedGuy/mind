@@ -37,6 +37,8 @@ pub(super) fn encode(device: Device, rows: &[Row], target: usize) -> (Vec<u8>, u
     for (index, row) in rows.iter().enumerate() {
         let end = bytes.len();
         put_row(&mut bytes, row);
+        // shortcut: the unsent pages go in one entry, which fails above 64 MiB, about 300,000 new pages;
+        // split them in the order of the tree if a device can have so many.
         let in_group =
             index > 0 && row.table.refers_to_itself && rows[index - 1].table == row.table;
         if bytes.len() > target && index > 0 && !in_group {
@@ -50,10 +52,9 @@ pub(super) fn encode(device: Device, rows: &[Row], target: usize) -> (Vec<u8>, u
 /// The entry in `bytes`, which `encode` made.
 pub(super) fn decode(bytes: &[u8]) -> Result<Entry, SyncError> {
     let mut reader = Reader(bytes);
-    match reader.byte()? {
-        VERSION => {}
-        0 => return Err(SyncError::Damaged),
-        _ => return Err(SyncError::NewerFormat),
+    // The seal covers the entry, thus another byte comes from a newer Mind.
+    if reader.byte()? != VERSION {
+        return Err(SyncError::NewerFormat);
     }
     let device = reader.take(16)?.try_into().expect("16 bytes");
     let mut rows = Vec::new();

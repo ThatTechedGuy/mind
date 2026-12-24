@@ -18,12 +18,17 @@ use crate::{
     },
 };
 
-/// The most rows that one read of the unsent rows gives.
-const BATCH: usize = 10_000;
+/// The most rows that one read of the unsent rows gives. A short read keeps the write lock for a short
+/// time, thus a save of the app does not wait. shortcut: a read takes the bytes of each picture in it; step 5
+/// sends the pictures as objects of their own.
+const BATCH: usize = 1_000;
 
 /// The size of an entry, in bytes, after which the next row waits for the next entry. A device that joins
 /// gets several entries at the same time.
 const TARGET: usize = 4 * 1024 * 1024;
+
+// The seal adds fewer than 64 bytes. One large row, such as a picture, can still make an entry longer.
+const _: () = assert!(TARGET < LARGEST - 64);
 
 impl Syncer {
     /// Sends one batch of unsent rows. It returns `None` when there is nothing to send, else whether the
@@ -43,8 +48,7 @@ impl Syncer {
             return Ok(None);
         }
         let rows: Vec<Row> = changes.into_iter().map(|change| change.row).collect();
-        // The seal adds fewer than 64 bytes.
-        let (text, count) = entry::encode(place.device, &rows, TARGET.min(LARGEST - 64));
+        let (text, count) = entry::encode(place.device, &rows, TARGET);
         let name = self.entry(place.seen + 1);
         let sealed = self.key.seal(&name, place.before, &text);
         if self.remote.make(&name, &sealed)? == Made::WasThere {

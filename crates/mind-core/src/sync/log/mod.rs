@@ -89,18 +89,28 @@ impl Syncer {
     }
 
     /// Takes all the new entries of the other devices, and then sends all the unsent changes of this device.
+    /// When the storage hides an entry that another device made, it stops with `SyncError::Busy`, and a
+    /// later round goes on.
     pub fn round(&mut self) -> Result<Round> {
         if !self.checked {
             self.check()?;
         }
         let mut round = Round::default();
+        // Whether another device made the entry that this device tried to make.
+        let mut taken = false;
         loop {
+            let seen = place::read(&self.db)?.seen;
             round.received += self.receive()?;
+            // The storage hides the entry that it refused. A later round tries again.
+            if taken && place::read(&self.db)?.seen == seen {
+                return Err(SyncError::Busy(412).into());
+            }
             match self.send()? {
                 None => return Ok(round),
-                Some(true) => round.sent += 1,
-                // Another device made the entry with this number.
-                Some(false) => {}
+                Some(made) => {
+                    round.sent += usize::from(made);
+                    taken = !made;
+                }
             }
         }
     }

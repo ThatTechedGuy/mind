@@ -22,7 +22,7 @@ use crate::{
     sync::{
         SyncError,
         remote::PARALLEL,
-        rows::{self, Row, apply, mark_agreed, unsent},
+        rows::{self, Row, apply, mark_agreed},
     },
 };
 
@@ -52,9 +52,6 @@ impl Syncer {
 
     /// The objects `names`, each got on its own thread.
     fn get_all(&self, names: &[String]) -> Vec<Result<Option<Vec<u8>>, SyncError>> {
-        if let [name] = names {
-            return vec![self.remote.get(name)];
-        }
         let remote = &self.remote;
         thread::scope(|scope| {
             let threads: Vec<_> = names
@@ -76,8 +73,16 @@ fn take(db: &mut Connection, entry: &Entry, after: &Place) -> Result<()> {
         write(&transaction, &entry.rows)?;
     }
     place::save(&transaction, after)?;
-    transaction.commit()?;
-    Ok(())
+    // The references are checked at the commit. A row that comes can refer to a row that this device
+    // removed and did not send yet, such as a new block of a page that went here.
+    match transaction.commit() {
+        Err(rusqlite::Error::SqliteFailure(error, _))
+            if error.extended_code.get() == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY =>
+        {
+            Err(SyncError::Conflict.into())
+        }
+        result => Ok(result?),
+    }
 }
 
 /// Writes `rows` of another device. It stops when a row meets an unsent change of this device.
@@ -90,20 +95,23 @@ fn write(db: &Connection, rows: &[Row]) -> Result<()> {
         }
     }
     // A removal can also remove rows of this device that the other device never had, such as the new
-    // blocks of a page that it deleted. shortcut: this reads all the unsent rows for each entry with a
-    // removal; step 4 replaces it with the merge of a removal and an edit.
+    // blocks of a page that it deleted. shortcut: a page of this device that moves to the top level, because
+    // the page that it was in went, is no conflict; step 4 merges a removal and an edit.
     let removes = rows.iter().any(|row| row.values.is_none());
-    let mine = match removes {
-        true => unsent(db, usize::MAX)?,
-        false => Vec::new(),
+    let before = match removes {
+        true => rows::unsent_keys(db)?,
+        false => HashSet::new(),
     };
     apply(db, rows)?;
-    let written: HashSet<_> = rows.iter().map(|row| (row.table.name, &row.key)).collect();
-    for change in mine {
-        let row = change.row;
-        let gone = row.values.is_some()
-            && !written.contains(&(row.table.name, &row.key))
-            && rows::now(db, row.table, &row.key)?.is_none();
+    if removes {
+        let after = rows::unsent_keys(db)?;
+        let written: HashSet<_> = rows
+            .iter()
+            .map(|row| (row.table.name, row.key.as_str()))
+            .collect();
+        let gone = before.iter().any(|(table, key)| {
+            !after.contains(&(*table, key.clone())) && !written.contains(&(*table, key.as_str()))
+        });
         if gone {
             return Err(SyncError::Conflict.into());
         }

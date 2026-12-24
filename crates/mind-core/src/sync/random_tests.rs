@@ -238,7 +238,10 @@ impl Notes {
         let title = self.pick(&["Plan", "Goals", "Notes"]);
         // An app opens, copies, or adds a page inside only a page that is there. These calls fail as a
         // database error for a page that went for ever.
-        let there = block_on(pages.tree())?.page(page).is_some();
+        let there = block_on(pages.tree())?.page(page).is_some()
+            || block_on(pages.trashed(""))?
+                .iter()
+                .any(|row| row.page().id() == page);
         match random(&mut self.seed, 22) {
             0 => block_on(pages.rename(page, title)),
             1 => block_on(pages.set_icon(page, self.pick(&[Some("🌱"), None]))),

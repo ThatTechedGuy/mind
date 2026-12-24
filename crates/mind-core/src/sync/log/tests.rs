@@ -242,6 +242,28 @@ fn a_stop_at_any_step_loses_nothing_and_sends_nothing_twice() {
         same(&first, &second);
     }
 
+    // The storage hides the entry of the other device two times. The round stops with an error that
+    // passes, and the next round takes the entry and sends.
+    block_on(PagesService::new(&second.db).rename(page, "Trip 4")).unwrap();
+    other.round().unwrap();
+    block_on(pages.add("Plan", vec![])).unwrap();
+    let hidden = Fault::Answer(404, "NoSuchKey");
+    server.fail([hidden, get, hidden]);
+    let error = syncer.round().unwrap_err();
+    assert!(
+        matches!(error, Error::Sync(SyncError::Busy(412))),
+        "{error:?}"
+    );
+    assert_eq!(
+        syncer.round().unwrap(),
+        Round {
+            received: 1,
+            sent: 1
+        }
+    );
+    other.round().unwrap();
+    same(&first, &second);
+
     // A full disk after the upload: the entry is there, and the rows are not agreed.
     let full_disk = |device: &Device, table: &str, on: bool| {
         let sql = match on {
@@ -271,7 +293,7 @@ fn a_stop_at_any_step_loses_nothing_and_sends_nothing_twice() {
         )
         .unwrap();
     assert!(matches!(other.round(), Err(Error::Database(_))));
-    assert_eq!(title(&second, page), "Trip 2");
+    assert_eq!(title(&second, page), "Trip 4");
     full_disk(&second, "", false);
     server.fail([Fault::CutAfter]);
     assert!(matches!(
@@ -290,38 +312,85 @@ fn a_stop_at_any_step_loses_nothing_and_sends_nothing_twice() {
     assert_eq!(title(&second, page), "Trip 3");
 }
 
+/// Both devices change different pages offline. Each round takes the change of the other device, and both
+/// end with the same notes.
+#[test]
+fn changes_of_different_pages_on_both_devices_meet() {
+    let log = Log::new(TestServer::start().storage());
+    let ([first, second], [mut syncer, mut other], page) = two_devices(&log);
+    block_on(PagesService::new(&first.db).rename(page, "Trip A")).unwrap();
+    let plan = block_on(PagesService::new(&second.db).add("Plan", vec!["Milk".into()])).unwrap();
+    assert_eq!(
+        syncer.round().unwrap(),
+        Round {
+            received: 0,
+            sent: 1
+        }
+    );
+    assert_eq!(
+        other.round().unwrap(),
+        Round {
+            received: 1,
+            sent: 1
+        }
+    );
+    assert_eq!(
+        syncer.round().unwrap(),
+        Round {
+            received: 1,
+            sent: 0
+        }
+    );
+    same(&first, &second);
+    assert_eq!(
+        (title(&second, page), title(&first, plan)),
+        ("Trip A".into(), "Plan".into())
+    );
+}
+
 /// A change that meets an unsent change of the other device stops the receive, and both devices keep their
-/// change: an edit of the same page, and a removal of a page that has a new block on the other device.
+/// change: an edit of the same page, a removal of a page that has a new block on the other device, and a new
+/// block of a page that the other device removed.
 #[test]
 fn a_change_that_meets_an_unsent_change_stops_and_keeps_both() {
     let server = TestServer::start();
-    for removal in [false, true] {
+    // A block that does not change the page, as another program can write.
+    let add_block = |device: &Device, page: PageId| {
+        let sql = "INSERT INTO block (id, page_id, order_key, text) VALUES (?1, ?2, 'z', 'Mine')";
+        let file = connect(&device.path).unwrap();
+        file.execute(sql, (Uuid::now_v7(), page.0)).unwrap();
+    };
+    let remove = |device: &Device, page: PageId| {
+        let pages = PagesService::new(&device.db);
+        block_on(pages.trash(vec![page])).unwrap();
+        block_on(pages.delete(page)).unwrap();
+    };
+    for case in ["same title", "removal there", "removal here"] {
         let log = Log::new(server.storage());
         let ([first, second], [mut syncer, mut other], page) = two_devices(&log);
-        let pages = PagesService::new(&first.db);
-        if removal {
-            block_on(pages.trash(vec![page])).unwrap();
-            block_on(pages.delete(page)).unwrap();
-            // A block that does not change the page, as another program can write.
-            let sql =
-                "INSERT INTO block (id, page_id, order_key, text) VALUES (?1, ?2, 'z', 'Mine')";
-            let file = connect(&second.path).unwrap();
-            file.execute(sql, (Uuid::now_v7(), page.0)).unwrap();
-        } else {
-            block_on(pages.rename(page, "Trip A")).unwrap();
-            block_on(PagesService::new(&second.db).rename(page, "Trip B")).unwrap();
+        match case {
+            "same title" => {
+                block_on(PagesService::new(&first.db).rename(page, "Trip A")).unwrap();
+                block_on(PagesService::new(&second.db).rename(page, "Trip B")).unwrap();
+            }
+            "removal there" => {
+                remove(&first, page);
+                add_block(&second, page);
+            }
+            _ => {
+                add_block(&first, page);
+                remove(&second, page);
+            }
         }
-        let before = copy(&second.file);
+        let (sent, before) = (copy(&first.file), copy(&second.file));
         syncer.round().unwrap();
         let error = other.round().unwrap_err();
         assert!(
             matches!(error, Error::Sync(SyncError::Conflict)),
-            "{error:?}"
+            "{case}: {error:?}"
         );
-        assert_eq!(copy(&second.file), before, "removal {removal}");
-        assert!(!all_unsent(&second.db).is_empty());
-        if !removal {
-            assert_eq!(title(&first, page), "Trip A");
-        }
+        assert_eq!(copy(&second.file), before, "{case}");
+        assert_eq!(copy(&first.file), sent, "{case}");
+        assert!(!all_unsent(&second.db).is_empty(), "{case}");
     }
 }
