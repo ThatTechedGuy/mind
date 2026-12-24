@@ -7,7 +7,7 @@ Slices 7, 8, and 9 are on main. Slice 10 waits for its last review. You put slic
 | 7 Find and link | Merged, `91a5e1b` | [#166](https://github.com/ThatTechedGuy/mind/pull/166) | 217 pass on main | Clean |
 | 8 Safe and open | Merged, `15a79ec` | [#169](https://github.com/ThatTechedGuy/mind/pull/169) | 238 pass on main | Clean. The last commit, one line for the focus and its test, had no second review |
 | 9 Databases | Merged, `9d9efb8` | [#168](https://github.com/ThatTechedGuy/mind/pull/168) | 194 pass on main | Clean |
-| 10 AI assistants | In review | [#170](https://github.com/ThatTechedGuy/mind/pull/170) | 326 pass on the branch | Ten rounds done, the check of the last fixes runs |
+| 10 AI assistants | In review | [#170](https://github.com/ThatTechedGuy/mind/pull/170) | 326 pass on the branch | Not clean: faults in Undo are being fixed |
 | 11 Sync | On hold, not started | none | none | none |
 | 12a iPhone base | On hold, draft | [#167](https://github.com/ThatTechedGuy/mind/pull/167) | 2 iPhone tests fail in CI | Not finished |
 | 12b iPhone features | On hold, not started | none | none | none |
@@ -58,7 +58,9 @@ All numbers are medians of release builds on this Mac, if the text does not say 
 
 - **Only the last change of an assistant has the bar with Undo.** A change while Mind is closed has no bar.
   Use the page history, or `mind change list` and `mind change undo ID`.
-- **Undo can say no** when a table changed again after the assistant's change.
+- **Undo can say no** when you changed the same lines after the assistant, or added, removed, or moved lines
+  after a change that did the same. It then changes nothing, and the page history can bring back an older
+  version.
 - **The file grows with the changes of assistants.** 300 new blocks, one by one, in a page of 1,400 blocks
   add about 24 MB.
 - **An assistant's edit of a table can remove or move the colours of cells.** Undo gives them back.
