@@ -232,3 +232,39 @@ fn undo_says_no_when_the_user_changed_the_same_lines() {
     }
     fs::remove_dir_all(folder).unwrap();
 }
+
+/// A change from the first build with assistants has no list of the blocks after a new kind, and not all values of a
+/// changed line. Undo cannot tell what the user changed since, thus it changes nothing.
+#[test]
+fn undo_says_no_when_an_old_change_has_not_all_values() {
+    let (folder, db, file) = open();
+    let (user, claude) = (
+        PagesService::new(&db),
+        PagesService::new(&db.by("Claude Code")),
+    );
+    let assistants = AssistantsService::new(&db);
+    for (text, kind, gone) in [
+        (
+            "",
+            BlockKind::Paragraph,
+            "name IN ('kind', 'data', 'asset', 'depth')",
+        ),
+        ("one", BlockKind::Quote, "kind = 'page_blocks'"),
+    ] {
+        let id = block_on(user.add("Plan", vec!["one".into()])).unwrap();
+        let old = block_on(user.text(id)).unwrap();
+        let line = Block::new(old.blocks()[0].id(), text.into()).with_kind(kind, 0);
+        let new = Document::new(vec![line]);
+        block_on(claude.save_merged(id, old, new.clone())).unwrap();
+        file.execute(&format!("DELETE FROM assistant_cell WHERE {gone}"), [])
+            .unwrap();
+        let last = block_on(assistants.last_change()).unwrap().unwrap();
+        let result = block_on(assistants.undo(last));
+        assert!(
+            matches!(result, Err(Error::PageChanged)),
+            "{gone}: {result:?}"
+        );
+        assert_eq!(block_on(user.text(id)).unwrap(), new);
+    }
+    fs::remove_dir_all(folder).unwrap();
+}

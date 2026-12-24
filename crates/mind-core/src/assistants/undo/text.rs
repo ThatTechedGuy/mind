@@ -31,14 +31,24 @@ pub(super) fn undo_text(
     let columns = blocks::COLUMNS.split(", ");
     let value = columns.map(|column| format!("WHEN '{column}' THEN block.{column}"));
     let value = value.collect::<Vec<_>>().join(" ");
-    let is_left: bool = db
+    // The first build with assistants kept fewer values of a changed block, and no list for a new kind. Then nothing
+    // proves what the user changed since.
+    let (is_left, has_all, has_new_place): (bool, bool, bool) = db
         .prepare_cached(&format!(
             "SELECT NOT EXISTS (SELECT 1 FROM assistant_cell AS cell \
              LEFT JOIN block ON block.id = unhex(cell.row) AND block.page_id = cell.page_id \
              WHERE change_id = ?1 AND cell.kind = 'block' AND cell.page_id = ?2 \
-             AND name NOT IN ('order_key', 'page_id') AND after IS NOT CASE name {value} END)"
+             AND name NOT IN ('order_key', 'page_id') AND after IS NOT CASE name {value} END), \
+             NOT EXISTS (SELECT 1 FROM assistant_cell \
+             WHERE change_id = ?1 AND kind = 'block' AND page_id = ?2 AND name <> 'order_key' \
+             GROUP BY row HAVING sum(name IN ('text', 'depth')) < 2), \
+             EXISTS (SELECT 1 FROM assistant_cell \
+             WHERE change_id = ?1 AND kind = 'block' AND page_id = ?2 \
+             AND name IN ('kind', 'depth', 'order_key') AND before IS NOT after)"
         ))?
-        .query_row((id.0, page.0), |row| row.get(0))?;
+        .query_row((id.0, page.0), |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?;
     // The blocks after the change, when it changed more than texts, with their order keys then.
     let list: Vec<(BlockId, u8, u8, String)> = db
         .prepare_cached(
@@ -55,7 +65,7 @@ pub(super) fn undo_text(
     let places_now = text
         .iter()
         .map(|block| (block.id(), block.kind().code(), block.depth()));
-    if !is_left || !(list.is_empty() || places.eq(places_now)) {
+    if !is_left || !has_all || has_new_place && !places.eq(places_now) {
         return Err(Error::PageChanged);
     }
 
