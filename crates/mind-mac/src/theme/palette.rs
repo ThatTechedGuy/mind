@@ -76,6 +76,11 @@ impl Palette {
 /// as "Move to trash", and warnings use it.
 pub const RED: Rgba = hex(0xCF5148);
 
+/// The purple of the content colours, the same in all the themes. The mark of a line with both versions of
+/// the same words, and the dot of the sync icon when changes met, use it. No theme has a purple accent, and
+/// the mark of an assistant has the accent.
+pub const PURPLE: Rgba = hex(0x9A6BB4);
+
 /// The shadow of a modal: a wide soft shadow and a near one.
 // A `fn`, not a `const`, because a list (`Vec`) cannot be made at compile time.
 pub fn modal_shadow() -> Vec<BoxShadow> {

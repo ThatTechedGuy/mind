@@ -151,7 +151,7 @@ pub fn page_menu(
         // The history of a database would have only its title, thus only a page shows the item.
         .when(!page.is_database(), |menu| {
             menu.item(history_item(palette, move |_, window, cx| {
-                window.dispatch_action(Box::new(OpenPageHistory(id)), cx);
+                window.dispatch_action(Box::new(OpenPageHistory(id, None)), cx);
             }))
             .separator()
         })

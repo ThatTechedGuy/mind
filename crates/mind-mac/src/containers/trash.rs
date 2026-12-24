@@ -186,6 +186,7 @@ impl Trash {
                     detail: detail(row, now),
                     end: Some(buttons.into_any_element()),
                     select: None,
+                    tooltip: None,
                 }
                 .into_any_element()
             })

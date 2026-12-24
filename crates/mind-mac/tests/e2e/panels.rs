@@ -104,7 +104,7 @@ fn the_panels_fit_in_the_smallest_window_at_150_percent(cx: &mut TestAppContext)
 
     let panels: [(Box<dyn Action>, &str, Vec<ElementId>); 4] = [
         (
-            Box::new(OpenPageHistory(plan)),
+            Box::new(OpenPageHistory(plan, None)),
             "page-history",
             vec![
                 "page-history-close".into(),
@@ -179,7 +179,7 @@ fn tab_stays_in_the_open_panel(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     let panels: [(Box<dyn Action>, &str); 4] = [
-        (Box::new(OpenPageHistory(plan)), "page-history"),
+        (Box::new(OpenPageHistory(plan, None)), "page-history"),
         (Box::new(OpenTrash), "trash"),
         (Box::new(ShowShortcuts), "shortcuts"),
         (Box::new(OpenSettings), "settings"),

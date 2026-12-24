@@ -10,7 +10,7 @@
 use gpui_kit::Rgba;
 use mind_editor::Colour;
 
-use super::{RED, hex, rgba};
+use super::{PURPLE, RED, hex, rgba};
 
 /// The font of inline code: `font-mono` of the design standard.
 pub const CODE_FONT: &str = "Menlo";
@@ -44,7 +44,7 @@ pub fn text_colour(colour: Colour) -> Option<Rgba> {
         Colour::Yellow => hex(0xCB9434),
         Colour::Green => hex(0x50946E),
         Colour::Blue => hex(0x387DC9),
-        Colour::Purple => hex(0x9A6BB4),
+        Colour::Purple => PURPLE,
         Colour::Pink => hex(0xC14C8A),
         Colour::Red => RED,
     })

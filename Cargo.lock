@@ -4651,6 +4651,7 @@ dependencies = [
  "robius-authentication",
  "rusqlite",
  "security-framework",
+ "uuid",
 ]
 
 [[package]]

@@ -5,7 +5,8 @@
 //! the editor view of a note that only this panel has and that is never saved. A cover over it takes the
 //! clicks, and the page still scrolls. When Tab gives it the keys, the list takes them back.
 //! ↑ and ↓ select, as in the search window. Restore goes to the library, which keeps the text of now as a
-//! version, and closes the panel.
+//! version, and closes the panel. The panel can open on one version, such as the version of another device
+//! from the list of the changes that met.
 
 use std::{ops::Range, rc::Rc};
 
@@ -21,7 +22,7 @@ use gpui_kit::{
     prelude::*,
     relative, uniform_list,
 };
-use mind_core::{Page, PageVersion, date_time};
+use mind_core::{Page, PageVersion, VersionId, date_time};
 use mind_editor::{Block, Document};
 
 use crate::{
@@ -65,14 +66,18 @@ pub struct PageHistory {
     /// The keyboard focus around the preview, and the listener that takes the keys from it.
     preview_focus: FocusHandle,
     _preview_focused: Subscription,
+    /// The version to select when the list loads, such as the version of another device.
+    first: Option<VersionId>,
     /// The listener that closes the panel when the page goes to the Trash.
     _library: Subscription,
 }
 
 impl PageHistory {
-    /// Makes the history of `page`, focuses it, and loads the versions.
+    /// Makes the history of `page`, focuses it, and loads the versions. The version `first` is selected, or
+    /// the page as it is now for `None`.
     pub fn new(
         page: Page,
+        first: Option<VersionId>,
         library: Entity<Library>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -102,6 +107,7 @@ impl PageHistory {
             focus,
             preview_focus,
             _preview_focused: focused,
+            first,
             _library: events,
         };
         this.load(window, cx);
@@ -119,8 +125,11 @@ impl PageHistory {
             "Mind could not load the history of the page",
             |this: &mut Self| &mut this.list,
             |this, versions, window, cx| {
+                let first = versions
+                    .iter()
+                    .position(|version| this.first.is_some() && version.id() == this.first);
                 this.versions = versions;
-                this.select(0, window, cx);
+                this.select(first.unwrap_or(0), window, cx);
             },
             window,
             cx,
@@ -254,6 +263,7 @@ impl PageHistory {
                     detail: version.author().unwrap_or("You").to_owned().into(),
                     end: None,
                     select: Some((index == self.selected, Rc::new(select))),
+                    tooltip: None,
                 }
                 .into_any_element()
             })

@@ -44,6 +44,7 @@ impl Render for MainWindow {
             .on_action(cx.listener(Self::close_panel))
             .on_action(cx.listener(Self::open_trash))
             .on_action(cx.listener(Self::open_page_history))
+            .on_action(cx.listener(Self::open_page_at))
             .on_action(cx.listener(Self::show_shortcuts))
             .on_action(cx.listener(|this, _: &NewWindow, _, cx| this.open_window(None, cx)))
             .on_action(cx.listener(Self::rename_note))

@@ -9,8 +9,8 @@ use gpui_kit::{
     Action, App, KeyBinding, KeyBindingContextPredicate, Menu, MenuItem, OsAction,
     base::input::{Copy, Cut, Paste, Redo, SelectAll, Undo},
 };
-use mind_core::PageId;
-use mind_editor::Mark;
+use mind_core::{PageId, VersionId};
+use mind_editor::{BlockId, Mark};
 
 use crate::{services::preferences::Preferences, theme::Theme};
 
@@ -86,10 +86,16 @@ gpui_kit::actions!(
     ]
 );
 
-/// Opens the old versions of a page.
+/// Opens the old versions of a page, with the version selected, or the page as it is now for `None`.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(namespace = mind, no_json)]
-pub struct OpenPageHistory(pub PageId);
+pub struct OpenPageHistory(pub PageId, pub Option<VersionId>);
+
+/// Shows a page in the active tab, and its line when there is one, such as after a click on an item of the
+/// changes that met.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = mind, no_json)]
+pub struct OpenPageAt(pub PageId, pub Option<BlockId>);
 
 /// The key context of the editor while it has a block selection. The shortcuts that move the
 /// selected blocks work only in it.

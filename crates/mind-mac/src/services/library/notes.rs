@@ -7,14 +7,14 @@
 //! have also stays after its last view closed. A note that opens gets the renames that the links in the
 //! database do not have yet: see `links`.
 
-use std::time::SystemTime;
+use std::{collections::HashSet, time::SystemTime};
 
 use gpui_kit::{App, AppContext as _, Context, Entity, WeakEntity};
 use mind_core::{Page, PageId, PageStats};
 use mind_editor::Document;
 
 use super::{Library, LibraryEvent, links::LINKS_NOT_UPDATED};
-use crate::services::note::{Note, Saved};
+use crate::services::note::{Edited, Note, Saved};
 
 impl Library {
     /// Loads the note `id` with its text, for a tab. The note counts as opened now. Its links to a
@@ -56,6 +56,22 @@ impl Library {
         });
         cx.subscribe(&note, |_, _, _: &Saved, cx| {
             cx.emit(LibraryEvent::NoteSaved)
+        })
+        .detach();
+        // A change of the user to the words of a marked line ends its mark. A new title in the links is no
+        // such change.
+        cx.subscribe(&note, |library, note, edit: &Edited, cx| {
+            if !library.has_met_marks() || edit.by == note.entity_id() {
+                return;
+            }
+            let document = note.read(cx).document();
+            if !edit.op.changes_text(document) {
+                return;
+            }
+            let mut blocks = HashSet::new();
+            edit.op
+                .changed_blocks(document, edit.block, |id| _ = blocks.insert(id));
+            library.changed_met(&blocks, cx);
         })
         .detach();
         self.open_notes.insert(id, note.downgrade());

@@ -18,6 +18,8 @@ mod random_tests;
 #[cfg(test)]
 mod removal_tests;
 #[cfg(test)]
+mod shown_tests;
+#[cfg(test)]
 mod tests;
 mod tree;
 mod whole;

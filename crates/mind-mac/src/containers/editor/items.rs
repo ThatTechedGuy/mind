@@ -168,7 +168,7 @@ impl EditorView {
             picture,
             artifact,
             table: self.table_row_props(block, window, cx),
-            changed_by: self.changed_by(block, cx),
+            bar: self.bar(block, cx),
             rem_size: window.rem_size(),
         }
     }

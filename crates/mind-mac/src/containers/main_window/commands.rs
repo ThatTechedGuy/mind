@@ -11,8 +11,8 @@ use gpui_kit::{Axis, DragMoveEvent, Window, component::resizable::HandleEdge, pr
 use super::{MainWindow, Panel, ResizeSidebar};
 use crate::{
     app::commands::{
-        ClosePanel, CloseSidePeek, FindInPage, FindPage, NewTab, OpenPageHistory, OpenSettings,
-        OpenSync, OpenTrash, RenameNote, ReopenClosedTab, ShowShortcuts,
+        ClosePanel, CloseSidePeek, FindInPage, FindPage, NewTab, OpenPageAt, OpenPageHistory,
+        OpenSettings, OpenSync, OpenTrash, RenameNote, ReopenClosedTab, ShowShortcuts,
     },
     components::resize_edge::dragged_size,
     containers::{
@@ -191,7 +191,7 @@ impl MainWindow {
 
     pub(super) fn open_page_history(
         &mut self,
-        &OpenPageHistory(id): &OpenPageHistory,
+        &OpenPageHistory(id, version): &OpenPageHistory,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -201,12 +201,27 @@ impl MainWindow {
         };
         let library = self.library.clone();
         // The menu that sent this closes now, and gives the focus back to the part that had it before.
-        cx.defer_in(window, |this, window, cx| {
+        cx.defer_in(window, move |this, window, cx| {
             let history = |window: &mut Window, cx: &mut Context<PageHistory>| {
-                PageHistory::new(page, library, window, cx)
+                PageHistory::new(page, version, library, window, cx)
             };
             this.open_panel(history, window, cx);
         });
+    }
+
+    pub(super) fn open_page_at(
+        &mut self,
+        &OpenPageAt(id, block): &OpenPageAt,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The page can have gone to the Trash since the list showed it.
+        let Some(page) = self.library.read(cx).page(id).cloned() else {
+            return;
+        };
+        self.close_panel(&ClosePanel, window, cx);
+        self.tabs
+            .update(cx, |tabs, cx| tabs.open_at(page, block, window, cx));
     }
 
     pub(super) fn show_shortcuts(

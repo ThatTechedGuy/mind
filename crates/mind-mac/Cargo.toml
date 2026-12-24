@@ -17,6 +17,8 @@ image = { version = "0.25.10", default-features = false }
 mind-core.workspace = true
 mind-editor.workspace = true
 mind-webview.workspace = true
+# The id of an item of the list of the changes that met.
+uuid.workspace = true
 
 # The Keychain keeps the setup code of sync, and Touch ID or the password of the Mac shows it again. Both
 # crates give a safe API, thus Mind needs no `unsafe` for them.

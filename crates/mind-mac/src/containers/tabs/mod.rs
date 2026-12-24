@@ -37,6 +37,7 @@ use gpui_kit::{
     prelude::*, px, size,
 };
 use mind_core::{HistoryStep, Page, PageId, TabHistory, Visit, is_just_now};
+use mind_editor::BlockId;
 
 use crate::{
     components::{
@@ -140,6 +141,8 @@ pub struct TabsView {
     /// The histories of the tabs that closed, the last one at the end, for ⌘⇧T. A tab whose note
     /// goes to the Trash leaves the list.
     closed: Vec<TabHistory>,
+    /// The line to show when the note loads, after a click on an item of the changes that met.
+    reveal: Option<(PageId, BlockId)>,
     /// The number of loads until now. Two tabs can show one note, thus the answer of a load finds
     /// its tab by the number of the load, and not by the note.
     loads: u64,
@@ -198,6 +201,7 @@ impl TabsView {
             peek: None,
             peek_share: side_peek::DEFAULT_SHARE,
             tab_menu: None,
+            reveal: None,
             closed: Vec::new(),
             loads: 0,
             left,

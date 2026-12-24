@@ -5,7 +5,8 @@
 //! How: the open note first saves all its text, thus the version of now has it. The database then
 //! restores the version, and the open note loads it as one edit, thus each view shows it and ⌘Z takes
 //! it back. Text that the user typed during the restore stays. A new title goes the way
-//! of a rename.
+//! of a rename. A restore of the version of another device ends the changes that met of that version, thus the
+//! list of them loads again.
 
 use gpui_kit::{AsyncApp, Context, Entity, Task};
 use mind_core::{PageId, PageVersion, VersionId};
@@ -85,6 +86,8 @@ impl Library {
                     if let Some(note) = library.open_note(id) {
                         note.update(cx, |note, cx| note.reload(cx));
                     }
+                    // The restore can end changes that met.
+                    library.load_met(cx);
                     // The old text can have other links, thus the backlinks load again.
                     cx.emit(LibraryEvent::NoteSaved);
                 });

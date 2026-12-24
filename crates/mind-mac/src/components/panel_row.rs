@@ -1,12 +1,14 @@
-//! What: This file is responsible for a row with two lines of text in a panel over the window: a version
-//! of a page, or a page in the Trash.
-//! Why: the two lists look the same, and all their rows have one height, thus a long list draws only the
-//! rows on the screen.
+//! What: This file is responsible for a row with two lines of text in a panel: a version of a page, a page
+//! in the Trash, or a change that met.
+//! Why: the lists look the same, and all their rows have one height, thus a long list draws only the rows
+//! on the screen.
 //! How: a component with an optional icon at the left, a line of text, a small grey line under it, and an
 //! optional part at the right, such as the buttons of the row. A row that the user can select has a click.
+//! A row with a tooltip shows its whole text, which a small window can cut.
 
 use gpui_kit::{
-    AnyElement, App, ElementId, SharedString, TestSupportExt as _, Window, div, prelude::*,
+    AnyElement, App, ElementId, SharedString, TestSupportExt as _, Window,
+    component::tooltip::Tooltip, div, prelude::*,
 };
 
 use crate::{
@@ -30,6 +32,8 @@ pub struct PanelRow {
     /// Whether the row is the selected one, and the click that selects it. `None` for a row that the user
     /// cannot select.
     pub select: Option<(bool, OnClick)>,
+    /// The text that shows when the pointer stays on the row.
+    pub tooltip: Option<SharedString>,
 }
 
 impl RenderOnce for PanelRow {
@@ -49,6 +53,9 @@ impl RenderOnce for PanelRow {
                 row.control_states(palette)
                     .when(selected, |row| row.bg(palette.bg_hover))
                     .on_click(move |_, window, cx| on_click(window, cx))
+            })
+            .when_some(self.tooltip, |row, tip| {
+                row.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             })
             .children(self.icon)
             .child(
