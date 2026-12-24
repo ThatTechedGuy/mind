@@ -45,10 +45,10 @@ pub fn try_merge(base: &Document, mine: &Document, theirs: &Document) -> Option<
 /// The merged page, and whether each table that both sides changed has the same rows and columns.
 fn merge_units(base: &Document, mine: &Document, theirs: &Document) -> (Document, bool) {
     if mine == base || mine == theirs {
-        return (whole(theirs.blocks().to_vec()), true);
+        return (whole(theirs.blocks().to_vec(), None), true);
     }
     if theirs == base {
-        return (whole(mine.blocks().to_vec()), true);
+        return (whole(mine.blocks().to_vec(), None), true);
     }
     let [base_of, mine_of, theirs_of] = [base, mine, theirs].map(by_id);
     let my_changes = changed(mine, &base_of, &theirs_of);
@@ -136,58 +136,19 @@ fn merge_units(base: &Document, mine: &Document, theirs: &Document) -> (Document
             *block = copy(block);
         }
     }
-    if blocks.iter().any(|block| block.kind() == BlockKind::Tab) {
-        lines_of_loose_tabs(&mut blocks, [mine, theirs]);
-    }
-    (whole(blocks), is_clear)
+    let own_tabs = [mine, theirs].into_iter().flat_map(tabs_of).collect();
+    (whole(blocks, Some(&own_tabs)), is_clear)
 }
 
-/// Makes a line of each tab whose tabs block is a line in the merged `blocks`, and of each tab that the other side has as
-/// a line at another place. Such a tab can be in other tabs, and it must not go to them.
-fn lines_of_loose_tabs(blocks: &mut [Block], sides: [&Document; 2]) {
-    let kinds: HashMap<_, _> = blocks.iter().map(|own| (own.id(), own.kind())).collect();
-    let is_tabs = |id: &BlockId| {
-        kinds
-            .get(id)
-            .is_some_and(|kind| kind.active_tab().is_some())
-    };
-    let [mine, theirs] = sides.map(places);
-    for block in blocks.iter_mut().filter(|own| own.kind() == BlockKind::Tab) {
-        let places = [&mine, &theirs].map(|side| side.get(&block.id()).copied());
-        let is_line = |place: Option<Place>, tabs| {
-            place.is_some_and(|(kind, parent)| kind != BlockKind::Tab && parent != tabs)
-        };
-        let is_tab = |own: Option<Place>, other| {
-            own.is_some_and(|(kind, tabs)| {
-                kind == BlockKind::Tab
-                    && tabs.as_ref().is_some_and(is_tabs)
-                    && !is_line(other, tabs)
-            })
-        };
-        if !is_tab(places[0], places[1]) && !is_tab(places[1], places[0]) {
-            *block = block.clone().with_kind(BlockKind::Paragraph, block.depth());
-        }
-    }
-}
-
-/// The kind of a block, and the block that it is in.
-type Place = (BlockKind, Option<BlockId>);
-
-/// The place of each block of `document`.
-fn places(document: &Document) -> HashMap<BlockId, Place> {
-    let mut above: Vec<&Block> = Vec::new();
-    let blocks = document.blocks().iter().map(|block| {
-        while above
-            .last()
-            .is_some_and(|last| last.depth() >= block.depth())
-        {
-            above.pop();
-        }
-        let parent = above.last().map(|parent| parent.id());
-        above.push(block);
-        (block.id(), (block.kind(), parent))
-    });
-    blocks.collect()
+/// Each tabs block of `document` with each of its tabs.
+fn tabs_of(document: &Document) -> impl Iterator<Item = (BlockId, BlockId)> {
+    let blocks = document.blocks();
+    let tabs = (0..blocks.len()).filter(|&at| blocks[at].kind().active_tab().is_some());
+    tabs.flat_map(move |at| {
+        let inside = blocks[at..document.children_end(at)].iter();
+        let own = inside.filter(move |own| own.depth() == blocks[at].depth() + 1);
+        own.map(move |own| (blocks[at].id(), own.id()))
+    })
 }
 
 /// The blocks of `document`, with each table as one unit.
@@ -207,8 +168,8 @@ fn copy(block: &Block) -> Block {
         .with_kind(block.kind(), block.depth())
 }
 
-/// The page with `blocks`, which the editor can show.
-fn whole(blocks: Vec<Block>) -> Document {
+/// The page with `blocks`, which the editor can show. `own_tabs` is for `repair`.
+fn whole(blocks: Vec<Block>, own_tabs: Option<&HashSet<(BlockId, BlockId)>>) -> Document {
     // One side made a divider of a text, and the other side wrote in it. The text stays in its block, thus the caret
     // stays in it, and a new divider comes after it.
     let blocks = blocks.into_iter().flat_map(|block| {
@@ -223,7 +184,7 @@ fn whole(blocks: Vec<Block>) -> Document {
         ]
     });
     let mut blocks = blocks.flatten().collect();
-    repair(&mut blocks);
+    repair(&mut blocks, own_tabs);
     if blocks.is_empty() {
         // Each side removed the blocks that the other side kept. A page always has a block.
         blocks.push(Block::new(BlockId::new(), String::new()));

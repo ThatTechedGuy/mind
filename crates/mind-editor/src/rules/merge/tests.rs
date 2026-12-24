@@ -61,7 +61,7 @@ fn change(document: &Document, random: &mut Random, word: &mut impl FnMut() -> S
             }
         }
     }
-    whole(blocks)
+    whole(blocks, None)
 }
 
 fn page(count: usize) -> Document {

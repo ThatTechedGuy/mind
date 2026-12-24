@@ -73,14 +73,14 @@ fn check_a_line_that_became_tabs(deep: u8) {
     );
     assert_eq!(merge(&theirs, &mine, &next), want);
 
-    // The user moves the line "one" out of "plan", and it stays there.
-    let out = [(0, "plan", BulletItem, 0), (3, "new", Paragraph, 1)];
-    let moved = [(1, "one", Paragraph, 0), (2, "in one", Paragraph, 1)];
-    let base = page(&[&out[..], &inside(Paragraph)].concat());
-    let mine = page(&[&out[..], &moved].concat());
+    // The user moves the line "one" out of "plan". It is no tab of the outer tabs, thus the lines after it stay.
+    let list = [(0, "plan", BulletItem, 0), (3, "new", Paragraph, 1)];
+    let one = [(1, "one", Paragraph, 0), (2, "in one", Paragraph, 1)];
+    let base = page(&[&list[..], &inside(Paragraph)].concat());
+    let mine = page(&[&one[..], &list].concat());
     let made = [(0, "", tabs, 0), (3, "new", Tab, 1)];
     let theirs = page(&[&made[..], &inside(Tab)].concat());
-    let want = page(&[&made[..], &moved].concat());
+    let want = page(&[&one[..], &made].concat());
     assert_eq!(merge(&base, &mine, &theirs), want);
     assert_eq!(merge(&base, &theirs, &mine), want);
 }
