@@ -10,18 +10,26 @@
 use std::time::Duration;
 
 use gpui_kit::{Context, WeakEntity};
-use mind_core::{AssistantChange, ChangeId};
+use mind_core::{AssistantChange, AssistantsService, ChangeId};
 
 use super::{Library, LibraryEvent, undo::UndoStep};
-use crate::services::alert;
+use crate::{services::alert, theme::Theme};
 
 /// The time between two questions to the database.
 const LOOK_EACH: Duration = Duration::from_millis(250);
 
 impl Library {
+    /// The assistants service, for the settings.
+    pub fn assistants_service(&self) -> &AssistantsService {
+        &self.assistants_service
+    }
+
     /// Looks for changes of other programs as long as the library lives.
     pub(super) fn watch(&self, cx: &mut Context<Self>) {
         let (db, assistants) = (self.db.clone(), self.assistants_service.clone());
+        self.take_settings(cx);
+        self.ask_user(cx);
+        cx.observe_global::<Theme>(Self::share_settings).detach();
         // The database does its jobs in order, thus these two come before the load of the tree ends.
         let (first, last) = (db.outside_changes(), assistants.last_change());
         cx.spawn(async move |this, cx| {
@@ -42,7 +50,11 @@ impl Library {
                     continue;
                 }
                 known = now;
-                let _ = this.update(cx, |library, cx| library.reload_all(cx));
+                let _ = this.update(cx, |library, cx| {
+                    library.ask_user(cx);
+                    library.take_settings(cx);
+                    library.reload_all(cx);
+                });
                 match assistants.changes_after(last).await {
                     Ok(changes) => {
                         last = changes.last().map(|change| change.id).or(last);
@@ -62,7 +74,9 @@ impl Library {
     pub(super) fn reload_all(&mut self, cx: &mut Context<Self>) {
         self.reload(cx);
         for note in self.open_notes.values().filter_map(WeakEntity::upgrade) {
-            let text = self.history_service.open(note.read(cx).id(), None);
+            let id = note.read(cx).id();
+            let text = self.history_service.open(id, None);
+            self.load_marks(id, cx);
             // A weak handle: a note that closes has nothing to show.
             let note = note.downgrade();
             cx.spawn(async move |this, cx| match text.await {
@@ -110,6 +124,7 @@ impl Library {
             let _ = this.update(cx, |library, cx| {
                 // The change can have a new title, and the links have the old one again.
                 library.update_links(cx);
+                library.take_settings(cx);
                 library.reload_all(cx);
             });
         });

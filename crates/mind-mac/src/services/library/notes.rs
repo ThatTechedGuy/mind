@@ -36,6 +36,8 @@ impl Library {
         }
         // Forget the notes that closed.
         self.open_notes.retain(|_, note| note.upgrade().is_some());
+        self.marks.retain(|id, _| self.open_notes.contains_key(id));
+        self.load_marks(id, cx);
         let pages_service = self.pages_service.clone();
         let note = cx.new(|cx| {
             let mut note = Note::new(id, document, Some(pages_service));

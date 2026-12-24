@@ -302,6 +302,7 @@ fn assistant_message(change: &AssistantChange, library: &Library) -> String {
             // The change moved it to the Trash.
             None => format!("{author} changed 1 page"),
         },
+        [] => format!("{author} changed the settings"),
         ref pages => format!("{author} changed {} pages", pages.len()),
     }
 }

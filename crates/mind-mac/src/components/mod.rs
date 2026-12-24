@@ -9,11 +9,13 @@
 
 pub mod artifact_bar;
 pub mod artifact_frame;
+pub mod assistants_form;
 pub mod backlinks;
 pub mod block_handle;
 pub mod block_marker;
 pub mod breadcrumb;
 pub mod callout_box;
+pub mod change_bar;
 pub mod chevron;
 pub mod code_language;
 pub mod colour_menu;

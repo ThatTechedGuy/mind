@@ -105,6 +105,18 @@ pub(super) const TABLES: &[Table] = &[
         page: "@.page_id",
         columns: &["field_id", "page_id", "value"],
     },
+    Table {
+        name: "person",
+        key: &["id"],
+        page: "NULL",
+        columns: &["id", "name"],
+    },
+    Table {
+        name: "setting",
+        key: &["name"],
+        page: "NULL",
+        columns: &["name", "value"],
+    },
 ];
 
 /// The changes of a row that have a trigger.
@@ -220,7 +232,7 @@ fn stop() -> String {
 }
 
 /// Whether the job changed a page that is not in the allowed pages. A page that moved must come from an
-/// allowed page and go to one, thus an allowed page itself stays at its place.
+/// allowed page and go to one, thus an allowed page itself stays at its place. The settings are in no page.
 fn is_outside(db: &Connection) -> rusqlite::Result<bool> {
     db.query_row(
         "WITH RECURSIVE \
@@ -229,7 +241,8 @@ fn is_outside(db: &Connection) -> rusqlite::Result<bool> {
              UNION SELECT before FROM touched AS moved WHERE kind = 'page' AND name = 'parent_id' \
                  AND NOT EXISTS (SELECT 1 FROM touched WHERE kind = 'page' AND name = 'id' \
                                  AND row = moved.row) \
-             UNION SELECT after FROM touched AS moved WHERE kind = 'page' AND name = 'parent_id'), \
+             UNION SELECT after FROM touched AS moved WHERE kind = 'page' AND name = 'parent_id' \
+             UNION SELECT NULL FROM touched WHERE kind IN ('person', 'setting')), \
          inside (id) AS ( \
              SELECT page_id FROM assistant_page \
              UNION SELECT page.id FROM inside CROSS JOIN page ON page.parent_id = inside.id) \

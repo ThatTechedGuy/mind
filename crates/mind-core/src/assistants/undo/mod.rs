@@ -41,6 +41,7 @@ pub(super) fn undo(db: &Connection, id: ChangeId, author: Option<&str>) -> Resul
         .collect::<rusqlite::Result<_>>()?;
     undo_pages(db, id, author)?;
     undo_databases(db, id)?;
+    undo_settings(db, id)?;
     let texts: Vec<PageId> = db
         .prepare_cached(&format!(
             "SELECT DISTINCT page_id FROM assistant_cell \
@@ -206,7 +207,7 @@ fn undo_text(
 fn undo_databases(db: &Connection, id: ChangeId) -> rusqlite::Result<()> {
     let tables: Vec<&Table> = TABLES
         .iter()
-        .filter(|table| !["page", "block"].contains(&table.name))
+        .filter(|table| !["page", "block", "person", "setting"].contains(&table.name))
         .collect();
     // The rows that the change removed come back, and the changed values. A field comes before its
     // choices and its values.
@@ -272,6 +273,21 @@ fn undo_databases(db: &Connection, id: ChangeId) -> rusqlite::Result<()> {
                 .join(" || ")
         ))?
         .execute([id.0])?;
+    }
+    Ok(())
+}
+
+/// Takes back the name of the user and the settings. The app then applies the old settings.
+fn undo_settings(db: &Connection, id: ChangeId) -> rusqlite::Result<()> {
+    for sql in [
+        "UPDATE person SET name = cell.before FROM assistant_cell AS cell \
+         WHERE cell.change_id = ?1 AND cell.kind = 'person' AND cell.row = hex(person.id) \
+         AND person.name IS cell.after",
+        "UPDATE setting SET value = cell.before, asked = 1 FROM assistant_cell AS cell \
+         WHERE cell.change_id = ?1 AND cell.kind = 'setting' AND cell.row = hex(setting.name) \
+         AND setting.value IS cell.after",
+    ] {
+        db.prepare_cached(sql)?.execute([id.0])?;
     }
     Ok(())
 }

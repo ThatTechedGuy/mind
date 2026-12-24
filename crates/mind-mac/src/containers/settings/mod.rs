@@ -1,8 +1,11 @@
 //! What: This file is responsible for the settings screen. It opens over the window, as in Notion.
 //! Why: the user changes how Mind works here, such as the theme.
 //! How: a view that the main window makes when the settings open and drops when they close.
+//! `assistants` has the state of the tab for the access of the assistants.
 //! It keeps the open tab, thus a click on a tab draws the panel again at once.
 //! A click outside the panel or on its close button closes it.
+
+mod assistants;
 
 use crate::theme::SETTINGS_TAB_LIST_WIDTH;
 use gpui_kit::{
@@ -12,7 +15,6 @@ use gpui_kit::{
     div,
     prelude::*,
 };
-use mind_core::PeopleService;
 use std::rc::Rc;
 
 use crate::{
@@ -23,9 +25,11 @@ use crate::{
         theme_cards::ThemeCards,
     },
     containers::panel::{panel_backdrop, panel_close},
-    services::{alert, preferences::Preferences},
+    services::{alert, library::Library, preferences::Preferences},
     theme::{Palette, SPACE, SPACE_2XS, SPACE_M, Theme},
 };
+
+use assistants::AssistantsTab;
 
 /// The settings screen. It opens on the first tab.
 pub struct Settings {
@@ -34,13 +38,16 @@ pub struct Settings {
     scroll: ScrollHandle,
     /// The name of the user, as the Profile tab edits it.
     name: Entity<InputState>,
+    assistants: Entity<AssistantsTab>,
     /// The listener that saves each change of the name.
     _name_edits: Subscription,
 }
 
 impl Settings {
-    /// Makes the settings, and loads the name of the user from `people` into the Profile tab.
-    pub fn new(people: PeopleService, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// Makes the settings of the app with the notes of `library`, and loads the name of the user into the
+    /// Profile tab.
+    pub fn new(library: Entity<Library>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let people = library.read(cx).people_service().clone();
         let name = cx.new(|cx| InputState::new(window, cx).placeholder("Your name"));
         let me = people.me();
         // `spawn_in` gives the task the window, which the input needs to show the name.
@@ -76,6 +83,7 @@ impl Settings {
             open_tab: Tab::default(),
             scroll: ScrollHandle::new(),
             name,
+            assistants: cx.new(|cx| AssistantsTab::new(library, window, cx)),
             _name_edits: name_edits,
         }
     }
@@ -87,6 +95,7 @@ enum Tab {
     #[default]
     Profile,
     Appearance,
+    Assistants,
 }
 
 /// The tabs, in the order that they show: the tab, the element id, the label, and the icon.
@@ -98,6 +107,12 @@ const TABS: &[(Tab, &str, &str, IconName)] = &[
         "Appearance",
         IconName::Palette,
     ),
+    (
+        Tab::Assistants,
+        "tab-assistants",
+        "Assistants",
+        IconName::Bot,
+    ),
 ];
 
 impl Render for Settings {
@@ -108,6 +123,7 @@ impl Render for Settings {
                 name: self.name.clone(),
             }
             .into_any_element(),
+            Tab::Assistants => self.assistants.clone().into_any_element(),
             // A component never saves, thus this view applies and saves each change.
             Tab::Appearance => ThemeCards {
                 on_change: Rc::new(|settings, window, cx| {

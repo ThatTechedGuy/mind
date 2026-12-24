@@ -371,6 +371,10 @@ const STEPS: &[&str] = &[
     //
     // `assistant_request` has the changes that wait for the user in the mode "ask". `seen` is 1 when an
     // open app shows it, thus the command knows that Mind is open. `answer` is 1 for yes, 0 for no.
+    //
+    // `setting` has the settings of the app, which the app itself keeps in a file. `choices` has the
+    // allowed values, each on its line. `asked` is 1 when an assistant set the value and the app did not
+    // apply it yet.
     "
     CREATE TABLE assistant_access (
         id         INTEGER PRIMARY KEY CHECK (id = 1),
@@ -414,6 +418,13 @@ const STEPS: &[&str] = &[
         seen    INTEGER NOT NULL DEFAULT 0,
         answer  INTEGER
     ) STRICT;
+
+    CREATE TABLE setting (
+        name    TEXT PRIMARY KEY NOT NULL,
+        value   TEXT NOT NULL,
+        choices TEXT NOT NULL,
+        asked   INTEGER NOT NULL DEFAULT 0
+    ) STRICT, WITHOUT ROWID;
     ",
 ];
 

@@ -73,6 +73,17 @@ pub enum Error {
     #[error("only the user can do this, in Mind")]
     OnlyTheUser,
 
+    /// The app has no setting with this name.
+    #[error("Mind has no setting with this name")]
+    NoSuchSetting,
+
+    /// The setting does not take this value.
+    #[error("the setting takes only one of: {}", choices.lines().collect::<Vec<_>>().join(", "))]
+    NotAChoice {
+        /// The allowed values, each on its line.
+        choices: String,
+    },
+
     /// The database thread stopped, thus it cannot do the job.
     #[error("the store thread stopped")]
     DatabaseStopped,

@@ -83,6 +83,7 @@
 //! the pointer, `table_keys` moves in a table, `table_menu` opens the table menu and does its
 //! actions, `table_row` draws the cells of a row of a table and its controls, `tabs` picks, adds,
 //! renames, and deletes the tabs of a tabs block, `list_heights` keeps the heights of the items,
+//! `marks` shows the blocks that an assistant changed until the user looks at them,
 //! `text_layout` asks the layout of a block where a caret is, `text_runs` gives the text of a block
 //! its styles, such as bold, `toggles` opens and closes a toggle, and `input` is the text input of
 //! macOS. Typed text gets the style of the character before it, but not its link.
@@ -109,6 +110,7 @@ mod keys;
 mod kinds;
 mod link;
 mod list_heights;
+mod marks;
 mod nesting;
 mod page_link;
 mod render;
@@ -131,6 +133,7 @@ mod toggles;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
+    mem,
     ops::Range,
     rc::Rc,
 };
@@ -162,6 +165,7 @@ use mind_editor::{
     block_keys, shortcut, table::CellRange, utf16,
 };
 
+use list_heights::block_height_estimate;
 use text_layout::{caret_at, caret_top, edge_line_caret};
 
 use crate::{
@@ -179,14 +183,6 @@ use crate::{
         TEXT_TITLE, Theme, WEIGHT_BOLD, WEIGHT_REGULAR,
     },
 };
-
-/// The height that the list gives a block before it measures it: one line of text with the
-/// padding and the gap. With it, the scrollbar has a good size from the first frame. The list
-/// puts the real height in its place when the block comes on the screen. `rem_size` gives the
-/// zoom.
-fn block_height_estimate(rem_size: Pixels) -> Pixels {
-    (LINE_BODY + BLOCK_PADDING_Y * 2. + BLOCK_GAP).to_pixels(rem_size)
-}
 
 /// The height above and below the screen that the list also lays out. Then a block is ready
 /// before it scrolls on, and a fast scroll shows no empty space.
@@ -262,6 +258,8 @@ pub struct EditorView {
     block_resize: Option<resize::BlockResize>,
     /// The web views of the pages of the artifacts, and the artifact that fills the window.
     artifacts: artifact::Artifacts,
+    /// What the view knows of the look of the user at the marked blocks.
+    looks: marks::Looks,
     /// The drag of a block handle, while it goes on.
     block_drag: Option<block_drag::BlockDrag>,
     /// The selected whole blocks. While it is set, the view has no caret.
@@ -414,6 +412,7 @@ impl EditorView {
             pictures,
             block_resize: None,
             artifacts: artifact::Artifacts::new(web_views, full_view_focus),
+            looks: marks::Looks::default(),
             block_drag: None,
             block_selection: None,
             selected_blocks: None,

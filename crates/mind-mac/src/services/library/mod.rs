@@ -21,15 +21,20 @@
 //! block uses, such as the picture of a removed block. It also keeps the pictures, which all the views
 //! share, and the maker of the web views of the artifacts.
 //!
-//! `outside` sees the changes of other programs, such as the `mind` command, and shows them.
+//! `outside` sees the changes of other programs, such as the `mind` command, and shows them. `marks`
+//! keeps the marks on the blocks that an assistant changed, `requests` shows the questions of the
+//! assistants, and `settings` shares the settings of the app with them.
 //!
 //! `notes` keeps the open notes. When the app quits, each note saves its changes, and the app waits
 //! for all the writes.
 
 mod databases;
 mod links;
+mod marks;
 mod notes;
 mod outside;
+mod requests;
+mod settings;
 mod trash;
 mod tree;
 mod undo;
@@ -45,9 +50,9 @@ use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Ta
 use mind_core::{
     AssetsService, AssistantChange, AssistantsService, Database, DatabasesService, FavouriteRows,
     HistoryService, Page, PageBatch, PageCopy, PageCursor, PageId, PageQuery, PageStats, PageTree,
-    PagesService, PeopleService, TreeRow,
+    PagesService, PeopleService, Setting, TreeRow,
 };
-use mind_editor::Rename;
+use mind_editor::{BlockId, Rename};
 
 pub use tree::Section;
 use undo::UndoStep;
@@ -122,6 +127,12 @@ pub struct Library {
     answers: Task<()>,
     /// The notes that a view shows, and the closed notes with text that is not saved yet.
     open_notes: HashMap<PageId, WeakEntity<Note>>,
+    /// The blocks of the open notes that an assistant changed: see `marks`.
+    marks: HashMap<PageId, HashMap<BlockId, String>>,
+    /// Whether a question of an assistant is on the screen: see `requests`.
+    asking: bool,
+    /// The settings that the database has for the assistants: see `settings`.
+    shared_settings: Vec<Setting>,
     /// The renamed notes whose links wait for the new title, with the title of the links and the new
     /// title: see `links`.
     renamed: HashMap<PageId, (String, String)>,
@@ -158,6 +169,9 @@ impl Library {
             restores: 0,
             answers: Task::ready(()),
             open_notes: HashMap::new(),
+            marks: HashMap::new(),
+            asking: false,
+            shared_settings: Vec::new(),
             renamed: HashMap::new(),
             renames: Vec::new(),
             links_timer: Task::ready(()),
