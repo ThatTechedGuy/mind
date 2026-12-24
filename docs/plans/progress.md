@@ -8,7 +8,7 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
 | 7 Find and link | Merged | `slice7` | #166 | Merged as `91a5e1b`. Schema version 12. The full suite passes on main: 217 tests | Done |
 | 8 Safe and open | Merged | `slice8` | #169 | Merged as `15a79ec`. Schema version 13. The full suite passes on main: 238 tests | Done |
 | 9 Databases | Merged | `slice9` | #168 | Merged as `9d9efb8`. Schema version 11. The full suite passes on main: 194 tests | Done |
-| 10 AI assistants | Running | `slice10` | #170, draft | Built. CI is green at `83a4015`. Review round 8 runs. Schema version 14. Thread `T-01a2a651-287c-7686-bc58-f2b162e14274` | Wait for its reply, check it, and merge |
+| 10 AI assistants | Running | `slice10` | #170, draft | Built. CI is green at `dd5f5dd`. Round 10 found no blocker and 6 smaller faults. Their fixes are in work, then one review of only that diff. Schema version 14. Thread `T-01a2a651-287c-7686-bc58-f2b162e14274` | Wait for its reply, check it, and merge |
 | 11 Sync | Waits for 10 | `slice11` | | | |
 | 12a iPhone base | **On hold** | `slice12a` | #167, draft | Stopped at `c1738e7`. The CI jobs "iPhone app (blocks)" and "iPhone app (all the others)" failed there. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Keep the branch. Do not merge, change, or delete it until the owner starts Slice 12 again |
 | 12b iPhone features | **On hold** | | | Not started | Do not start |
@@ -36,8 +36,8 @@ says so. Slices 10 and 11 go on, and use nothing from `slice12a`.
   look at the time of its normal reset. About one hour or less: wait. Much longer: use that one reset,
   but only when its date shows that it is the correct one. Write the choice and the wait here.
   Not used.
-- The Mac had no power from about 05:20 to 10:00 on Dec 24, and all work stopped. It is on its charger
-  now. No work was lost.
+- The Mac had no power from about 05:20 to 10:00 on Dec 24, and all work stopped. No work was
+  lost. At 18:01 it was on its battery again, at 44%.
 - Slice 8 speed with a page of 10,000 blocks: the part of a save on the UI thread stays at 0.07 ms. A
   whole save takes 0.18 ms, and its maximum went from 3.89 to 7.63 ms. A restore takes 40 ms.
 - Baseline on `939c63f`: all the tests pass, 91 e2e tests in 3.8 s.
@@ -59,7 +59,10 @@ says so. Slices 10 and 11 go on, and use nothing from `slice12a`.
 - Sync merges rows, with no CRDT. The reason is in the plan.
 - Assistants can use the Trash, and their default access is "change freely".
 - Slice 10, tables that changed on both sides: review rounds 5 to 7 each found faults there that harm
-  notes, most of them from the fix before. If round 8 finds one more, the slice stops matching rows and
-  columns by their text. A merge then keeps both tables, and Undo refuses and points to the page history.
+  notes, most of them from the fix before. Round 8 found more, thus `0ee7d02` made the design smaller. When
+  both sides changed the rows or columns, a merge keeps both tables, and Undo refuses and points to the
+  page history.
+- Slice 10, open before the merge: with two apps open on one file, one word was lost in a random test. The
+  thread must find the cause, because Slice 11 uses the same merge.
 - Slice 10, known limits for the morning report: only the last change of an assistant gets the bar with
   Undo, and a change made while Mind is closed gets none. The stored lists of blocks make the file grow.
