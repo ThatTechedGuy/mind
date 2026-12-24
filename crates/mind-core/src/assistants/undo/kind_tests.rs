@@ -69,14 +69,16 @@ impl Make {
         Block::new(BlockId::new(), text).with_kind(kind, depth)
     }
 
-    /// A new block, a block with two lines inside it, tabs, or a table.
+    /// A new block, a block with two lines inside it, tabs with such a block in the last tab, or a table.
     fn piece(&mut self) -> Vec<Block> {
         use BlockKind::{Paragraph, Tab, TableRow, Tabs};
         let kinds = match self.below(7) {
             2 => vec![(BlockKind::BulletItem, 0), (Paragraph, 1), (Paragraph, 1)],
             0 => {
                 let tab = [(Tab, 1), (Paragraph, 2)];
-                [&[(Tabs { active: 0 }, 0)][..], &tab, &tab].concat()
+                let list = [(BlockKind::BulletItem, 2), (Paragraph, 3), (Paragraph, 3)];
+                let last = [&[(Tab, 1)][..], &list, &[(Paragraph, 2)]].concat();
+                [&[(Tabs { active: 0 }, 0)][..], &tab, &last].concat()
             }
             1 => {
                 let row = [(TableRow, 1), (BlockKind::CELL, 2), (BlockKind::CELL, 2)];
@@ -183,13 +185,13 @@ impl Make {
                     blocks.splice(branch, [line]);
                 }
                 // An assistant makes tabs of a line with lines inside it.
-                9 if depth == 0 && kind == BlockKind::BulletItem && branch.len() > 1 => {
+                9 if kind == BlockKind::BulletItem && branch.len() > 1 => {
                     let tabs = BlockKind::Tabs { active: 0 };
-                    blocks[at] = Block::new(block.id(), String::new()).with_kind(tabs, 0);
+                    blocks[at] = Block::new(block.id(), String::new()).with_kind(tabs, depth);
                     let inside = blocks[branch].iter_mut().skip(1);
-                    for child in inside.filter(|child| child.depth() == 1) {
+                    for child in inside.filter(|child| child.depth() == depth + 1) {
                         let text = Block::new(child.id(), child.text().to_owned());
-                        *child = text.with_kind(BlockKind::Tab, 1);
+                        *child = text.with_kind(BlockKind::Tab, depth + 1);
                     }
                 }
                 _ => {}
@@ -285,6 +287,18 @@ pub(super) fn words(page: &Document) -> HashMap<&str, usize> {
     words
 }
 
+/// The block that each block of `page` is in.
+fn parents(page: &Document) -> HashMap<BlockId, Option<BlockId>> {
+    let mut above: Vec<BlockId> = Vec::new();
+    let blocks = page.blocks().iter().map(|block| {
+        above.truncate(block.depth().into());
+        let parent = above.last().copied();
+        above.push(block.id());
+        (block.id(), parent)
+    });
+    blocks.collect()
+}
+
 /// The caret after each word of `mine` that is not in `known` is after the same word when `mine` becomes `new`.
 fn assert_carets_stay(known: &HashMap<&str, usize>, mine: &Document, new: &Document) {
     let ops = turn(mine, new);
@@ -371,6 +385,23 @@ fn a_merge_loses_doubles_and_hides_no_word_of_any_kind() {
                     !(same(&mine) && same(&theirs)) || same(&merged),
                     "{}",
                     at(block.text())
+                );
+            }
+            // A block that both sides keep in the same block stays in it. Only a tab can stay in a tabs block. When a
+            // line with blocks in it became a divider and keeps its text, they stay in the new divider.
+            let [my, their, now] = [&mine, &theirs, &merged].map(parents);
+            let kind_of = |id| merged.index_of(id).map(|at| merged.blocks()[at].kind());
+            for (block, parent) in now {
+                let parents = [&my, &their].map(|own| own.get(&block).copied().flatten());
+                let [Some(my), Some(their)] = parents else {
+                    continue;
+                };
+                let is_free = kind_of(my).is_none_or(|kind| kind.active_tab().is_some())
+                    || parent.and_then(kind_of) == Some(BlockKind::Divider);
+                assert!(
+                    my != their || is_free || parent == Some(my),
+                    "{}",
+                    at("parent")
                 );
             }
             assert_carets_stay(&start, &mine, &merged);

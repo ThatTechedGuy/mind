@@ -355,18 +355,32 @@ fn a_text_does_not_go_into_a_divider() {
 }
 
 /// The user writes in a line, and an assistant makes tabs of the line and of the lines inside it. The line keeps its text
-/// and its kind, and the other lines stay inside it. A next change of the assistant changes nothing more there.
+/// and its kind, and the other lines stay inside it. A next change of the assistant changes nothing more there. The same
+/// for a line in other tabs, where the lines after it stay in their tab.
 #[test]
 fn a_line_that_became_tabs_keeps_the_text_of_the_user() {
-    let ids = [(); 4].map(|()| BlockId::new());
+    for deep in [0, 2] {
+        check_a_line_that_became_tabs(deep);
+    }
+}
+
+/// The line has the depth `deep`: 0 at the top of the page, or 2 in the first one of two tabs.
+fn check_a_line_that_became_tabs(deep: u8) {
+    use BlockKind::{BulletItem, Paragraph, Tab};
+    let ids = [(); 8].map(|()| BlockId::new());
+    let tabs = BlockKind::Tabs { active: 0 };
     let page = |blocks: &[(usize, &str, BlockKind, u8)]| {
-        let blocks = blocks.iter().map(|&(id, text, kind, depth)| {
-            Block::new(ids[id], text.into()).with_kind(kind, depth)
-        });
+        let before = [(4, "", tabs, 0), (5, "Work", Tab, 1)];
+        let after = [(6, "next line", Paragraph, 2), (7, "Home", Tab, 1)];
+        let outside = usize::from(deep > 0) * 2;
+        let own = blocks.iter();
+        let own = own.map(|&(id, text, kind, depth)| (id, text, kind, depth + deep));
+        let own = before.into_iter().take(outside).chain(own);
+        let blocks = own.chain(after.into_iter().take(outside));
+        let blocks = blocks
+            .map(|(id, text, kind, depth)| Block::new(ids[id], text.into()).with_kind(kind, depth));
         Document::new(blocks.collect())
     };
-    use BlockKind::{BulletItem, Paragraph, Tab};
-    let tabs = BlockKind::Tabs { active: 0 };
     let inside = |kind| [(1, "one", kind, 1), (2, "in one", Paragraph, 2)];
     let base = page(&[&[(0, "plan", BulletItem, 0)][..], &inside(Paragraph)].concat());
     let mine = page(&[&[(0, "plan typed", BulletItem, 0)][..], &inside(Paragraph)].concat());
@@ -384,6 +398,30 @@ fn a_line_that_became_tabs_keeps_the_text_of_the_user() {
         .concat(),
     );
     assert_eq!(merge(&theirs, &mine, &next), want);
+}
+
+/// One side moves the tabs out of a list, and the other side adds a tab. The new tab goes to the tabs, and not into the
+/// line of the tab before it.
+#[test]
+fn a_new_tab_goes_with_the_tabs_that_moved() {
+    use BlockKind::{BulletItem, Paragraph, Tab};
+    let block = |text: &str, kind| Block::new(BlockId::new(), text.into()).with_kind(kind, 0);
+    let list = [block("a", BulletItem), block("b", BulletItem)];
+    let tabs = block("", BlockKind::Tabs { active: 0 });
+    let [a, b] = ["A", "B"].map(|name| [block(name, Tab), block("in it", Paragraph)]);
+    let page = |parts: &[(&[Block], u8)]| {
+        let blocks = parts.iter().flat_map(|&(blocks, depth)| {
+            let blocks = blocks.iter().zip(depth..);
+            blocks.map(|(block, depth)| block.clone().with_kind(block.kind(), depth))
+        });
+        Document::new(blocks.collect())
+    };
+    let tabs = [tabs];
+    let base = page(&[(&list, 0), (&tabs, 2), (&a, 3)]);
+    let mine = page(&[(&tabs, 0), (&a, 1), (&list, 0)]);
+    let theirs = page(&[(&list, 0), (&tabs, 2), (&a, 3), (&b, 3)]);
+    let want = page(&[(&tabs, 0), (&a, 1), (&b, 1), (&list, 0)]);
+    assert_eq!(merge(&base, &mine, &theirs), want);
 }
 
 /// An artifact that shows its page has its HTML in its text. The changes of both sides at other places, or of one side,

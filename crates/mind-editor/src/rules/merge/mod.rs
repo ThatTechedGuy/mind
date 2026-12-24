@@ -136,7 +136,31 @@ fn merge_units(base: &Document, mine: &Document, theirs: &Document) -> (Document
             *block = copy(block);
         }
     }
+    let tabs = tabs_of_lines(&blocks, [mine, theirs]);
+    for block in blocks.iter_mut().filter(|block| tabs.contains(&block.id())) {
+        *block = block.clone().with_kind(BlockKind::Paragraph, block.depth());
+    }
     (whole(blocks), is_clear)
+}
+
+/// The tabs of each tabs block of `sides` that is a line in the merged `blocks`. The line can be in other tabs, and these
+/// tabs must not go to them.
+fn tabs_of_lines(blocks: &[Block], sides: [&Document; 2]) -> HashSet<BlockId> {
+    let kinds: HashMap<_, _> = blocks.iter().map(|own| (own.id(), own.kind())).collect();
+    let is_tabs = |kind: BlockKind| kind.active_tab().is_some();
+    let mut tabs = HashSet::new();
+    for side in sides {
+        for (at, block) in side.blocks().iter().enumerate() {
+            let is_line = |kind: &BlockKind| !is_tabs(*kind);
+            if is_tabs(block.kind()) && kinds.get(&block.id()).is_some_and(is_line) {
+                let inside = side.blocks()[at..side.children_end(at)].iter();
+                let own = inside.filter(|own| own.depth() == block.depth() + 1);
+                let own = own.filter(|own| kinds.get(&own.id()) == Some(&BlockKind::Tab));
+                tabs.extend(own.map(Block::id));
+            }
+        }
+    }
+    tabs
 }
 
 /// The blocks of `document`, with each table as one unit.
