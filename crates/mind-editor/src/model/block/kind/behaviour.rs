@@ -37,14 +37,20 @@ impl BlockKind {
     /// True when a block of this kind holds text and can hold the caret. An artifact that shows
     /// its page cannot hold the caret, because its HTML is not on the screen.
     pub fn has_text(self) -> bool {
+        !self.hides_text() && self.artifact().is_none_or(|artifact| !artifact.page)
+    }
+
+    /// True when nothing shows a text in a block of this kind, thus the text is lost for the user. An artifact shows
+    /// its text as code or as a page.
+    pub(crate) fn hides_text(self) -> bool {
         match self {
             Self::Divider
             | Self::Tabs { .. }
             | Self::Image(_)
             | Self::Table(_)
-            | Self::TableRow => false,
-            Self::Artifact(artifact) => !artifact.page,
-            Self::Paragraph
+            | Self::TableRow => true,
+            Self::Artifact(_)
+            | Self::Paragraph
             | Self::Heading1
             | Self::Heading2
             | Self::Heading3
@@ -61,7 +67,7 @@ impl BlockKind {
             | Self::ToggleHeading4 { .. }
             | Self::Callout { .. }
             | Self::Tab
-            | Self::TableCell { .. } => true,
+            | Self::TableCell { .. } => false,
         }
     }
 

@@ -288,7 +288,7 @@ fn a_block_that_comes_back_during_a_save_stays(cx: &mut TestAppContext) {
 /// thus the typed text goes to a block that shows it.
 #[gpui_kit::test]
 fn typed_text_does_not_go_into_a_divider(cx: &mut TestAppContext) {
-    for (is_typing, want) in [(false, ["typed!one", ""]), (true, ["one", "!two typed"])] {
+    for (is_typing, want) in [(false, ["typed!one", ""]), (true, ["one", "two typed!"])] {
         let folder = TempFolder::new();
         let (claude, id, window) = open_page(&folder, &["one", "two"], cx);
         click(("block", 1u32), window, cx);

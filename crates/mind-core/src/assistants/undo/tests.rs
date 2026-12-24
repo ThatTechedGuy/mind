@@ -17,7 +17,7 @@ use crate::{
     PagesService, PickOption, Value,
 };
 
-fn open() -> (PathBuf, Database, Connection) {
+pub(super) fn open() -> (PathBuf, Database, Connection) {
     let folder = env::temp_dir().join(format!("mind-undo-{}", Uuid::now_v7()));
     let db = Database::open(folder.join("mind.db")).unwrap();
     let file = Connection::open(folder.join("mind.db")).unwrap();
@@ -25,13 +25,13 @@ fn open() -> (PathBuf, Database, Connection) {
 }
 
 /// Takes the last change of the assistant back, as the user does.
-fn undo_last(db: &Database, file: &Connection) {
+pub(super) fn undo_last(db: &Database, file: &Connection) {
     let sql = "SELECT id FROM assistant_change ORDER BY id DESC LIMIT 1";
     let id = file.query_row(sql, [], |row| row.get(0)).unwrap();
     block_on(AssistantsService::new(db).undo(ChangeId(id))).unwrap();
 }
 
-fn random(seed: &mut u64, n: usize) -> usize {
+pub(super) fn random(seed: &mut u64, n: usize) -> usize {
     *seed = seed
         .wrapping_mul(6_364_136_223_846_793_005)
         .wrapping_add(1_442_695_040_888_963_407);

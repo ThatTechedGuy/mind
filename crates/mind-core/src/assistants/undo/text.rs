@@ -103,6 +103,17 @@ pub(super) fn undo_text(
         ))
     };
     let (before, after) = (side("before")?, side("after")?);
+    // The user brought a removed block back since, such as with ⌘Z. It is the block of now, and its old text does not
+    // come a second time.
+    let left: HashSet<BlockId> = after.blocks().iter().map(Block::id).collect();
+    let before = before
+        .blocks()
+        .iter()
+        .map(|block| match present.get(&block.id()) {
+            Some(now) if !left.contains(&block.id()) => (*now).clone(),
+            _ => block.clone(),
+        });
+    let before = Document::new(before.collect());
     let page_now = try_merge(&after, &text, &before).ok_or(Error::TableChanged)?;
     blocks::replace(db, page, &page_now, now)?;
     Ok(())

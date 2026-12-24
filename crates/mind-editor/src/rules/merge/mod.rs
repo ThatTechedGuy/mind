@@ -136,18 +136,7 @@ fn merge_units(base: &Document, mine: &Document, theirs: &Document) -> (Document
             *block = copy(block);
         }
     }
-    // One side made a divider of a text, and the other side wrote in it. The text goes before the divider.
-    let blocks = blocks.into_iter().flat_map(|block| {
-        if block.kind().has_text() || block.text().is_empty() {
-            return vec![block];
-        }
-        let empty = Block::new(block.id(), String::new()).with_kind(block.kind(), block.depth());
-        vec![
-            copy(&block).with_kind(BlockKind::Paragraph, block.depth()),
-            empty,
-        ]
-    });
-    (whole(blocks.collect()), is_clear)
+    (whole(blocks), is_clear)
 }
 
 /// The blocks of `document`, with each table as one unit.
@@ -168,7 +157,21 @@ fn copy(block: &Block) -> Block {
 }
 
 /// The page with `blocks`, which the editor can show.
-fn whole(mut blocks: Vec<Block>) -> Document {
+fn whole(blocks: Vec<Block>) -> Document {
+    // One side made a divider of a text, and the other side wrote in it. The text stays in its block, thus the caret
+    // stays in it, and a new divider comes after it.
+    let blocks = blocks.into_iter().flat_map(|block| {
+        let (kind, depth) = (block.kind(), block.depth());
+        if !kind.hides_text() || block.text().is_empty() {
+            return [Some(block), None];
+        }
+        let empty = Block::new(BlockId::new(), String::new()).with_kind(kind, depth);
+        [
+            Some(block.with_kind(BlockKind::Paragraph, depth)),
+            Some(empty),
+        ]
+    });
+    let mut blocks = blocks.flatten().collect();
     repair(&mut blocks);
     if blocks.is_empty() {
         // Each side removed the blocks that the other side kept. A page always has a block.
@@ -209,7 +212,8 @@ fn changed(
 }
 
 /// The block with the changes of both sides. With no `base`, both sides brought the same block back, each with its
-/// own Undo, and possibly wrote in it: both texts stay.
+/// own Undo, and possibly wrote in it: both texts stay. Undo of a change of an assistant gives the same block on both
+/// sides then: see `undo_text` in `mind-core`.
 fn merge_block(base: Option<&Block>, mine: &Block, theirs: &Block) -> Block {
     let none = Block::new(mine.id(), String::new()).with_kind(theirs.kind(), theirs.depth());
     let base = base.unwrap_or(&none);

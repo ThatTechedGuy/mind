@@ -9,6 +9,8 @@
 //! it a value since. A new type of a field stays when the user used it since: see `keep_used_kinds`.
 
 #[cfg(test)]
+mod kind_tests;
+#[cfg(test)]
 mod table_tests;
 #[cfg(test)]
 mod tests;
