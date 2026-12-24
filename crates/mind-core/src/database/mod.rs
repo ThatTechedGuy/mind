@@ -24,6 +24,7 @@ use crate::{
     Error, RequestId, Result, assistants,
     pages::{linked_pages, search_words},
     reading::reading,
+    sync,
 };
 
 /// A job for the database thread. It gets the one connection to the database.
@@ -210,6 +211,9 @@ fn connect(path: &Path) -> Result<Connection> {
     db.busy_timeout(Duration::from_secs(60))?;
     // SQLite checks the `REFERENCES` rules only when this is on, and only for this connection.
     db.pragma_update(None, "foreign_keys", true)?;
+    // An `INSERT OR REPLACE` that removes a row then runs the triggers of the removal, thus sync and the
+    // search index see it.
+    db.pragma_update(None, "recursive_triggers", true)?;
     // With the write-ahead log, a commit appends to one file and does not wait for readers,
     // thus the saves while the user types are short. A crash keeps each commit or none of it.
     // The mode stays in the file.
@@ -217,6 +221,7 @@ fn connect(path: &Path) -> Result<Connection> {
     db.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0))?;
     add_functions(&db)?;
     migrations::migrate(&mut db)?;
+    sync::refresh(&mut db)?;
     Ok(db)
 }
 
