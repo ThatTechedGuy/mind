@@ -74,6 +74,8 @@ fn answer(
     }
     let question = "Let Claude Code change your notes?".to_owned();
     assert_eq!(cx.pending_prompt(), Some((question, summary.to_owned())));
+    // A faster answer is a key that the user typed for the page.
+    thread::sleep(Duration::from_millis(750));
     cx.simulate_prompt_answer(answer);
     wait_until(window, cx, |_| true);
     let output = thread::spawn(|| child.wait_with_output().unwrap());

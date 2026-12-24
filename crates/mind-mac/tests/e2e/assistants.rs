@@ -23,6 +23,9 @@ use crate::support::{TempFolder, click, keys, label, open_app, wait_until};
 const LOOK: Duration = Duration::from_millis(250);
 const MARK: Duration = Duration::from_secs(2);
 
+/// More than the time in which an answer to a question does not count.
+const READ: Duration = Duration::from_millis(750);
+
 /// Makes the page "Trip" with `blocks`, opens it in the app, and returns the database of the assistant.
 fn open_page(
     folder: &TempFolder,
@@ -166,6 +169,13 @@ fn the_user_answers_each_question(cx: &mut TestAppContext) {
             cx.pending_prompt(),
             Some((question.clone(), summary.to_owned()))
         );
+        // The user types while the first question comes. This key is no answer.
+        if summary == "one" {
+            cx.simulate_prompt_answer(answer);
+            wait_until(window, cx, |_| true);
+            assert!(cx.has_pending_prompt());
+        }
+        std::thread::sleep(READ);
         cx.simulate_prompt_answer(answer);
     }
     wait_until(window, cx, |_| state(no) == RequestState::Refused);

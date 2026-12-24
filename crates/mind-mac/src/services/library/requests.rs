@@ -3,15 +3,21 @@
 //! Why: the user must be able to say no to a change before it happens.
 //! How: after each change from outside, `ask_user` gets the requests that wait. This also tells the
 //! assistant that the user can see them, thus the assistant does not wait for a closed app. The
-//! questions show one after the other, as native alerts.
+//! questions show one after the other, as native alerts. An answer that comes too fast does not count.
 
-use std::mem;
+use std::{
+    mem,
+    time::{Duration, Instant},
+};
 
 use gpui_kit::{AsyncApp, Context, PromptLevel};
 use mind_core::Request;
 
 use super::Library;
 use crate::services::alert;
+
+/// The least time to read a question. A faster answer is a key that the user typed for the page.
+const READ_TIME: Duration = Duration::from_millis(700);
 
 impl Library {
     /// Shows the questions that wait. With no window, nobody can answer: then the assistant sees that
@@ -56,22 +62,28 @@ impl Library {
 // does nothing. Close it when GPUI can close an alert.
 async fn ask(request: &Request, cx: &mut AsyncApp) -> Option<bool> {
     let message = format!("Let {} change your notes?", request.author);
-    let answer = cx.update(|cx| {
+    loop {
+        let shown = Instant::now();
+        let yes = show(&message, &request.summary, cx)?.await;
+        // A question that comes while the user types gets the next Return or Space.
+        if shown.elapsed() > READ_TIME {
+            return Some(yes);
+        }
+    }
+}
+
+/// Shows one question. The answer is true for "Allow".
+fn show(message: &str, summary: &str, cx: &mut AsyncApp) -> Option<impl Future<Output = bool>> {
+    cx.update(|cx| {
         let window = cx
             .active_window()
             .or_else(|| cx.windows().first().copied())?;
         let answer = window.update(cx, |_, window, cx| {
             window.request_attention();
             let answers = ["Allow", "Don’t allow"];
-            window.prompt(
-                PromptLevel::Info,
-                &message,
-                Some(&request.summary),
-                &answers,
-                cx,
-            )
+            window.prompt(PromptLevel::Info, message, Some(summary), &answers, cx)
         });
-        answer.ok()
-    })?;
-    Some(answer.await == Ok(0))
+        let answer = answer.ok()?;
+        Some(async { answer.await == Ok(0) })
+    })
 }
