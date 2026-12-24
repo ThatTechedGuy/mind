@@ -429,6 +429,31 @@ const STEPS: &[&str] = &[
         asked   INTEGER NOT NULL DEFAULT 0
     ) STRICT, WITHOUT ROWID;
     ",
+    // Version 15: the rows that sync did not send yet (Slice 11). The tables stay empty while sync is off.
+    //
+    // `sync_row` has one row for each row of a table that syncs and that changed since the devices last
+    // agreed on it. `kind` is the name of the table, and `key` the hexadecimal digits of the key of the row.
+    // `existed` is 1 when the other devices had the row, and 0 for a new row.
+    //
+    // `sync_cell` has the agreed value of each column that changed. The other columns still have their
+    // agreed values, thus a change of one column keeps one value, and a removed row keeps all of them. The
+    // triggers of `sync/marks.rs` fill both tables, whatever program writes, while sync is on.
+    "
+    CREATE TABLE sync_row (
+        kind    TEXT NOT NULL,
+        key     TEXT NOT NULL,
+        existed INTEGER NOT NULL,
+        PRIMARY KEY (kind, key)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE sync_cell (
+        kind  TEXT NOT NULL,
+        key   TEXT NOT NULL,
+        name  TEXT NOT NULL,
+        value ANY,
+        PRIMARY KEY (kind, key, name),
+        FOREIGN KEY (kind, key) REFERENCES sync_row (kind, key) ON DELETE CASCADE
+    ) STRICT, WITHOUT ROWID;
+    ",
 ];
 
 /// The schema version that this build writes.
