@@ -29,6 +29,12 @@ futures-channel = "0.3.34"
 nucleo-matcher = "0.3.1"
 # The parser of the Markdown that the AI assistants write.
 pulldown-cmark = { version = "0.13.6", default-features = false }
+# The encryption of the notes that the sync puts in the storage, and the fingerprints of its objects.
+chacha20poly1305 = "0.11.0"
+sha2 = "0.11.3"
+# The requests of the sync: `rusty-s3` signs them, and `ureq` sends them. Both need no async runtime.
+rusty-s3 = { version = "0.12.0", default-features = false, features = ["rustcrypto"] }
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 # `block_on` lets the seed example wait for the database without an app.

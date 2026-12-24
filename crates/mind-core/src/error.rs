@@ -7,6 +7,8 @@
 
 use std::io;
 
+use crate::SyncError;
+
 /// A result with the error of `mind-core`.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -97,6 +99,10 @@ pub enum Error {
         /// The allowed values, each on its line.
         choices: String,
     },
+
+    /// The sync failed. The notes on this device stay as they are.
+    #[error(transparent)]
+    Sync(#[from] SyncError),
 
     /// The database thread stopped, thus it cannot do the job.
     #[error("the store thread stopped")]

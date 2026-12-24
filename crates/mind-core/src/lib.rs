@@ -40,4 +40,4 @@ pub use pages::{
 };
 pub use people::{PeopleService, Person, PersonId};
 pub use settings::{Setting, SettingsService};
-pub use sync::SyncService;
+pub use sync::{SyncError, SyncService};
