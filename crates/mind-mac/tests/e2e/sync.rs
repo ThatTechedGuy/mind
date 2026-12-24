@@ -30,7 +30,7 @@ use rusqlite::Connection;
 use crate::support::{TempFolder, click, keys, label, open_app_with_secrets, wait_until};
 
 /// The app with a page "Tea at 4", open on the Sync tab, with the Keychain in `secrets`.
-fn open_sync_tab(
+pub(crate) fn open_sync_tab(
     folder: &TempFolder,
     secrets: &Arc<MemorySecrets>,
     cx: &mut TestAppContext,
@@ -53,7 +53,12 @@ fn open_sync_tab(
 }
 
 /// Types `text` in the field `id` in place of its text.
-fn type_in(id: &'static str, text: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
+pub(crate) fn type_in(
+    id: &'static str,
+    text: &str,
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+) {
     click(id, window, cx);
     keys(&["cmd-a", "backspace", &format!("'{text}")], window, cx);
 }
@@ -76,7 +81,7 @@ fn start(
 }
 
 /// Waits until the Sync tab shows `state`, such as "Synced".
-fn wait_for_state(state: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
+pub(crate) fn wait_for_state(state: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
     wait_until(window, cx, |window| {
         label(window, "sync-state").as_deref() == Some(state)
     });
@@ -90,7 +95,7 @@ fn wait_for_error(error: &str, window: AnyWindowHandle, cx: &mut TestAppContext)
 }
 
 /// The title of `page` in the file `file`.
-fn title(file: &Connection, page: PageId) -> Option<String> {
+pub(crate) fn title(file: &Connection, page: PageId) -> Option<String> {
     let sql = "SELECT title FROM page WHERE hex(id) = ?1";
     let id = page.to_string().replace('-', "").to_uppercase();
     file.query_row(sql, [id], |row| row.get(0)).ok()
@@ -422,7 +427,7 @@ fn pictures(file: &Connection) -> Vec<Vec<u8>> {
 }
 
 /// The label of the element `id`, after a new frame.
-fn label_of(
+pub(crate) fn label_of(
     window: AnyWindowHandle,
     cx: &mut TestAppContext,
     id: impl Into<gpui_kit::ElementId>,

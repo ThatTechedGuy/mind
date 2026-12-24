@@ -44,9 +44,9 @@ pub(super) fn device() -> Device {
 
 /// A log that no other test uses.
 pub(super) struct Log {
-    storage: Storage,
-    key: Key,
-    folder: String,
+    pub(super) storage: Storage,
+    pub(super) key: Key,
+    pub(super) folder: String,
 }
 
 impl Log {
@@ -228,7 +228,7 @@ fn a_stop_at_any_step_loses_nothing_and_sends_nothing_twice() {
     let log = Log::new(server.storage());
     let ([first, second], [mut syncer, mut other], page) = two_devices(&log);
     let pages = PagesService::new(&first.db);
-    // A round gets the next entry, and then makes it.
+    // A round gets the next entry, checks the last one that it took, and then makes the next one.
     let get = Fault::Wait(Duration::ZERO);
     let stops = [
         (Fault::CutBefore, 1),
@@ -237,7 +237,7 @@ fn a_stop_at_any_step_loses_nothing_and_sends_nothing_twice() {
     ];
     for (turn, (fault, sent)) in stops.into_iter().enumerate() {
         block_on(pages.rename(page, &format!("Trip {turn}"))).unwrap();
-        server.fail([get, fault]);
+        server.fail([get, get, fault]);
         let error = syncer.round().unwrap_err();
         assert!(
             matches!(&error, Error::Sync(error) if error.passes()),
@@ -262,7 +262,7 @@ fn a_stop_at_any_step_loses_nothing_and_sends_nothing_twice() {
     other.round().unwrap();
     block_on(pages.add("Plan", vec![])).unwrap();
     let hidden = Fault::Answer(404, "NoSuchKey");
-    server.fail([hidden, get, hidden]);
+    server.fail([hidden, get, get, hidden]);
     let error = syncer.round().unwrap_err();
     assert!(
         matches!(error, Error::Sync(SyncError::Busy(412))),

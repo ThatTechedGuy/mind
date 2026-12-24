@@ -18,6 +18,8 @@ pub(super) struct Place {
     pub(super) seen: i64,
     /// The fingerprint of that entry.
     pub(super) before: Option<Fingerprint>,
+    /// The size of the sealed entries up to `seen`, which decides when a device makes a copy.
+    pub(super) bytes: i64,
 }
 
 impl Place {
@@ -26,6 +28,7 @@ impl Place {
         Self {
             seen: self.seen + 1,
             before: Some(Fingerprint::of(sealed)),
+            bytes: self.bytes + sealed.len() as i64,
             ..self
         }
     }
@@ -34,13 +37,14 @@ impl Place {
 /// The place of this device. Sync must be on.
 pub(super) fn read(db: &Connection) -> Result<Place> {
     let place = db
-        .prepare_cached("SELECT device, seen, fingerprint FROM sync_log")?
+        .prepare_cached("SELECT device, seen, fingerprint, bytes FROM sync_log")?
         .query_row([], |row| {
             let fingerprint: Option<[u8; 32]> = row.get(2)?;
             Ok(Place {
                 device: row.get(0)?,
                 seen: row.get(1)?,
                 before: fingerprint.map(Fingerprint),
+                bytes: row.get(3)?,
             })
         })
         .optional()?;
@@ -51,8 +55,10 @@ pub(super) fn read(db: &Connection) -> Result<Place> {
 pub(super) fn save(db: &Connection, place: &Place) -> Result<()> {
     let fingerprint = place.before.map(|before| before.0);
     let changed = db
-        .prepare_cached("UPDATE sync_log SET seen = ?1, fingerprint = ?2 WHERE device = ?3")?
-        .execute((place.seen, fingerprint, place.device))?;
+        .prepare_cached(
+            "UPDATE sync_log SET seen = ?1, fingerprint = ?2, bytes = ?4 WHERE device = ?3",
+        )?
+        .execute((place.seen, fingerprint, place.device, place.bytes))?;
     // Sync went off, or on again with a new id, since the read.
     match changed {
         1 => Ok(()),

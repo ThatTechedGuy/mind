@@ -24,12 +24,15 @@ use std::{
 
 use rusqlite::{Connection, TransactionBehavior, types::Value};
 
-use super::{Head, MEMORY, PART, RUNNING, facts, pool};
+use super::{Head, MEMORY, PART, facts};
 use crate::{
     Result,
     sync::{
         SyncError,
-        log::Syncer,
+        log::{
+            Syncer,
+            pool::{self, RUNNING},
+        },
         rows::{Row, mark_agreed},
         tables::TABLES,
     },
@@ -73,7 +76,7 @@ impl Syncer {
             return Ok(());
         }
         let names: Vec<String> = missing.iter().map(|key| self.picture(key)).collect();
-        let (remote, key, db) = (&self.remote, &self.key, &mut self.db);
+        let (remote, key, db, stop) = (&self.remote, &self.key, &mut self.db, &self.stop);
         // A part goes into the picture at once, thus the parts that wait for the lead take no memory. A get that
         // can pass tries again, thus a cut line does not lose the parts that came.
         let get = |name: &str, stopped: &AtomicBool| {
@@ -156,6 +159,9 @@ impl Syncer {
                 }
                 if running == 0 {
                     return Ok(());
+                }
+                if stop.load(Ordering::Relaxed) {
+                    return Err(SyncError::Stopped.into());
                 }
                 let (index, part, got) = results.recv().expect("a thread answers each job");
                 running -= 1;

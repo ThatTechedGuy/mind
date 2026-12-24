@@ -6,13 +6,15 @@
 //! How: one thread of its own with its own `Syncer`. Four times each second, it asks the file whether another
 //! connection changed it, which reads no table. A round runs about 1 s after such a change, and every 2 s to
 //! get the entries of the other devices. After a failure that passes, the next try waits two times longer,
-//! up to 5 minutes. After another failure, the loop waits for "Try again". The thread stops when the
-//! `SyncLoop` goes, after the round that runs then.
+//! up to 5 minutes. After another failure, the loop waits for "Try again". When the `SyncLoop` goes, a flag
+//! tells the round to stop after the entry or the part of a copy that it takes, thus "Turn off" does not
+//! wait for a long join.
 
 use std::{
     path::{Path, PathBuf},
     sync::{
         Arc,
+        atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
     },
     thread,
@@ -60,6 +62,13 @@ pub enum SyncState {
 #[derive(Debug)]
 pub struct SyncLoop {
     try_again: Sender<()>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for SyncLoop {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
 }
 
 impl SyncLoop {
@@ -71,16 +80,17 @@ impl SyncLoop {
         on_state: impl Fn(SyncState) + Send + Sync + 'static,
     ) -> Self {
         let (try_again, asked) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
         let on_state = Arc::new(on_state);
-        let for_thread = on_state.clone();
+        let (for_thread, stop_thread) = (on_state.clone(), stop.clone());
         let started = thread::Builder::new()
             .name("mind-sync".into())
-            .spawn(move || run(&file, &code, &asked, &*for_thread));
+            .spawn(move || run(&file, &code, &asked, stop_thread, &*for_thread));
         if let Err(error) = started {
             let reason = full_message(&Error::Io(error));
             on_state(SyncState::Failed { reason });
         }
-        Self { try_again }
+        Self { try_again, stop }
     }
 
     /// Runs a round now, also after a failure that stopped the loop.
@@ -91,7 +101,13 @@ impl SyncLoop {
 }
 
 /// The loop of the thread.
-fn run(file: &Path, code: &SetupCode, asked: &Receiver<()>, on_state: &dyn Fn(SyncState)) {
+fn run(
+    file: &Path,
+    code: &SetupCode,
+    asked: &Receiver<()>,
+    stop: Arc<AtomicBool>,
+    on_state: &dyn Fn(SyncState),
+) {
     let mut timing = Timing::new(Instant::now());
     let mut syncer = None;
     let mut seen = None;
@@ -112,8 +128,11 @@ fn run(file: &Path, code: &SetupCode, asked: &Receiver<()>, on_state: &dyn Fn(Sy
             Some(syncer) => syncer,
             // A failed open waits for "Try again", as a round does.
             None if !timing.due(Instant::now()) => continue,
-            None => match Syncer::open(file, code.storage(), code.key.clone(), &code.folder) {
-                Ok(new) => syncer.insert(new),
+            None => match Syncer::with_code(file, code) {
+                Ok(mut new) => {
+                    new.stop_with(stop.clone());
+                    syncer.insert(new)
+                }
                 Err(error) => {
                     show(timing.after(Err(error), Instant::now()));
                     continue;
@@ -136,6 +155,10 @@ fn run(file: &Path, code: &SetupCode, asked: &Receiver<()>, on_state: &dyn Fn(Sy
             show(SyncState::Syncing);
         }
         let round = syncer.round().map(drop);
+        // The app stopped the loop, thus it shows nothing more.
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
         show(timing.after(round, Instant::now()));
     }
 }

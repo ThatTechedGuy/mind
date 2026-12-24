@@ -10,10 +10,9 @@
 //! each of `PART` bytes but the last, and its first object comes after all its parts. Thus a cut line
 //! loses one part at most, and a device that has the first object can get all the parts. `Key::hide` gives
 //! the name, and each object is sealed for its name, thus the storage cannot read, change, or swap one.
-//! `send` sends the pictures of an entry, and `receive` gets them, many at the same time, with `pool`.
+//! `send` sends the pictures of an entry, and `receive` gets them, many at the same time, with `log::pool`.
 //! Each one keeps at most `MEMORY` bytes of pictures in memory, and one part more for each thread.
 
-mod pool;
 mod receive;
 mod send;
 #[cfg(test)]
@@ -41,9 +40,6 @@ const MEMORY: usize = 64 * 1024 * 1024;
 /// The most bytes of pictures in one entry, but for one larger picture. A round takes the entries of the
 /// other devices between two entries, thus a long send of pictures does not hold back their changes.
 const ENTRY: usize = 64 * 1024 * 1024;
-
-/// The panic of a lead that gives a job after the threads ended, which `pool::run` does not let happen.
-const RUNNING: &str = "the threads run until the lead returns";
 
 /// The version of the first object of a picture. A device stops at a version that it does not know.
 const VERSION: u8 = 1;

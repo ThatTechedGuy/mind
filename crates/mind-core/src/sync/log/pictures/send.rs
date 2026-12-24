@@ -11,13 +11,25 @@
 use std::{
     collections::VecDeque,
     ops::Range,
-    sync::{Arc, atomic::AtomicBool},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use rusqlite::OptionalExtension as _;
 
-use super::{Head, MEMORY, RUNNING, facts, pool};
-use crate::{Result, sync::log::Syncer};
+use super::{Head, MEMORY, facts};
+use crate::{
+    Result,
+    sync::{
+        SyncError,
+        log::{
+            Syncer,
+            pool::{self, RUNNING},
+        },
+    },
+};
 
 /// One object to make: the bytes `range` of `text`.
 struct Job {
@@ -52,7 +64,7 @@ impl Syncer {
             heads.push(Head { format, size });
         }
         let names: Vec<String> = keys.iter().map(|key| self.picture(key)).collect();
-        let (remote, key, db) = (&self.remote, &self.key, &self.db);
+        let (remote, key, db, stop) = (&self.remote, &self.key, &self.db, &self.stop);
         let work = |job: Job, _: &AtomicBool| {
             let sealed = key.seal(&job.name, None, &job.text[job.range]);
             (job.picture, remote.make(&job.name, &sealed))
@@ -107,6 +119,9 @@ impl Syncer {
                 }
                 if running == 0 {
                     return Ok(true);
+                }
+                if stop.load(Ordering::Relaxed) {
+                    return Err(SyncError::Stopped.into());
                 }
                 let (index, made) = results.recv().expect("a thread answers each job");
                 running -= 1;

@@ -483,4 +483,20 @@ pub(super) const STEPS: &[&str] = &[
         version_id BLOB
     ) STRICT;
     ",
+    // Version 18: the full copies of the notes in the storage (Slice 11). A new device reads the newest copy,
+    // and then only the entries after it.
+    //
+    // `bytes` is the size of the sealed entries up to `seen`. `copy` is the number of the newest copy that
+    // this device knows, or 0. `copy_seen` is the last entry in that copy, `copy_bytes` the size of the
+    // entries up to it, and `copy_size` the size of the copy. These decide when a device makes the next
+    // copy. `copy_taken` is the number of parts of the copy that a new device took, thus a stop does not
+    // start the copy again.
+    "
+    ALTER TABLE sync_log ADD COLUMN bytes INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sync_log ADD COLUMN copy INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sync_log ADD COLUMN copy_seen INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sync_log ADD COLUMN copy_bytes INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sync_log ADD COLUMN copy_size INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sync_log ADD COLUMN copy_taken INTEGER NOT NULL DEFAULT 0;
+    ",
 ];

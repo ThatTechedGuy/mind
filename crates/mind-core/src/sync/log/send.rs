@@ -2,7 +2,8 @@
 //! the log.
 //! Why: the storage lets only one device make each number, thus all the devices agree on the order of the
 //! changes. A device must never lose a change, and never send one twice.
-//! How: one transaction reads a batch of unsent rows, each with the time of its change in the clock of the
+//! How: the first send of a round checks that the storage still has the last entry that this device took.
+//! One transaction reads a batch of unsent rows, each with the time of its change in the clock of the
 //! storage. The pictures of the entry go first, as objects of their own, and then the entry. The uploads run
 //! with no transaction, thus the app saves while it waits. When the number is free, a second transaction
 //! makes the rows agreed and saves the new place. A row that changed after the read stays unsent. When the
@@ -38,7 +39,11 @@ impl Syncer {
         if !any_unsent(&self.db)? {
             return Ok(None);
         }
+        if !self.verified {
+            self.verify()?;
+        }
         loop {
+            self.stopped()?;
             let place = place::read(&self.db)?;
             let transaction = self
                 .db

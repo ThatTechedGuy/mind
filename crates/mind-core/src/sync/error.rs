@@ -78,11 +78,22 @@ pub enum SyncError {
     /// A newer version of Mind made the object.
     #[error("another device has a newer version of Mind. Update Mind on this device")]
     NewerFormat,
+
+    /// The storage does not have the last entry that this device took, or has another one in its place: it
+    /// was emptied, or put back to an older state. A send would then split the log in two.
+    #[error(
+        "the storage lost changes that this device got before: it was emptied or put back to an older state. Mind changed no notes. To go on, turn sync off and start it again on this Mac with a new code"
+    )]
+    Lost,
+
+    /// The loop of the sync stopped, such as when the user turned sync off.
+    #[error("sync stopped")]
+    Stopped,
 }
 
 impl SyncError {
     /// Whether the same request can work later, with no change of the user.
     pub fn passes(&self) -> bool {
-        matches!(self, Self::Offline(_) | Self::Busy(_))
+        matches!(self, Self::Offline(_) | Self::Busy(_) | Self::Stopped)
     }
 }

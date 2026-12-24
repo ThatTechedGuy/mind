@@ -10,7 +10,8 @@
 //! gets them back. An object is made one time and never changes, thus two devices cannot write over each
 //! other. `log` keeps the changes of all the devices as a numbered list of such objects, runs the send and
 //! the receive, and merges the changes that two devices made to the same data. Each picture goes as
-//! objects of its own, before the entry that has its row. `conflicts` keeps the list of
+//! objects of its own, before the entry that has its row, and a full copy of the notes lets a new device join
+//! with no read of the whole log. `order` puts each page after its parent. `conflicts` keeps the list of
 //! the changes that met. `error` has each failure that the user can see.
 //!
 //! `code` is the setup code, the one text that a second device needs. `setup` checks the storage and the
@@ -23,6 +24,7 @@ mod crypto;
 mod error;
 mod log;
 mod marks;
+mod order;
 #[cfg(test)]
 mod random_tests;
 mod remote;
