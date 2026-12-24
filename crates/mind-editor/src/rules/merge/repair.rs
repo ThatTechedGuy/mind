@@ -4,10 +4,10 @@
 //! How: a row, a cell, and a tab go under the table, the row, or the tabs above them. Each other block goes one
 //! level under the last block above it that is less deep and no part of a table. A block between two tabs goes
 //! with its children to the place after the tabs. A tabs block with no tab goes, and a tab with no tabs block is a
-//! paragraph. In a merge, a tab goes only to a tabs block that it had on one side. In other tabs, it would take the
-//! lines after it out of their tab.
+//! paragraph. In a merge, a tab goes only to its own tabs block. In other tabs, it would take the lines after it out of
+//! their tab.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use crate::{Block, BlockId, BlockKind};
 
@@ -16,9 +16,11 @@ pub(super) fn is_part(block: &Block) -> bool {
     block.kind() == BlockKind::TableRow || block.kind().is_cell()
 }
 
-/// Repairs the depths and the tabs of `blocks`. In a merge, `own_tabs` has each tabs block of both sides with each of
-/// its tabs.
-pub(super) fn repair(blocks: &mut Vec<Block>, own_tabs: Option<&HashSet<(BlockId, BlockId)>>) {
+/// The tabs block of each tab. When the first one is not above the tab, the second one counts.
+pub(super) type OwnTabs<'a> = [&'a HashMap<BlockId, BlockId>; 2];
+
+/// Repairs the depths and the tabs of `blocks`. `own_tabs` is there in a merge.
+pub(super) fn repair(blocks: &mut Vec<Block>, own_tabs: Option<OwnTabs<'_>>) {
     // The old depth, the kind, and the id of the parents of the next block.
     let mut above: Vec<(u8, BlockKind, BlockId)> = Vec::new();
     for block in &mut *blocks {
@@ -30,9 +32,11 @@ pub(super) fn repair(blocks: &mut Vec<Block>, own_tabs: Option<&HashSet<(BlockId
         let is_tabs = |kind: BlockKind| kind.active_tab().is_some();
         let tabs = match own_tabs {
             _ if kind != BlockKind::Tab => None,
-            Some(own) => above
-                .iter()
-                .rposition(|&(_, kind, tabs)| is_tabs(kind) && own.contains(&(tabs, id))),
+            Some(own_tabs) => own_tabs.iter().find_map(|own| {
+                let is_own = |tabs| own.get(&id) == Some(&tabs);
+                let mut above = above.iter();
+                above.rposition(|&(_, kind, tabs)| is_tabs(kind) && is_own(tabs))
+            }),
             None => parent(&|depth, kind| depth < old && is_tabs(kind))
                 .or_else(|| parent(&|_, kind| is_tabs(kind))),
         };

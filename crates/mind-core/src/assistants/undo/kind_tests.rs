@@ -126,7 +126,7 @@ impl Make {
                 .chain([blocks.len()])
                 .collect();
             let place = tops[self.below(tops.len())];
-            match self.below(11) {
+            match self.below(12) {
                 0..=2 if !hides(kind) => {
                     let mut words: Vec<_> = block.text().split_whitespace().collect();
                     let word = self.word();
@@ -177,6 +177,22 @@ impl Make {
                             }
                         }
                     }
+                }
+                // A tab goes to the end of any tabs block, also of the tabs around its own ones.
+                11 if kind == BlockKind::Tab => {
+                    let mut moved: Vec<_> = blocks.drain(branch).collect();
+                    let tabs =
+                        (0..blocks.len()).filter(|&at| blocks[at].kind().active_tab().is_some());
+                    let tabs: Vec<_> = tabs.collect();
+                    let tabs = tabs[self.below(tabs.len())];
+                    let new = blocks[tabs].depth() + 1;
+                    for block in &mut moved {
+                        *block = block
+                            .clone()
+                            .with_kind(block.kind(), block.depth() - depth + new);
+                    }
+                    let end = Document::new(blocks.clone()).children_end(tabs);
+                    blocks.splice(end..end, moved);
                 }
                 // `mind block edit` gives a table or tabs the text of one line, and the line keeps the id.
                 8 if kind.table().is_some() || kind.active_tab().is_some() => {
@@ -354,6 +370,26 @@ fn a_merge_loses_doubles_and_hides_no_word_of_any_kind() {
             assert_eq!(merge(&base, &base, &theirs), theirs, "step {step}");
             assert_eq!(merge(&base, &mine, &base), mine, "step {step}");
 
+            // The user only writes in a line that the assistant leaves as it is. A cell can give two tables.
+            let typed = make.write(&base);
+            let mut want = theirs.blocks().to_vec();
+            for (old, new) in base.blocks().iter().zip(typed.blocks()) {
+                if let Some(own) = want.iter_mut().find(|own| own.id() == old.id())
+                    && old != new
+                    && !old.kind().is_cell()
+                    && own.text() == old.text()
+                    && own.kind() == old.kind()
+                {
+                    *own = new.clone().with_kind(own.kind(), own.depth());
+                    let want = Document::new(want.clone());
+                    for merged in [merge(&base, &typed, &theirs), merge(&base, &theirs, &typed)] {
+                        let pages = short(&[&base, &typed, &theirs, &merged]);
+                        assert!(merged == want, "step {step}, round {round}, typed\n{pages}");
+                    }
+                    break;
+                }
+            }
+
             let merged = merge(&base, &mine, &theirs);
             let at = |word: &str| {
                 let pages = short(&[&base, &mine, &theirs, &merged]);
@@ -370,6 +406,7 @@ fn a_merge_loses_doubles_and_hides_no_word_of_any_kind() {
                     assert!(now > 0, "{}", at(word));
                 }
             }
+            let [my_in, their_in, now_in] = [&mine, &theirs, &merged].map(parents);
             // Each side can remove another tab, and then the tabs block goes. The depth can change, when the parent went.
             let parts = base.blocks().iter();
             for block in parts.filter(|block| block.kind().active_tab().is_none()) {
@@ -381,8 +418,15 @@ fn a_merge_loses_doubles_and_hides_no_word_of_any_kind() {
                         own.clone().with_kind(own.kind(), block.depth()) == *block
                     })
                 };
+                // A tab is a line when one side took its tabs block away, or moved it to tabs that went.
+                let has_gone = block.kind() == BlockKind::Tab
+                    && [&my_in, &their_in].into_iter().any(|own| {
+                        let tabs = own.get(&block.id()).copied().flatten();
+                        let tabs = tabs.and_then(|tabs| merged.index_of(tabs));
+                        tabs.is_none_or(|at| merged.blocks()[at].kind().active_tab().is_none())
+                    });
                 assert!(
-                    !(same(&mine) && same(&theirs)) || same(&merged),
+                    has_gone || !(same(&mine) && same(&theirs)) || same(&merged),
                     "{}",
                     at(block.text())
                 );
@@ -390,9 +434,8 @@ fn a_merge_loses_doubles_and_hides_no_word_of_any_kind() {
             // A block that both sides keep in the same block stays in it. Only a tab can stay in a tabs block. When a
             // line with blocks in it became a divider or an image and keeps its text, they stay in the new divider or
             // image after it.
-            let [my, their, now] = [&mine, &theirs, &merged].map(parents);
-            for (block, parent) in now {
-                let parents = [&my, &their].map(|own| own.get(&block).copied().flatten());
+            for (block, parent) in now_in {
+                let parents = [&my_in, &their_in].map(|own| own.get(&block).copied().flatten());
                 let [Some(my), Some(their)] = parents else {
                     continue;
                 };

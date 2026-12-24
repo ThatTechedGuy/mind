@@ -109,6 +109,76 @@ fn a_new_tab_goes_with_the_tabs_that_moved() {
     assert_eq!(merge(&base, &mine, &theirs), want);
 }
 
+/// One side moves a tab from inner tabs to the tabs around them, and the other side types or adds a line. The tab stays
+/// there.
+#[test]
+fn a_tab_that_moved_to_the_outer_tabs_stays_there() {
+    use BlockKind::{Paragraph, Tab};
+    let tabs = BlockKind::Tabs { active: 0 };
+    let block = |text: &str, kind| Block::new(BlockId::new(), text.into()).with_kind(kind, 0);
+    let [outer, inner] = [(); 2].map(|()| block("", tabs));
+    let [work, x, y] = ["Work", "X", "Y"].map(|name| block(name, Tab));
+    let [in_x, in_y, end] = ["in x", "in y", "end"].map(|text| block(text, Paragraph));
+    let typed = Block::new(end.id(), "end typed".into());
+    let page = |blocks: &[(&Block, u8)]| {
+        let blocks = blocks.iter();
+        let blocks = blocks.map(|&(block, depth)| block.clone().with_kind(block.kind(), depth));
+        Document::new(blocks.collect())
+    };
+    let start = [(&outer, 0), (&work, 1), (&inner, 2), (&x, 3), (&in_x, 4)];
+    let old = |end| page(&[&start[..], &[(&y, 3), (&in_y, 4), (end, 0)]].concat());
+    let new = |end| page(&[&start[..], &[(&y, 1), (&in_y, 2), (end, 0)]].concat());
+    assert_eq!(merge(&old(&end), &old(&typed), &new(&end)), new(&typed));
+    assert_eq!(merge(&old(&end), &new(&end), &old(&typed)), new(&typed));
+
+    // The other side adds a line.
+    let line = block("new", Paragraph);
+    let with_line =
+        |page: Document| Document::new([page.blocks(), std::slice::from_ref(&line)].concat());
+    let (moved, longer) = (new(&end), with_line(old(&end)));
+    let want = with_line(new(&end));
+    assert_eq!(merge(&old(&end), &moved, &longer), want);
+    assert_eq!(merge(&old(&end), &longer, &moved), want);
+}
+
+/// One side makes new tabs and moves a tab into them, and the other side only types. The page is as the first side made
+/// it, with the new text.
+#[test]
+fn a_tab_that_moved_to_new_tabs_stays_there() {
+    use BlockKind::{Paragraph, Tab};
+    let block =
+        |text: &str, kind, depth| Block::new(BlockId::new(), text.into()).with_kind(kind, depth);
+    let tabs = [(); 2].map(|()| block("", BlockKind::Tabs { active: 0 }, 0));
+    let [a, b, new] = ["A", "B", "New"].map(|name| block(name, Tab, 1));
+    let end = block("end", Paragraph, 0);
+    let typed = Block::new(end.id(), "end typed".into());
+    let page = |blocks: &[&Block]| Document::new(blocks.iter().copied().cloned().collect());
+    let old = |end| page(&[&tabs[0], &a, &b, end]);
+    let moved = |end| page(&[&tabs[0], &a, &tabs[1], &new, &b, end]);
+    assert_eq!(merge(&old(&end), &old(&typed), &moved(&end)), moved(&typed));
+    assert_eq!(merge(&old(&end), &moved(&end), &old(&typed)), moved(&typed));
+}
+
+/// Both sides move another tab. The page has the tabs of `mine`, and the line after the inner tabs stays in "Work".
+#[test]
+fn two_moves_of_tabs_leave_the_next_line_in_its_tab() {
+    use BlockKind::{Paragraph, Tab};
+    let tabs = BlockKind::Tabs { active: 0 };
+    let block =
+        |text: &str, kind, depth| Block::new(BlockId::new(), text.into()).with_kind(kind, depth);
+    let [outer, inner] = [0, 2].map(|depth| block("", tabs, depth));
+    let [home, work] = ["Home", "Work"].map(|name| block(name, Tab, 1));
+    let [x, y] = ["X", "Y"].map(|name| block(name, Tab, 3));
+    let line = block("line", Paragraph, 2);
+    let out = y.clone().with_kind(Tab, 1);
+    let page = |blocks: &[&Block]| Document::new(blocks.iter().copied().cloned().collect());
+    let base = page(&[&outer, &home, &work, &inner, &x, &y, &line]);
+    let one = page(&[&outer, &work, &inner, &x, &y, &line, &home]);
+    let two = page(&[&outer, &home, &work, &inner, &x, &line, &out]);
+    assert_eq!(merge(&base, &one, &two), one);
+    assert_eq!(merge(&base, &two, &one), two);
+}
+
 /// Each side removes another tab, or one side adds a tab and the other one removes the tabs that were
 /// there. A tabs block with no tab does not stay, because the editor never makes one.
 #[test]
