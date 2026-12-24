@@ -8,7 +8,7 @@
 
 use std::collections::HashSet;
 
-use super::{by_id, common, difference};
+use super::{common, difference};
 use crate::{Block, BlockId, Document, Op, replace};
 
 /// The most blocks that move one by one. 200 moves in a page of 10,000 blocks take 5 ms.
@@ -20,14 +20,13 @@ pub fn turn(document: &Document, new: &Document) -> Vec<Op> {
     if document == new {
         return Vec::new();
     }
-    let new_of = by_id(new);
-    let old = by_id(document);
     // The other blocks of both pages move around these.
     let [ids, new_ids] =
         [document, new].map(|page| page.blocks().iter().map(Block::id).collect::<Vec<_>>());
+    let [old, new_of] = [&ids, &new_ids].map(|ids| ids.iter().copied().collect::<HashSet<_>>());
     let stays = common(&ids, &new_ids).into_iter();
     let stays: HashSet<BlockId> = stays.map(|(at, _)| ids[at]).collect();
-    let both = old.keys().filter(|id| new_of.contains_key(id)).count();
+    let both = old.intersection(&new_of).count();
     if both == 0 || both - stays.len() > MOST_MOVES {
         return replace(document, new);
     }
@@ -41,7 +40,7 @@ pub fn turn(document: &Document, new: &Document) -> Vec<Op> {
     // The blocks that go, from the end. The blocks next to each other go in one op.
     let mut end = now.blocks().len();
     while end > 0 {
-        let goes = |index: usize| !new_of.contains_key(&now.blocks()[index].id());
+        let goes = |index: usize| !new_of.contains(&now.blocks()[index].id());
         if !goes(end - 1) {
             end -= 1;
             continue;
@@ -62,7 +61,7 @@ pub fn turn(document: &Document, new: &Document) -> Vec<Op> {
     while let Some(block) = new.blocks().get(at) {
         let (id, after) = (block.id(), before(new, at));
         let come = new.blocks()[at..].iter();
-        let come = come.take_while(|block| !old.contains_key(&block.id()));
+        let come = come.take_while(|block| !old.contains(&block.id()));
         let blocks: Vec<Block> = come.cloned().collect();
         at += blocks.len().max(1);
         if !blocks.is_empty() {

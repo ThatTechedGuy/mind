@@ -46,6 +46,8 @@ impl AssistantsService {
     }
 
     /// Takes the change `id` of an assistant back, in one transaction. What the user changed since stays.
+    /// When the user changed a table since and its rows or columns are not the same, it fails with
+    /// `Error::TableChanged` and takes nothing back.
     /// A page that the assistant made goes to the Trash. A change that was taken back does nothing. After
     /// it, the app calls `PagesService::update_links`, as after a rename.
     pub fn undo(&self, id: ChangeId) -> impl Future<Output = Result<()>> + use<> {

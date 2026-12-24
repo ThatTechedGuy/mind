@@ -19,8 +19,9 @@ use mind_mac::theme::{Theme, ThemeMode};
 
 use crate::support::{TempFolder, click, keys, label, open_app, wait_until};
 
-/// The time until the app looks for changes, and the time between two looks at a mark.
+/// The time until the app looks for changes, until the save of a note, and between two looks at a mark.
 const LOOK: Duration = Duration::from_millis(250);
+const SAVE: Duration = Duration::from_millis(300);
 const MARK: Duration = Duration::from_secs(2);
 
 /// More than the time in which an answer to a question does not count.
@@ -159,6 +160,68 @@ fn a_changed_cell_marks_its_row(cx: &mut TestAppContext) {
         label(window, ("change-bar", 4u64)).is_some()
             && label(window, ("change-bar", 1u64)).is_none()
     });
+}
+
+/// The assistant removes a row and writes in a cell of a table, and the user writes in the same cell. During the
+/// typing, both tables stay. After it, Undo changes nothing and tells that the page history has the old page.
+#[gpui_kit::test]
+fn a_table_that_both_changed_loses_no_text(cx: &mut TestAppContext) {
+    let table = "| Item | Price |\n| --- | --- |\n| Tent | 90 |\n| Rope | 5 |";
+    for is_typing in [true, false] {
+        let folder = TempFolder::new();
+        let (claude, id, window) = open_page(&folder, markdown::read(table), cx);
+        let pages = PagesService::new(&claude);
+        let text = || {
+            let text = block_on(pages.text(id)).unwrap();
+            let blocks = text.blocks().iter().map(|block| block.text().to_owned());
+            blocks.filter(|text| !text.is_empty()).collect::<Vec<_>>()
+        };
+        let base = block_on(pages.open(id)).unwrap().1;
+        // The table, and three times a row and its two cells: 6 is the price of the tent.
+        let mut blocks = base.blocks()[..7].to_vec();
+        let old = &blocks[6];
+        blocks[6] = Block::new(old.id(), "95".into()).with_kind(old.kind(), old.depth());
+        let new = Document::new(blocks);
+        if is_typing {
+            click(("cell", 6u32), window, cx);
+            keys(&["cmd-right", "' paid"], window, cx);
+            block_on(pages.save_merged(id, base, new)).unwrap();
+            cx.executor().advance_clock(LOOK);
+            let both = [
+                "Item", "Price", "Tent", "90 paid", "Rope", "5", "Item", "Price", "Tent", "95",
+            ];
+            wait_until(window, cx, |window| {
+                label(window, ("cell", 16u32)).is_some()
+            });
+            cx.executor().advance_clock(SAVE);
+            wait_until(window, cx, |_| text() == both);
+        } else {
+            block_on(pages.save_merged(id, base, new)).unwrap();
+            cx.executor().advance_clock(LOOK);
+            wait_until(window, cx, |window| label(window, "undo-toast").is_some());
+            click(("cell", 6u32), window, cx);
+            keys(&["cmd-right", "' paid"], window, cx);
+            click("undo", window, cx);
+            wait_until(window, cx, |_| true);
+            for _ in 0..200 {
+                if cx.has_pending_prompt() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+                wait_until(window, cx, |_| true);
+            }
+            let (title, detail) = cx.pending_prompt().unwrap();
+            assert_eq!(title, "Mind could not undo the change");
+            assert!(detail.contains("Nothing was taken back") && detail.contains("click Restore"));
+            cx.simulate_prompt_answer("OK");
+            wait_until(window, cx, |_| {
+                text() == ["Item", "Price", "Tent", "95 paid"]
+            });
+        }
+        cx.update_window(window, |_, window, _| window.remove_window())
+            .unwrap();
+        cx.run_until_parked();
+    }
 }
 
 /// In the mode "ask", the app shows each question, one after the other. "Allow" lets the change through,

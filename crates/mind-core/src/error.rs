@@ -75,6 +75,14 @@ pub enum Error {
     )]
     Changed,
 
+    /// The user changed a table after the change of an assistant, and its rows or columns are not the same. Undo
+    /// cannot tell which cell is which one, thus it changes nothing.
+    #[error(
+        "a table on the page changed after this change. Nothing was taken back. To go back, open the page \
+         history, select the version before the change, and click Restore"
+    )]
+    TableChanged,
+
     /// Only the user can do this, such as to delete a page for ever.
     #[error("only the user can do this, in Mind")]
     OnlyTheUser,

@@ -105,6 +105,48 @@ fn an_edit_keeps_what_markdown_cannot_hold() {
     assert_eq!(new.blocks()[0].text(), "");
 }
 
+/// Lines with one text under other headings go with their heading. A new table above an old one does not take its
+/// ids. When a line goes and two others change, no line is another old line.
+#[test]
+fn an_edit_gives_no_block_the_id_of_another_one() {
+    let line = |text: &str| block(text, BlockKind::Paragraph, 0);
+    let week = [
+        "Mon", "Run", "Read", "Tue", "Run", "Read", "Wed", "Run", "Read",
+    ]
+    .map(line);
+    let old = Document::new(week.to_vec());
+    let ids = |blocks: &[Block]| blocks.iter().map(Block::id).collect::<Vec<_>>();
+    for days in [[1, 2, 0], [2, 1, 0], [2, 0, 1], [1, 0, 2]] {
+        let moved: Vec<Block> = days
+            .iter()
+            .flat_map(|day| &week[day * 3..day * 3 + 3])
+            .cloned()
+            .collect();
+        let new = edit(&old, &write(&moved)).unwrap();
+        assert_eq!(ids(new.blocks()), ids(&moved), "{days:?}");
+    }
+
+    let table = "| Name | Pay |\n| --- | --- |\n| Ann | 5 |\n| Bob | 6 |\n";
+    let old = Document::new(crate::markdown::read(&format!("one\n\n{table}\nend\n")));
+    let above = "| Name | Pay |\n| --- | --- |\n| All | 11 |\n";
+    let new = edit(&old, &format!("one\n\n{above}\n{table}\nend\n")).unwrap();
+    assert_eq!(new.blocks()[8..], old.blocks()[1..]);
+    assert!(
+        new.blocks()[1..8]
+            .iter()
+            .all(|block| old.index_of(block.id()).is_none())
+    );
+
+    let old = Document::new(["top", "a", "b", "c", "end"].map(line).to_vec());
+    let new = edit(&old, "top\n\nx\n\ny\n\nend\n").unwrap();
+    let kept: Vec<bool> = new
+        .blocks()
+        .iter()
+        .map(|block| old.index_of(block.id()).is_some())
+        .collect();
+    assert_eq!(kept, [true, false, false, true]);
+}
+
 /// A page with a damaged structure gives no edit, and its Markdown still has each text.
 #[test]
 fn a_damaged_page_gives_no_edit() {

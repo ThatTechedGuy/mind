@@ -1,18 +1,18 @@
 //! What: This file is responsible for finding which old item each item of a new list is, such as the blocks of a
 //! page or the rows of a table.
-//! Why: Markdown has no ids. An item that gets the id of another one gives its values to the wrong place.
-//! How: the caller gives a key for each item, from the most exact key to the least exact one. The items with the
-//! same key match first in the same order, and then those that moved.
+//! Why: Markdown has no ids. An item that gets the id of another one gives its values and the text of the user to
+//! the wrong place. An item with a new id only loses the values that Markdown cannot show.
+//! How: an item that is there once before and once after is the same item, also when it moved. Equal items next to
+//! such a pair are pairs also. An item that changed is the old item at its place between two pairs, when there
+//! are as many items as before between them. Each other item is new.
 
 use std::{collections::HashMap, hash::Hash};
-
-use mind_editor::common;
 
 /// Which old item each new item is.
 pub(super) struct Pairs {
     pub(super) of_new: Vec<Option<usize>>,
     /// Whether no new item is this old item.
-    pub(super) free: Vec<bool>,
+    free: Vec<bool>,
 }
 
 impl Pairs {
@@ -23,48 +23,73 @@ impl Pairs {
         }
     }
 
-    pub(super) fn set(&mut self, at: usize, old: usize) {
-        self.of_new[at] = Some(old);
-        self.free[old] = false;
+    /// The old place after the pair before the new item `at`. The start of both lists is a pair.
+    fn start(&self, at: usize) -> Option<usize> {
+        at.checked_sub(1)
+            .map_or(Some(0), |before| Some(self.of_new[before]? + 1))
     }
 
-    /// Pairs the items that are still alone and have the same key: first those in the same order, and then
-    /// those that moved. An item with no key stays alone.
-    pub(super) fn equal<K: Eq + Hash>(&mut self, old: &[Option<K>], new: &[Option<K>]) {
-        let olds = (0..old.len()).filter(|&at| self.free[at] && old[at].is_some());
-        let olds: Vec<usize> = olds.collect();
-        let news = (0..new.len()).filter(|&at| self.of_new[at].is_none() && new[at].is_some());
-        let news: Vec<usize> = news.collect();
-        let keys = |places: &[usize], keys| -> Vec<&K> {
-            let keys: &[Option<K>] = keys;
-            places.iter().filter_map(|&at| keys[at].as_ref()).collect()
-        };
-        for (a, b) in common(&keys(&olds, old), &keys(&news, new)) {
-            self.set(news[b], olds[a]);
+    /// The old place of the new item `at`, or the end of the old list for the end of the new one.
+    fn place(&self, at: usize) -> Option<usize> {
+        self.of_new
+            .get(at)
+            .copied()
+            .unwrap_or(Some(self.free.len()))
+    }
+
+    /// Pairs the items that are still alone and have the same key, when only one old item can be the new one.
+    pub(super) fn equal<K: Eq + Hash>(&mut self, old: &[K], new: &[K]) {
+        /// The place of each key that is there once.
+        fn once<K: Eq + Hash>(keys: &[K]) -> HashMap<&K, Option<usize>> {
+            let mut places = HashMap::with_capacity(keys.len());
+            for (at, key) in keys.iter().enumerate() {
+                let found = places.entry(key).and_modify(|place| *place = None);
+                found.or_insert(Some(at));
+            }
+            places
         }
-        let mut waiting: HashMap<&K, Vec<usize>> = HashMap::new();
-        for &at in olds.iter().rev().filter(|&&at| self.free[at]) {
-            waiting
-                .entry(old[at].as_ref().expect("it has a key"))
-                .or_default()
-                .push(at);
+        let old_once = once(old);
+        for (key, at) in once(new) {
+            if let (Some(at), Some(Some(place))) = (at, old_once.get(key)) {
+                self.set_if_alone(at, *place);
+            }
         }
-        for at in news {
-            let key = new[at].as_ref().filter(|_| self.of_new[at].is_none());
-            if let Some(old) = key.and_then(|key| waiting.get_mut(key)?.pop()) {
-                self.set(at, old);
+        for (at, key) in new.iter().enumerate() {
+            let place = self.start(at).filter(|&place| old.get(place) == Some(key));
+            if let Some(place) = place {
+                self.set_if_alone(at, place);
+            }
+        }
+        for (at, key) in new.iter().enumerate().rev() {
+            let place = self.place(at + 1).and_then(|next| next.checked_sub(1));
+            if let Some(place) = place.filter(|&place| old[place] == *key) {
+                self.set_if_alone(at, place);
             }
         }
     }
 
-    /// Pairs each item that is still alone with the old item after the last one.
-    pub(super) fn next(&mut self) {
-        let mut next = 0;
-        for at in 0..self.of_new.len() {
-            if self.of_new[at].is_none() && self.free.get(next) == Some(&true) {
-                self.set(at, next);
+    fn set_if_alone(&mut self, at: usize, old: usize) {
+        if self.of_new[at].is_none() && self.free[old] {
+            self.of_new[at] = Some(old);
+            self.free[old] = false;
+        }
+    }
+
+    /// Pairs the items between two pairs by their place, when there are as many as before and at most `most`.
+    pub(super) fn between(&mut self, most: usize) {
+        let mut at = 0;
+        while at < self.of_new.len() {
+            let count = self.of_new[at..]
+                .iter()
+                .take_while(|old| old.is_none())
+                .count();
+            if let (Some(start), Some(end)) = (self.start(at), self.place(at + count))
+                && start + count == end
+                && (1..=most).contains(&count)
+            {
+                (0..count).for_each(|next| self.set_if_alone(at + next, start + next));
             }
-            next = self.of_new[at].map_or(next, |old| old + 1);
+            at += count + 1;
         }
     }
 }

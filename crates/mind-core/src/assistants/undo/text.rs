@@ -4,15 +4,16 @@
 //! page of now is a change of the second one, and Undo is another change of it, thus `merge` joins them. The
 //! blocks that the user made since are in none of the two, and `merge` finds their places. A change that
 //! added, removed, or moved a block also kept the places of all the blocks, because only they tell the place of a
-//! block that comes back, such as the row and the column of a cell.
+//! block that comes back. When the user also changed the rows or the columns of a table that the assistant changed,
+//! Undo takes nothing back: the user goes back in the page history.
 
 use std::collections::{HashMap, HashSet};
 
-use mind_editor::{Block, BlockId, BlockKind, Document, merge};
+use mind_editor::{Block, BlockId, BlockKind, Document, try_merge};
 use rusqlite::Connection;
 
 use super::super::ChangeId;
-use crate::{PageId, Result, history, pages::storage::blocks};
+use crate::{Error, PageId, Result, history, pages::storage::blocks};
 
 /// Takes back the changed blocks of page `page`. The new text of the user stays.
 pub(super) fn undo_text(
@@ -53,7 +54,7 @@ pub(super) fn undo_text(
         .query_map((id.0, page.0), |row| {
             let id = BlockId::from_uuid(row.get(0)?);
             let kind = BlockKind::from_code(row.get(2)?).unwrap_or(BlockKind::Paragraph);
-            // A block that the user removed since is only a place for its rows, its cells, or its tabs.
+            // The text of a block that the user removed since is not known. It can come back as the parent of a block.
             let gone = Block::new(id, String::new()).with_kind(kind, row.get(3)?);
             let block = present.get(&id).map_or(gone, |block| (*block).clone());
             Ok((id, (block, row.get(1)?)))
@@ -97,26 +98,12 @@ pub(super) fn undo_text(
             blocks.push((key(block.id()), block));
         }
         blocks.sort_by(|(a, _), (b, _)| a.cmp(b));
-        // The user removed this table or this row since. A part of it does not come back alone.
-        let is_gone = |id: BlockId| !present.contains_key(&id) && !touched.contains(&id);
-        let (mut no_table, mut no_row) = (false, false);
-        blocks.retain(|(_, block)| {
-            match block.kind() {
-                BlockKind::Table(_) => {
-                    no_table = is_gone(block.id());
-                    no_row = no_table;
-                }
-                BlockKind::TableRow => no_row = no_table || is_gone(block.id()),
-                kind if !kind.is_cell() => return true,
-                _ => {}
-            }
-            !no_row
-        });
         Ok(Document::new(
             blocks.into_iter().map(|(_, block)| block).collect(),
         ))
     };
     let (before, after) = (side("before")?, side("after")?);
-    blocks::replace(db, page, &merge(&after, &text, &before), now)?;
+    let page_now = try_merge(&after, &text, &before).ok_or(Error::TableChanged)?;
+    blocks::replace(db, page, &page_now, now)?;
     Ok(())
 }

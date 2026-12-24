@@ -7,12 +7,12 @@
 //! changed the text of one block, both texts stay: apart when they are at different places, or else one
 //! after the other. A block that one side removed stays when the other side changed it. The order comes
 //! from the side that moved blocks, and the new blocks of the other side go after the block that was
-//! before them. `table` then puts each cell in its column. `styles` merges the styles, and `turn` makes the
-//! ops for a view.
+//! before them. A table is one unit: its cells merge only when both sides have the same rows and columns, and else
+//! both tables stay. `repair` keeps the structure, `styles` merges the styles, and `turn` makes the ops for a view.
 
 mod common;
+mod repair;
 mod styles;
-mod table;
 mod turn;
 
 pub use common::common;
@@ -23,30 +23,44 @@ use std::{
     ops::Range,
 };
 
-use crate::{Block, BlockId, BlockKind, Document, Spans};
+use crate::{Block, BlockId, Document, Spans};
+use repair::{is_part, repair};
+
+/// A block, or a table with all its rows and cells.
+type Unit<'a> = &'a [Block];
 
 /// The page with the changes from `base` to `mine` and the changes from `base` to `theirs`. When both
-/// changed the same value, such as the kind of a block, `mine` stays.
+/// changed the same value, such as the kind of a block, `mine` stays. When both changed a table and its rows or
+/// columns are not the same, the page has both tables.
 pub fn merge(base: &Document, mine: &Document, theirs: &Document) -> Document {
-    // With a change of one side only, no other page has a column or a row for this one. Undo merges with an old
-    // text, which can be less than a page now.
+    merge_units(base, mine, theirs).0
+}
+
+/// As `merge`, or `None` when both sides changed a table and its rows or columns are not the same.
+pub fn try_merge(base: &Document, mine: &Document, theirs: &Document) -> Option<Document> {
+    let (page, is_clear) = merge_units(base, mine, theirs);
+    is_clear.then_some(page)
+}
+
+/// The merged page, and whether each table that both sides changed has the same rows and columns.
+fn merge_units(base: &Document, mine: &Document, theirs: &Document) -> (Document, bool) {
     if mine == base || mine == theirs {
-        return whole(theirs.blocks().to_vec(), [theirs; 3]);
+        return (whole(theirs.blocks().to_vec()), true);
     }
     if theirs == base {
-        return whole(mine.blocks().to_vec(), [mine; 3]);
+        return (whole(mine.blocks().to_vec()), true);
     }
     let [base_of, mine_of, theirs_of] = [base, mine, theirs].map(by_id);
     let my_changes = changed(mine, &base_of, &theirs_of);
     let their_changes = changed(theirs, &base_of, &mine_of);
-    // A block of both, or a block of one side that is new or that changed there.
+    // A unit of both, or a unit of one side that is new or that changed there.
     let stays = |id: BlockId| match (mine_of.contains_key(&id), theirs_of.contains_key(&id)) {
         (true, true) => true,
         (true, false) => my_changes.contains(&id),
         (false, _) => their_changes.contains(&id),
     };
     let in_all = |document: &Document| -> Vec<BlockId> {
-        let ids = document.blocks().iter().map(Block::id);
+        let ids = units(document).map(|unit| unit[0].id());
         ids.filter(|id| {
             base_of.contains_key(id) && mine_of.contains_key(id) && theirs_of.contains_key(id)
         })
@@ -58,57 +72,84 @@ pub fn merge(base: &Document, mine: &Document, theirs: &Document) -> Document {
         false => (theirs, mine),
     };
 
-    // Each block with the block after it. `None` is the top of the page.
-    let mut next: HashMap<Option<BlockId>, &Block> = HashMap::new();
+    // Each unit with the unit after it. `None` is the top of the page.
+    let mut next: HashMap<Option<BlockId>, Unit<'_>> = HashMap::new();
     let mut last = None;
-    for block in first.blocks().iter().filter(|block| stays(block.id())) {
-        next.insert(last, block);
-        last = Some(block.id());
+    for unit in units(first).filter(|unit| stays(unit[0].id())) {
+        next.insert(last, unit);
+        last = Some(unit[0].id());
     }
     let in_first = if i_moved { &mine_of } else { &theirs_of };
     let mut before = None;
-    for block in second.blocks().iter().filter(|block| stays(block.id())) {
-        if !in_first.contains_key(&block.id()) {
-            // The blocks deeper than the new one are the children of a block before it, such as a
-            // new row of the table above. A side can move a table to another depth, thus the kinds tell
-            // the parts of a table.
-            let is_child = |next: &&&Block| match block.kind() {
-                BlockKind::TableRow => next.kind().is_cell(),
-                kind if kind.is_cell() => false,
-                _ => next.depth() > block.depth() || table::is_part(next),
-            };
+    for unit in units(second).filter(|unit| stays(unit[0].id())) {
+        let id = unit[0].id();
+        if !in_first.contains_key(&id) {
+            // The blocks deeper than the new one are the children of a block before it.
+            let is_child = |next: &&Unit<'_>| next[0].depth() > unit[0].depth();
             let mut at = before;
             while let Some(child) = next.get(&at).filter(is_child) {
-                at = Some(child.id());
+                at = Some(child[0].id());
             }
-            if let Some(after) = next.insert(at, block) {
-                next.insert(Some(block.id()), after);
+            if let Some(after) = next.insert(at, unit) {
+                next.insert(Some(id), after);
             }
         }
-        before = Some(block.id());
+        before = Some(id);
     }
 
     let mut blocks = Vec::with_capacity(next.len());
-    let mut at = None;
-    while let Some(block) = next.get(&at) {
-        at = Some(block.id());
-        blocks.push(
-            match (mine_of.get(&block.id()), theirs_of.get(&block.id())) {
-                (Some(mine), Some(theirs)) => {
-                    merge_block(base_of.get(&block.id()).copied(), mine, theirs)
-                }
-                _ => (*block).clone(),
-            },
-        );
+    let (mut at, mut is_clear) = (None, true);
+    while let Some(unit) = next.get(&at) {
+        let id = unit[0].id();
+        at = Some(id);
+        let base = base_of.get(&id).copied();
+        match (mine_of.get(&id), theirs_of.get(&id)) {
+            (Some(mine), Some(theirs)) if has_same_parts(mine, theirs) => {
+                let base = base.unwrap_or_default();
+                let base: HashMap<_, _> = base.iter().map(|block| (block.id(), block)).collect();
+                blocks.extend(mine.iter().zip(*theirs).map(|(mine, theirs)| {
+                    merge_block(base.get(&mine.id()).copied(), mine, theirs)
+                }));
+            }
+            (Some(mine), Some(theirs)) if base == Some(*mine) => blocks.extend_from_slice(theirs),
+            (Some(mine), Some(theirs)) if base == Some(*theirs) => blocks.extend_from_slice(mine),
+            // shortcut: nobody can tell which row or column of one side is which one of the other side, thus both
+            // tables stay, and the user picks. Match the rows and the columns only with ids that all sides keep.
+            (Some(mine), Some(theirs)) => {
+                is_clear = false;
+                blocks.extend_from_slice(mine);
+                blocks.extend(theirs.iter().map(copy));
+            }
+            // A side that changed a table keeps it when the other side removed it.
+            _ => {
+                is_clear &= base.is_none() || unit[0].kind().table().is_none();
+                blocks.extend_from_slice(unit);
+            }
+        }
     }
-    whole(blocks, [mine, theirs, base])
+    (whole(blocks), is_clear)
 }
 
-/// The page with `blocks`, which the editor can show: the tables and the tabs have all their parts. `sides`
-/// has the pages that the blocks come from: mine, theirs, and the base.
-fn whole(mut blocks: Vec<Block>, sides: [&Document; 3]) -> Document {
-    table::repair(&mut blocks, sides);
-    remove_empty_tabs(&mut blocks);
+/// The blocks of `document`, with each table as one unit.
+fn units(document: &Document) -> impl Iterator<Item = Unit<'_>> {
+    let blocks = document.blocks();
+    blocks.chunk_by(|_, next| is_part(next))
+}
+
+fn has_same_parts(a: Unit<'_>, b: Unit<'_>) -> bool {
+    a.iter().map(Block::id).eq(b.iter().map(Block::id))
+}
+
+/// `block` with a new id.
+fn copy(block: &Block) -> Block {
+    Block::new(BlockId::new(), block.text().to_owned())
+        .with_spans(block.spans().clone())
+        .with_kind(block.kind(), block.depth())
+}
+
+/// The page with `blocks`, which the editor can show.
+fn whole(mut blocks: Vec<Block>) -> Document {
+    repair(&mut blocks);
     if blocks.is_empty() {
         // Each side removed the blocks that the other side kept. A page always has a block.
         blocks.push(Block::new(BlockId::new(), String::new()));
@@ -116,22 +157,22 @@ fn whole(mut blocks: Vec<Block>, sides: [&Document; 3]) -> Document {
     Document::new(blocks)
 }
 
-/// The blocks of `document` by their ids.
-fn by_id(document: &Document) -> HashMap<BlockId, &Block> {
-    let blocks = document.blocks().iter();
-    blocks.map(|block| (block.id(), block)).collect()
+/// The units of `document` by their ids.
+fn by_id(document: &Document) -> HashMap<BlockId, Unit<'_>> {
+    units(document).map(|unit| (unit[0].id(), unit)).collect()
 }
 
-/// The blocks of `document` that are new or not as in `base` and that `other` does not have. Also the
-/// blocks above each of them, because a block needs its parent: a cell needs its row.
+/// The units of `document` that are new or not as in `base` and that `other` does not have. Also the
+/// blocks above each of them, because a block needs its parent: a tab needs its tabs block.
 fn changed(
     document: &Document,
-    base: &HashMap<BlockId, &Block>,
-    other: &HashMap<BlockId, &Block>,
+    base: &HashMap<BlockId, Unit<'_>>,
+    other: &HashMap<BlockId, Unit<'_>>,
 ) -> HashSet<BlockId> {
     let mut changed = HashSet::new();
     let mut above: Vec<&Block> = Vec::new();
-    for block in document.blocks() {
+    for unit in units(document) {
+        let block = &unit[0];
         while above
             .last()
             .is_some_and(|last| last.depth() >= block.depth())
@@ -140,16 +181,7 @@ fn changed(
         }
         above.push(block);
         let id = block.id();
-        // An empty cell of a new column has nothing of the user. It does not keep a row that the other side removed.
-        let is_empty_cell = block.kind().is_cell() && block.text().is_empty();
-        let has_row = |row: &&Block| other.contains_key(&row.id()) || changed.contains(&row.id());
-        if is_empty_cell
-            && !base.contains_key(&id)
-            && !above.iter().rev().nth(1).is_some_and(has_row)
-        {
-            continue;
-        }
-        if !other.contains_key(&id) && base.get(&id).is_none_or(|old| *old != block) {
+        if !other.contains_key(&id) && base.get(&id) != Some(&unit) {
             changed.extend(above.iter().map(|block| block.id()));
         }
     }
@@ -262,19 +294,6 @@ fn difference(old: &str, new: &str) -> (Range<usize>, Range<usize>) {
         .map(|(a, _)| a.len_utf8())
         .sum();
     (start..old.len() - end, start..new.len() - end)
-}
-
-/// Removes each tabs block with no tab in it, such as when each side removed the other one of two tabs.
-fn remove_empty_tabs(blocks: &mut Vec<Block>) {
-    for index in (0..blocks.len()).rev() {
-        let depth = blocks[index].depth();
-        let has_tab = blocks
-            .get(index + 1)
-            .is_some_and(|next| next.depth() > depth);
-        if matches!(blocks[index].kind(), BlockKind::Tabs { .. }) && !has_tab {
-            blocks.remove(index);
-        }
-    }
 }
 
 #[cfg(test)]

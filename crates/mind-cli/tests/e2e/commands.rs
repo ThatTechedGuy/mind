@@ -309,6 +309,26 @@ fn pages_have_places_links_and_versions() {
     assert!(error.contains("taken back already"), "{error}");
 }
 
+/// An assistant adds a row to a table and removes it from the bottom, thus two changes have other rows. Undo of the
+/// first one changes nothing and tells where the old page is.
+#[test]
+fn undo_of_a_table_that_changed_later_changes_nothing() {
+    let home = Home::new();
+    let table = "| a | b |\n| --- | --- |\n| c | d |";
+    let id = home.made(&["page", "new", "Plan", "--text", table]);
+    home.mind(&["page", "edit", &id, "| c | d |", "| c | d |\n| e | f |"]);
+    let first = all(&home.json(&["change", "list"]), "changes", "id")[0].clone();
+    home.mind(&["page", "edit", &id, "| c | d |\n", ""]);
+    let now = home.markdown(&id);
+    let error = home.error(&["change", "undo", &first]);
+    assert!(
+        error.contains("Nothing was taken back") && error.contains("page history"),
+        "{error}"
+    );
+    assert_eq!(home.markdown(&id), now);
+    assert!(all(&home.json(&["change", "list"]), "changes", "id").contains(&first));
+}
+
 /// Eight programs add a line to one page at the same time, and none of the lines goes away.
 #[test]
 fn many_writers_lose_no_line() {

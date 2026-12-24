@@ -4,9 +4,9 @@
 //! How: random tables with few different values. The assistant changes the Markdown, and the user changes the
 //! blocks. A table by name of row and column tells what each cell must have after the merge.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
-use mind_editor::{Block, BlockId, BlockKind, Document, Table, merge};
+use mind_editor::{Block, BlockId, BlockKind, Document, Table, merge, try_merge};
 
 use super::{super::edit, random::Random};
 
@@ -110,12 +110,26 @@ fn change<T: Clone>(
     }
 }
 
-/// 5,000 random pairs of changes. Each cell has the text of the side that changed it. A row and a column that one
-/// side removed go, when the other side wrote nothing in them.
+/// The name of the row and of the column of each cell.
+fn names_of(rows: &[Vec<Block>]) -> HashMap<BlockId, (String, String)> {
+    let cells = rows.iter().flat_map(|row| {
+        row[1..].iter().zip(&rows[0][1..]).map(|(cell, header)| {
+            (
+                cell.id(),
+                (row[1].text().to_owned(), header.text().to_owned()),
+            )
+        })
+    });
+    cells.collect()
+}
+
+/// 5,000 random pairs of changes. Each cell has the text of the side that changed it, or the page has the tables of
+/// both sides as they are.
 #[test]
 fn a_table_keeps_each_value_under_its_header() {
     let mut random = Random(5);
     let mut below = |n| random.below(n);
+    let mut two = 0;
     for step in 0..5_000 {
         let (height, width) = (3 + below(3), 3 + below(3));
         let table = Block::new(BlockId::new(), String::new());
@@ -174,6 +188,19 @@ fn a_table_keeps_each_value_under_its_header() {
         change(&mut mine, 1, &mut below, &mut make, "mine");
         let my_texts = texts(&mine);
         let merged = texts(&rows(&merge(&base, &page(&mine), &theirs)));
+        // An old cell or row keeps its names, thus a colour or a new text of the user stays under its header.
+        let [was, now] = [&blocks, &rows(&theirs)].map(|rows| names_of(rows));
+        for (id, name) in &now {
+            assert!(
+                was.get(id).is_none_or(|old| old == name),
+                "step {step}: {new:?}"
+            );
+        }
+        if try_merge(&base, &page(&mine), &theirs).is_none() {
+            assert_eq!(merged, [my_texts, new].concat(), "step {step}");
+            two += 1;
+            continue;
+        }
         let [was, my_cells, their_cells, cells] = [&old, &my_texts, &new, &merged].map(by_name);
         let show = || {
             format!(
@@ -203,219 +230,165 @@ fn a_table_keeps_each_value_under_its_header() {
             );
         }
     }
+    assert!((1_000..4_500).contains(&two), "{two}");
 }
 
-/// The columns and the rows that the assistant wrote again are the old ones, also when two columns have one header
-/// or a row has a new name. The text of a new cell tells the old cell that it is.
+/// A cell is the old one of its row and its column when only one old cell can be it. Else it is a new cell: "" is
+/// then its old text. A new cell never has the id of a cell in another row or column.
 #[test]
 fn a_table_finds_its_old_columns_and_rows() {
-    let page = |rows: &[&[&str]]| {
-        let table = Table {
-            header_row: true,
-            ..Table::NEW
-        };
-        let table = Block::new(BlockId::new(), String::new()).with_kind(BlockKind::Table(table), 0);
-        let rows = rows.iter().flat_map(|texts| {
-            [row()]
-                .into_iter()
-                .chain(texts.iter().map(|text| cell(text)))
-        });
-        Document::new([table].into_iter().chain(rows).collect())
+    // A table in one line: "Name|Pay / Ann|5".
+    let markdown = |table: &str| -> String {
+        let mut lines: Vec<String> = table
+            .split(" / ")
+            .map(|row| format!("| {} |\n", row.replace('|', " | ")))
+            .collect();
+        lines.insert(
+            1,
+            format!(
+                "|{}\n",
+                "---|".repeat(table.split(" / ").next().unwrap().split('|').count())
+            ),
+        );
+        lines.concat()
     };
-    let notes: &[&[&str]] = &[
-        &["Item", "Note", "Note"],
-        &["Rent", "old", "new"],
-        &["Food", "past", "now"],
-    ];
-    let names: &[&[&str]] = &[
-        &["Name", "Age", "City"],
-        &["Bob", "20", "Paris"],
-        &["Cy", "30", "Oslo"],
-    ];
-    let blank: &[&[&str]] = &[
-        &["Name", "", "City"],
-        &["Bob", "20", "Paris"],
-        &["Cy", "30", "Oslo"],
-    ];
-    let tasks: &[&[&str]] = &[
-        &["Task", "Status"],
-        &["Tea", "Open"],
-        &["Cal Ann", "Open"],
-        &["Rent", "Open"],
-    ];
-    let numbers: &[&[&str]] = &[
-        &["No", "Task", "Who"],
-        &["1", "Tea", "Sam"],
-        &["2", "Call", "Bob"],
-    ];
-    let ticks: &[&[&str]] = &[&["Done", "Task"], &["x", "Tea"], &["", "Call"]];
-    let shops: &[&[&str]] = &[
-        &["Task", "Status", "Note"],
-        &["Milk", "open", "shop"],
-        &["Paint", "done", "wall"],
-        &["Read", "done", "book"],
-    ];
-    let people: &[&[&str]] = &[
-        &["Name", "Age", "City"],
-        &["Ann", "10", "Rome"],
-        &["Bob", "20", "Paris"],
-        &["Cy", "30", "Oslo"],
-        &["Di", "40", "Bern"],
-    ];
-    let days: &[&[&str]] = &[
-        &["Day", "", ""],
-        &["Mon", "a", "5"],
-        &["Mon", "b", "6"],
-        &["Mon", "c", "7"],
-    ];
-    type Case<'a> = (
-        &'a [&'a [&'a str]],
-        &'a [&'a [&'a str]],
-        &'a [(&'a str, &'a str)],
-    );
+    let notes = "Item|Note|Note / Rent|old|new / Food|past|now";
+    let names = "Name|Age|City / Bob|20|Paris / Cy|30|Oslo";
+    let blank = "Name||City / Bob|20|Paris / Cy|30|Oslo";
+    let tasks = "Task|Status / Tea|Open / Cal Ann|Open / Rent|Open";
+    let numbers = "No|Task|Who / 1|Tea|Sam / 2|Call|Bob";
+    let ticks = "Done|Task / x|Tea / |Call";
+    let shops = "Task|Status|Note / Milk|open|shop / Paint|done|wall / Read|done|book";
+    let people = "Name|Age|City / Ann|10|Rome / Bob|20|Paris / Cy|30|Oslo / Di|40|Bern";
+    let days = "Day|| / Mon|a|5 / Mon|b|6 / Mon|c|7";
+    /// The old table, the new one, and the old text of some new cells.
+    type Case<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
     let cases: &[Case<'_>] = &[
         // The first of two equal headers goes.
         (
             notes,
-            &[&["Item", "Note"], &["Rent", "new"], &["Food", "now"]],
+            "Item|Note / Rent|new / Food|now",
             &[("new", "new"), ("now", "now")],
         ),
         // A new column with the same header comes before the two.
         (
             notes,
-            &[
-                &["Item", "Note", "Note", "Note"],
-                &["Rent", "x", "old", "new"],
-                &["Food", "y", "past", "now"],
-            ],
+            "Item|Note|Note|Note / Rent|x|old|new / Food|y|past|now",
             &[("x", ""), ("old", "old"), ("now", "now")],
         ),
         // The two columns change places.
         (
             notes,
-            &[
-                &["Item", "Note", "Note"],
-                &["Rent", "new", "old"],
-                &["Food", "now", "past"],
-            ],
-            &[("new", "new"), ("past", "past")],
+            "Item|Note|Note / Rent|new|old / Food|now|past",
+            &[("new", ""), ("past", "")],
         ),
         // One of the two gets new texts.
         (
             notes,
-            &[
-                &["Item", "Note", "Note"],
-                &["Rent", "a", "new"],
-                &["Food", "b", "now"],
-            ],
-            &[("a", "old"), ("now", "now")],
+            "Item|Note|Note / Rent|a|new / Food|b|now",
+            &[("a", ""), ("now", "")],
         ),
         // One of the two goes, and the other one gets new texts.
         (
             notes,
-            &[&["Item", "Note"], &["Rent", "a"], &["Food", "b"]],
-            &[("a", "old"), ("b", "past")],
+            "Item|Note / Rent|a / Food|b",
+            &[("a", ""), ("b", "")],
         ),
         // One of the two gets a new name and new texts.
         (
             notes,
-            &[
-                &["Item", "Note", "Memo"],
-                &["Rent", "old", "a"],
-                &["Food", "past", "b"],
-            ],
-            &[("Memo", "Note"), ("a", "new"), ("past", "past")],
+            "Item|Note|Memo / Rent|old|a / Food|past|b",
+            &[("Memo", ""), ("a", ""), ("past", "")],
         ),
         // A row goes, and the one after it gets a new name.
         (
             names,
-            &[&["Name", "Age", "City"], &["Cyd", "30", "Oslo"]],
-            &[("Cyd", "Cy"), ("Oslo", "Oslo")],
+            "Name|Age|City / Cyd|30|Oslo",
+            &[("Name", "Name"), ("Cyd", ""), ("Oslo", "")],
         ),
         // A new row comes, and another one gets a new name. "Open" is in each row.
         (
             tasks,
-            &[
-                &["Task", "Status"],
-                &["Fly", "Open"],
-                &["Tea", "Open"],
-                &["Call Ann", "Open"],
-                &["Rent", "Open"],
-            ],
+            "Task|Status / Fly|Open / Tea|Open / Call Ann|Open / Rent|Open",
             &[("Fly", ""), ("Call Ann", "Cal Ann")],
         ),
         // Two rows get the number of each other.
         (
             numbers,
-            &[
-                &["No", "Task", "Who"],
-                &["2", "Tea", "Sam"],
-                &["1", "Call", "Bob"],
-            ],
-            &[("Tea", "Tea"), ("Bob", "Bob"), ("2", "1")],
+            "No|Task|Who / 2|Tea|Sam / 1|Call|Bob",
+            &[("Tea", ""), ("Bob", ""), ("2", "")],
         ),
         (
             ticks,
-            &[&["Done", "Task"], &["", "Tea"], &["x", "Call"]],
-            &[("Tea", "Tea"), ("Call", "Call")],
+            "Done|Task / |Tea / x|Call",
+            &[("Tea", ""), ("Call", "")],
         ),
         // A row goes, and another one with one equal text comes.
         (
             shops,
-            &[
-                &["Task", "Status", "Note"],
-                &["Paint", "done", "wall"],
-                &["Read", "done", "book"],
-                &["Call", "open", "phone"],
-            ],
+            "Task|Status|Note / Paint|done|wall / Read|done|book / Call|open|phone",
             &[("phone", ""), ("wall", "wall")],
         ),
         // A row goes from a table with no headers.
         (
-            &[&["", ""], &["Ann", "10"], &["Bob", "20"], &["Cy", "30"]],
-            &[&["", ""], &["Bob", "20"], &["Cy", "30"]],
+            "| / Ann|10 / Bob|20 / Cy|30",
+            "| / Bob|20 / Cy|30",
             &[("Bob", "Bob"), ("30", "30")],
         ),
         // The same in a longer table: each column has more equal texts than the row has.
         (
             people,
-            &[
-                &["Name", "Age", "City"],
-                &["Ann", "10", "Rome"],
-                &["Cyd", "30", "Oslo"],
-                &["Di", "40", "Bern"],
-            ],
-            &[("Cyd", "Cy"), ("Bern", "Bern")],
+            "Name|Age|City / Ann|10|Rome / Cyd|30|Oslo / Di|40|Bern",
+            &[("Cyd", ""), ("Bern", "Bern")],
         ),
         // A row goes, and only the columns with no header tell the rows.
+        (days, "Day|| / Mon|b|6 / Mon|c|7", &[("b", "b"), ("7", "7")]),
+        // A new row on top, and each row gets a new number.
         (
-            days,
-            &[&["Day", "", ""], &["Mon", "b", "6"], &["Mon", "c", "7"]],
-            &[("b", "b"), ("7", "7")],
+            numbers,
+            "No|Task|Who / 1|Fly|Di / 2|Tea|Sam / 3|Call|Bob",
+            &[("No", "No"), ("Fly", ""), ("Tea", ""), ("Call", "")],
+        ),
+        // One cell gets a new text, and one row goes to the top.
+        (
+            people,
+            "Name|Age|City / Di|40|Bern / Ann|10|Rome / Bob|21|Paris / Cy|30|Oslo",
+            &[("40", "40"), ("21", "20"), ("Cy", "Cy")],
+        ),
+        // A header gets a new name.
+        (
+            names,
+            "Name|Age|Town / Bob|20|Paris / Cy|30|Oslo",
+            &[("Town", "City"), ("Oslo", "Oslo")],
+        ),
+        // A new column comes, and all the rows are new in it.
+        (
+            names,
+            "Name|New|Age|City / Bob|x|20|Paris / Cy|y|30|Oslo",
+            &[("x", ""), ("20", "20"), ("Oslo", "Oslo")],
+        ),
+        // Two columns next to each other get new names, and a new one comes at the end.
+        (
+            "A|B|C|D / 1|2|3|4",
+            "A|X|Y|D|E / 1|2|3|4|5",
+            &[("X", ""), ("Y", ""), ("D", "D")],
         ),
         // A column goes, and another one gets a new name.
         (
             names,
-            &[&["Name", "Town"], &["Bob", "Paris"], &["Cy", "Oslo"]],
-            &[("Town", "City"), ("Paris", "Paris")],
+            "Name|Town / Bob|Paris / Cy|Oslo",
+            &[("Town", ""), ("Paris", "")],
         ),
         // A column goes from the left of one with no header.
         (
             blank,
-            &[&["", "City"], &["20", "Paris"], &["31", "Oslo"]],
-            &[("20", "20"), ("31", "30")],
+            "|City / 20|Paris / 31|Oslo",
+            &[("20", ""), ("31", "")],
         ),
     ];
     for (old, new, want) in cases {
-        let base = page(old);
-        let line = |row: &&[&str]| format!("| {} |\n", row.join(" | "));
-        let rows: String = new[1..].iter().map(line).collect();
-        let markdown = format!(
-            "{}|{}\n{rows}",
-            line(&new[0]),
-            " --- |".repeat(new[0].len())
-        );
-        let edited = edit(&base, &markdown).unwrap();
+        let base = Document::new(super::super::read(&markdown(old)));
+        let edited = edit(&base, &markdown(new)).unwrap();
         for (text, was) in *want {
             let cell = edited
                 .blocks()

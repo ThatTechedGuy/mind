@@ -1,11 +1,11 @@
 //! What: This file is responsible for the tests of the merge of two changes to one table.
 //! Why: a wrong merge puts a value under the header of another column, and nobody sees it at once.
-//! How: random changes of both sides. Each cell belongs to a column by name, and the merged table must have each
-//! column at one place only. The text of a cell is a word that a test can find again.
+//! How: random changes of both sides. Each cell belongs to a column by name, and each table of the merged page must
+//! have each column at one place only. The text of a cell is a word that a test can find again.
 
 use std::collections::{HashMap, HashSet};
 
-use super::{merge, tests::Random, turn};
+use super::{merge, tests::Random, try_merge, turn};
 use crate::{Block, BlockId, BlockKind, Caret, Document, Op, Selection, Table, table};
 
 /// A new row of cells with the texts `texts`, at the depths of a table at the depth `depth`.
@@ -37,12 +37,12 @@ fn texts(document: &Document, table: usize) -> Vec<Vec<&str>> {
 }
 
 /// 10,000 random pairs of changes. Each side adds, removes, or moves a column or a row, writes in a cell, writes
-/// below the table, or puts the table into a list. Each cell and row stays in the table, each row has the same
-/// number of cells, and each column stays one column. The new words stay.
+/// below the table, or puts the table into a list. The new words stay. The page has one table, or the tables of both
+/// sides. Each table has only rows and cells, each row has the same number of cells, and each column is one column.
 #[test]
 fn a_merge_keeps_each_cell_in_its_column() {
     let mut random = Random(11);
-    let (mut words, mut whole) = (0, 0);
+    let (mut words, mut two) = (0, 0);
     for _ in 0..10_000 {
         // The name of the column of each cell.
         let mut column_of: HashMap<BlockId, usize> = HashMap::new();
@@ -142,118 +142,134 @@ fn a_merge_keeps_each_cell_in_its_column() {
                 assert!(!has(document) || has(&merged), "{word} went");
             }
         }
-        let is_part = |block: &Block| block.kind().is_table();
-        // Each side can remove one of two rows. Then no table stays.
-        let Some(table) = merged.blocks().iter().position(is_part) else {
-            continue;
-        };
-        whole += 1;
-        let end = merged.children_end(table);
-        assert!(merged.blocks()[table..end].iter().all(is_part));
-        assert!(!merged.blocks()[end..].iter().any(is_part));
-        let mut place_of: HashMap<usize, usize> = HashMap::new();
-        let mut widths = HashSet::new();
-        for row in table::rows_of(&merged, table) {
-            let cells = row + 1..merged.children_end(row);
-            widths.insert(cells.len());
-            let mut names = HashSet::new();
-            for (place, cell) in cells.enumerate() {
-                // A cell that the merge made has no name.
-                if let Some(&column) = column_of.get(&merged.blocks()[cell].id()) {
-                    assert_eq!(*place_of.entry(column).or_insert(place), place);
-                    assert!(names.insert(column));
+        let tables: Vec<usize> = (0..merged.blocks().len())
+            .filter(|&at| merged.blocks()[at].kind().table().is_some())
+            .collect();
+        assert!((1..=2).contains(&tables.len()));
+        assert!(tables.len() == 1 || try_merge(&base, &mine, &theirs).is_none());
+        two += tables.len() - 1;
+        let mut parts = 0;
+        for table in tables {
+            let end = merged.children_end(table);
+            let is_part = |block: &Block| block.kind().is_table();
+            assert!(merged.blocks()[table..end].iter().all(is_part));
+            parts += end - table;
+            let mut place_of: HashMap<usize, usize> = HashMap::new();
+            let mut widths = HashSet::new();
+            for row in table::rows_of(&merged, table) {
+                let cells = row + 1..merged.children_end(row);
+                widths.insert(cells.len());
+                for (place, cell) in cells.enumerate() {
+                    // A cell of the second table is a copy and has no name.
+                    if let Some(&column) = column_of.get(&merged.blocks()[cell].id()) {
+                        assert_eq!(*place_of.entry(column).or_insert(place), place);
+                    }
                 }
             }
+            assert_eq!(widths.len(), 1);
+            let places: HashSet<_> = place_of.values().collect();
+            assert_eq!(places.len(), place_of.len(), "two columns are at one place");
         }
-        assert_eq!(widths.len(), 1);
-        let places: HashSet<_> = place_of.values().collect();
-        assert_eq!(places.len(), place_of.len(), "two columns are at one place");
+        let all = merged.blocks().iter();
+        assert_eq!(all.filter(|block| block.kind().is_table()).count(), parts);
+        let ids: HashSet<_> = merged.blocks().iter().map(Block::id).collect();
+        assert_eq!(ids.len(), merged.blocks().len());
     }
-    assert!(whole > 9_000);
+    assert!(two > 1_000);
 }
 
-/// Undo of a removed column, and Undo of a new one, after the user added the row "Cy". A column that comes back
-/// is empty in the new row. A column in which the user wrote stays with all its cells.
+/// The user and an assistant write in two cells of one table: the table has both words. When one of them also adds or
+/// removes a row or a column, both tables stay as they are, and Undo gets no page. A changed table stays when the
+/// other side removed it.
 #[test]
-fn undo_of_a_column_keeps_the_new_row_of_the_user() {
-    let table = table_block();
-    let page = |rows: &[&[Block]]| {
-        Document::new(
-            [std::slice::from_ref(&table)]
-                .iter()
-                .chain(rows)
-                .copied()
-                .flatten()
-                .cloned()
-                .collect(),
-        )
-    };
-    let full = [["Name", "Price", "City"], ["Ann", "5", "Rome"]].map(|texts| row(&texts, 0));
-    let short = full.clone().map(|mut row| {
-        row.remove(2);
-        row
-    });
-    let cy = row(&["Cy", "Oslo"], 0);
-    let [after, before] = [&short, &full].map(|rows| page(&[&rows[0], &rows[1]]));
-    let undone = merge(&after, &page(&[&short[0], &short[1], &cy]), &before);
-    assert_eq!(
-        texts(&undone, 0),
-        [
-            ["Name", "Price", "City"],
-            ["Ann", "5", "Rome"],
-            ["Cy", "", "Oslo"]
-        ]
-    );
-    for (price, want) in [
-        (
-            "",
-            vec![
-                vec!["Name", "City"],
-                vec!["Ann", "Rome"],
-                vec!["Cy", "Oslo"],
-            ],
-        ),
-        (
-            "7",
-            vec![
-                vec!["Name", "Price", "City"],
-                vec!["Ann", "5", "Rome"],
-                vec!["Cy", "7", "Oslo"],
-            ],
-        ),
-    ] {
-        let cy = row(&["Cy", price, "Oslo"], 0);
-        let [after, before] = [&full, &short].map(|rows| page(&[&rows[0], &rows[1]]));
-        let mine = page(&[&full[0], &full[1], &cy]);
-        assert_eq!(texts(&merge(&after, &mine, &before), 0), want);
-    }
-}
-
-/// The user adds an empty column, and an assistant removes a row. The row goes. With a word in the new cell of
-/// that row, it stays.
-#[test]
-fn an_empty_new_column_does_not_keep_a_removed_row() {
-    let (table, rows) = (
-        table_block(),
-        [["Name"], ["Ann"], ["Bob"]].map(|texts| row(&texts, 0)),
-    );
+fn both_tables_stay_when_their_rows_or_columns_differ() {
+    let (table, top) = (table_block(), Block::new(BlockId::new(), "top".into()));
     let page = |rows: &[Vec<Block>]| {
-        let blocks = std::iter::once(&table).chain(rows.iter().flatten());
+        let table = std::iter::once(&table).filter(|_| !rows.is_empty());
+        let blocks = std::iter::once(&top)
+            .chain(table)
+            .chain(rows.iter().flatten());
         Document::new(blocks.cloned().collect())
     };
-    let wide = |text: &str| {
-        let texts = ["", "", text];
-        let rows = rows.iter().zip(texts);
-        rows.map(|(old, text)| [old.clone(), row(&[text], 0).split_off(1)].concat())
-            .collect::<Vec<_>>()
+    let old = [["Name", "Pay"], ["Ann", "5"], ["Bob", "6"]].map(|texts| row(&texts, 0));
+    let write = |rows: &[Vec<Block>], at: usize, text: &str| {
+        let mut rows = rows.to_vec();
+        rows[at][2] = Block::new(rows[at][2].id(), text.into()).with_kind(BlockKind::CELL, 2);
+        rows
     };
-    for (text, want) in [
-        ("", vec![["Name", ""], ["Ann", ""]]),
-        ("x", vec![["Name", ""], ["Ann", ""], ["Bob", "x"]]),
-    ] {
-        let merged = merge(&page(&rows), &page(&wide(text)), &page(&rows[..2]));
-        assert_eq!(texts(&merged, 0), want);
+    let base = page(&old);
+    let mine = page(&write(&old, 1, "5 paid"));
+    let one = try_merge(&base, &mine, &page(&write(&old, 2, "7"))).unwrap();
+    assert_eq!(
+        texts(&one, 1),
+        [["Name", "Pay"], ["Ann", "5 paid"], ["Bob", "7"]]
+    );
+
+    let narrow: Vec<_> = old.iter().map(|row| row[..2].to_vec()).collect();
+    let mut turned = old.to_vec();
+    turned.swap(1, 2);
+    for theirs in [&old[..2], &narrow, &turned] {
+        let theirs = page(theirs);
+        assert_eq!(try_merge(&base, &mine, &theirs), None);
+        let both = merge(&base, &mine, &theirs);
+        assert_eq!(both.blocks()[..11], *mine.blocks());
+        assert_eq!(texts(&both, 1), texts(&mine, 1));
+        assert_eq!(texts(&both, 11), texts(&theirs, 1));
+        // The user writes above the table: the page has the words of the user and the table of the assistant.
+        let typed = |page: &Document| {
+            let mut blocks = page.blocks().to_vec();
+            blocks[0] = Block::new(top.id(), "typed".into());
+            Document::new(blocks)
+        };
+        let want = Some(typed(&theirs));
+        assert_eq!(try_merge(&base, &typed(&base), &theirs), want);
+        assert_eq!(try_merge(&base, &theirs, &typed(&base)), want);
     }
+    let none = page(&[]);
+    assert_eq!(merge(&base, &mine, &none), mine);
+    assert_eq!(merge(&base, &none, &mine), mine);
+    assert_eq!(try_merge(&base, &none, &mine), None);
+}
+
+/// Undo puts "Hotel" back at its old depth, and the user moved the tabs above it. It does not go into the tabs
+/// block, where no tab shows it. The same for a new block of one side between two tabs of the other side.
+#[test]
+fn a_block_does_not_go_into_the_tabs_outside_of_a_tab() {
+    let block = |text: &str, kind, depth| {
+        Block::new(BlockId::new(), text.to_owned()).with_kind(kind, depth)
+    };
+    let tabs = [
+        block("", BlockKind::Tabs { active: 0 }, 0),
+        block("A", BlockKind::Tab, 1),
+        block("a", BlockKind::Paragraph, 2),
+        block("B", BlockKind::Tab, 1),
+    ];
+    let hotel = block("Hotel", BlockKind::BulletItem, 0);
+    let one = block("one", BlockKind::Paragraph, 0);
+    let deep = hotel.clone().with_kind(BlockKind::BulletItem, 1);
+    let trip = block("Trip", BlockKind::BulletItem, 0);
+    let page = |parts: &[&[Block]]| Document::new(parts.concat());
+    let base = page(&[&[hotel.clone(), one.clone()], &tabs]);
+    let mine = page(&[&tabs, &[hotel.clone(), one.clone()]]);
+    let theirs = page(&[&[trip.clone(), deep.clone(), one.clone()], &tabs]);
+    let merged = merge(&base, &mine, &theirs);
+    let depth_of = |text: &str| {
+        let mut blocks = merged.blocks().iter();
+        blocks.find(|block| block.text() == text).unwrap().depth()
+    };
+    assert_eq!((depth_of("Hotel"), depth_of("B")), (0, 1));
+    let end = merged.children_end(merged.index_of(tabs[0].id()).unwrap());
+    let place = merged.index_of(hotel.id()).unwrap();
+    let start = merged.index_of(tabs[0].id()).unwrap();
+    assert!(!(start..end).contains(&place));
+
+    // The page of one side has the block between the tabs, and its child goes out with it.
+    let child = deep.clone().with_kind(BlockKind::BulletItem, 2);
+    let child = Block::new(BlockId::new(), "child".into()).with_kind(child.kind(), 2);
+    let broken = page(&[&tabs[..3], &[deep, child.clone()], &tabs[3..]]);
+    let fixed = merge(&base, &base, &broken);
+    let child = child.with_kind(BlockKind::BulletItem, 1);
+    assert_eq!(fixed, page(&[&tabs, &[hotel, child]]));
 }
 
 /// Only an assistant changed the page. It exchanged two cells of one row, and the page stays as the assistant wrote
@@ -324,12 +340,14 @@ fn the_caret_stays_in_a_block_that_shows_text() {
     assert_eq!(Caret::new(2, 1).after(&op, 2, &short), Caret::new(0, 0));
 }
 
-/// One side moves the table to another depth, and the other side adds a row in the middle and a list after the
-/// table. The row stays at its place, and the list is not inside the table.
+/// One side moves the table to another depth, and the other side writes in a cell and adds a list after the table.
+/// The word stays, and the list is not inside the table.
 #[test]
 fn a_table_at_a_new_depth_gets_the_new_blocks_of_the_other_side() {
     let (table, top_id) = (table_block(), BlockId::new());
-    let [a, b, new] = ["a", "b", "new"].map(|text| row(&[text], 0));
+    let [a, b] = ["a", "b"].map(|text| row(&[text], 0));
+    let mut new = b.clone();
+    new[1] = Block::new(b[1].id(), "new".into()).with_kind(BlockKind::CELL, 2);
     let [item, child] = [0, 1].map(|depth| {
         let block = Block::new(BlockId::new(), format!("item {depth}"));
         block.with_kind(BlockKind::BulletItem, depth)
@@ -347,10 +365,10 @@ fn a_table_at_a_new_depth_gets_the_new_blocks_of_the_other_side() {
     for (old, moved) in [(0, 1), (1, 0)] {
         let base = page(old, &[&a, &b], &[]);
         let mine = page(moved, &[&a, &b], &[]);
-        let theirs = page(old, &[&a, &new, &b], &[&item, &child]);
+        let theirs = page(old, &[&a, &new], &[&item, &child]);
         for merged in [merge(&base, &mine, &theirs), merge(&base, &theirs, &mine)] {
-            assert_eq!(texts(&merged, 1), [["a"], ["new"], ["b"]]);
-            let list = merged.blocks()[8..].iter().map(Block::depth);
+            assert_eq!(texts(&merged, 1), [["a"], ["new"]]);
+            let list = merged.blocks()[6..].iter().map(Block::depth);
             assert_eq!(list.collect::<Vec<_>>(), [0, 1]);
         }
     }

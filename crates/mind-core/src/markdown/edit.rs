@@ -3,16 +3,15 @@
 //! Why: Markdown has no ids, no width of a picture, and no open state of a toggle. A new note from
 //! the Markdown alone would lose them, and a sync would see each block as new.
 //! How: the reader reads the Markdown of the old note (the shadow) and the new Markdown. Block i of
-//! the shadow stands for block i of the old note. First the equal blocks match, and then those that
-//! are equal but at another depth: see `pairs`. A new block that is still
-//! alone takes the id of the old block after the last match, when no other block has it. The rows and
-//! the cells of a table match by their place in it: see `tables`.
+//! the shadow stands for block i of the old note. A table with its rows and cells is one unit. First the
+//! equal units match, and then those that are equal but at another depth. A changed unit is the old one at its
+//! place between two that match: see `pairs`. `tables` finds the cells of a changed table.
 
 use mind_editor::{Block, BlockId, BlockKind, Document, Span, Spans};
 
 use super::pairs::Pairs;
 use super::read::{Draft, read};
-use super::tables::match_tables;
+use super::tables::match_table;
 use super::text::is_space;
 use super::write::write;
 
@@ -28,8 +27,7 @@ pub(super) fn edit(old: &Document, markdown: &str) -> Option<Document> {
     if new.is_empty() {
         new.push(Draft::default());
     }
-    let mut places = places(&shadow, &new);
-    match_tables(&shadow, &new, &mut places);
+    let places = places(&shadow, &new);
     let block = |(draft, place): (Draft, Option<usize>)| match place {
         Some(at) => change(&blocks[at], &shadow[at], draft),
         None => Block::new(BlockId::new(), draft.text)
@@ -41,19 +39,48 @@ pub(super) fn edit(old: &Document, markdown: &str) -> Option<Document> {
     ))
 }
 
+/// The blocks of `drafts`, with each table as one unit, and the place of the first block of each unit.
+fn units(drafts: &[Draft]) -> (Vec<&[Draft]>, Vec<usize>) {
+    let is_part = |draft: &Draft| draft.kind == BlockKind::TableRow || draft.kind.is_cell();
+    let units: Vec<_> = drafts.chunk_by(|_, next| is_part(next)).collect();
+    let starts = units.iter().scan(0, |next, unit| {
+        let start = *next;
+        *next += unit.len();
+        Some(start)
+    });
+    let starts = starts.collect();
+    (units, starts)
+}
+
 /// The index of the block of `shadow` that each block of `new` is, or `None` for a new block.
 fn places<'a>(shadow: &'a [Draft], new: &'a [Draft]) -> Vec<Option<usize>> {
-    let mut places = Pairs::new(shadow.len(), new.len());
+    let ((old_units, old_starts), (new_units, new_starts)) = (units(shadow), units(new));
+    let mut pairs = Pairs::new(old_units.len(), new_units.len());
     for with_depth in [true, false] {
         let key = |draft: &'a Draft| {
             let depth = with_depth.then_some(draft.depth);
-            Some((depth, draft.kind, &draft.text, &draft.spans))
+            (depth, draft.kind, &draft.text, &draft.spans)
         };
-        let keys = |drafts: &'a [Draft]| drafts.iter().map(key).collect::<Vec<_>>();
-        places.equal(&keys(shadow), &keys(new));
+        let keys = |units: &[&'a [Draft]]| -> Vec<Vec<_>> {
+            let units = units.iter();
+            units.map(|unit| unit.iter().map(key).collect()).collect()
+        };
+        pairs.equal(&keys(&old_units), &keys(&new_units));
     }
-    places.next();
-    places.of_new
+    pairs.between(usize::MAX);
+    let mut places = vec![None; new.len()];
+    for (at, old) in pairs.of_new.into_iter().enumerate() {
+        let Some(old) = old else { continue };
+        let (old, new) = (
+            (old_units[old], old_starts[old]),
+            (new_units[at], new_starts[at]),
+        );
+        places[new.1] = Some(old.1);
+        if new.0[0].kind.table().is_some() {
+            match_table(old, new, &mut places);
+        }
+    }
+    places
 }
 
 /// The block `old`, which Markdown shows as `shadow`, after its Markdown became `new`.
