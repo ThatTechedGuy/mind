@@ -5,11 +5,10 @@
 //! How: `unsent` reads a batch of marked rows, each with its value now and its agreed version. A row that
 //! is back at its agreed version needs no send, and loses its mark. `mark_agreed` makes the sent versions
 //! the agreed ones: a row with no change since the read loses its mark. `apply` writes the rows of another
-//! device, which are then agreed, thus it marks nothing. A row of this device that has the order key of a row
-//! that comes moves out of its way. `change` gives the unsent change of one row, which the receive compares
-//! with the row that comes. Each call runs in the transaction of the caller.
-
-use std::collections::HashSet;
+//! device, which are then agreed, thus it marks nothing. `put` writes the rows of a merge in the same way, as
+//! changes of this device. A row of this device that has the order key of a row
+//! that comes moves out of its way. `change` gives the unsent change of one row. Each call runs in the
+//! transaction of the caller.
 
 use rusqlite::{Connection, OptionalExtension as _, params_from_iter, types::Value};
 
@@ -37,6 +36,8 @@ pub(crate) struct Change {
     pub(crate) row: Row,
     /// The values that the devices last agreed on, or `None` when the other devices do not have the row.
     pub(crate) agreed: Option<Vec<Value>>,
+    /// The time of the last change on this device, in milliseconds of its clock.
+    pub(crate) at: i64,
 }
 
 /// Up to `limit` rows that this device did not send, in the order of `TABLES`. A batch has all the unsent
@@ -52,14 +53,15 @@ pub(crate) fn unsent(db: &Connection, limit: usize) -> rusqlite::Result<Vec<Chan
             if room == 0 && !table.refers_to_itself {
                 return Ok(changes);
             }
+            // A negative limit is no limit in SQLite.
             let room = if table.refers_to_itself {
                 -1
             } else {
-                room as i64
+                i64::try_from(room).unwrap_or(-1)
             };
             let values = all(table.values(), "t.{c}", ", ");
             let mut rows = db.prepare_cached(&format!(
-                "SELECT r.key, r.existed, t.{} IS NOT NULL, {values} \
+                "SELECT r.key, r.existed, r.changed_at, t.{} IS NOT NULL, {values} \
                  FROM sync_row AS r LEFT JOIN {} AS t ON {} \
                  WHERE r.kind = ?1 AND r.key > ?3 ORDER BY r.key LIMIT ?2",
                 table.key[0],
@@ -68,18 +70,23 @@ pub(crate) fn unsent(db: &Connection, limit: usize) -> rusqlite::Result<Vec<Chan
             ))?;
             let marked = rows
                 .query_map((table.name, room, &last), |row| {
-                    let present: bool = row.get(2)?;
+                    let present: bool = row.get(3)?;
                     let values = (0..table.values().len())
-                        .map(|index| row.get(3 + index))
+                        .map(|index| row.get(4 + index))
                         .collect::<rusqlite::Result<Vec<Value>>>()?;
-                    Ok((row.get(0)?, row.get(1)?, present.then_some(values)))
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        present.then_some(values),
+                    ))
                 })?
-                .collect::<rusqlite::Result<Vec<(String, bool, _)>>>()?;
+                .collect::<rusqlite::Result<Vec<(String, bool, i64, _)>>>()?;
             let mut forgot = false;
             if let Some((key, ..)) = marked.last() {
                 last.clone_from(key);
             }
-            for (key, existed, values) in marked {
+            for (key, existed, at, values) in marked {
                 let agreed = match existed {
                     true => Some(agreed(db, table, &key, values.as_deref())?),
                     false => None,
@@ -90,7 +97,7 @@ pub(crate) fn unsent(db: &Connection, limit: usize) -> rusqlite::Result<Vec<Chan
                     continue;
                 }
                 let row = Row { table, key, values };
-                changes.push(Change { row, agreed });
+                changes.push(Change { row, agreed, at });
             }
             // A forgotten row took room in the batch. A new read finds the rows after it.
             if !forgot || table.refers_to_itself {
@@ -107,23 +114,6 @@ pub(crate) fn any_unsent(db: &Connection) -> rusqlite::Result<bool> {
         .query_row([], |row| row.get(0))
 }
 
-/// The keys of the unsent rows of this device that are there, by table. It reads no values.
-pub(crate) fn unsent_keys(db: &Connection) -> rusqlite::Result<HashSet<(&'static str, String)>> {
-    let mut keys = HashSet::new();
-    for table in TABLES {
-        let mut rows = db.prepare_cached(&format!(
-            "SELECT r.key FROM sync_row AS r JOIN {} AS t ON {} WHERE r.kind = ?1",
-            table.name,
-            by_key(table, "t.", "r.key")
-        ))?;
-        let found = rows.query_map([table.name], |row| row.get(0))?;
-        for key in found {
-            keys.insert((table.name, key?));
-        }
-    }
-    Ok(keys)
-}
-
 /// The unsent change of this device to the row `key` of `table`, or `None` when the row is at its agreed
 /// version.
 pub(crate) fn change(
@@ -131,11 +121,11 @@ pub(crate) fn change(
     table: &'static Table,
     key: &str,
 ) -> rusqlite::Result<Option<Change>> {
-    let existed: Option<bool> = db
-        .prepare_cached("SELECT existed FROM sync_row WHERE kind = ?1 AND key = ?2")?
-        .query_row((table.name, key), |row| row.get(0))
+    let found: Option<(bool, i64)> = db
+        .prepare_cached("SELECT existed, changed_at FROM sync_row WHERE kind = ?1 AND key = ?2")?
+        .query_row((table.name, key), |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?;
-    let Some(existed) = existed else {
+    let Some((existed, at)) = found else {
         return Ok(None);
     };
     let values = now(db, table, key)?;
@@ -148,7 +138,7 @@ pub(crate) fn change(
         key: key.to_owned(),
         values,
     };
-    Ok((agreed != row.values).then_some(Change { row, agreed }))
+    Ok((agreed != row.values).then_some(Change { row, agreed, at }))
 }
 
 /// Makes the versions in `rows` the versions that the other devices have. A row that did not change
@@ -188,6 +178,13 @@ pub(crate) fn mark_agreed(db: &Connection, rows: &[Row]) -> rusqlite::Result<()>
 /// that is there keep their values. An unsent change of this device to one of the rows goes, thus the caller
 /// merges such changes into `rows` first.
 pub(crate) fn apply(db: &Connection, rows: &[Row]) -> rusqlite::Result<()> {
+    put(db, rows)?;
+    mark_agreed(db, rows)
+}
+
+/// Writes `rows` as `apply` does, but as changes of this device: the triggers mark them, and they wait for
+/// the next send.
+pub(crate) fn put(db: &Connection, rows: &[Row]) -> rusqlite::Result<()> {
     // A page can come before the page that it is in. The check of the references waits for the commit.
     db.pragma_update(None, "defer_foreign_keys", true)?;
     for row in rows {
@@ -196,7 +193,7 @@ pub(crate) fn apply(db: &Connection, rows: &[Row]) -> rusqlite::Result<()> {
     for row in rows {
         place(db, row)?;
     }
-    mark_agreed(db, rows)
+    Ok(())
 }
 
 /// Writes the row `row`. A row of a table with order keys that are unique in a parent gets a key that no
@@ -216,9 +213,18 @@ fn write(db: &Connection, row: &Row) -> rusqlite::Result<()> {
     let numbers =
         (0..table.key.len()).map(|index| format!("unhex(substr(?1, {}, 32))", 1 + 32 * index));
     let numbers = numbers.chain((0..values.len()).map(|index| format!("?{}", index + 2)));
-    let set = all(table.values(), "{c} = excluded.{c}", ", ");
-    let sql = format!(
-        "INSERT INTO {} ({keys}, {}) VALUES ({}) ON CONFLICT ({keys}) DO UPDATE SET {set}",
+    let set = table.values().iter().enumerate();
+    let set = set.map(|(index, column)| format!("{column} = ?{}", index + 2));
+    // An update, and an insert when no row changed, and no upsert: a conflict clause of the statement takes
+    // the place of the `OR IGNORE` of the triggers of the search words.
+    let update = format!(
+        "UPDATE {} SET {} WHERE {}",
+        table.name,
+        set.collect::<Vec<_>>().join(", "),
+        by_key(table, "", "?1")
+    );
+    let insert = format!(
+        "INSERT INTO {} ({keys}, {}) VALUES ({})",
         table.name,
         table.values().join(", "),
         numbers.collect::<Vec<_>>().join(", ")
@@ -228,8 +234,17 @@ fn write(db: &Connection, row: &Row) -> rusqlite::Result<()> {
         // The hexadecimal order keys sort before "z", and each key of a row is different.
         values[column(table, "order_key")] = Value::Text(format!("z{}", row.key));
     }
-    let params = std::iter::once(Value::Text(row.key.clone())).chain(values);
-    db.prepare_cached(&sql)?.execute(params_from_iter(params))?;
+    let params: Vec<Value> = std::iter::once(Value::Text(row.key.clone()))
+        .chain(values)
+        .collect();
+    if db
+        .prepare_cached(&update)?
+        .execute(params_from_iter(&params))?
+        == 0
+    {
+        db.prepare_cached(&insert)?
+            .execute(params_from_iter(&params))?;
+    }
     Ok(())
 }
 
@@ -276,7 +291,7 @@ fn place(db: &Connection, row: &Row) -> rusqlite::Result<()> {
 }
 
 /// The place of the column `name` in the values of `table`. The lists are constants.
-fn column(table: &Table, name: &str) -> usize {
+pub(crate) fn column(table: &Table, name: &str) -> usize {
     table
         .values()
         .iter()
@@ -306,7 +321,11 @@ fn agreed(
 }
 
 /// The values of the row `key` now, or `None` when it is not there.
-fn now(db: &Connection, table: &Table, key: &str) -> rusqlite::Result<Option<Vec<Value>>> {
+pub(crate) fn now(
+    db: &Connection,
+    table: &Table,
+    key: &str,
+) -> rusqlite::Result<Option<Vec<Value>>> {
     let sql = format!(
         "SELECT {} FROM {} WHERE {}",
         table.values().join(", "),
@@ -327,6 +346,17 @@ fn forget(db: &Connection, table: &Table, key: &str) -> rusqlite::Result<()> {
     db.prepare_cached("DELETE FROM sync_row WHERE kind = ?1 AND key = ?2")?
         .execute((table.name, key))?;
     Ok(())
+}
+
+/// The hexadecimal digits of `bytes`, as `hex()` of SQLite gives them.
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+    let mut text = String::with_capacity(2 * bytes.len());
+    for byte in bytes {
+        text.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        text.push(char::from(DIGITS[usize::from(byte & 15)]));
+    }
+    text
 }
 
 /// The SQL test that the key columns of a row, each with `prefix`, are the key in the SQL `hex`. Each id

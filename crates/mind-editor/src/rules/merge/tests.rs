@@ -364,3 +364,28 @@ fn a_new_block_does_not_take_the_child_of_the_block_before_it() {
     assert_eq!(merge(&page(&[&a, &b]), &mine, &theirs), want);
     assert_eq!(merge(&page(&[&a, &b]), &theirs, &mine), want);
 }
+
+/// Both sides write new words next to the same words. Each new word stays whole: no two new words become one.
+#[test]
+fn new_words_at_one_place_stay_whole() {
+    let id = BlockId::new();
+    let page = |text: &str| Document::new(vec![Block::new(id, text.into())]);
+    let cases = [
+        ("w15 w16", "w112 w15 w82 w16 w96", "w15 w168 w16"),
+        ("tea at four", "green tea at four", "tea at fourteen"),
+        ("cat", "cart", "cast"),
+    ];
+    for (base, mine, theirs) in cases {
+        for merged in [
+            merge(&page(base), &page(mine), &page(theirs)),
+            merge(&page(base), &page(theirs), &page(mine)),
+        ] {
+            let text = merged.blocks()[0].text();
+            let words: Vec<&str> = text.split_whitespace().collect();
+            let new = mine.split_whitespace().chain(theirs.split_whitespace());
+            for word in new.filter(|word| !base.split_whitespace().any(|old| old == *word)) {
+                assert!(words.contains(&word), "{word} in {text:?}");
+            }
+        }
+    }
+}

@@ -31,7 +31,7 @@ pub use databases::{
     PickOption, RowGroup, Sort, Value, View, ViewId, ViewSettings,
 };
 pub use error::{Error, Result, full_message};
-pub use history::{HistoryService, PageVersion, VersionId};
+pub use history::{HistoryService, OTHER_DEVICE, PageVersion, VersionId};
 pub use pages::{
     DateChoice, DateField, DateRange, Direction, DropSpot, Favourite, FavouritePlace,
     FavouriteRows, FoundLine, HistoryStep, KnownBlock, Page, PageBatch, PageCopy, PageCursor,
@@ -40,4 +40,4 @@ pub use pages::{
 };
 pub use people::{PeopleService, Person, PersonId};
 pub use settings::{Setting, SettingsService};
-pub use sync::{Key, Round, Storage, SyncError, SyncService, Syncer};
+pub use sync::{Conflict, Key, Met, Round, Storage, SyncError, SyncService, Syncer};

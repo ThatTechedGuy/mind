@@ -65,6 +65,49 @@ pub(crate) fn before_change(
     Ok(true)
 }
 
+/// The author of the version of another device that a merge of sync keeps.
+pub const OTHER_DEVICE: &str = "Another device";
+
+/// Keeps two versions of page `page` before a merge of sync at `now`: the version of this device, with
+/// `title` and the text `mine`, and the version of another device, with `their_title` and the text `theirs`.
+/// The version of the text of now ends with the text of this device, and a new one starts for the merged
+/// text. Returns the id of the version of the other device. The caller has the transaction.
+pub(crate) fn keep_both(
+    db: &Connection,
+    page: PageId,
+    (title, mine): (&str, &Document),
+    (their_title, theirs): (&str, &Document),
+    now: i64,
+) -> rusqlite::Result<VersionId> {
+    let ended: Option<Uuid> = db
+        .prepare_cached(
+            "UPDATE page_version SET title = ?2 WHERE page_id = ?1 AND title IS NULL RETURNING id",
+        )?
+        .query_row((page.0, title), |row| row.get(0))
+        .optional()?;
+    let mut keep = db.prepare_cached(
+        "INSERT INTO page_version (id, page_id, started_at, edited_at, author, title) \
+         VALUES (?1, ?2, ?3, ?3, ?4, ?5)",
+    )?;
+    let own = match ended {
+        Some(id) => id,
+        None => {
+            let id = Uuid::now_v7();
+            keep.execute((id, page.0, now, None::<&str>, title))?;
+            id
+        }
+    };
+    // shortcut: the two versions have no titles of their links, thus a link whose page has a new name shows
+    // the old name after a restore; keep them if users restore such versions often.
+    blocks::keep(db, own, mine)?;
+    let other = Uuid::now_v7();
+    keep.execute((other, page.0, now, OTHER_DEVICE, their_title))?;
+    blocks::keep(db, other, theirs)?;
+    start(db, page, None, now)?;
+    thin(db, page, now)?;
+    Ok(VersionId(other))
+}
+
 /// Keeps that `author` made the page `page`. The user makes most pages, thus their pages cost no row
 /// before the first change.
 pub(crate) fn made(db: &Connection, page: PageId, author: Option<&str>) -> rusqlite::Result<()> {

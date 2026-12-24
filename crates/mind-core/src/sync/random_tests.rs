@@ -36,6 +36,9 @@ pub(super) struct Notes {
     pub(super) pages: Vec<PageId>,
     pub(super) databases: Vec<PageId>,
     seed: u64,
+    /// The tag of the words of these notes, and the number of words that they wrote.
+    tag: u64,
+    words: usize,
 }
 
 impl Notes {
@@ -47,7 +50,15 @@ impl Notes {
             pages: Vec::new(),
             databases: Vec::new(),
             seed,
+            tag: seed,
+            words: 0,
         }
+    }
+
+    /// A word that no other edit writes.
+    fn word(&mut self) -> String {
+        self.words += 1;
+        format!("n{}w{}", self.tag, self.words)
     }
 
     fn pick<T: Copy>(&mut self, items: &[T]) -> T {
@@ -106,7 +117,12 @@ impl Notes {
 
     fn add_row(&mut self) -> Result<()> {
         let id = self.databases[0];
-        let (row, saved) = DatabasesService::new(&self.someone()).add_row(id, "Row", vec![]);
+        let databases = DatabasesService::new(&self.someone());
+        // An app adds a row only to a database that is there.
+        if !self.is_there(id)? {
+            return Ok(());
+        }
+        let (row, saved) = databases.add_row(id, "Row", vec![]);
         block_on(saved)?;
         self.pages.push(row);
         Ok(())
@@ -200,7 +216,7 @@ impl Notes {
         };
         let (changed, removed) = match (random(&mut self.seed, 5), some(&mut self.seed)) {
             (0, Some(block)) => {
-                let text = format!("{} {}", block.text(), self.seed % 7);
+                let text = format!("{} {}", block.text(), self.word());
                 (
                     vec![(Block::new(block.id(), text), before(&blocks, &block))],
                     vec![],
@@ -224,11 +240,19 @@ impl Notes {
             }
             (3, Some(block)) => (vec![(block, None)], vec![]),
             (_, after) => {
-                let block = Block::new(BlockId::new(), "new".into());
+                let block = Block::new(BlockId::new(), self.word());
                 (vec![(block, after.map(|block| block.id()))], vec![])
             }
         };
         block_on(pages.save_blocks(id, changed, removed))
+    }
+
+    /// Whether the page `page` is there, also in the Trash.
+    fn is_there(&self, page: PageId) -> Result<bool> {
+        let pages = PagesService::new(&self.user);
+        let trashed = block_on(pages.trashed(""))?;
+        Ok(block_on(pages.tree())?.page(page).is_some()
+            || trashed.iter().any(|row| row.page().id() == page))
     }
 
     /// One random edit through one of the services.
@@ -238,10 +262,7 @@ impl Notes {
         let title = self.pick(&["Plan", "Goals", "Notes"]);
         // An app opens, copies, or adds a page inside only a page that is there. These calls fail as a
         // database error for a page that went for ever.
-        let there = block_on(pages.tree())?.page(page).is_some()
-            || block_on(pages.trashed(""))?
-                .iter()
-                .any(|row| row.page().id() == page);
+        let there = self.is_there(page)?;
         match random(&mut self.seed, 22) {
             0 => block_on(pages.rename(page, title)),
             1 => block_on(pages.set_icon(page, self.pick(&[Some("🌱"), None]))),

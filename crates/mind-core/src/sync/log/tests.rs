@@ -15,7 +15,6 @@ use uuid::Uuid;
 use super::{Round, Syncer};
 use crate::{
     AssetsService, Database, Error, PageId, PagesService,
-    database::connect,
     sync::{
         Key, Storage, SyncError,
         random_tests::{Notes, png},
@@ -25,15 +24,15 @@ use crate::{
 };
 
 /// A device with sync on.
-struct Device {
-    db: Database,
+pub(super) struct Device {
+    pub(super) db: Database,
     /// Another connection to the file, for the checks.
-    file: Connection,
-    path: PathBuf,
+    pub(super) file: Connection,
+    pub(super) path: PathBuf,
     _folder: Folder,
 }
 
-fn device() -> Device {
+pub(super) fn device() -> Device {
     let (folder, db, file) = open();
     Device {
         path: folder.0.join("mind.db"),
@@ -44,14 +43,14 @@ fn device() -> Device {
 }
 
 /// A log that no other test uses.
-struct Log {
+pub(super) struct Log {
     storage: Storage,
     key: Key,
     folder: String,
 }
 
 impl Log {
-    fn new(storage: Storage) -> Self {
+    pub(super) fn new(storage: Storage) -> Self {
         Self {
             storage,
             key: Key::new(),
@@ -59,13 +58,13 @@ impl Log {
         }
     }
 
-    fn syncer(&self, device: &Device) -> Syncer {
+    pub(super) fn syncer(&self, device: &Device) -> Syncer {
         Syncer::open(&device.path, &self.storage, self.key.clone(), &self.folder).unwrap()
     }
 }
 
 /// The storages to test.
-fn storages() -> Vec<Storage> {
+pub(super) fn storages() -> Vec<Storage> {
     let here = TestServer::start().storage();
     let real = env::var("MIND_TEST_S3").ok().map(|address| Storage {
         address,
@@ -78,7 +77,7 @@ fn storages() -> Vec<Storage> {
 /// because a removal of a picture does not sync. The blocks must be the same, thus no block of either
 /// device uses such a picture.
 #[track_caller]
-fn same(one: &Device, other: &Device) {
+pub(super) fn same(one: &Device, other: &Device) {
     let (mut one, mut other) = (copy(&one.file), copy(&other.file));
     let both = |key: &(&str, String), there: &FullCopy| key.0 != "asset" || there.contains_key(key);
     let (one_copy, other_copy) = (one.clone(), other.clone());
@@ -88,7 +87,7 @@ fn same(one: &Device, other: &Device) {
 }
 
 /// The title of `page` on `device`.
-fn title(device: &Device, page: PageId) -> String {
+pub(super) fn title(device: &Device, page: PageId) -> String {
     let sql = "SELECT title FROM page WHERE id = ?1";
     device
         .file
@@ -192,7 +191,7 @@ fn a_device_that_joins_gets_all_the_notes() {
 }
 
 /// Two devices that agree on a page, each with its `Syncer`.
-fn two_devices(log: &Log) -> ([Device; 2], [Syncer; 2], PageId) {
+pub(super) fn two_devices(log: &Log) -> ([Device; 2], [Syncer; 2], PageId) {
     let devices = [device(), device()];
     let pages = PagesService::new(&devices[0].db);
     let page = block_on(pages.add("Trip", vec!["Tea at 4".into()])).unwrap();
@@ -346,51 +345,4 @@ fn changes_of_different_pages_on_both_devices_meet() {
         (title(&second, page), title(&first, plan)),
         ("Trip A".into(), "Plan".into())
     );
-}
-
-/// A change that meets an unsent change of the other device stops the receive, and both devices keep their
-/// change: an edit of the same page, a removal of a page that has a new block on the other device, and a new
-/// block of a page that the other device removed.
-#[test]
-fn a_change_that_meets_an_unsent_change_stops_and_keeps_both() {
-    let server = TestServer::start();
-    // A block that does not change the page, as another program can write.
-    let add_block = |device: &Device, page: PageId| {
-        let sql = "INSERT INTO block (id, page_id, order_key, text) VALUES (?1, ?2, 'z', 'Mine')";
-        let file = connect(&device.path).unwrap();
-        file.execute(sql, (Uuid::now_v7(), page.0)).unwrap();
-    };
-    let remove = |device: &Device, page: PageId| {
-        let pages = PagesService::new(&device.db);
-        block_on(pages.trash(vec![page])).unwrap();
-        block_on(pages.delete(page)).unwrap();
-    };
-    for case in ["same title", "removal there", "removal here"] {
-        let log = Log::new(server.storage());
-        let ([first, second], [mut syncer, mut other], page) = two_devices(&log);
-        match case {
-            "same title" => {
-                block_on(PagesService::new(&first.db).rename(page, "Trip A")).unwrap();
-                block_on(PagesService::new(&second.db).rename(page, "Trip B")).unwrap();
-            }
-            "removal there" => {
-                remove(&first, page);
-                add_block(&second, page);
-            }
-            _ => {
-                add_block(&first, page);
-                remove(&second, page);
-            }
-        }
-        let (sent, before) = (copy(&first.file), copy(&second.file));
-        syncer.round().unwrap();
-        let error = other.round().unwrap_err();
-        assert!(
-            matches!(error, Error::Sync(SyncError::Conflict)),
-            "{case}: {error:?}"
-        );
-        assert_eq!(copy(&second.file), before, "{case}");
-        assert_eq!(copy(&first.file), sent, "{case}");
-        assert!(!all_unsent(&second.db).is_empty(), "{case}");
-    }
 }
