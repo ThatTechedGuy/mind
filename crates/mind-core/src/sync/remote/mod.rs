@@ -2,8 +2,8 @@
 //! Why: the sync needs only two requests: make an object that is not there, and get an object. All the
 //! devices agree on the order of the changes, because the storage lets only one of them make an object.
 //! How: `rusty-s3` signs a request, and `ureq` sends it and waits. The sync has its own threads, thus no async
-//! runtime is necessary. `If-None-Match: *` makes the storage refuse a second write. A clone uses the same
-//! connections, thus many threads can load objects at the same time.
+//! runtime is necessary. `If-None-Match: *` makes the storage refuse a second write. Many threads can use one
+//! `Remote` at the same time, and share its connections.
 //!
 //! The storage refuses a request that a wrong clock signed. Thus `Remote` takes the time from the answers of
 //! the storage, and signs again.
@@ -13,10 +13,7 @@ mod tests;
 
 use std::{
     fmt,
-    sync::{
-        Arc,
-        atomic::{AtomicI64, Ordering},
-    },
+    sync::atomic::{AtomicI64, Ordering},
     time::Duration,
 };
 
@@ -24,7 +21,10 @@ use jiff::{SignedDuration, Timestamp, fmt::rfc2822};
 use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};
 use ureq::{Agent, Body, http::Response};
 
-use super::{SyncError, error::LARGEST};
+use super::SyncError;
+
+/// The largest object of the sync, in bytes. A picture has at most 20 MB, and a longer entry is split.
+pub(super) const LARGEST: usize = 64 * 1024 * 1024;
 
 /// The time in which a signed request must start.
 const SIGNED_FOR: Duration = Duration::from_secs(15 * 60);
@@ -34,11 +34,18 @@ const SIGNED_FOR: Duration = Duration::from_secs(15 * 60);
 const CONNECT: Duration = Duration::from_secs(10);
 const SILENCE: Duration = Duration::from_secs(30);
 
+/// An upload of more bytes than this first asks the storage, or else a refusal gets lost: the storage closes
+/// the connection while the bytes are on their way.
+const LARGE: usize = 64 * 1024;
+
+/// `SILENCE` after a large upload. The system takes the last bytes long before a slow line sent them.
+const SILENCE_AFTER_LARGE: Duration = Duration::from_secs(120);
+
 /// The difference of the clocks, in seconds, that starts a second try. S3 allows more than this.
 const CLOCKS_DIFFER: i64 = 60;
 
 /// The storage that the user picked.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub(super) struct Storage {
     /// The web address, such as `https://s3.eu-west-1.amazonaws.com`.
     pub(super) address: String,
@@ -69,13 +76,12 @@ pub(super) enum Made {
 }
 
 /// The client of the storage.
-#[derive(Debug, Clone)]
 pub(super) struct Remote {
     agent: Agent,
-    bucket: Arc<Bucket>,
-    credentials: Arc<Credentials>,
+    bucket: Bucket,
+    credentials: Credentials,
     /// The time of the storage less the time of this device, in seconds.
-    ahead: Arc<AtomicI64>,
+    ahead: AtomicI64,
 }
 
 impl Remote {
@@ -99,16 +105,15 @@ impl Remote {
             .max_redirects(0)
             .max_redirects_will_error(false)
             .timeout_connect(Some(CONNECT))
-            .timeout_recv_response(Some(SILENCE))
             .timeout_per_read(Some(SILENCE))
             .timeout_per_write(Some(SILENCE))
             .build()
             .new_agent();
         Ok(Self {
             agent,
-            bucket: Arc::new(bucket),
-            credentials: Arc::new(Credentials::new(&storage.key_id, &storage.secret)),
-            ahead: Arc::default(),
+            bucket,
+            credentials: Credentials::new(&storage.key_id, &storage.secret),
+            ahead: AtomicI64::default(),
         })
     }
 
@@ -117,8 +122,8 @@ impl Remote {
         Timestamp::now() + SignedDuration::from_secs(self.ahead.load(Ordering::Relaxed))
     }
 
-    /// Makes the object `name`, and never changes one that is there. After `Offline`, the object can be there
-    /// or not: get it to know.
+    /// Makes the object `name`, and never changes one that is there. After an error that
+    /// `passes`, the object can be there or not: get it to know.
     pub(super) fn make(&self, name: &str, bytes: &[u8]) -> Result<Made, SyncError> {
         if bytes.len() > LARGEST {
             return Err(SyncError::TooLarge);
@@ -127,7 +132,12 @@ impl Remote {
         action.headers_mut().insert("if-none-match", "*");
         let mut answer = self.send(&action, |url| {
             let request = self.agent.put(url).header("if-none-match", "*");
-            request.send(bytes)
+            if bytes.len() <= LARGE {
+                return request.send(bytes);
+            }
+            let request = request.header("expect", "100-continue").config();
+            let request = request.timeout_per_read(Some(SILENCE_AFTER_LARGE));
+            request.build().send(bytes)
         })?;
         if answer.status().is_success() {
             return Ok(Made::New);
@@ -149,7 +159,7 @@ impl Remote {
                 error => Err(error),
             };
         }
-        let body = answer.body_mut().with_config().limit(LARGEST as u64 + 1);
+        let body = answer.body_mut().with_config().limit(LARGEST as u64);
         match body.read_to_vec() {
             Ok(bytes) => Ok(Some(bytes)),
             Err(ureq::Error::BodyExceedsLimit(_)) => Err(SyncError::TooLarge),
@@ -179,9 +189,11 @@ impl Remote {
             let now = Timestamp::now() + SignedDuration::from_secs(before);
             let url = action.sign_with_time(SIGNED_FOR, &now);
             let answer = request(url.as_str()).map_err(|e| SyncError::Offline(e.into()))?;
-            let ahead = time_of(&answer).map_or(before, |time| {
-                time.duration_since(Timestamp::now()).as_secs()
-            });
+            // An answer of a proxy can have no time.
+            let Some(time) = time_of(&answer) else {
+                return Ok((answer, false));
+            };
+            let ahead = time.duration_since(Timestamp::now()).as_secs();
             self.ahead.store(ahead, Ordering::Relaxed);
             Ok((answer, (ahead - before).abs() > CLOCKS_DIFFER))
         };
@@ -212,7 +224,15 @@ fn refusal(answer: &mut Response<Body>) -> SyncError {
         (_, "NoSuchBucket") => SyncError::NoBucket,
         (_, "InvalidAccessKeyId" | "SignatureDoesNotMatch") => SyncError::WrongKeys,
         // S3 signs for a region, and tells about a wrong one in different ways.
-        (301 | 307, _) | (400, "AuthorizationQueryParametersError") => SyncError::WrongRegion,
+        (301 | 307, _) => SyncError::WrongRegion,
+        // The same code comes for an id that is no id, such as the secret in its place. Only the error of the
+        // region names the correct region.
+        (400, "AuthorizationQueryParametersError") => match text.contains("<Region>") {
+            true => SyncError::WrongRegion,
+            false => SyncError::WrongKeys,
+        },
+        // The upload stopped for too long.
+        (400, "RequestTimeout") => SyncError::Busy(status),
         (401 | 403, _) => SyncError::NotAllowed,
         // The storage does not know `If-None-Match`.
         (501, _) => SyncError::NoCreateOnly,

@@ -1,6 +1,7 @@
 //! What: This file is responsible for the encryption of the objects that the sync puts in the storage.
 //! Why: only the devices of the user can read the notes. The storage must also not be able to change an
-//! object, to swap two of them, or to take one out of the list unseen.
+//! object, to swap two of them, or to take one out of the list unseen. It can hide the newest ones, because
+//! nothing after them shows the gap. Thus a device must remember the last object that it saw.
 //! How: XChaCha20-Poly1305 with one random key of 256 bits, which only the setup code has. Its nonce has 192
 //! bits, thus a random one for each object is safe. A sealed object is a byte for the format, the nonce, and
 //! the text with its tag. The tag also covers the name of the object and the fingerprint of the object before
@@ -23,11 +24,10 @@ const FORMAT: u8 = 1;
 const NONCE: usize = 24;
 
 /// The key of the notes in the storage.
-#[derive(Clone, PartialEq, Eq)]
 pub(super) struct Key([u8; 32]);
 
 /// The SHA-256 of a sealed object.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub(super) struct Fingerprint([u8; 32]);
 
 impl Fingerprint {
@@ -64,8 +64,11 @@ impl Key {
         sealed: &[u8],
     ) -> Result<Vec<u8>, SyncError> {
         let (&format, rest) = sealed.split_first().ok_or(SyncError::Damaged)?;
-        if format > FORMAT {
-            return Err(SyncError::NewerFormat);
+        // The tag does not cover this byte, thus each other value is an error.
+        match format {
+            FORMAT => {}
+            0 => return Err(SyncError::Damaged),
+            _ => return Err(SyncError::NewerFormat),
         }
         let (nonce, text) = rest
             .split_first_chunk::<NONCE>()
@@ -89,8 +92,8 @@ impl fmt::Debug for Key {
 
 /// The place of an object, for its tag. A name has no zero byte, thus two places never give the same bytes.
 fn place(name: &str, before: Option<Fingerprint>) -> Vec<u8> {
-    let before = before.map_or(Vec::new(), |before| before.0.to_vec());
-    [&[FORMAT][..], name.as_bytes(), &[0], &before].concat()
+    let before = before.as_ref().map_or(&[][..], |before| &before.0);
+    [name.as_bytes(), &[0], before].concat()
 }
 
 #[cfg(test)]
@@ -113,8 +116,9 @@ mod tests {
         let damaged = |name, before, sealed: &[u8]| {
             matches!(key.open(name, before, sealed), Err(SyncError::Damaged))
         };
-        for at in 1..sealed.len() {
+        for at in 0..sealed.len() {
             let mut changed = sealed.clone();
+            // It makes the format 0. A higher one is a newer Mind.
             changed[at] ^= 1;
             assert!(damaged("log/2", Some(first), &changed), "byte {at}");
         }

@@ -4,9 +4,6 @@
 //! How: one variant for each failure with its own answer. `passes` tells whether a later try can work with no
 //! change of the user.
 
-/// The largest object of the sync, in bytes. A picture has at most 20 MB, and a longer entry is split.
-pub(super) const LARGEST: usize = 64 * 1024 * 1024;
-
 /// A failure of the sync. The notes on the device stay as they are.
 #[derive(Debug, thiserror::Error)]
 pub enum SyncError {
@@ -52,7 +49,7 @@ pub enum SyncError {
     },
 
     /// An object has more bytes than the sync uses.
-    #[error("an object of the sync is larger than {} MB", LARGEST / (1024 * 1024))]
+    #[error("an object of the sync is larger than {} MB", super::remote::LARGEST / (1024 * 1024))]
     TooLarge,
 
     /// An object is damaged, is at a wrong place, or was made with another setup code.

@@ -9,10 +9,9 @@ use std::{env, thread, time::Duration};
 use jiff::{SignedDuration, Timestamp};
 use uuid::Uuid;
 
-use super::{Made, Remote, Storage};
+use super::{LARGE, LARGEST, Made, Remote, Storage};
 use crate::sync::{
     SyncError,
-    error::LARGEST,
     test_server::{Fault, TestServer},
 };
 
@@ -43,7 +42,7 @@ fn only_one_device_makes_an_object() {
             let made = thread::scope(|scope| {
                 let writers: Vec<_> = (0..8_u8)
                     .map(|writer| {
-                        let (remote, name) = (remote.clone(), &name);
+                        let (remote, name) = (&remote, &name);
                         scope.spawn(move || {
                             loop {
                                 match remote.make(name, &[writer; 1000]) {
@@ -66,14 +65,12 @@ fn only_one_device_makes_an_object() {
     }
 }
 
-/// The largest picture, and an empty object, come back as they went.
+/// The largest object, and an empty one, come back as they went.
 #[test]
 fn large_and_empty_objects_come_back() {
     for storage in storages() {
         let remote = Remote::new(&storage).unwrap();
-        let large: Vec<u8> = (0..20 * 1024 * 1024)
-            .map(|n: u32| (n % 251) as u8)
-            .collect();
+        let large: Vec<u8> = (0..LARGEST).map(|n| (n % 251) as u8).collect();
         for bytes in [large, Vec::new()] {
             let name = new_name();
             assert_eq!(remote.make(&name, &bytes).unwrap(), Made::New);
@@ -142,14 +139,30 @@ fn a_failure_is_no_empty_storage() {
             "{fault:?}"
         );
     }
-    for (status, code) in [(500, "InternalError"), (503, "SlowDown"), (429, "")] {
+    for (status, code) in [
+        (500, "InternalError"),
+        (503, "SlowDown"),
+        (429, ""),
+        (409, "ConditionalRequestConflict"),
+        (400, "RequestTimeout"),
+    ] {
         let answer = get(Fault::Answer(status, code));
         assert!(matches!(answer, Err(SyncError::Busy(s)) if s == status));
     }
     let answer = get(Fault::Answer(403, "AccessDenied"));
     assert!(matches!(answer, Err(SyncError::NotAllowed)), "{answer:?}");
-    let answer = get(Fault::Answer(301, "PermanentRedirect"));
-    assert!(matches!(answer, Err(SyncError::WrongRegion)), "{answer:?}");
+    let region = "AuthorizationQueryParametersError</Code><Region>eu-west-1</Region><Code>";
+    for (status, code) in [(301, "PermanentRedirect"), (400, region)] {
+        let answer = get(Fault::Answer(status, code));
+        assert!(matches!(answer, Err(SyncError::WrongRegion)), "{answer:?}");
+    }
+    for (status, code) in [
+        (403, "SignatureDoesNotMatch"),
+        (400, "AuthorizationQueryParametersError"),
+    ] {
+        let answer = get(Fault::Answer(status, code));
+        assert!(matches!(answer, Err(SyncError::WrongKeys)), "{answer:?}");
+    }
     let answer = get(Fault::Answer(400, "InvalidRequest"));
     assert!(
         matches!(&answer, Err(SyncError::Refused { status: 400, code }) if code == "InvalidRequest"),
@@ -194,14 +207,47 @@ fn a_wrong_clock_does_not_stop_the_sync() {
         let ahead = SignedDuration::from_hours(hours);
         server.set_ahead(ahead);
         let remote = Remote::new(&server.storage()).unwrap();
-        // All the first requests are on their way before an answer comes.
+        // All the first requests are on their way before an answer comes. The large ones are refused before the
+        // storage reads them.
         server.fail([Fault::Wait(Duration::from_millis(200)); 8]);
         thread::scope(|scope| {
-            for _ in 0..8 {
-                scope.spawn(|| assert_eq!(remote.make(&new_name(), b"x").unwrap(), Made::New));
+            for size in [1, 100 * LARGE].repeat(4) {
+                let remote = &remote;
+                scope.spawn(move || {
+                    let made = remote.make(&new_name(), &vec![0; size]);
+                    assert_eq!(made.unwrap(), Made::New);
+                });
             }
         });
+        // A proxy with no time in its answer does not change the clock.
+        server.fail([Fault::Answer(502, "")]);
+        assert!(remote.get(&new_name()).unwrap_err().passes());
         let off = remote.now().duration_since(Timestamp::now() + ahead);
         assert!(off.abs() < SignedDuration::from_secs(5), "{off:?}");
     }
+}
+
+/// The user took a right away from the key. A large upload tells it, and does not look like a lost connection.
+#[test]
+fn a_refused_large_upload_tells_why() {
+    let server = TestServer::start();
+    let remote = Remote::new(&server.storage()).unwrap();
+    server.fail([Fault::Answer(403, "AccessDenied")]);
+    let answer = remote.make(&new_name(), &vec![0; 20 * 1024 * 1024]);
+    assert!(matches!(answer, Err(SyncError::NotAllowed)), "{answer:?}");
+}
+
+/// A new connection to S3 takes some round trips. Requests one after the other use the same one, also after an
+/// object that is there and after one that is not.
+#[test]
+fn requests_share_a_connection() {
+    let server = TestServer::start();
+    let remote = Remote::new(&server.storage()).unwrap();
+    let name = new_name();
+    for _ in 0..5 {
+        remote.make(&name, b"x").unwrap();
+        remote.get(&name).unwrap().unwrap();
+        assert_eq!(remote.get(&new_name()).unwrap(), None);
+    }
+    assert_eq!(server.connections(), 1);
 }
