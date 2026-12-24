@@ -8,7 +8,7 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
 | 7 Find and link | Merged | `slice7` | #166 | Merged as `91a5e1b`. Schema version 12. The full suite passes on main: 217 tests | Done |
 | 8 Safe and open | Merged | `slice8` | #169 | Merged as `15a79ec`. Schema version 13. The full suite passes on main: 238 tests | Done |
 | 9 Databases | Merged | `slice9` | #168 | Merged as `9d9efb8`. Schema version 11. The full suite passes on main: 194 tests | Done |
-| 10 AI assistants | Running | `slice10` | | Started at 10:02 on Dec 24 from `15a79ec`. Schema version 14. Thread `T-01a2a651-287c-7686-bc58-f2b162e14274` | Wait for its reply, check it, and merge |
+| 10 AI assistants | Running | `slice10` | #170, draft | Built. CI is green at `e8b806a`. The fourth review round gave findings, and their fixes are in work. Schema version 14. Thread `T-01a2a651-287c-7686-bc58-f2b162e14274` | Wait for its reply, check it, and merge |
 | 11 Sync | Waits for 10 | `slice11` | | | |
 | 12a iPhone base | **On hold** | `slice12a` | #167, draft | Stopped at `c1738e7`. The CI jobs "iPhone app (blocks)" and "iPhone app (all the others)" failed there. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Keep the branch. Do not merge, change, or delete it until the owner starts Slice 12 again |
 | 12b iPhone features | **On hold** | | | Not started | Do not start |
