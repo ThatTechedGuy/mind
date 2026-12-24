@@ -148,7 +148,7 @@ pub fn new(mind: &Mind, args: &Args) -> Result<Value> {
     }
     let text = block_on(AssetsService::new(mind.db()).fill_sizes(Document::new(blocks)))?;
     let made = mind.change(&summary, |db| {
-        PagesService::new(db).add_text(&name, text.clone(), inside)
+        PagesService::new(db).add_text(&name, text, inside)
     })?;
     Ok(page(&made))
 }
@@ -158,7 +158,7 @@ pub fn rename(mind: &Mind, args: &Args) -> Result<Value> {
     let mut renamed = page_of(&mind.tree()?, args.need_page("page")?)?.clone();
     let summary = format!("Rename {} to {}", quoted(title(&renamed)), quoted(&name));
     mind.change(&summary, |db| {
-        PagesService::new(db).rename_known(renamed.id(), renamed.title(), &name)
+        PagesService::new(db).rename(renamed.id(), &name)
     })?;
     mind.update_links()?;
     renamed.set_title(name);
@@ -169,9 +169,13 @@ pub fn icon(mind: &Mind, args: &Args) -> Result<Value> {
     let new = args.line("icon").filter(|icon| !icon.trim().is_empty());
     let mut changed = page_of(&mind.tree()?, args.need_page("page")?)?.clone();
     let name = quoted(title(&changed));
-    let summary = match &new {
-        Some(icon) => format!("Give {name} the icon {}", quoted(icon)),
-        None => format!("Remove the icon of {name}"),
+    let summary = match (changed.icon().map(quoted), &new) {
+        (None, None) => format!("Remove the icon of {name}"),
+        (Some(old), None) => format!("Remove the icon {old} of {name}"),
+        (None, Some(icon)) => format!("Give {name} the icon {}", quoted(icon)),
+        (Some(old), Some(icon)) => {
+            format!("Change the icon of {name} from {old} to {}", quoted(icon))
+        }
     };
     mind.change(&summary, |db| {
         PagesService::new(db).set_icon(changed.id(), new.as_deref())

@@ -19,7 +19,8 @@ thiserror = "2.0.21"
 jiff = { version = "1.1.1", features = ["serde"] }
 # The settings of a view of a database, which are JSON text in the file.
 serde = { version = "1.0.230", features = ["derive"] }
-serde_json = "1.0.157"
+# The settings of a view have numbers, which must be the same after a save and a load.
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 # The characters that a person sees, to put the bold of a search match on the right letters.
 unicode-segmentation = "1.14.0"
 # The one-shot channel that gives each result of the database thread back as a future.

@@ -66,7 +66,7 @@ fn ids(pages: impl IntoIterator<Item = PageId>) -> Value {
 pub fn trash(mind: &Mind, args: &Args) -> Result<Value> {
     let pages = args.pages("pages")?;
     let summary = format!("Move {} to the Trash", titles(&mind.tree()?, &pages)?);
-    let gone = mind.change(&summary, |db| PagesService::new(db).trash(pages.clone()))?;
+    let gone = mind.change(&summary, |db| PagesService::new(db).trash(pages))?;
     Ok(ids(gone))
 }
 
@@ -93,7 +93,7 @@ pub fn restore(mind: &Mind, args: &Args) -> Result<Value> {
         names.push(quoted(title(found.page())));
     }
     let summary = format!("Restore {} from the Trash", names.join(", "));
-    let back = mind.change(&summary, |db| PagesService::new(db).restore(pages.clone()))?;
+    let back = mind.change(&summary, |db| PagesService::new(db).restore(pages))?;
     Ok(ids(back.iter().map(|page| page.id())))
 }
 
@@ -113,7 +113,7 @@ fn set_favourites(mind: &Mind, args: &Args, favourite: bool) -> Result<Value> {
         false => format!("Remove {names} from the favourites"),
     };
     let changed = mind.change(&summary, |db| {
-        PagesService::new(db).set_favourites(pages.clone(), favourite)
+        PagesService::new(db).set_favourites(pages, favourite)
     })?;
     Ok(ids(changed.into_iter().map(|(id, _)| id)))
 }
@@ -130,17 +130,21 @@ pub fn move_favourite(mind: &Mind, args: &Args) -> Result<Value> {
     let tree = mind.tree()?;
     let moved = page_of(&tree, args.need_page("page")?)?;
     let favourites = tree.favourites();
-    let gap = match args.page("before")? {
-        None => Some(favourites.len()),
-        Some(next) => favourites.iter().position(|&id| id == next),
+    let (gap, place) = match args.page("before")? {
+        None => (Some(favourites.len()), "to the end".to_owned()),
+        Some(next) => {
+            let gap = favourites.iter().position(|&id| id == next);
+            let next = quoted(title(page_of(&tree, next)?));
+            (gap, format!("before {next}"))
+        }
     };
     let places = gap.and_then(|gap| tree.favourites_after_drop(moved.id(), gap));
     let places = places.ok_or_else(|| {
         Failure::new("a page is not a favourite, or the page is at this place now")
     })?;
-    let summary = format!("Move {} in the favourites", quoted(title(moved)));
+    let summary = format!("Move {} {place} in the favourites", quoted(title(moved)));
     mind.change(&summary, |db| {
-        PagesService::new(db).set_favourite_places(places.clone())
+        PagesService::new(db).set_favourite_places(places)
     })?;
     Ok(page(moved))
 }

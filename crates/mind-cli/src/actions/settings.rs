@@ -62,7 +62,12 @@ pub fn list(mind: &Mind, _: &Args) -> Result<Value> {
 pub fn set(mind: &Mind, args: &Args) -> Result<Value> {
     let name = args.need("name");
     let value = args.line("value").unwrap_or_default();
-    let summary = format!("Set the setting {} to {}", quoted(name), quoted(&value));
+    let all = list(mind, args)?;
+    let mut all = all["settings"].as_array().into_iter().flatten();
+    let old = all.find(|setting| setting["name"] == name);
+    let old = old.and_then(|setting| setting["value"].as_str());
+    let (old, new) = (quoted(old.unwrap_or_default()), quoted(&value));
+    let summary = format!("Change the setting {} from {old} to {new}", quoted(name));
     if name == USER_NAME {
         mind.change(&summary, |db| PeopleService::new(db).set_my_name(&value))?;
     } else {

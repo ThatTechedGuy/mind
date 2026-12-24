@@ -143,13 +143,16 @@ impl AssistantsForm {
     ) -> AnyElement {
         let picked = self.access.mode == mode;
         let change = self.changed(move |access| access.mode = mode);
-        let text = div().flex().items_center().gap(SPACE).child(label).child(
-            div()
-                .text_size(TEXT_SMALL)
-                .text_color(palette.content_secondary)
-                .child(hint),
-        );
+        let hint = div()
+            .text_size(TEXT_SMALL)
+            .text_color(palette.content_secondary)
+            .child(hint);
+        // In a small window with a large zoom, the hint goes below the label.
+        let text = div().min_w_0().flex().flex_wrap().items_center();
+        let text = text.gap_x(SPACE).child(label).child(hint);
         option_row(id, text, false, picked, palette)
+            .h_auto()
+            .min_h(ROW_HEIGHT)
             .on_click(move |_, window, cx| change(window, cx))
             .test_support()
             .aria_label(label)

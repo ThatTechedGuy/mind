@@ -141,7 +141,6 @@ impl DatabaseContent {
     ) -> Vec<String> {
         let mut reader = Reader::new(self, tree, field.id, field.kind);
         let mut exact = |value: &Value| {
-            let text = self.value_text(tree, value);
             // The value with no choice and no page that is gone, and its ids. A page can also go to another
             // place, and then it is no row of the other database.
             let (value, ids): (Value, Vec<Uuid>) = match value {
@@ -157,8 +156,9 @@ impl DatabaseContent {
                     let ids = known.iter().map(|id| id.0).collect();
                     (Value::Pages(known), ids)
                 }
-                _ => return text,
+                _ => return self.value_text(tree, value),
             };
+            let text = self.value_text(tree, &value);
             match reader.shared_name(&text).is_none() && reader.read(&text) == Ok(Some(value)) {
                 true => text,
                 false => {

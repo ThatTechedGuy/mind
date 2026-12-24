@@ -388,4 +388,8 @@ fn a_merge_leaves_no_tabs_block_without_a_tab() {
     assert_eq!(merge(&whole, &a, &b), page(&[0, 6]));
     assert_eq!(merge(&whole, &b, &a), page(&[0, 6]));
     assert_eq!(merge(&a, &a, &whole), whole);
+    // Undo: one side has no change, and the old text has no tab, or no block.
+    assert_eq!(merge(&a, &a, &page(&[0, 1, 6])), page(&[0, 6]));
+    assert_eq!(merge(&a, &page(&[0, 1, 6]), &a), page(&[0, 6]));
+    assert_eq!(merge(&a, &a, &page(&[])).blocks().len(), 1);
 }

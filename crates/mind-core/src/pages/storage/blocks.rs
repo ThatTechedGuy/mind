@@ -25,7 +25,7 @@ use super::{
     styles::{decode, encode},
 };
 use crate::{
-    PageId, PagesService, Result, history,
+    Error, PageId, PagesService, Result, history,
     pages::{
         rules::order_keys::{LONGEST_KEY, key_between, order_key},
         service::now,
@@ -142,7 +142,8 @@ impl PagesService {
     }
 
     /// Gives page `id` the changes from `base` to `new`, and keeps what another program or the user changed
-    /// since `base`. Returns the text that the page has then.
+    /// since `base`. Returns the text that the page has then. A page that was deleted for ever gives
+    /// `Error::Changed`.
     pub fn save_merged(
         &self,
         id: PageId,
@@ -153,7 +154,10 @@ impl PagesService {
         self.db.write(move |db: &Connection| {
             let page = Document::new(load(db, id)?);
             let merged = merge(&base, &new, &page);
-            if merged != page && history::before_change(db, id, author.as_deref(), now)? {
+            if merged != page {
+                if !history::before_change(db, id, author.as_deref(), now)? {
+                    return Err(Error::Changed);
+                }
                 replace(db, id, &merged, now)?;
             }
             Ok(merged)
@@ -381,7 +385,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::KnownBlock;
-    use crate::{Database, PagesService};
+    use crate::{Database, Error, PageId, PagesService};
 
     /// The app saves over the text that it knows. When the command changed, moved, or removed the block,
     /// put a block before it, or removed the block before a new block, the app gets the page of the
@@ -452,6 +456,11 @@ mod tests {
         let versions = HashMap::from([(new.id(), None)]);
         let answer = block_on(app.save_known(id, &mine, versions)).unwrap();
         assert_eq!(answer, Some(theirs));
+
+        // The user deleted the page for ever.
+        let gone = PageId(Uuid::now_v7());
+        let saved = block_on(command.save_merged(gone, base, mine));
+        assert!(matches!(saved, Err(Error::Changed)));
         fs::remove_dir_all(folder).unwrap();
     }
 }

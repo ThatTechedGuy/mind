@@ -10,11 +10,12 @@ use futures_executor::block_on;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, TestAppContext, Window, test::TestWindowExt as _,
 };
-use mind_core::{Database, DropSpot, PageId, PagesService};
+use mind_core::{Database, DatabasesService, DropSpot, FieldKind, PageId, PagesService};
 use mind_editor::{Block, BlockId, BlockKind, Document};
 use rusqlite::Connection;
 
 use crate::{
+    databases::{Sample, click_cell, open_database, saved},
     page_links,
     page_tree::wait_for_rows,
     support::{TempFolder, click, keys, label, open_app, wait_until},
@@ -133,6 +134,34 @@ fn text_typed_before_a_tab_closes_joins_a_change_of_an_assistant(cx: &mut TestAp
     click(("close-tab", 0u32), window, cx);
     wait_until(window, cx, |window| texts(window).is_empty());
     wait_for_saved(&claude, id, &["one", "good two typed"], window, cx);
+}
+
+/// The user changes a value, and an assistant gives the field another type. ⌘Z must not write the old value,
+/// which the new type does not show. A later change of the user has Undo.
+#[gpui_kit::test]
+fn undo_hides_no_value_after_an_assistant_changed_the_type(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let sample = Sample::new(&folder, &[FieldKind::Number], &[&["Dune", "5"]]);
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    open_database(window, cx);
+    click_cell(0, 1, window, cx);
+    keys(&["'7", "enter"], window, cx);
+    assert_eq!(saved(&sample, window, cx), [["Dune", "7"]]);
+
+    let claude = Database::open(folder.paths().database).unwrap();
+    let claude = DatabasesService::new(&claude.by("Claude Code"));
+    let (tree, content) = (block_on(sample.pages.tree()).unwrap(), sample.content());
+    let field = content.fields()[1].id;
+    let edit = content.change_kind(&tree, field, FieldKind::Text);
+    block_on(claude.save(sample.id, edit.changes, Vec::new())).unwrap();
+    cx.executor().advance_clock(LOOK);
+    wait_until(window, cx, |window| label(window, "undo-toast").is_some());
+    click_cell(0, 1, window, cx);
+    keys(&["cmd-z"], window, cx);
+    assert_eq!(saved(&sample, window, cx), [["Dune", "7"]]);
+    keys(&["'seven", "enter", "cmd-z"], window, cx);
+    assert_eq!(saved(&sample, window, cx), [["Dune", "7"]]);
 }
 
 /// The assistant gives the open page a new title, makes a page inside it, and moves the open page to the

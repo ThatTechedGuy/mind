@@ -7,7 +7,8 @@
 //! changed the text of one block, both texts stay: apart when they are at different places, or else one
 //! after the other. A block that one side removed stays when the other side changed it. The order comes
 //! from the side that moved blocks, and the new blocks of the other side go after the block that was
-//! before them. `styles` merges the styles, and `turn` makes the ops for a view.
+//! before them. `whole` then gives each table its cells. `styles` merges the styles, and `turn` makes the
+//! ops for a view.
 
 mod styles;
 mod turn;
@@ -24,11 +25,12 @@ use crate::{Block, BlockId, BlockKind, Document, Spans};
 /// The page with the changes from `base` to `mine` and the changes from `base` to `theirs`. When both
 /// changed the same value, such as the kind of a block, `mine` stays.
 pub fn merge(base: &Document, mine: &Document, theirs: &Document) -> Document {
+    // Undo merges with an old text, which can be less than a page now.
     if mine == base || mine == theirs {
-        return theirs.clone();
+        return whole(theirs.blocks().to_vec());
     }
     if theirs == base {
-        return mine.clone();
+        return whole(mine.blocks().to_vec());
     }
     let [base_of, mine_of, theirs_of] = [base, mine, theirs].map(by_id);
     let my_changes = changed(mine, &base_of, &theirs_of);
@@ -89,6 +91,11 @@ pub fn merge(base: &Document, mine: &Document, theirs: &Document) -> Document {
             },
         );
     }
+    whole(blocks)
+}
+
+/// The page with `blocks`, which the editor can show: the tables and the tabs have all their parts.
+fn whole(mut blocks: Vec<Block>) -> Document {
     fill_rows(&mut blocks);
     remove_empty_tabs(&mut blocks);
     if blocks.is_empty() {

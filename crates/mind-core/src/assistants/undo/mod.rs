@@ -6,7 +6,7 @@
 //! after the change as the start of both sides, thus the new text of the user stays also in the same
 //! block. A page that the assistant made goes to the Trash, because the user can have written in it. The
 //! pages that the user put into it move to its place first. A new field or choice stays when the user gave
-//! it a value since. A new type of a field stays when a value since does not fit the old type.
+//! it a value since. A new type of a field stays when the user used it since: see `keep_used_kinds`.
 
 #[cfg(test)]
 mod tests;
@@ -14,7 +14,10 @@ mod tests;
 use std::collections::{HashMap, HashSet};
 
 use mind_editor::{Block, BlockId, Document, merge};
-use rusqlite::{Connection, OptionalExtension as _, Row, types::Value};
+use rusqlite::{
+    Connection, OptionalExtension as _, Row,
+    types::{Value, ValueRef},
+};
 use uuid::Uuid;
 
 use super::{
@@ -23,7 +26,7 @@ use super::{
 };
 use crate::{
     PageId, PagePlace, Result,
-    databases::{FieldKind, from_sql},
+    databases::{FieldKind, Value as FieldValue, from_sql},
     history,
     pages::{
         service::{now, write_title},
@@ -254,16 +257,25 @@ fn undo_text(
     Ok(())
 }
 
-/// Forgets the new type of each field that has a value from after the change, when the value does not fit the
-/// old type. With the old type, the app would not show that value. The values of the field then also stay.
+/// Forgets the new type and the values of each field that must keep its type: the user gave it one more type
+/// since, or a value that does not fit the old type. With the old type or the old values, the app would show
+/// empty cells.
 fn keep_used_kinds(db: &Connection, id: ChangeId) -> rusqlite::Result<()> {
-    let old = "SELECT max(iif(name = 'kind', before, NULL)) AS kind, \
-         max(iif(name = 'target_id', before, NULL)) AS target, row \
-         FROM assistant_cell WHERE change_id = ?1 AND kind = 'database_field' GROUP BY row";
-    let mut fields = db.prepare_cached(&format!(
-        "SELECT field.id, old.kind, old.target, field.kind, field.target_id FROM ({old}) AS old \
-         JOIN database_field AS field ON hex(field.id) = old.row WHERE old.kind <> field.kind"
-    ))?;
+    // A field that the change made or removed has a cell for its `id`.
+    let mut fields = db.prepare_cached(
+        "SELECT field.id, coalesce(old.kind, field.kind), \
+             iif(old.has_target, old.target, field.target_id), field.kind, field.target_id, \
+             (old.kind IS NULL OR field.kind IS old.new_kind) \
+             AND (NOT old.has_target OR field.target_id IS old.new_target) \
+         FROM (SELECT row, max(iif(name = 'kind', before, NULL)) AS kind, \
+                 max(iif(name = 'kind', after, NULL)) AS new_kind, \
+                 max(name = 'target_id') AS has_target, \
+                 max(iif(name = 'target_id', before, NULL)) AS target, \
+                 max(iif(name = 'target_id', after, NULL)) AS new_target \
+             FROM assistant_cell WHERE change_id = ?1 AND assistant_cell.kind = 'database_field' \
+             GROUP BY row HAVING max(name IN ('kind', 'target_id')) AND NOT max(name = 'id')) AS old \
+         JOIN database_field AS field ON hex(field.id) = old.row",
+    )?;
     let mut newer = db.prepare_cached(
         "SELECT value FROM field_value WHERE field_id = ?2 AND NOT EXISTS ( \
              SELECT 1 FROM assistant_cell AS cell WHERE cell.change_id = ?1 \
@@ -275,25 +287,35 @@ fn keep_used_kinds(db: &Connection, id: ChangeId) -> rusqlite::Result<()> {
         Ok(FieldKind::from_code(row.get(at)?, target.map(PageId)))
     };
     let kinds = fields.query_map([id.0], |row| {
-        Ok((row.get::<_, Uuid>(0)?, kind(row, 1)?, kind(row, 3)?))
+        Ok((
+            row.get::<_, Uuid>(0)?,
+            kind(row, 1)?,
+            kind(row, 3)?,
+            row.get::<_, bool>(5)?,
+        ))
     })?;
     for found in kinds {
-        let (field, Some(old), Some(new)) = found? else {
+        let (field, Some(old), Some(new), is_left) = found? else {
             continue;
         };
         // The ids in a value are choices, or pages of one database.
         let same_ids = old.has_choices() == new.has_choices() && old.target() == new.target();
+        let fits = |value: ValueRef<'_>| match from_sql(old, value) {
+            Some(FieldValue::Choices(ids)) => ids.len() == 1 || old == FieldKind::Choices,
+            value => value.is_some(),
+        };
+        let mut keeps = !is_left;
         let mut values = newer.query((id.0, field))?;
-        while let Some(row) = values.next()? {
-            if !same_ids || from_sql(old, row.get_ref(0)?).is_none() {
-                db.prepare_cached(
-                    "DELETE FROM assistant_cell WHERE change_id = ?1 AND ( \
-                         (kind = 'database_field' AND row = hex(?2) AND name IN ('kind', 'target_id')) \
-                         OR (kind = 'field_value' AND substr(row, 1, 32) = hex(?2)))",
-                )?
-                .execute((id.0, field))?;
-                break;
-            }
+        while !keeps && let Some(row) = values.next()? {
+            keeps = !same_ids || !fits(row.get_ref(0)?);
+        }
+        if keeps {
+            db.prepare_cached(
+                "DELETE FROM assistant_cell WHERE change_id = ?1 AND ( \
+                     (kind = 'database_field' AND row = hex(?2) AND name IN ('kind', 'target_id')) \
+                     OR (kind = 'field_value' AND substr(row, 1, 32) = hex(?2)))",
+            )?
+            .execute((id.0, field))?;
         }
     }
     Ok(())

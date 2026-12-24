@@ -370,9 +370,18 @@ fn a_database_works_after_an_undo_and_a_move() {
     let read = home.json(&["database", "read", db]);
     assert_eq!(all(&read, "views", "name"), ["Table"]);
 
+    // The value that it writes back also keeps that page, and one in the Trash.
+    let [bob, _] = ["Bob", "Ann"].map(|name| home.made(&["row", "new", &people, name]));
+    home.mind(&["row", "edit", &row, "--values", "Who=Sam, Bob"]);
     let who = || home.json(&["row", "list", db])["rows"][0]["values"]["Who"].clone();
-    assert_eq!(who(), "Sam");
     home.mind(&["page", "move", &sam]);
+    home.mind(&["page", "trash", &bob]);
     assert_eq!(who(), serde_json::Value::Null);
+    home.mind(&["row", "edit", &row, "--values", "Who=Ann"]);
+    assert_eq!(who(), "Ann");
+    home.mind(&["trash", "restore", &bob]);
+    home.mind(&["page", "move", &sam, "--inside", &people]);
+    assert_eq!(who(), "Ann, Sam, Bob");
     home.mind(&["row", "edit", &row, "--values", "Who="]);
+    assert_eq!(who(), serde_json::Value::Null);
 }

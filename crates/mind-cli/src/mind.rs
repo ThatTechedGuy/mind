@@ -3,9 +3,11 @@
 //! Why: each action must keep the access of the user in the same way. The core refuses a change with no
 //! yes of the user, and this file gets that yes.
 //! How: `change` tries the change first. In the mode "ask", the core does all its checks and then refuses,
-//! thus the user sees a question only for a change that works. `ask` has the question.
+//! thus the user sees a question only for a change that works. `ask` has the question. After a yes, the
+//! action starts again from the notes of now. The yes counts only when its question is still the same.
 
 use std::{
+    cell::RefCell,
     env,
     fmt::{self, Display},
     path::PathBuf,
@@ -23,7 +25,7 @@ pub type Result<T> = std::result::Result<T, Failure>;
 #[derive(Debug)]
 pub struct Failure {
     message: String,
-    /// Whether the notes changed during the action, thus the same action can work now.
+    /// Whether the same action can work now: the notes changed during it, or the user said yes.
     pub again: bool,
 }
 
@@ -57,6 +59,8 @@ pub struct Mind<'a> {
     db: Database,
     /// Whether the assistant no longer waits for the answer.
     stopped: &'a dyn Fn() -> bool,
+    /// The question to which the user said yes.
+    question: RefCell<Option<Question>>,
 }
 
 impl<'a> Mind<'a> {
@@ -74,6 +78,7 @@ impl<'a> Mind<'a> {
         Ok(Self {
             db: Database::open(file)?.by(author),
             stopped,
+            question: RefCell::default(),
         })
     }
 
@@ -92,22 +97,31 @@ impl<'a> Mind<'a> {
         Ok(block_on(self.pages().tree())?)
     }
 
-    /// Does the change `job`, which `summary` tells the user, such as "Move “Plan” to the Trash". `job` can
-    /// run two times, but only one of them writes.
-    pub fn change<T, F>(&self, summary: &str, job: impl Fn(&Database) -> F) -> Result<T>
+    /// Does the change `job`, which `summary` tells the user, such as "Move “Plan” to the Trash". An action
+    /// makes one change. After the yes of the user, this fails with `again`, and the action calls it one more
+    /// time.
+    pub fn change<T, F>(&self, summary: &str, job: impl FnOnce(&Database) -> F) -> Result<T>
     where
         F: Future<Output = mind_core::Result<T>>,
     {
         let db = self.db.with_summary(summary);
+        if let Some(question) = &*self.question.borrow() {
+            // The user changed something that the question told. The assistant must look at it and ask again.
+            if question.summary != summary {
+                return Err(Failure::new(full_message(&Error::Changed)));
+            }
+            return Ok(block_on(job(&db.with_request(question.id)))?);
+        }
         match block_on(job(&db)) {
             Err(Error::NotAllowedYet) => {}
             answer => return Ok(answer?),
         }
         let question = Question::ask(&db, summary, self.stopped)?;
-        // The yes is for this change. When the notes changed during the question, the assistant must look at
-        // them and ask again.
-        block_on(job(&db.with_request(question.id)))
-            .map_err(|error| Failure::new(full_message(&error)))
+        self.question.replace(Some(question));
+        Err(Failure {
+            again: true,
+            ..Error::NotAllowedYet.into()
+        })
     }
 
     /// Gives the links to a renamed page its new title. It follows from a change, thus it needs no yes.

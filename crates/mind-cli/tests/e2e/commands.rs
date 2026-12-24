@@ -295,9 +295,9 @@ fn pages_have_places_links_and_versions() {
     assert!(time[1].contains("20"));
     let changes = home.json(&["change", "list", "--limit", "2"]);
     let what = all(&changes, "changes", "what");
-    let start = "Undo of Claude Code: Restore the version of ";
+    let start = "Undo of Claude Code: Restore the version of “Alpha” of ";
     assert!(
-        what[0].starts_with(start) && what[0].ends_with(" of “Alpha”"),
+        what[0].starts_with(start) && what[0].ends_with(" by the user"),
         "{what:?}"
     );
     assert_eq!(

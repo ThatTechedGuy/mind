@@ -49,7 +49,7 @@ Dependencies go in one direction only. A lower layer never uses a higher layer.
   callbacks. A child never holds a strong handle to its parent: use a `WeakEntity`.
 - All writes to the database go through `Database::write`. It gives a change of an assistant to the
   guard, which checks the access and keeps the change for Undo. A new table with data of the user goes
-  into `TABLES` in `assistants/guard.rs`.
+  into `TABLES` in `assistants/guard/mod.rs`.
 - Another program can change the notes while the app is open. `services/library/outside.rs` finds the
   change and loads the pages, the notes, and the databases again.
 - State that several windows share, such as the notes and the open notes, has one owner in

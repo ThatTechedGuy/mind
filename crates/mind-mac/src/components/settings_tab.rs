@@ -46,6 +46,7 @@ pub fn setting_row(
         .items_center()
         .justify_between()
         .gap(SPACE_L)
-        .child(setting_label(title, hint, palette))
-        .child(control)
+        // A long hint wraps, thus the control stays in the panel.
+        .child(setting_label(title, hint, palette).min_w_0())
+        .child(div().flex_none().child(control))
 }

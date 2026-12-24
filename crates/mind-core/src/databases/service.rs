@@ -13,12 +13,9 @@ use uuid::Uuid;
 use super::{
     Change, DatabaseContent, FieldId, Layout, Value,
     rules::{new_title_field, new_view},
-    storage::{check, load, save, save_with_titles, write},
+    storage::{check, load, save_with_titles, values_fit, write},
 };
-use crate::{
-    Database, Error, Page, PageId, Result, history,
-    pages::service::{check_title, insert_page, write_title},
-};
+use crate::{Database, Error, Page, PageId, Result, history, pages::service::insert_page};
 
 /// The databases API. A clone is cheap and uses the same database thread.
 #[derive(Debug, Clone)]
@@ -87,8 +84,8 @@ impl DatabasesService {
 
     /// As `save`, for the changes that `DatabaseContent::apply` did first. `back` is what it returned. When
     /// another program changed one of the same fields, choices, or views since, it writes nothing and fails
-    /// with `Error::Changed`, because a change has the whole field or view. Of two values of one cell, the
-    /// last one stays.
+    /// with `Error::Changed`, because a change has the whole field or view. It does the same when a value does
+    /// not fit the type that its field has now. Of two values of one cell, the last one stays.
     pub fn save_applied(
         &self,
         id: PageId,
@@ -105,30 +102,29 @@ impl DatabasesService {
                     return Err(Error::Changed);
                 }
             }
-            save_with_titles(db, id, &changes, &titles, author.as_deref())
+            save_with_titles(db, id, &changes, &titles, author.as_deref())?;
+            // The transaction ends only with `Ok`.
+            match values_fit(db, &changes)? {
+                true => Ok(()),
+                false => Err(Error::Changed),
+            }
         })
     }
 
     /// As `save`, but only when the database is still as in `known`, from which the caller made the changes.
     /// Else it writes nothing and fails with `Error::Changed`. A change has a whole field or view, thus it
-    /// would take back a newer change of another program. `title` has a row, its title as the caller knows
-    /// it, and its new title.
+    /// would take back a newer change of another program.
     pub fn save_known(
         &self,
         known: DatabaseContent,
         changes: Vec<Change>,
-        title: Option<(PageId, String, String)>,
+        titles: Vec<(PageId, String)>,
     ) -> impl Future<Output = Result<()>> + use<> {
         let author = self.db.author();
         self.db.write(move |db: &Connection| {
             let id = known.id;
             check(db, Some(known))?;
-            save(db, id, &changes)?;
-            if let Some((row, old, new)) = title {
-                check_title(db, row, &old)?;
-                write_title(db, row, &new, author.as_deref())?;
-            }
-            Ok(())
+            save_with_titles(db, id, &changes, &titles, author.as_deref())
         })
     }
 
@@ -450,9 +446,9 @@ mod tests {
         let old = content.clone();
         let changes = content.rename_field(number, "Price");
         content.apply(changes.clone());
-        block_on(databases.save_known(old.clone(), changes, None)).unwrap();
+        block_on(databases.save_known(old.clone(), changes, Vec::new())).unwrap();
         let late = old.move_field(number, Some(old.fields()[0].id));
-        let saved = block_on(databases.save_known(old.clone(), late, None));
+        let saved = block_on(databases.save_known(old.clone(), late, Vec::new()));
         assert!(matches!(saved, Err(Error::Changed)));
         // The app does its changes first. Another program changed the name of the field at the same time.
         let mut app = old.clone();
@@ -463,8 +459,11 @@ mod tests {
             let saved = block_on(databases.save_applied(id, changes, back, Vec::new()));
             assert_eq!(saved.is_ok(), fits);
         }
-        let title = Some((row, "An older title".to_owned(), "New".to_owned()));
-        let saved = block_on(databases.save_known(content.clone(), Vec::new(), title));
+        // The value does not fit the type that the field has in the file, thus no view would show it.
+        let words = Some(Value::Text("words".into()));
+        let changes = vec![Change::Value(row, number, words)];
+        let back = app.apply(changes.clone());
+        let saved = block_on(databases.save_applied(id, changes, back, Vec::new()));
         assert!(matches!(saved, Err(Error::Changed)));
         let added = block_on(databases.add_row_known(old, "x", Vec::new(), Vec::new()));
         assert!(matches!(added, Err(Error::Changed)));
@@ -483,7 +482,15 @@ mod tests {
         file.execute_batch("DELETE FROM database_view").unwrap();
         let mut content = block_on(databases.load(id)).unwrap();
         assert_eq!(content.views().len(), 1);
-        let changes = content.edit_view(content.views()[0].id, |view| view.name = "Rows".into());
+        // A long number is the same after the load, or the next change of the view would fail.
+        let filter = Filter {
+            field: number,
+            test: FilterTest::Is,
+            value: Some(Value::Number(123_456_789.123_456_79)),
+        };
+        let changes = content.edit_view(content.views()[0].id, |view| {
+            view.settings.filters.push(filter.clone());
+        });
         content.apply(changes.clone());
         block_on(databases.save(id, changes, Vec::new())).unwrap();
         assert_eq!(block_on(databases.load(id)).unwrap(), content);

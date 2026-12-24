@@ -67,7 +67,7 @@ impl Base {
         (self.known, self.changes)
     }
 
-    /// Writes the changes, and gives the row of `title` its new title, in one transaction: see
+    /// Writes the changes, and gives the rows of `titles` their new titles, in one transaction: see
     /// `DatabasesService::save_known`. The user reads `what`, such as "Change the row “Tent”", and `more`,
     /// such as ": “Price” from “5” to “6”".
     pub fn save(
@@ -75,15 +75,14 @@ impl Base {
         mind: &Mind,
         what: &str,
         more: &str,
-        title: Option<(PageId, String, String)>,
+        titles: Vec<(PageId, String)>,
     ) -> Result<()> {
-        if self.changes.is_empty() && title.is_none() {
+        if self.changes.is_empty() && titles.is_empty() {
             return Ok(());
         }
         let summary = format!("{what} in {}{more}", quoted(&self.title));
         mind.change(&summary, |db| {
-            let (known, changes) = (self.known.clone(), self.changes.clone());
-            DatabasesService::new(db).save_known(known, changes, title.clone())
+            DatabasesService::new(db).save_known(self.known, self.changes, titles)
         })
     }
 

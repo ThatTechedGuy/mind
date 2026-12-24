@@ -215,7 +215,14 @@ fn undo_takes_back_only_what_the_assistant_left() {
     assert_eq!(tree().page(plan).unwrap().title(), "Mine");
     let made = block_on(pages.create(Some(work))).unwrap().id();
     block_on(user.rename(made, "Also mine")).unwrap();
+    let marks = || {
+        block_on(AssistantsService::new(&db).marks(made))
+            .unwrap()
+            .len()
+    };
+    assert_eq!(marks(), 1);
     undo_last(&db, &file);
+    assert_eq!(marks(), 0);
     assert!(tree().page(made).is_none());
     let trashed = block_on(user.trashed("")).unwrap();
     assert_eq!(trashed[0].page().title(), "Also mine");
@@ -330,6 +337,37 @@ fn undo_gives_a_database_its_fields_and_values_back() {
     save(&user, vec![field, value]);
     assert_eq!(load(), before);
 
+    // The user gives the field one more type, uses the many choices, or links to a row of the new database.
+    // Each cell still shows its value after Undo.
+    let other = block_on(user.create(None)).unwrap().id();
+    let there = block_on(user.add_row(other, "There", Vec::new()).1);
+    let there = Some(Value::Pages(vec![there.unwrap().id()]));
+    let tree = block_on(PagesService::new(&db).tree()).unwrap();
+    let kind = |field, kind| load().change_kind(&tree, field, kind).changes;
+    save(&databases, kind(number, FieldKind::Text));
+    save(&user, kind(number, FieldKind::Link));
+    let changed = load();
+    undo_last(&db, &file);
+    assert_eq!(load(), changed);
+    save(&databases, kind(status, FieldKind::Choices));
+    let (both, mut changes) = load().pick(
+        status,
+        load().value(row, status),
+        &PickOption::New("Soon".into()),
+        false,
+    );
+    changes.push(Change::Value(row, status, both));
+    save(&user, changes);
+    let changed = load();
+    undo_last(&db, &file);
+    assert_eq!(load(), changed);
+    save(&databases, kind(link, FieldKind::Relation(other)));
+    save(&user, vec![Change::Value(row, link, there)]);
+    let changed = load();
+    undo_last(&db, &file);
+    assert_eq!(load(), changed);
+
+    let before = load();
     let (note, changes) = before.add_field(FieldKind::Text);
     save(&databases, changes);
     let mine = Value::Text("mine".into());

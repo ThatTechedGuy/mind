@@ -45,12 +45,21 @@ fn shown(base: &Base, id: FieldId) -> Value {
     let Some((field, rest)) = at.and_then(|at| fields[at..].split_first()) else {
         return Value::Null;
     };
-    let target = field.kind.target().and_then(|to| base.tree.page(to));
+    let target = field.kind.target().and_then(|to| {
+        let name = title(base.tree.page(to)?);
+        let mut pages = base.tree.pages().iter();
+        Some(
+            match pages.any(|page| page.id() != to && title(page) == name) {
+                true => format!("{name} ({})", Uuid::from(to)),
+                false => name.to_owned(),
+            },
+        )
+    });
     let choices = base.content.choices(id).into_iter();
     json!({
         "name": field.name,
         "type": kind_name(field.kind),
-        "links to": target.map(title),
+        "links to": target,
         "choices": choices.map(|choice| &*choice.name).collect::<Vec<_>>(),
         "next field": rest.first().map(|next| &*next.name),
     })
@@ -68,7 +77,7 @@ pub fn new(mind: &Mind, args: &Args) -> Result<Value> {
     add_choices(&mut base, &field, args)?;
     let what = format!("Add the field {}", quoted(&field.name));
     let more = differences(&json!({ "name": field.name }), &shown(&base, id));
-    base.save(mind, &what, &more, None)?;
+    base.save(mind, &what, &more, Vec::new())?;
     Ok(facts(&field))
 }
 
@@ -114,7 +123,7 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
         );
     }
     let what = format!("Change the field {}", quoted(&old.name));
-    base.save(mind, &what, &more, None)?;
+    base.save(mind, &what, &more, Vec::new())?;
     let mut answer = facts(&new);
     answer["lost_values"] = lost.into();
     Ok(answer)
@@ -131,7 +140,7 @@ pub fn remove(mind: &Mind, args: &Args) -> Result<Value> {
     }
     base.push(changes);
     let what = format!("Remove the field {}", quoted(&field.name));
-    base.save(mind, &what, "", None)?;
+    base.save(mind, &what, "", Vec::new())?;
     Ok(facts(&field))
 }
 
@@ -151,7 +160,7 @@ fn change_choice(
     let more = new.map(|new| differences(&facts(&choice), &new));
     let (choice, field) = (quoted(&choice.name), quoted(&field.name));
     let what = format!("{verb} the choice {choice} of the field {field}");
-    base.save(mind, &what, &more.unwrap_or_default(), None)?;
+    base.save(mind, &what, &more.unwrap_or_default(), Vec::new())?;
     Ok(json!({ "field": args.need("field"), "choice": args.need("choice") }))
 }
 

@@ -43,7 +43,7 @@ pub fn add(mind: &Mind, args: &Args) -> Result<Value> {
         quoted(title(&page))
     );
     let added = mind.change(&summary, |db| {
-        AssetsService::new(db).add_to_page(page.id(), bytes.clone())
+        AssetsService::new(db).add_to_page(page.id(), bytes)
     })?;
     Ok(json!({ "picture": format!("mind://file/{}", added.id.uuid()) }))
 }

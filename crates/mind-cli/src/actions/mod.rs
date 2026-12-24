@@ -45,7 +45,8 @@ pub struct Action {
 
 impl Action {
     /// Does the action with the arguments `given`. An action reads the notes and then writes them. When
-    /// somebody else changed them between the two, nothing is written, and the action starts again.
+    /// somebody else changed them between the two, nothing is written, and the action starts again. It also
+    /// starts again after a yes of the user.
     pub fn run(&self, mind: &Mind, given: Map<String, Value>) -> Result<Value> {
         let args = Args::new(self, given)?;
         let mut tries = 0..TRIES;

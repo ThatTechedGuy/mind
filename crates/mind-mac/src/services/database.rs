@@ -248,8 +248,9 @@ impl OpenDatabase {
     }
 
     /// Loads the content from the database file and shows it in place of the content now, such as after a
-    /// change of another program. Each step of Undo sets whole values, thus it also fits the new content when
-    /// that has the field.
+    /// change of another program. A step of Undo sets a whole field, choice, or view. When another program
+    /// changed one of them, a step would take that back, or give a field a value that its new type does not
+    /// show. Then the user can undo only the later changes.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         let (content, writes) = (self.service.load(self.content.id()), self.writes);
         let database = cx.entity();
@@ -259,8 +260,9 @@ impl OpenDatabase {
                 if database.writes != writes {
                     return database.reload(cx);
                 }
-                // The database refuses a value of a field that another program removed.
-                database.history.forget_gone(&database.content, &content);
+                if !database.content.has_same_parts(&content) {
+                    database.history = DatabaseHistory::default();
+                }
                 database.content = content;
                 cx.notify();
             }),

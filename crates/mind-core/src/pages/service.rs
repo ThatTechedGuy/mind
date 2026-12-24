@@ -78,20 +78,6 @@ impl PagesService {
             .write(move |db: &Connection| Ok(write_title(db, id, &title, author.as_deref())?))
     }
 
-    /// As `rename`, but it fails with `Error::Changed` when the title is not `known` now.
-    pub fn rename_known(
-        &self,
-        id: PageId,
-        known: &str,
-        title: &str,
-    ) -> impl Future<Output = Result<()>> + use<> {
-        let (known, title, author) = (known.to_owned(), title.to_owned(), self.db.author());
-        self.db.write(move |db: &Connection| {
-            check_title(db, id, &known)?;
-            Ok(write_title(db, id, &title, author.as_deref())?)
-        })
-    }
-
     /// Gives the page a new icon: one emoji, or the name of a line icon of the apps. `None` removes the
     /// icon: the apps show the page icon. The database does the calls in the order that they come, thus the
     /// last icon stays.
@@ -262,14 +248,6 @@ pub(crate) fn write_title(
     )?
     .execute((id.0, title, now()))?;
     Ok(())
-}
-
-/// Fails when the title of page `id` is not `known`.
-pub(crate) fn check_title(db: &Connection, id: PageId, known: &str) -> Result<()> {
-    let is_same = db
-        .prepare_cached("SELECT EXISTS (SELECT 1 FROM page WHERE id = ?1 AND title = ?2)")?
-        .query_row((id.0, known), |row| row.get(0))?;
-    if is_same { Ok(()) } else { Err(Error::Changed) }
 }
 
 /// Adds a page at the end of the pages inside `parent`, with one block for each of `paragraphs`.

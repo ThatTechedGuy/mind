@@ -79,21 +79,31 @@ fn shown(base: &Base, row: PageId, title: &str) -> Value {
         true => text.to_owned(),
         false => format!("{text} ({exact})"),
     };
-    let fields: Vec<&Field> = base.content.fields().iter().collect();
-    let values = values_of(base, &[row], &fields).remove(0);
-    let all = fields.iter().map(|field| {
-        let name = base.name(field);
+    let all = base.content.fields().iter().map(|field| {
+        // Each choice and each page alone, thus each one gets its own id.
+        let values: Vec<CellValue> = match base.content.value(row, field.id) {
+            Some(CellValue::Choices(ids)) => {
+                ids.iter().map(|&id| CellValue::Choices(vec![id])).collect()
+            }
+            Some(CellValue::Pages(ids)) => {
+                ids.iter().map(|&id| CellValue::Pages(vec![id])).collect()
+            }
+            value => value.cloned().into_iter().collect(),
+        };
+        let exact = base
+            .content
+            .exact_texts(&base.tree, field, values.iter().map(Some));
+        let texts = values.iter().zip(exact);
+        let texts = texts
+            .map(|(value, exact)| with_id(&base.content.value_text(&base.tree, value), &exact));
         let text = match field.kind {
             FieldKind::Title => title.to_owned(),
-            _ => {
-                let exact = values.get(&name).and_then(Value::as_str);
-                with_id(
-                    &base.content.text(&base.tree, row, field),
-                    exact.unwrap_or_default(),
-                )
-            }
+            _ => texts
+                .filter(|text| !text.is_empty())
+                .collect::<Vec<_>>()
+                .join(", "),
         };
-        (with_id(&field.name, &name), text.into())
+        (with_id(&field.name, &base.name(field)), text.into())
     });
     Value::Object(all.collect())
 }
@@ -144,9 +154,35 @@ pub fn new(mind: &Mind, args: &Args) -> Result<Value> {
     let (known, choices) = base.take();
     let made = mind.change(&summary, |db| {
         let databases = DatabasesService::new(db);
-        databases.add_row_known(known.clone(), &name, values.clone(), choices.clone())
+        databases.add_row_known(known, &name, values, choices)
     })?;
     Ok(page(&made))
+}
+
+/// The new value `new` of a link to pages, with the old pages that `list` does not show: one in the Trash, and
+/// one that left the other database. The assistant does not know them, thus it cannot want them to go.
+fn with_hidden(
+    base: &Base,
+    row: PageId,
+    field: FieldId,
+    new: Option<CellValue>,
+) -> Option<CellValue> {
+    let target = base
+        .content
+        .field(field)
+        .and_then(|field| field.kind.target());
+    match (base.content.value(row, field), new) {
+        (Some(CellValue::Pages(old)), Some(CellValue::Pages(mut new))) => {
+            let is_shown = |id: &PageId| base.tree.parent(*id) == target;
+            let (shown, hidden): (Vec<PageId>, Vec<_>) = old.iter().partition(|id| is_shown(id));
+            if new == shown {
+                return Some(CellValue::Pages(old.clone()));
+            }
+            new.extend(hidden);
+            Some(CellValue::Pages(new))
+        }
+        (_, new) => new,
+    }
 }
 
 pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
@@ -158,15 +194,16 @@ pub fn edit(mind: &Mind, args: &Args) -> Result<Value> {
     let was = shown(&base, row.id(), row.title());
     let (values, name) = values(&mut base, args)?;
     for (field, value) in values {
+        let value = with_hidden(&base, row.id(), field, value);
         if base.content.value(row.id(), field) != value.as_ref() {
             base.push(vec![Change::Value(row.id(), field, value)]);
         }
     }
     let new = name.filter(|name| name != row.title());
     let is = shown(&base, row.id(), new.as_deref().unwrap_or(row.title()));
-    let title_change = new.map(|name| (row.id(), row.title().to_owned(), name));
+    let titles: Vec<_> = new.into_iter().map(|name| (row.id(), name)).collect();
     let what = format!("Change the row {}", quoted(title(&row)));
-    base.save(mind, &what, &differences(&was, &is), title_change)?;
+    base.save(mind, &what, &differences(&was, &is), titles)?;
     mind.update_links()?;
     let changed = block_on(mind.pages().open(row.id()))?.0;
     Ok(page(&changed))

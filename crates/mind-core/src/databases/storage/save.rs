@@ -5,14 +5,14 @@
 //! the rows, and a change of the fields or the choices is a change of the database page. A change of a
 //! view changes no time, because it only shows the rows in another way.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension as _};
 
-use super::values::to_sql;
+use super::values::{from_sql, to_sql};
 use crate::{
     PageId, Result,
-    databases::Change,
+    databases::{Change, FieldKind},
     pages::service::{now, write_title},
 };
 
@@ -59,6 +59,39 @@ pub(in crate::databases) fn save_with_titles(
         write_title(db, *row, title, author)?;
     }
     Ok(())
+}
+
+/// Whether each new value of `changes` fits the type that its field has now. The views do not show another
+/// one.
+pub(in crate::databases) fn values_fit(
+    db: &Connection,
+    changes: &[Change],
+) -> rusqlite::Result<bool> {
+    let mut query =
+        db.prepare_cached("SELECT kind, target_id FROM database_field WHERE id = ?1")?;
+    let mut kinds = HashMap::new();
+    for change in changes {
+        let Change::Value(_, field, Some(value)) = change else {
+            continue;
+        };
+        let kind = match kinds.entry(*field) {
+            Entry::Occupied(kind) => *kind.get(),
+            Entry::Vacant(entry) => *entry.insert(
+                query
+                    .query_row([field.0], |row| {
+                        let target = row.get::<_, Option<_>>(1)?.map(PageId);
+                        Ok(FieldKind::from_code(row.get(0)?, target))
+                    })
+                    .optional()?
+                    .flatten(),
+            ),
+        };
+        let is_shown = |kind| from_sql(kind, (&to_sql(value)).into()).is_some();
+        if !kind.is_none_or(is_shown) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Writes `changes` to the database `id`. The caller has the transaction.

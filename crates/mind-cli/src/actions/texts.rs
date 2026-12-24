@@ -37,7 +37,7 @@ pub fn save(
     let new = block_on(AssetsService::new(mind.db()).fill_sizes(new))?;
     if new != old {
         mind.change(summary, |db| {
-            PagesService::new(db).save_merged(page, old.clone(), new.clone())
+            PagesService::new(db).save_merged(page, old, new)
         })?;
     }
     Ok(json!({ "id": id(page) }))

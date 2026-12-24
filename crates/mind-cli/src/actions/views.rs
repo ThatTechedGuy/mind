@@ -242,7 +242,7 @@ fn save(
         more += &format!(". It also adds the field {}", quoted(&field.name));
     }
     let name = quoted(old["name"].as_str().unwrap_or_default());
-    base.save(mind, &format!("{verb} the view {name}"), &more, None)?;
+    base.save(mind, &format!("{verb} the view {name}"), &more, Vec::new())?;
     Ok(new)
 }
 
@@ -257,6 +257,6 @@ pub fn remove(mind: &Mind, args: &Args) -> Result<Value> {
     }
     base.push(changes);
     let what = format!("Remove the view {}", quoted(&view.name));
-    base.save(mind, &what, "", None)?;
+    base.save(mind, &what, "", Vec::new())?;
     Ok(json!({ "id": Uuid::from(view.id).to_string(), "name": view.name }))
 }

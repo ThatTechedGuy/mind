@@ -19,7 +19,7 @@ use mind_core::{
 use uuid::Uuid;
 
 use crate::{
-    program::{Home, errors},
+    program::{Home, all, errors},
     support::{open_app, wait_until},
 };
 
@@ -167,7 +167,7 @@ fn a_question_tells_what_changes() {
         ),
         (
             &["field", "edit", db, "Is", "--choices", "Done"],
-            "Change the field “Is” in “Camping”: “choices” from “Open” to “Open, Done”",
+            "Change the field “Is” in “Camping”: “choices” with “Done”",
         ),
         (
             &["choice", "edit", db, "Is", "Open", "--name", "New"],
@@ -184,8 +184,8 @@ fn a_question_tells_what_changes() {
                 "--filters",
                 "Is is Open",
             ],
-            "Change the view “Table” in “Camping”: “name” from “Table” to “All”, “filters” from nothing to \
-             “Is is Open”",
+            "Change the view “Table” in “Camping”: “name” from “Table” to “All”, “filters” with “Is is \
+             Open”",
         ),
         (
             &["page", "write", &trip, version, "Book two tents"],
@@ -208,7 +208,7 @@ fn a_question_tells_what_changes() {
         assert!(errors(&child.wait_with_output().unwrap()).contains("did not allow"));
     }
 
-    // The user changes the table during the question. The yes was for the table as it was.
+    // The user changes another part of the table during the question. Both changes stay.
     let child = home.start(&["view", "edit", db, "Table", "--sorts", "Price"]);
     let question = question(&user);
     let databases = DatabasesService::new(&home.db);
@@ -219,15 +219,11 @@ fn a_question_tells_what_changes() {
     let hidden = content.edit_view(view, |view| view.settings.hidden.push(hide));
     block_on(databases.save(id, hidden, Vec::new())).unwrap();
     block_on(user.answer(question.id, true)).unwrap();
-    let error = errors(&child.wait_with_output().unwrap());
-    assert!(
-        error.contains("another program changed the notes at the same time"),
-        "{error}"
-    );
+    assert_eq!(errors(&child.wait_with_output().unwrap()), "");
     let view = home.json(&["database", "read", db])["views"][0].clone();
     assert_eq!(
         (&view["hidden"][0], view["sorts"].as_array().unwrap().len()),
-        (&"Is".into(), 0)
+        (&"Is".into(), 1)
     );
     assert_eq!(
         block_on(user.request_state(question.id)).unwrap(),
@@ -250,12 +246,57 @@ fn a_question_hides_no_change() {
     let two = [0, 1].map(|_| home.made(&["field", "new", db, "Price", "text"]));
     let tent = home.made(&["row", "new", db, "Tent", "--values", "title=x"]);
     let price = format!("{}=5", two[1]);
+    let same = [0, 1].map(|_| home.made(&["database", "new", "People"]));
+    let link = ["--kind", "link to pages", "--to"];
+    let who = ["field", "new", db, "Who", "link to pages", "--to", &same[0]];
+    home.mind(&who);
+    home.mind(&["favourite", "add", &trip, &tent]);
+    home.mind(&["page", "icon", &trip, "🚗"]);
+    let old = home.made(&["page", "new", "Old"]);
+    let id = Uuid::parse_str(&old).unwrap().into();
+    block_on(home.pages().rename(id, "New")).unwrap();
+    let first = &all(&home.json(&["history", "list", &old]), "versions", "id")[1];
+    let read = home.json(&["history", "list", &old]);
+    let time = &all(&read, "versions", "edited")[1];
+    for name in ["a", "b", "a, b"] {
+        home.mind(&["field", "new", db, name, "text"]);
+    }
+    home.mind(&["view", "edit", db, "Table", "--hidden", "a, b"]);
     set(&home, AccessMode::Ask, None);
     let user = AssistantsService::new(&home.db);
-    let cases: [(&[&str], &str); 4] = [
+    let cases: [(&[&str], &str); 10] = [
+        (
+            &[&["field", "edit", db, "Who"][..], &link, &[&same[1]]].concat(),
+            &format!(
+                "Change the field “Who” in “Camping”: “links to” from “People ({})” to “People ({})”",
+                same[0], same[1]
+            ),
+        ),
+        (
+            &[
+                "view", "edit", db, "Table", "--hidden", "a", "--hidden", "b",
+            ],
+            "Change the view “Table” in “Camping”: “hidden” without “a, b” and with “a”, “b”",
+        ),
+        (
+            &["favourite", "move", &tent, "--before", &trip],
+            "Move “Tent” before “Trip” in the favourites",
+        ),
+        (
+            &["page", "icon", &trip, "🌴"],
+            "Change the icon of “Trip” from “🚗” to “🌴”",
+        ),
+        (
+            &["setting", "set", "user_name", "Kim"],
+            "Change the setting “user_name” from “” to “Kim”",
+        ),
+        (
+            &["history", "restore", &old, first],
+            &format!("Restore the version of “New” of {time} by Claude Code with its title “Old”"),
+        ),
         (
             &["page", "edit", &trip, "two", "```"],
-            "Change “one two three” to “one ``` three ```” in “Trip”",
+            "Change “two” to “```”; add “```” after “three” in “Trip”",
         ),
         (
             &[
@@ -285,7 +326,7 @@ fn a_question_hides_no_change() {
     }
 }
 
-/// The user renames or moves a page while the question is open. The yes was for the page as it was, thus it
+/// The user changes the same thing while the question is open. The yes was for the notes as they were, thus it
 /// takes nothing of the user back.
 #[test]
 fn a_yes_takes_no_newer_change_back() {
@@ -319,6 +360,31 @@ fn a_yes_takes_no_newer_change_back() {
     block_on(user.answer(question_1.id, true)).unwrap();
     assert_eq!(errors(&child.wait_with_output().unwrap()), "");
     assert_eq!(tree().parent(id(&c)), Some(id(&db)));
+
+    // An icon, and a page that goes to the Trash.
+    type Act<'a> = (&'a [&'a str], &'a dyn Fn(), &'a str);
+    let icon = || block_on(home.pages().set_icon(id(&a), Some("🌴"))).unwrap();
+    let trash = || drop(block_on(home.pages().trash(vec![id(&a)])).unwrap());
+    let acts: [Act<'_>; 2] = [
+        (
+            &["page", "icon", &a, "🚗"],
+            &icon,
+            "another program changed",
+        ),
+        (
+            &["block", "add", &a, "x"],
+            &trash,
+            "the page is in the Trash",
+        ),
+    ];
+    for (args, act, expected) in acts {
+        let child = home.start(args);
+        let question = question(&user);
+        act();
+        block_on(user.answer(question.id, true)).unwrap();
+        let error = errors(&child.wait_with_output().unwrap());
+        assert!(error.contains(expected), "{error}");
+    }
 
     for args in [
         &["page", "rename", &b, "Of the assistant"][..],

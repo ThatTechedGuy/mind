@@ -426,6 +426,9 @@ pub const THEME_PICTURE_TITLE: Rems = dp(6.);
 /// The width of the list of tabs on the left of the settings.
 pub const SETTINGS_TAB_LIST_WIDTH: Rems = dp(220.);
 
+/// The most of the width of the settings that the list of the tabs takes.
+pub const SETTINGS_TAB_LIST_SHARE: f32 = 0.36;
+
 /// The narrowest that the side peek, and the note next to it, get.
 pub const SIDE_PEEK_MIN_WIDTH: Rems = dp(400.);
 

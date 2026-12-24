@@ -47,6 +47,8 @@ fn take_back() {
 pub struct Question {
     /// The request, which lets one change through.
     pub id: RequestId,
+    /// What the user read.
+    pub summary: String,
 }
 
 impl Drop for Question {
@@ -72,7 +74,10 @@ impl Question {
             *open = Some((assistants.clone(), id));
             id
         };
-        let question = Self { id };
+        let question = Self {
+            id,
+            summary: summary.to_owned(),
+        };
         let asked = Instant::now();
         let error = loop {
             match block_on(assistants.request_state(id))? {

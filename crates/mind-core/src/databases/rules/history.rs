@@ -8,9 +8,9 @@
 //! its id before the database makes it. Thus its step goes in at once, and an early Undo needs no wait:
 //! the database does its jobs in order.
 
-use std::{collections::HashSet, mem};
+use std::collections::HashSet;
 
-use crate::{DatabaseContent, FieldId, PageId, databases::Change};
+use crate::{PageId, databases::Change};
 
 /// The most steps that the history keeps.
 const LIMIT: usize = 200;
@@ -86,48 +86,6 @@ impl DatabaseHistory {
         self.redo.retain(|step| step.restore != [row]);
     }
 
-    /// Forgets the steps that write to a field that another program removed: `old` has it, and `new` does
-    /// not. When the user removed a field, the step that makes it again lets the steps before it work.
-    pub fn forget_gone(&mut self, old: &DatabaseContent, new: &DatabaseContent) {
-        let ids = |content: &DatabaseContent| -> HashSet<FieldId> {
-            content.fields().iter().map(|field| field.id).collect()
-        };
-        let gone = &ids(old) - &ids(new);
-        for list in [&mut self.undo, &mut self.redo] {
-            let mut fields = ids(new);
-            let mut keeps = |step: &DatabaseStep| {
-                let mut after = fields.clone();
-                let works = step.changes.iter().all(|change| match change {
-                    Change::Field(id, Some(_)) => {
-                        !gone.contains(id) && {
-                            after.insert(*id);
-                            true
-                        }
-                    }
-                    Change::Field(id, None) => {
-                        after.remove(id);
-                        true
-                    }
-                    Change::Choice(_, Some(choice)) => after.contains(&choice.field),
-                    Change::Value(_, field, Some(_)) => after.contains(field),
-                    Change::Choice(_, None) | Change::Value(_, _, None) | Change::View(..) => true,
-                });
-                if works {
-                    fields = after;
-                }
-                works
-            };
-            // The last step is the first one that Undo does.
-            let mut kept: Vec<DatabaseStep> = mem::take(list)
-                .into_iter()
-                .rev()
-                .filter(|step| keeps(step))
-                .collect();
-            kept.reverse();
-            *list = kept;
-        }
-    }
-
     /// Whether an Undo can still move the new row `row` to the Trash.
     pub fn has_row(&self, row: PageId) -> bool {
         self.undo.iter().any(|step| step.trash == [row])
@@ -165,7 +123,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::databases::{FieldKind, Value, fixtures::Sample};
+    use crate::databases::fixtures::Sample;
 
     /// What the user did: a new title of the page, a new row, or a move of a row to the Trash.
     #[derive(Debug, Clone, PartialEq)]
@@ -305,43 +263,6 @@ mod tests {
                 assert_eq!(app.rows, rows, "seed {seed}: {act}");
             }
         }
-    }
-
-    /// An assistant removes a field. The steps for its values go, because the file refuses them, and the step
-    /// for its name, which would make the field again with no values. The other steps stay. The user can still take the removal of a field back, and then its values.
-    #[test]
-    fn a_step_for_a_field_that_is_gone_goes() {
-        let mut sample = Sample::new(2, 3);
-        sample.fill();
-        let content = &mut sample.content;
-        let row = PageId(Uuid::now_v7());
-        let mut history = DatabaseHistory::default();
-        let mut steps = Vec::new();
-        for (name, removed) in [("theirs", false), ("mine", true), ("stays", false)] {
-            let (field, changes) = content.add_field(FieldKind::Text);
-            content.apply(changes);
-            let value = |text: &str| Some(Value::Text(text.into()));
-            content.apply(vec![Change::Value(row, field, value(name))]);
-            let undo = content.apply(vec![Change::Value(row, field, value("new"))]);
-            steps.push((field, undo));
-            steps.push((field, content.apply(content.rename_field(field, name))));
-            if removed {
-                steps.push((field, content.apply(content.remove_field(field))));
-            }
-        }
-        for (_, changes) in &steps {
-            history.push(DatabaseStep {
-                changes: changes.clone(),
-                ..DatabaseStep::default()
-            });
-        }
-        let old = content.clone();
-        content.apply(content.remove_field(steps[0].0));
-        history.forget_gone(&old, content);
-        for (_, changes) in steps[2..].iter().rev() {
-            assert_eq!(&history.take(false).unwrap().changes, changes);
-        }
-        assert_eq!(history.take(false), None);
     }
 
     #[test]

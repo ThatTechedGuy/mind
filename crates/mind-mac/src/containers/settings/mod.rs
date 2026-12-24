@@ -7,7 +7,7 @@
 
 mod assistants;
 
-use crate::theme::SETTINGS_TAB_LIST_WIDTH;
+use crate::theme::{SETTINGS_TAB_LIST_SHARE, SETTINGS_TAB_LIST_WIDTH};
 use gpui_kit::{
     AnyElement, Context, Entity, ScrollHandle, Subscription, TestSupportExt as _, Window,
     assets::IconName,
@@ -172,7 +172,7 @@ impl Settings {
             .flex_none()
             .w(SETTINGS_TAB_LIST_WIDTH)
             // At a large zoom in a small window, the open tab needs the space more than its list.
-            .max_w(relative(0.36))
+            .max_w(relative(SETTINGS_TAB_LIST_SHARE))
             .h_full()
             .flex()
             .flex_col()
