@@ -12,7 +12,6 @@ mod tests;
 
 use std::fmt::Write as _;
 
-use mind_editor::BlockKind;
 use rusqlite::{Connection, OptionalExtension as _};
 use uuid::Uuid;
 
@@ -298,10 +297,10 @@ fn keep(db: &Connection, author: &str, summary: &str) -> rusqlite::Result<()> {
             .execute([id])?;
         }
     }
-    // Undo needs the page as it was when a block came, went, or moved in a page with a table: the user can change
-    // the table since, and then nothing else tells the row and the column of a cell. One value has all of it.
-    // shortcut: 300 new rows, one by one, in a table of 200 rows and 6 columns keep about 40 MB for 30 days. Keep
-    // only the difference from the change before if assistants write logs in tables.
+    // Undo needs the page as it was when a block came, went, or moved: the user can change the page since, and then
+    // nothing else tells the place of a block, such as the row and the column of a cell. One value has all of it.
+    // shortcut: 300 new blocks, one by one, in a page of 1,400 blocks keep about 24 MB for 30 days. Keep only the
+    // difference from the change before if assistants write long logs.
     db.prepare_cached(
         "INSERT INTO assistant_cell (change_id, kind, row, name, page_id, before) \
          SELECT ?1, 'page_blocks', hex(page_id), 'places', page_id, \
@@ -310,10 +309,9 @@ fn keep(db: &Connection, author: &str, summary: &str) -> rusqlite::Result<()> {
                  WHERE kind = 'block' AND name IN ('id', 'order_key')) \
              AND page_id NOT IN (SELECT page_id FROM touched \
                  WHERE kind = 'page' AND name = 'id' AND before IS NULL) \
-         GROUP BY page_id HAVING max(kind = ?2) OR page_id IN (SELECT page_id FROM touched \
-             WHERE kind = 'block' AND name = 'kind' AND before = ?2)",
+         GROUP BY page_id",
     )?
-    .execute((id, BlockKind::Table(mind_editor::Table::NEW).code()))?;
+    .execute([id])?;
     // A new order key alone, such as after a move of another block, shows nothing new in the block.
     db.execute(
         "INSERT OR REPLACE INTO assistant_mark (block_id, author) \

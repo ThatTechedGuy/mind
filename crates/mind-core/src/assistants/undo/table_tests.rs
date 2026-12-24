@@ -212,8 +212,17 @@ fn undo_leaves_no_loose_part_of_a_table() {
     let short = &one[..7];
     let two_short = [&two[..4], &two[7..]].concat();
     let narrow = [&one[..3], &one[4..6], &one[7..9]].concat();
+    let tabs = [
+        ("", BlockKind::Tabs { active: 0 }, 0),
+        ("one", BlockKind::Tab, 1),
+        ("two", BlockKind::Tab, 1),
+    ];
+    let tabs = tabs.map(|(text, kind, depth)| {
+        Block::new(BlockId::new(), text.to_owned()).with_kind(kind, depth)
+    });
+    let last_tab = [&tabs[..1], &tabs[2..]].concat();
     // The page, the page of the assistant, the page of the user after it, and the page after Undo.
-    let cases: [[Vec<Block>; 4]; 5] = [
+    let cases: [[Vec<Block>; 4]; 8] = [
         [
             [&one, &end[..]].concat(),
             [short, &end].concat(),
@@ -243,6 +252,26 @@ fn undo_leaves_no_loose_part_of_a_table() {
             [&top, &end[..]].concat(),
             [&top, &new[..], &end].concat(),
             [&top, &new[..], &one, &end].concat(),
+        ],
+        // A tab comes back in its tabs block, with a table in the page and with none.
+        [
+            [&one, &tabs[..], &end].concat(),
+            [&one, &tabs[..2], &end].concat(),
+            [&one, &end[..]].concat(),
+            [&one, &last_tab[..], &end].concat(),
+        ],
+        [
+            [&top, &tabs[..], &end].concat(),
+            [&top, &tabs[..2], &end].concat(),
+            [&top, &end[..]].concat(),
+            [&top, &last_tab[..], &end].concat(),
+        ],
+        // The user puts a table at the place of the blocks that come back.
+        [
+            [&top, &tabs[..], &end].concat(),
+            [&top, &end[..]].concat(),
+            [&top, &one[..], &end].concat(),
+            [&top, &one[..], &tabs, &end].concat(),
         ],
     ];
     for (step, [base, theirs, mine, want]) in cases.into_iter().enumerate() {

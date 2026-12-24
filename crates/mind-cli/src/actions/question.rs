@@ -71,12 +71,10 @@ fn differing_words(old: &str, new: &str) -> Vec<[String; 3]> {
 fn cut(mut parts: Vec<(bool, String)>, between: &str) -> String {
     if parts.len() > PARTS {
         parts.sort_by_key(|(takes_away, _)| !takes_away);
-    }
-    let mut parts: Vec<String> = parts.into_iter().map(|(_, part)| part).collect();
-    if parts.len() > PARTS {
         let more = parts.split_off(PARTS - 1).len();
-        parts.push(format!("change {more} other parts"));
+        parts.push((false, format!("change {more} other parts")));
     }
+    let parts: Vec<String> = parts.into_iter().map(|(_, part)| part).collect();
     parts.join(between)
 }
 

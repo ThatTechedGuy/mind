@@ -3,17 +3,14 @@
 //! Why: Markdown has no ids, no width of a picture, and no open state of a toggle. A new note from
 //! the Markdown alone would lose them, and a sync would see each block as new.
 //! How: the reader reads the Markdown of the old note (the shadow) and the new Markdown. Block i of
-//! the shadow stands for block i of the old note. First the equal blocks at the start and at the
-//! end match, then the other equal blocks, and then those that are equal but at another depth. A
-//! map from each block to its places makes this fast on a long page. A new block that is still
+//! the shadow stands for block i of the old note. First the equal blocks match, and then those that
+//! are equal but at another depth: see `pairs`. A new block that is still
 //! alone takes the id of the old block after the last match, when no other block has it. The rows and
 //! the cells of a table match by their place in it: see `tables`.
 
-use std::collections::{BTreeSet, HashMap};
-use std::ops::Range;
-
 use mind_editor::{Block, BlockId, BlockKind, Document, Span, Spans};
 
+use super::pairs::Pairs;
 use super::read::{Draft, read};
 use super::tables::match_tables;
 use super::text::is_space;
@@ -45,79 +42,18 @@ pub(super) fn edit(old: &Document, markdown: &str) -> Option<Document> {
 }
 
 /// The index of the block of `shadow` that each block of `new` is, or `None` for a new block.
-fn places(shadow: &[Draft], new: &[Draft]) -> Vec<Option<usize>> {
-    let equal = |(a, b): &(&Draft, &Draft)| a == b;
-    let start = shadow.iter().zip(new).take_while(equal).count();
-    let rest = shadow[start..].iter().rev().zip(new[start..].iter().rev());
-    let end = rest.take_while(equal).count();
-    let middle = start..new.len() - end;
-    let mut places: Vec<Option<usize>> = (0..new.len())
-        .map(|at| match middle.contains(&at) {
-            true => None,
-            false if at < start => Some(at),
-            false => Some(at + shadow.len() - new.len()),
-        })
-        .collect();
-    let mut free = vec![false; shadow.len()];
-    free[start..shadow.len() - end].fill(true);
-    match_equal(
-        shadow,
-        new,
-        &mut places,
-        &mut free,
-        middle.clone(),
-        |draft| (Some(draft.depth), draft.kind, &draft.text, &draft.spans),
-    );
-    match_equal(
-        shadow,
-        new,
-        &mut places,
-        &mut free,
-        middle.clone(),
-        |draft| (None, draft.kind, &draft.text, &draft.spans),
-    );
-    let mut next = middle.start;
-    for at in middle {
-        if places[at].is_none() && free.get(next) == Some(&true) {
-            free[next] = false;
-            places[at] = Some(next);
-        }
-        next = places[at].map_or(next, |place| place + 1);
+fn places<'a>(shadow: &'a [Draft], new: &'a [Draft]) -> Vec<Option<usize>> {
+    let mut places = Pairs::new(shadow.len(), new.len());
+    for with_depth in [true, false] {
+        let key = |draft: &'a Draft| {
+            let depth = with_depth.then_some(draft.depth);
+            Some((depth, draft.kind, &draft.text, &draft.spans))
+        };
+        let keys = |drafts: &'a [Draft]| drafts.iter().map(key).collect::<Vec<_>>();
+        places.equal(&keys(shadow), &keys(new));
     }
-    places
-}
-
-/// What must be equal in two blocks that match: the depth, when it counts, the kind, the text, and
-/// the styles.
-type Key<'a> = (Option<u8>, BlockKind, &'a String, &'a Spans);
-
-/// Gives each block of `middle` that has no place the place of a free block with the same `key`:
-/// the next one after the last match, or else the first one.
-fn match_equal<'a>(
-    shadow: &'a [Draft],
-    new: &'a [Draft],
-    places: &mut [Option<usize>],
-    free: &mut [bool],
-    middle: Range<usize>,
-    key: impl Fn(&'a Draft) -> Key<'a>,
-) {
-    let mut waiting: HashMap<Key, BTreeSet<usize>> = HashMap::new();
-    for (at, draft) in shadow.iter().enumerate().filter(|(at, _)| free[*at]) {
-        waiting.entry(key(draft)).or_default().insert(at);
-    }
-    // The blocks before `middle` are at the same place in both lists.
-    let mut next = middle.start;
-    for at in middle {
-        if places[at].is_none()
-            && let Some(equal) = waiting.get_mut(&key(&new[at]))
-            && let Some(&found) = equal.range(next..).next().or(equal.first())
-        {
-            equal.remove(&found);
-            free[found] = false;
-            places[at] = Some(found);
-        }
-        next = places[at].map_or(next, |place| place + 1);
-    }
+    places.next();
+    places.of_new
 }
 
 /// The block `old`, which Markdown shows as `shadow`, after its Markdown became `new`.

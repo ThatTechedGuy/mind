@@ -4,7 +4,7 @@
 //! How: methods of `DatabaseContent` that read the content and give `Change`s. They change nothing. The
 //! app does the changes with `DatabaseContent::apply`, which gives the changes of Undo, and saves them.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, iter};
 
 use super::text::Reader;
 use crate::{
@@ -43,20 +43,22 @@ impl DatabaseContent {
         self.fields.last().map_or("", |field| &field.order_key)
     }
 
-    /// Adds a field of the kind `kind` at the end. Its name is the name of the kind, with a number when
-    /// another field has that name. Returns its id also.
-    pub fn add_field(&self, kind: FieldKind) -> (FieldId, Vec<Change>) {
-        let names: HashSet<&str> = self.fields.iter().map(|field| &*field.name).collect();
-        let name = match names.contains(kind.name()) {
-            false => kind.name().to_owned(),
-            true => (2..)
-                .map(|number| format!("{} {number}", kind.name()))
-                .find(|name| !names.contains(name.as_str()))
-                .expect("the numbers do not end"),
+    /// `name`, or with a number when another field has that name, such as "Status 2". Capital letters do not
+    /// count, because an assistant finds a field without them.
+    pub(super) fn free_field_name(&self, name: &str) -> String {
+        let is_free = |name: &String| {
+            let mut fields = self.fields.iter();
+            !fields.any(|field| field.name.to_lowercase() == name.to_lowercase())
         };
+        let mut names = iter::once(name.to_owned()).chain((2..).map(|n| format!("{name} {n}")));
+        names.find(is_free).expect("the names have no end")
+    }
+
+    /// Adds a field of the kind `kind` at the end, with the name of the kind. Returns its id also.
+    pub fn add_field(&self, kind: FieldKind) -> (FieldId, Vec<Change>) {
         let field = Field {
             id: FieldId::new(),
-            name,
+            name: self.free_field_name(kind.name()),
             kind,
             order_key: key_at_end(self.last_field_key()),
         };
@@ -236,6 +238,20 @@ mod tests {
             rules::text::read_date,
         },
     };
+
+    /// An assistant finds a field by its name without capital letters, thus "Text" is not free after "text".
+    #[test]
+    fn a_new_field_gets_a_free_name() {
+        let mut content = Sample::new(1, 7).content;
+        let mut add = || {
+            let (id, changes) = content.add_field(FieldKind::Text);
+            content.apply(changes);
+            let name = content.field(id).unwrap().name.to_lowercase();
+            content.apply(content.rename_field(id, &name));
+            name
+        };
+        assert_ne!(add(), add());
+    }
 
     /// Each kind changes to each other kind, with random values. A value stays when its text fits the
     /// new kind: it then has the same text. The others go, and `lost` counts them. Undo is exact.

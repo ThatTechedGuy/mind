@@ -3,18 +3,21 @@
 //! Why: many cells of a table have the same text or no text. When a cell gets the id of an equal cell in another
 //! column, a merge and Undo put the text under the wrong header.
 //! How: a column is the old one with the same header. A row is the old one with the same texts in these columns, or
-//! else with one same text, from the left. A row that is still alone is the old row after the last one. A new
+//! else the one that most columns vote for. A row that is still alone is the old row after the last one. A new
 //! header, or a header that two columns have, is the old column with the most equal texts, or else the one at its
 //! place. A cell is then the old cell of its row and its column.
 
-use std::{collections::HashMap, hash::Hash, ops::Range};
+use std::{cmp::Reverse, collections::HashMap, ops::Range};
 
-use mind_editor::{BlockKind, common};
+use mind_editor::BlockKind;
 
-use super::read::Draft;
+use super::{pairs::Pairs, read::Draft};
 
 /// The rows of a table: the place of the row, and the places of its cells.
 type Rows = Vec<(usize, Range<usize>)>;
+
+/// One table: the blocks of the note, and its rows.
+type Side<'a> = (&'a [Draft], &'a Rows);
 
 /// The tables of `blocks`: the place of each table, and its rows.
 fn tables_of(blocks: &[Draft]) -> Vec<(usize, Rows)> {
@@ -34,92 +37,26 @@ fn tables_of(blocks: &[Draft]) -> Vec<(usize, Rows)> {
     tables
 }
 
-/// Which old item each new item is.
-struct Pairs {
-    of_new: Vec<Option<usize>>,
-    /// Whether no new item is this old item.
-    free: Vec<bool>,
-}
-
-impl Pairs {
-    fn new(old: usize, new: usize) -> Self {
-        Self {
-            of_new: vec![None; new],
-            free: vec![true; old],
-        }
-    }
-
-    fn set(&mut self, at: usize, old: usize) {
-        self.of_new[at] = Some(old);
-        self.free[old] = false;
-    }
-
-    /// Pairs the items that are still alone and have the same key: first those in the same order, and then
-    /// those that moved. An item with no key stays alone.
-    fn equal<K: Eq + Hash>(&mut self, old: &[Option<K>], new: &[Option<K>]) {
-        let olds = (0..old.len()).filter(|&at| self.free[at] && old[at].is_some());
-        let olds: Vec<usize> = olds.collect();
-        let news = (0..new.len()).filter(|&at| self.of_new[at].is_none() && new[at].is_some());
-        let news: Vec<usize> = news.collect();
-        let keys = |places: &[usize], keys| -> Vec<&K> {
-            let keys: &[Option<K>] = keys;
-            places.iter().filter_map(|&at| keys[at].as_ref()).collect()
-        };
-        for (a, b) in common(&keys(&olds, old), &keys(&news, new)) {
-            self.set(news[b], olds[a]);
-        }
-        let mut waiting: HashMap<&K, Vec<usize>> = HashMap::new();
-        for &at in olds.iter().rev().filter(|&&at| self.free[at]) {
-            waiting
-                .entry(old[at].as_ref().expect("it has a key"))
-                .or_default()
-                .push(at);
-        }
-        for at in news {
-            let key = new[at].as_ref().filter(|_| self.of_new[at].is_none());
-            if let Some(old) = key.and_then(|key| waiting.get_mut(key)?.pop()) {
-                self.set(at, old);
-            }
-        }
-    }
-
-    /// Pairs each item that is still alone with the old item after the last one.
-    fn next(&mut self) {
-        let mut next = 0;
-        for at in 0..self.of_new.len() {
-            if self.of_new[at].is_none() && self.free.get(next) == Some(&true) {
-                self.set(at, next);
-            }
-            next = self.of_new[at].map_or(next, |old| old + 1);
-        }
-    }
-}
-
-/// Gives each row and each cell of `new` its place in `shadow`. The other blocks keep their places.
+/// Gives each table of `new` with its rows and cells its place in `shadow`. The other blocks keep their places.
 pub(super) fn match_tables(shadow: &[Draft], new: &[Draft], places: &mut [Option<usize>]) {
     let (old_tables, new_tables) = (tables_of(shadow), tables_of(new));
-    // The old table of each old row and cell.
+    // The old table of each old block that is in a table.
     let mut table_of = vec![None; shadow.len()];
-    for (table, (_, rows)) in old_tables.iter().enumerate() {
-        for (row, cells) in rows {
-            table_of[*row..cells.end].fill(Some(table));
-        }
+    for (table, (block, rows)) in old_tables.iter().enumerate() {
+        let end = rows.last().map_or(block + 1, |(_, cells)| cells.end);
+        table_of[*block..end].fill(Some(table));
     }
-    let is_part = |draft: &Draft| draft.kind == BlockKind::TableRow || draft.kind.is_cell();
     let mut tables = Pairs::new(old_tables.len(), new_tables.len());
     // A table is the old one that has the most of its texts, or else the one of its table block.
     for (at, (block, rows)) in new_tables.iter().enumerate() {
         let mut count = vec![0; old_tables.len()];
-        for cell in rows.iter().flat_map(|(_, cells)| cells.clone()) {
-            if let Some(table) = places[cell].and_then(|old| table_of[old])
-                && !new[cell].text.is_empty()
-            {
+        let cells = rows.iter().flat_map(|(_, cells)| cells.clone());
+        for cell in cells.filter(|&cell| !new[cell].text.is_empty()) {
+            if let Some(table) = places[cell].and_then(|old| table_of[old]) {
                 count[table] += 1;
             }
         }
-        let own = old_tables
-            .iter()
-            .position(|(old, _)| places[*block] == Some(*old));
+        let own = places[*block].and_then(|old| table_of[old]);
         let all = (0..count.len()).filter(|&table| tables.free[table]);
         let most = all.max_by_key(|&table| (count[table], own == Some(table)));
         if let Some(table) = most.filter(|&table| count[table] > 0 || own == Some(table)) {
@@ -127,13 +64,9 @@ pub(super) fn match_tables(shadow: &[Draft], new: &[Draft], places: &mut [Option
         }
     }
     // Only the tables tell the places now, thus no two blocks get one id.
-    let is_old_table = |at: usize| matches!(shadow[at].kind, BlockKind::Table(_));
     for (draft, place) in new.iter().zip(&mut *places) {
-        let is_table = matches!(draft.kind, BlockKind::Table(_));
-        if is_part(draft)
-            || is_table
-            || place.is_some_and(|at| table_of[at].is_some() || is_old_table(at))
-        {
+        let is_part = matches!(draft.kind, BlockKind::Table(_) | BlockKind::TableRow);
+        if is_part || draft.kind.is_cell() || place.is_some_and(|at| table_of[at].is_some()) {
             *place = None;
         }
     }
@@ -145,89 +78,117 @@ pub(super) fn match_tables(shadow: &[Draft], new: &[Draft], places: &mut [Option
     }
 }
 
-/// Gives each row and each cell of one table its place.
-fn match_table(old: (&[Draft], &Rows), new: (&[Draft], &Rows), places: &mut [Option<usize>]) {
-    fn text<'a>((blocks, rows): (&'a [Draft], &Rows), row: usize, column: usize) -> &'a str {
-        let cells = rows[row].1.clone();
-        cells
-            .skip(column)
-            .map(|at| &*blocks[at].text)
-            .next()
-            .unwrap_or("")
+/// The text of the cell `column` of the row `row`.
+fn text((blocks, rows): Side<'_>, row: usize, column: usize) -> &str {
+    let cell = rows[row].1.clone().nth(column);
+    cell.map_or("", |at| &blocks[at].text)
+}
+
+/// Pairs the rows that are still alone and that have some equal texts. `old` and `new` have the known columns, in
+/// the same order. A text that is there once in a column before and after is a vote for two rows. A column with
+/// more such texts counts more: names tell a row better than "Open" or a tick does.
+fn vote(rows: &mut Pairs, old: (Side<'_>, &[usize]), new: (Side<'_>, &[usize])) {
+    /// The row of each text that is there once in the column.
+    fn once(side: Side<'_>, column: usize) -> HashMap<&str, Option<usize>> {
+        let mut row_of = HashMap::new();
+        for row in 0..side.1.len() {
+            let found = row_of.entry(text(side, row, column));
+            found.and_modify(|row| *row = None).or_insert(Some(row));
+        }
+        row_of.remove("");
+        row_of
     }
-    fn width((_, rows): (&[Draft], &Rows)) -> usize {
-        rows.iter().map(|(_, cells)| cells.len()).max().unwrap_or(0)
+    let mut votes: HashMap<(usize, usize), usize> = HashMap::new();
+    let mut most = 0;
+    for (&old_column, &new_column) in old.1.iter().zip(new.1) {
+        let old_rows = once(old.0, old_column);
+        let new_rows = once(new.0, new_column).into_iter();
+        let pairs = new_rows.filter_map(|(text, row)| Some(((*old_rows.get(text)?)?, row?)));
+        let pairs: Vec<(usize, usize)> = pairs.collect();
+        most = most.max(pairs.len());
+        for pair in &pairs {
+            *votes.entry(*pair).or_default() += pairs.len();
+        }
+    }
+    // Two rows need as many votes as the best column alone gives.
+    let mut votes: Vec<_> = votes
+        .into_iter()
+        .filter(|(_, count)| *count >= most)
+        .collect();
+    votes.sort_by_key(|(pair, count)| (Reverse(*count), *pair));
+    for ((old, new), _) in votes {
+        if rows.free[old] && rows.of_new[new].is_none() {
+            rows.set(new, old);
+        }
+    }
+}
+
+/// Gives each row and each cell of one table its place.
+fn match_table(old: Side<'_>, new: Side<'_>, places: &mut [Option<usize>]) {
+    /// The texts of each row in `columns`, or `None` for a row with no text there.
+    fn texts<'a>(side: Side<'a>, columns: &[usize]) -> Vec<Option<Vec<&'a str>>> {
+        let row = |row| -> Vec<&str> { columns.iter().map(|&at| text(side, row, at)).collect() };
+        let rows = (0..side.1.len()).map(row);
+        rows.map(|texts| Some(texts).filter(|texts| texts.iter().any(|text| !text.is_empty())))
+            .collect()
     }
     if old.1.is_empty() || new.1.is_empty() {
         return;
     }
-    // The headers of a table. With `once`, a header that is there more than one time is `None`.
-    let headers = |side, once: bool| -> Vec<Option<&str>> {
-        let all: Vec<&str> = (0..width(side))
-            .map(|column| text(side, 0, column))
-            .collect();
-        let is_alone = |header: &str| all.iter().filter(|other| **other == header).count() == 1;
-        let headers = all.iter().copied();
-        headers
-            .map(|header| Some(header).filter(|header| !once || is_alone(header)))
+    let [old_all, new_all] = [old, new].map(|side| -> Vec<Option<&str>> {
+        let columns = 0..side.1[0].1.len();
+        columns.map(|column| Some(text(side, 0, column))).collect()
+    });
+    // A header that two columns have does not tell the column.
+    let [old_once, new_once] = [&old_all, &new_all].map(|all| -> Vec<Option<&str>> {
+        let is_alone = |header: &_| all.iter().filter(|other| *other == header).count() == 1;
+        all.iter()
+            .map(|header| header.filter(|_| is_alone(header)))
             .collect()
-    };
-    let mut columns = Pairs::new(width(old), width(new));
-    let (old_once, new_once) = (headers(old, true), headers(new, true));
+    });
+    let mut columns = Pairs::new(old_all.len(), new_all.len());
     columns.equal(&old_once, &new_once);
-    // With as many columns as before, a new header at the same place is a new name. The texts tell more when two
-    // columns have one header.
-    let is_as_wide = width(old) == width(new);
-    if is_as_wide && old_once.iter().chain(&new_once).all(Option::is_some) {
-        columns.next();
-    }
     // The known columns, as in the old and in the new table.
     let known = columns.of_new.iter().enumerate();
     let (known_new, known_old): (Vec<usize>, Vec<usize>) =
         known.filter_map(|(at, old)| Some((at, (*old)?))).unzip();
-    let texts = |side: (&'_ [Draft], &Rows), columns: &[usize]| -> Vec<Option<Vec<String>>> {
-        let row = |row| {
-            columns
-                .iter()
-                .map(|&column| text(side, row, column).to_owned())
-                .collect()
-        };
-        (0..side.1.len())
-            .map(|at| {
-                Some(row(at))
-                    .filter(|texts: &Vec<String>| texts.iter().any(|text| !text.is_empty()))
-            })
-            .collect()
-    };
     let mut rows = Pairs::new(old.1.len(), new.1.len());
-    rows.equal(&texts(old, &known_old), &texts(new, &known_new));
-    for (&old_column, &new_column) in known_old.iter().zip(&known_new) {
-        rows.equal(&texts(old, &[old_column]), &texts(new, &[new_column]));
+    // Equal headers do not tell the columns, but with as many columns as before an equal row is the same row.
+    let is_as_wide = old_all.len() == new_all.len();
+    if is_as_wide {
+        let all: Vec<usize> = (0..old_all.len()).collect();
+        rows.equal(&texts(old, &all), &texts(new, &all));
     }
+    rows.equal(&texts(old, &known_old), &texts(new, &known_new));
+    vote(&mut rows, (old, &known_old), (new, &known_new));
     rows.next();
     // A new header, or one of two equal headers: the texts below it tell the column.
-    for column in 0..columns.of_new.len() {
+    for column in 0..new_all.len() {
         if columns.of_new[column].is_some() {
             continue;
         }
-        let equal = |&old_column: &usize| {
+        let equal = |old_column: usize| {
             let rows = rows.of_new.iter().enumerate().skip(1);
-            let equal = rows.filter(|(row, old_row)| {
-                let new_text = text(new, *row, column);
-                !new_text.is_empty()
-                    && old_row.is_some_and(|row| text(old, row, old_column) == new_text)
-            });
-            equal.count()
+            let rows = rows.filter_map(|(row, old_row)| Some((row, (*old_row)?)));
+            let texts =
+                rows.map(|(row, old_row)| [text(new, row, column), text(old, old_row, old_column)]);
+            texts
+                .filter(|[new, old]| !new.is_empty() && new == old)
+                .count()
         };
-        let free = (0..columns.free.len()).filter(|&column| columns.free[column]);
+        // The first of the best ones: `max_by_key` gives the last one.
+        let free = (0..old_all.len())
+            .rev()
+            .filter(|&column| columns.free[column]);
         let most = free
-            .map(|column| (equal(&column), column))
-            .max_by_key(|(count, column)| (*count, std::cmp::Reverse(*column)));
+            .map(|column| (equal(column), column))
+            .max_by_key(|(count, _)| *count);
         if let Some((1.., old_column)) = most {
             columns.set(column, old_column);
         }
     }
-    columns.equal(&headers(old, false), &headers(new, false));
+    columns.equal(&old_all, &new_all);
+    // With as many columns as before, a new header at the same place is a new name.
     if is_as_wide {
         columns.next();
     }

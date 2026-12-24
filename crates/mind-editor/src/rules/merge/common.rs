@@ -33,7 +33,8 @@ fn common_between<T: Eq + Hash>(old: &[T], new: &[T]) -> Vec<(usize, usize)> {
     }
     // Each pair with the pair before it in its list. `ends[n]` is the pair with the smallest place that ends a
     // list of `n + 1` pairs.
-    let (mut pairs, mut ends) = (Vec::with_capacity(old.len()), Vec::<usize>::new());
+    let mut pairs: Vec<(usize, usize, Option<usize>)> = Vec::with_capacity(old.len());
+    let mut ends: Vec<usize> = Vec::new();
     let most = (PAIRS / old.len().max(1)).max(8);
     // The items are as far from their old places as the last item that is in the new list one time. Lines
     // that repeat can pair up wrong at first.
@@ -46,10 +47,7 @@ fn common_between<T: Eq + Hash>(old: &[T], new: &[T]) -> Vec<(usize, usize)> {
         let near = near.saturating_sub(most)..(near + most).min(places.len());
         // The last place first, thus a list has each old item only one time.
         for &place in places[near].iter().rev() {
-            let length = ends.partition_point(|&end: &usize| {
-                let (_, end, _): (usize, usize, Option<usize>) = pairs[end];
-                end < place
-            });
+            let length = ends.partition_point(|&end| pairs[end].1 < place);
             let before = length.checked_sub(1).map(|before| ends[before]);
             match ends.get_mut(length) {
                 Some(end) => *end = pairs.len(),

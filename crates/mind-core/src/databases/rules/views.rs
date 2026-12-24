@@ -4,8 +4,6 @@
 //! How: methods of `DatabaseContent` that read the content and give `Change`s, as the methods of `edit`
 //! do.
 
-use std::iter;
-
 use super::{
     edit::{edited, key_at_end, rename},
     text::new_choice,
@@ -54,17 +52,11 @@ impl DatabaseContent {
         (id, changes)
     }
 
-    /// Adds the field "Status" with three choices, for the columns of a board. It gets another name when a
-    /// field has this one, such as "Status 2".
+    /// Adds the field "Status" with three choices, for the columns of a board.
     pub fn add_status(&self) -> Vec<Change> {
-        let is_free = |name: &String| {
-            let mut fields = self.fields.iter();
-            !fields.any(|field| field.name.to_lowercase() == name.to_lowercase())
-        };
-        let mut names = iter::once("Status".to_owned()).chain((2..).map(|n| format!("Status {n}")));
         let field = Field {
             id: FieldId::new(),
-            name: names.find(is_free).expect("the names have no end"),
+            name: self.free_field_name("Status"),
             kind: FieldKind::Choice,
             order_key: key_at_end(self.last_field_key()),
         };

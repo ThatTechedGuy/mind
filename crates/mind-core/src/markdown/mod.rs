@@ -13,6 +13,7 @@
 
 mod edit;
 mod language;
+mod pairs;
 mod read;
 mod tables;
 #[cfg(test)]

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use mind_editor::{Block, BlockId, BlockKind, Document, Table, merge};
 
-use super::super::{edit, write};
+use super::{super::edit, random::Random};
 
 /// The rows with their cells. The first row has the headers, and the first cell of a row its name.
 type Texts = Vec<Vec<String>>;
@@ -114,11 +114,8 @@ fn change<T: Clone>(
 /// side removed go, when the other side wrote nothing in them.
 #[test]
 fn a_table_keeps_each_value_under_its_header() {
-    let mut seed = 5_u64;
-    let mut below = |n: usize| {
-        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-        (seed >> 33) as usize % n
-    };
+    let mut random = Random(5);
+    let mut below = |n| random.below(n);
     for step in 0..5_000 {
         let (height, width) = (3 + below(3), 3 + below(3));
         let table = Block::new(BlockId::new(), String::new());
@@ -158,9 +155,6 @@ fn a_table_keeps_each_value_under_its_header() {
             "theirs",
         );
         let line = |row: &Vec<String>| format!("| {} |\n", row.join(" | "));
-        let markdown =
-            write(base.blocks()).replace(&old.iter().skip(1).map(line).collect::<String>(), "");
-        assert!(markdown.contains("| ---"), "{markdown}");
         let markdown = format!(
             "{}|{}\n{}",
             line(&new[0]),
@@ -243,6 +237,37 @@ fn a_table_finds_its_old_columns_and_rows() {
         &["Bob", "20", "Paris"],
         &["Cy", "30", "Oslo"],
     ];
+    let tasks: &[&[&str]] = &[
+        &["Task", "Status"],
+        &["Tea", "Open"],
+        &["Cal Ann", "Open"],
+        &["Rent", "Open"],
+    ];
+    let numbers: &[&[&str]] = &[
+        &["No", "Task", "Who"],
+        &["1", "Tea", "Sam"],
+        &["2", "Call", "Bob"],
+    ];
+    let ticks: &[&[&str]] = &[&["Done", "Task"], &["x", "Tea"], &["", "Call"]];
+    let shops: &[&[&str]] = &[
+        &["Task", "Status", "Note"],
+        &["Milk", "open", "shop"],
+        &["Paint", "done", "wall"],
+        &["Read", "done", "book"],
+    ];
+    let people: &[&[&str]] = &[
+        &["Name", "Age", "City"],
+        &["Ann", "10", "Rome"],
+        &["Bob", "20", "Paris"],
+        &["Cy", "30", "Oslo"],
+        &["Di", "40", "Bern"],
+    ];
+    let days: &[&[&str]] = &[
+        &["Day", "", ""],
+        &["Mon", "a", "5"],
+        &["Mon", "b", "6"],
+        &["Mon", "c", "7"],
+    ];
     type Case<'a> = (
         &'a [&'a [&'a str]],
         &'a [&'a [&'a str]],
@@ -307,6 +332,67 @@ fn a_table_finds_its_old_columns_and_rows() {
             &[&["Name", "Age", "City"], &["Cyd", "30", "Oslo"]],
             &[("Cyd", "Cy"), ("Oslo", "Oslo")],
         ),
+        // A new row comes, and another one gets a new name. "Open" is in each row.
+        (
+            tasks,
+            &[
+                &["Task", "Status"],
+                &["Fly", "Open"],
+                &["Tea", "Open"],
+                &["Call Ann", "Open"],
+                &["Rent", "Open"],
+            ],
+            &[("Fly", ""), ("Call Ann", "Cal Ann")],
+        ),
+        // Two rows get the number of each other.
+        (
+            numbers,
+            &[
+                &["No", "Task", "Who"],
+                &["2", "Tea", "Sam"],
+                &["1", "Call", "Bob"],
+            ],
+            &[("Tea", "Tea"), ("Bob", "Bob"), ("2", "1")],
+        ),
+        (
+            ticks,
+            &[&["Done", "Task"], &["", "Tea"], &["x", "Call"]],
+            &[("Tea", "Tea"), ("Call", "Call")],
+        ),
+        // A row goes, and another one with one equal text comes.
+        (
+            shops,
+            &[
+                &["Task", "Status", "Note"],
+                &["Paint", "done", "wall"],
+                &["Read", "done", "book"],
+                &["Call", "open", "phone"],
+            ],
+            &[("phone", ""), ("wall", "wall")],
+        ),
+        // A row goes from a table with no headers.
+        (
+            &[&["", ""], &["Ann", "10"], &["Bob", "20"], &["Cy", "30"]],
+            &[&["", ""], &["Bob", "20"], &["Cy", "30"]],
+            &[("Bob", "Bob"), ("30", "30")],
+        ),
+        // The same in a longer table: each column has more equal texts than the row has.
+        (
+            people,
+            &[
+                &["Name", "Age", "City"],
+                &["Ann", "10", "Rome"],
+                &["Cyd", "30", "Oslo"],
+                &["Di", "40", "Bern"],
+            ],
+            &[("Cyd", "Cy"), ("Bern", "Bern")],
+        ),
+        // A row goes, and only the columns with no header tell the rows.
+        (
+            days,
+            &[&["Day", "", ""], &["Mon", "b", "6"], &["Mon", "c", "7"]],
+            &[("b", "b"), ("7", "7")],
+        ),
         // A column goes, and another one gets a new name.
         (
             names,
@@ -338,6 +424,51 @@ fn a_table_finds_its_old_columns_and_rows() {
                 .unwrap();
             let old = base.blocks().iter().find(|block| block.id() == cell.id());
             assert_eq!(old.map_or("", Block::text), *was, "{text} in {new:?}");
+        }
+    }
+}
+
+/// The table above goes, the first of three rows with one name goes, or the rows get the opposite order. Each other
+/// cell stays the same block.
+#[test]
+fn a_moved_or_removed_part_leaves_the_other_cells() {
+    let tables: [&[[&str; 2]]; 2] = [
+        &[["Day", "Pay"], ["Mon", "5"], ["Mon", "6"], ["Mon", "7"]],
+        &[
+            ["Name", "Age"],
+            ["Ann", "5"],
+            ["Bob", "6"],
+            ["Cy", "7"],
+            ["Di", "8"],
+            ["Ed", "9"],
+        ],
+    ];
+    let blocks = tables.iter().flat_map(|rows| {
+        let table = Block::new(BlockId::new(), String::new());
+        let rows = rows.iter().flat_map(|[a, b]| [row(), cell(a), cell(b)]);
+        [table.with_kind(BlockKind::Table(Table::NEW), 0)]
+            .into_iter()
+            .chain(rows)
+    });
+    let old = Document::new(blocks.collect());
+    let text = |rows: &[[&str; 2]]| -> String {
+        let line = |[a, b]: &[&str; 2]| format!("| {a} | {b} |\n");
+        let rest: String = rows[1..].iter().map(line).collect();
+        format!("{}|---|---|\n{rest}\n", line(&rows[0]))
+    };
+    let mut turned = tables[1].to_vec();
+    turned[1..].reverse();
+    let two_days = [&tables[0][..1], &tables[0][2..]].concat();
+    for (markdown, first) in [
+        (text(tables[1]), 13),
+        (text(&two_days) + &text(tables[1]), 0),
+        (text(tables[0]) + &text(&turned), 0),
+    ] {
+        let new = edit(&old, &markdown).unwrap();
+        for block in new.blocks().iter().filter(|block| block.kind().is_cell()) {
+            let at = old.index_of(block.id()).expect("it is an old cell");
+            assert!(at >= first, "{markdown}");
+            assert_eq!(old.blocks()[at].text(), block.text(), "{markdown}");
         }
     }
 }
