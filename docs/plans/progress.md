@@ -10,14 +10,15 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
 | 9 Databases | Merged | `slice9` | #168 | Merged as `9d9efb8`. Schema version 11. The full suite passes on main: 194 tests | Done |
 | 10 AI assistants | Running | `slice10` | | Started at 10:02 on Dec 24 from `15a79ec`. Schema version 14. Thread `T-01a2a651-287c-7686-bc58-f2b162e14274` | Wait for its reply, check it, and merge |
 | 11 Sync | Waits for 10 | `slice11` | | | |
-| 12a iPhone base | **On hold** | `slice12a` | #167, open | Stopped at `c1738e7`. The CI jobs "iPhone app (blocks)" and "iPhone app (all the others)" failed there. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Do not merge, change, or delete. Wait for the owner's answer |
+| 12a iPhone base | **On hold** | `slice12a` | #167, draft | Stopped at `c1738e7`. The CI jobs "iPhone app (blocks)" and "iPhone app (all the others)" failed there. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Keep the branch. Do not merge, change, or delete it until the owner starts Slice 12 again |
 | 12b iPhone features | **On hold** | | | Not started | Do not start |
 
 ## Hold on Slice 12
 
 On Dec 24 at about 10:00 the owner said: "Do not start slice 12 yet delete all code". Slice 12 is on hold,
-with 12a in it. Do not merge #167, also when its checks are green. Delete nothing until the owner tells
-what "delete all code" covers. Slices 10 and 11 go on, and use nothing from `slice12a`.
+with 12a in it. The owner then answered: "Keep the slice 12 code on its branch, on hold". Thus delete
+nothing, and do not merge #167, also when its checks are green. Start Slice 12 again only when the owner
+says so. Slices 10 and 11 go on, and use nothing from `slice12a`.
 
 - All the work of 12a is on `slice12a` and in #167. Nothing is uncommitted, and none of it is on main.
   The small `mind-ffi` crate on main is older than Slice 12.
