@@ -7,9 +7,9 @@
 //! changed the text of one block, both texts stay: apart when they are at different places, or else one
 //! after the other. A block that one side removed stays when the other side changed it. The order comes
 //! from the side that moved blocks, and the new blocks of the other side go after the block that was
-//! before them. The ops for a
-//! view are in `turn`.
+//! before them. `styles` merges the styles, and `turn` makes the ops for a view.
 
+mod styles;
 mod turn;
 
 pub use turn::turn;
@@ -148,12 +148,17 @@ fn merge_block(base: Option<&Block>, mine: &Block, theirs: &Block) -> Block {
     } else if same(theirs, base) {
         mine.clone()
     } else {
-        merge_text(base.text(), mine, theirs)
+        let [mine, theirs] = styles::share(base, mine, theirs);
+        match (mine.text() == base.text(), theirs.text() == base.text()) {
+            (true, _) => theirs,
+            (_, true) => mine,
+            _ => merge_text(base.text(), &mine, &theirs),
+        }
     };
     text.with_kind(kind, depth)
 }
 
-/// The block `mine` with the text of both. The two texts are not the same, and both are not `base`.
+/// The block `mine` with the text of both. Both texts are not `base`.
 // shortcut: each side is one change from its first to its last new character. When these two parts
 // overlap, the user sees both texts. Compare the words if users and assistants often change different
 // words of one block in the same second.

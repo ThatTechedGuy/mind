@@ -3,12 +3,16 @@
 //! Why: a view, a caret, and the undo history follow ops. A caret in a block that stays must not move.
 //! How: the blocks that `new` does not have go first. Then the blocks that come and the blocks that
 //! move go to their places. The longest list of blocks that are in the same order in both pages does
-//! not move. At the end, each block gets its kind, its depth, and the changed part of its text.
+//! not move. At the end, each block gets its kind, its depth, and the changed part of its text. A page
+//! in a new order goes and comes again as a whole, because a move goes through all the page.
 
 use std::collections::{HashMap, HashSet};
 
 use super::{by_id, difference};
 use crate::{Block, BlockId, Document, Op, replace};
+
+/// The most blocks that move one by one. 200 moves in a page of 10,000 blocks take 3 ms.
+const MOST_MOVES: usize = 200;
 
 /// The ops that turn `document` into `new`. A block of both keeps its place and its id, and only the
 /// changed part of its text goes and comes.
@@ -17,11 +21,11 @@ pub fn turn(document: &Document, new: &Document) -> Vec<Op> {
         return Vec::new();
     }
     let new_of = by_id(new);
-    if !document
-        .blocks()
-        .iter()
-        .any(|b| new_of.contains_key(&b.id()))
-    {
+    let old = by_id(document);
+    // `longest_in_order` reads only the blocks of both pages.
+    let stays = longest_in_order(document, new);
+    let both = old.keys().filter(|id| new_of.contains_key(id)).count();
+    if both == 0 || both - stays.len() > MOST_MOVES {
         return replace(document, new);
     }
     let mut now = document.clone();
@@ -51,8 +55,6 @@ pub fn turn(document: &Document, new: &Document) -> Vec<Op> {
 
     // The blocks that come, and the blocks that move, from the top. Each one goes after the block that
     // is before it in `new`, thus the blocks in between are those that move later.
-    let stays = longest_in_order(&now, new);
-    let old = by_id(document);
     let mut at = 0;
     while let Some(block) = new.blocks().get(at) {
         let (id, after) = (block.id(), before(new, at));
@@ -92,11 +94,13 @@ fn before(document: &Document, index: usize) -> Option<BlockId> {
         .map(|index| document.blocks()[index].id())
 }
 
-/// The most blocks of `now` that have the same order in `new`. The other blocks move around them.
-fn longest_in_order(now: &Document, new: &Document) -> HashSet<BlockId> {
+/// The most blocks of `document` that have the same order in `new`. The other blocks move around them.
+fn longest_in_order(document: &Document, new: &Document) -> HashSet<BlockId> {
     let places = new.blocks().iter().enumerate();
     let places: HashMap<BlockId, usize> = places.map(|(index, b)| (b.id(), index)).collect();
-    let order: Vec<usize> = now.blocks().iter().map(|b| places[&b.id()]).collect();
+    let ids = document.blocks().iter().map(Block::id);
+    let (ids, order): (Vec<BlockId>, Vec<usize>) =
+        ids.filter_map(|id| Some((id, *places.get(&id)?))).unzip();
     // `ends[n]` is the item with the smallest place that ends a list of `n + 1` items in order, and
     // `last` has the item before each item in its list.
     let (mut ends, mut last) = (Vec::<usize>::new(), vec![None; order.len()]);
@@ -111,7 +115,7 @@ fn longest_in_order(now: &Document, new: &Document) -> HashSet<BlockId> {
     let mut stays = HashSet::new();
     let mut item = ends.last().copied();
     while let Some(index) = item {
-        stays.insert(now.blocks()[index].id());
+        stays.insert(ids[index]);
         item = last[index];
     }
     stays

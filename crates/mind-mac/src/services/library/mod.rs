@@ -136,9 +136,10 @@ pub struct Library {
     /// The renamed notes whose links wait for the new title, with the title of the links and the new
     /// title: see `links`.
     renamed: HashMap<PageId, (String, String)>,
-    /// The renames that the open notes have, and the database not yet, in their order: see
-    /// `update_links`.
+    /// The renames that the open notes have, and the database not yet: see `update_links`.
     renames: Vec<Rename>,
+    /// The number of these jobs with no answer yet.
+    link_jobs: usize,
     /// The timer of the change of those links.
     links_timer: Task<()>,
     /// The databases that a view shows.
@@ -174,6 +175,7 @@ impl Library {
             shared_settings: Vec::new(),
             renamed: HashMap::new(),
             renames: Vec::new(),
+            link_jobs: 0,
             links_timer: Task::ready(()),
             open_databases: HashMap::new(),
             pictures: cx.new(|_| Pictures::new(AssetsService::new(db))),

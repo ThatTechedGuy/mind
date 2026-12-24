@@ -38,9 +38,9 @@ impl Library {
         self.open_notes.retain(|_, note| note.upgrade().is_some());
         self.marks.retain(|id, _| self.open_notes.contains_key(id));
         self.load_marks(id, cx);
-        let pages_service = self.pages_service.clone();
+        let (pages_service, link_jobs) = (self.pages_service.clone(), self.link_jobs);
         let note = cx.new(|cx| {
-            let mut note = Note::new(id, document, Some(pages_service));
+            let mut note = Note::new(id, document, Some(pages_service), link_jobs);
             // The database can still have an old title, after a job that failed.
             for rename in &self.renames {
                 note.rename_links(rename.clone(), cx);
@@ -64,23 +64,28 @@ impl Library {
     pub(super) fn save_notes(&mut self, cx: &mut App) -> impl Future<Output = ()> + use<> {
         // shortcut: when the database refuses a title and the app quits before the answer, the links
         // keep the refused title; let this job read the titles first if a user finds such a link.
+        // The database does the renames of the job on its way before the last saves.
+        let renames = match self.link_jobs {
+            0 => Vec::new(),
+            _ => self.renames.clone(),
+        };
         self.update_open_links(cx);
         let saves: Vec<_> = self
             .open_notes
             .values()
             .filter_map(WeakEntity::upgrade)
-            .filter_map(|note| note.update(cx, |note, _| note.save_last()))
+            .filter_map(|note| note.update(cx, |note, _| note.save_last(&renames)))
             .collect();
-        // The links get the new title after the saves, which can have the old one.
-        let links = self.pages_service.update_links(self.renames.clone());
+        let (pages_service, renames) = (self.pages_service.clone(), self.renames.clone());
         async move {
             for saved in saves {
                 if let Err(error) = saved.await {
                     eprintln!("mind: the note was not saved: {error}");
                 }
             }
-            // The database does its jobs in order, thus all the writes are done after this one.
-            if let Err(error) = links.await {
+            // The links get the new title after the saves, which can have the old one. The database does its
+            // jobs in order, thus all the writes are done after this one.
+            if let Err(error) = pages_service.update_links(renames).await {
                 eprintln!("mind: {}: {error}", LINKS_NOT_UPDATED);
             }
         }

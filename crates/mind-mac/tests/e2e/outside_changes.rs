@@ -4,20 +4,27 @@
 //! How: a second `Database` on the same file is the other program, with the name of an assistant. The
 //! clock of the test goes on until the app looks for changes, or until its save comes first.
 
-use std::time::Duration;
+use std::{thread, time::Duration};
 
 use futures_executor::block_on;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, TestAppContext, Window, test::TestWindowExt as _,
 };
 use mind_core::{Database, DropSpot, PageId, PagesService};
-use mind_editor::{Block, BlockId, Document};
+use mind_editor::{Block, BlockId, BlockKind, Document};
+use rusqlite::Connection;
 
-use crate::support::{TempFolder, click, keys, label, open_app, wait_for_saved, wait_until};
+use crate::{
+    page_links,
+    page_tree::wait_for_rows,
+    support::{TempFolder, click, keys, label, open_app, wait_for_saved, wait_until},
+};
 
-/// The time until the app looks for changes, and the time until the save of a note.
+/// The time until the app looks for changes, until the save of a note, and until a new title goes to the
+/// links.
 const LOOK: Duration = Duration::from_millis(250);
 const SAVE: Duration = Duration::from_millis(300);
+const LINKS: Duration = Duration::from_secs(1);
 
 /// The text of each block that shows.
 fn texts(window: &Window) -> Vec<String> {
@@ -130,4 +137,119 @@ fn the_tree_and_the_tabs_follow_an_assistant(cx: &mut TestAppContext) {
     wait_until(window, cx, |window| {
         row(window, 0).as_deref() == Some("Holiday") && window.try_find("undo-toast").is_none()
     });
+}
+
+/// The user renames a page, and an open note links to it. Then the assistant changes the text of the link,
+/// and the user takes that back. The app must not take its own new title for a change of the assistant:
+/// no word comes two times, and the change stays away after Undo.
+#[gpui_kit::test]
+fn a_change_after_a_new_title_in_a_link_comes_one_time(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let database = folder.paths().database;
+    let (user, ids) = page_links::pages(&database, &[("Plan", ""), ("Trip", "See @")]);
+    let claude = PagesService::new(&Database::open(&database).unwrap().by("Claude Code"));
+    cx.executor().allow_parking();
+    let (window, _) = open_app(folder.paths(), cx);
+    wait_for_rows(&[("Plan", 0), ("Trip", 0)], window, cx);
+    page_links::open(1, "Trip", window, cx);
+    page_links::rename("Goals", window, cx);
+    cx.executor().advance_clock(LINKS);
+    wait_until(window, cx, |window| texts(window) == ["See Goals"]);
+    wait_for_saved(&user, ids[1], &["See Goals"]);
+    cx.run_until_parked();
+
+    let base = block_on(claude.text(ids[1])).unwrap();
+    let mut new = base.clone();
+    new.apply(&mind_editor::Op::InsertText {
+        block: base.blocks()[0].id(),
+        at: 0,
+        text: "Read and s".into(),
+        spans: Default::default(),
+    });
+    block_on(claude.save_merged(ids[1], base, new)).unwrap();
+    cx.executor().advance_clock(LOOK);
+    let changed = ["Read and sSee Goals"];
+    wait_until(window, cx, |window| texts(window) == changed);
+    wait_until(window, cx, |window| window.try_find("undo").is_some());
+    click("undo", window, cx);
+    wait_until(window, cx, |window| texts(window) == ["See Goals"]);
+    for _ in 0..4 {
+        cx.executor().advance_clock(LINKS);
+        cx.run_until_parked();
+    }
+    assert_eq!(block_on(claude.preview(ids[1], 5)).unwrap(), ["See Goals"]);
+    wait_until(window, cx, |window| texts(window) == ["See Goals"]);
+}
+
+/// The user removes a block, and another program keeps the file busy, thus that save waits. The user takes
+/// the removal back and types in the next block, which the other program changes also. The block that came
+/// back must stay.
+#[gpui_kit::test]
+fn a_block_that_comes_back_during_a_save_stays(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let (claude, id, window) = open_page(&folder, &["one", "two", "three"], cx);
+    let other = Connection::open(folder.paths().database).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    click(("block", 1u32), window, cx);
+    keys(&["escape", "backspace"], window, cx);
+    wait_until(window, cx, |window| texts(window) == ["one", "three"]);
+    cx.executor().advance_clock(SAVE);
+    cx.run_until_parked();
+    keys(&["cmd-z"], window, cx);
+    wait_until(window, cx, |window| {
+        texts(window) == ["one", "two", "three"]
+    });
+    click(("block", 2u32), window, cx);
+    keys(&["cmd-right", "' typed"], window, cx);
+    cx.executor().advance_clock(SAVE);
+    cx.run_until_parked();
+    other
+        .execute("UPDATE block SET kind = 1 WHERE text = 'three'", [])
+        .unwrap();
+    other.execute_batch("COMMIT").unwrap();
+    // Each save that the database refuses is followed by the next one.
+    for _ in 0..20 {
+        cx.run_until_parked();
+        thread::sleep(Duration::from_millis(10));
+        cx.executor().advance_clock(SAVE);
+    }
+    let all = ["one", "two", "three typed"];
+    wait_for_saved(&claude, id, &all);
+    wait_until(window, cx, |window| texts(window) == all);
+    let kind = block_on(claude.text(id)).unwrap().blocks()[2].kind();
+    assert_eq!(kind, BlockKind::Heading1);
+}
+
+/// The assistant gives the blocks a new order again and again, with more than one move each time. The next
+/// key always goes to the block of the caret.
+#[gpui_kit::test]
+fn the_caret_stays_in_its_block_when_an_assistant_moves_blocks(cx: &mut TestAppContext) {
+    let folder = TempFolder::new();
+    let (claude, id, window) = open_page(&folder, &["a", "b", "c", "d", "e", "f"], cx);
+    click(("block", 2u32), window, cx);
+    keys(&["cmd-right"], window, cx);
+    let orders = [
+        [5, 4, 3, 2, 1, 0],
+        [1, 0, 3, 2, 5, 4],
+        [2, 4, 0, 5, 1, 3],
+        [3, 5, 1, 4, 0, 2],
+        [4, 0, 5, 2, 3, 1],
+        [0, 3, 1, 5, 2, 4],
+    ];
+    for order in orders {
+        let base = block_on(claude.text(id)).unwrap();
+        let blocks = order.map(|index| base.blocks()[index].clone()).to_vec();
+        let mut want: Vec<_> = blocks.iter().map(|block| block.text().to_owned()).collect();
+        block_on(claude.save_merged(id, base, Document::new(blocks))).unwrap();
+        cx.executor().advance_clock(LOOK);
+        wait_until(window, cx, |window| texts(window) == want);
+        keys(&["'!"], window, cx);
+        let block = want.iter_mut().find(|text| text.starts_with('c')).unwrap();
+        block.push('!');
+        wait_until(window, cx, |window| texts(window) == want);
+        cx.executor().advance_clock(SAVE);
+        let want: Vec<_> = want.iter().map(String::as_str).collect();
+        wait_for_saved(&claude, id, &want);
+        cx.run_until_parked();
+    }
 }

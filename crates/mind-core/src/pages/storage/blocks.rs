@@ -105,16 +105,19 @@ impl PagesService {
     }
 }
 
-/// The versions of a block that an app knows: the block before it and the block. `None` is a page without
-/// the block.
-pub type KnownBlock = Vec<Option<(Option<BlockId>, Block)>>;
+/// A block as an app knows it: the block before it and the block. `None` is a page without the block.
+pub type KnownBlock = Option<(Option<BlockId>, Block)>;
 
 impl PagesService {
-    /// As `save_changes`, but only when the database has a version of `known` for each of its blocks. When
-    /// another program changed one of them, it saves nothing and returns the page of the database. Then
-    /// the app merges the two with `mind_editor::merge`, and saves again.
-    ///
-    /// `known` has the version of the last save, and the versions of the saves with no answer yet.
+    /// Returns the text of page `id`. It is no open of the page by the user.
+    pub fn text(&self, id: PageId) -> impl Future<Output = Result<Document>> + use<> {
+        self.db
+            .call(move |db: &mut Connection| Ok(Document::new(load(db, id)?)))
+    }
+
+    /// As `save_changes`, but only when each of its blocks is in the database as in `known`, the version of
+    /// the last save. When another program changed one of them, it saves nothing and returns the page of
+    /// the database. Then the app merges the two with `mind_editor::merge`, and saves again.
     pub fn save_known(
         &self,
         id: PageId,
@@ -158,15 +161,15 @@ impl PagesService {
     }
 }
 
-/// Whether page `id` has a version of `known` for each block, and the block before each of `changed`.
+/// Whether page `id` has each block as in `known`, and the block before each of `changed`.
 fn fits(
     db: &Connection,
     id: PageId,
     known: &HashMap<BlockId, KnownBlock>,
     changed: &[(Block, Option<BlockId>)],
 ) -> rusqlite::Result<bool> {
-    for (block, versions) in known {
-        if !versions.contains(&version(db, id, *block)?) {
+    for (block, known) in known {
+        if version(db, id, *block)? != *known {
             return Ok(false);
         }
     }
@@ -183,11 +186,7 @@ fn fits(
 }
 
 /// The block `block` of page `id` in the database, with the block before it.
-fn version(
-    db: &Connection,
-    id: PageId,
-    block: BlockId,
-) -> rusqlite::Result<Option<(Option<BlockId>, Block)>> {
+fn version(db: &Connection, id: PageId, block: BlockId) -> rusqlite::Result<KnownBlock> {
     let found = db
         .prepare_cached(&format!(
             "SELECT {COLUMNS}, order_key FROM block WHERE id = ?1 AND page_id = ?2"
@@ -397,7 +396,7 @@ mod tests {
         let known = |document: &Document, at: usize| -> KnownBlock {
             let blocks = document.blocks();
             let before = at.checked_sub(1).map(|before| blocks[before].id());
-            vec![Some((before, blocks[at].clone()))]
+            Some((before, blocks[at].clone()))
         };
         type Change = fn(&mut Vec<Block>);
         let changes: [(Change, bool); 6] = [
@@ -450,20 +449,9 @@ mod tests {
         block_on(command.save_merged(id, base.clone(), theirs.clone())).unwrap();
         let new = block("new");
         let mine = Document::new([base.blocks(), std::slice::from_ref(&new)].concat());
-        let versions = HashMap::from([(new.id(), vec![None])]);
+        let versions = HashMap::from([(new.id(), None)]);
         let answer = block_on(app.save_known(id, &mine, versions)).unwrap();
         assert_eq!(answer, Some(theirs));
-
-        // The second save of the app comes before the answer of the first one: it knows both versions.
-        let (_, base) = block_on(app.open(id)).unwrap();
-        let mut versions = known(&base, 0);
-        for text in ["1", "2"] {
-            let page = Document::new(vec![Block::new(base.blocks()[0].id(), text.into())]);
-            let all = HashMap::from([(base.blocks()[0].id(), versions.clone())]);
-            assert_eq!(block_on(app.save_known(id, &page, all)).unwrap(), None);
-            versions.extend(known(&page, 0));
-        }
-        assert_eq!(block_on(app.preview(id, 5)).unwrap(), ["2"]);
         fs::remove_dir_all(folder).unwrap();
     }
 }

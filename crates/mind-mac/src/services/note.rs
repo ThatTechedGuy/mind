@@ -16,19 +16,26 @@
 //! is not lost: the note opens again with it.
 //!
 //! Another program, such as an assistant, can change the same note. The note keeps the text that the
-//! database has, `saved`, and the ops since then. Thus `meet` can merge the text of the user with the new
-//! text of the database, and the views get only the difference: the caret stays at its place. A save
-//! that comes before the note knows of such a change gives that text back and writes nothing.
+//! database has, `saved`. To know it exactly, only one save is on its way at a time, and the change of
+//! the links to a renamed page counts as a save. `reload` reads the text again when no save is on its
+//! way, and `meet` merges it with the text of the user. A save that comes before the note knows of the
+//! change writes nothing, and gives the text of the database to `meet`. The views get only the
+//! difference, thus the caret stays at its place.
 
 use std::{
     collections::{HashMap, HashSet},
     mem,
+    rc::Rc,
     time::Duration,
 };
 
-use gpui_kit::{Context, EntityId, EventEmitter, Task};
-use mind_core::{KnownBlock, PageId, PagesService};
-use mind_editor::{Block, BlockId, Document, History, Op, Rename, merge, page_links, turn};
+use futures_util::{
+    FutureExt as _,
+    future::{LocalBoxFuture, Shared},
+};
+use gpui_kit::{Context, Entity, EntityId, EventEmitter, Task};
+use mind_core::{Error, KnownBlock, PageId, PagesService};
+use mind_editor::{BlockId, Document, History, Op, Rename, merge, page_links, turn};
 
 use crate::services::alert;
 
@@ -39,10 +46,13 @@ const SAVE_DELAY: Duration = Duration::from_millis(300);
 const RETRY_DELAY: Duration = Duration::from_secs(5);
 
 /// The message of the alert when a save fails.
-pub(super) const SAVE_FAILED: &str = "Mind could not save the note";
+const SAVE_FAILED: &str = "Mind could not save the note";
 
-/// The answer of the database to a save: see `PagesService::save_known`.
-type Answer = mind_core::Result<Option<Document>>;
+/// The result of a save: see `PagesService::save_known`.
+type Answer = Result<Option<Document>, Rc<Error>>;
+
+/// The wait for the answer to a save. The task of the save and the end of the app can both wait for it.
+type Waiting = Shared<LocalBoxFuture<'static, Answer>>;
 
 /// The event of a change of the text.
 #[derive(Debug, Clone)]
@@ -56,9 +66,32 @@ pub struct Edited {
     pub by: EntityId,
 }
 
-/// The event of a save: the database has the changes, such as a new link.
+/// The event of a change from another program, which came in one step.
+#[derive(Debug, Clone)]
+pub struct Merged {
+    /// The text before the change.
+    pub before: Document,
+    /// The ops from `mind_editor::turn`.
+    pub ops: Vec<Op>,
+}
+
+/// The event of a new text in the database, thus the links of the note can be new.
 #[derive(Debug, Clone)]
 pub struct Saved;
+
+/// A save on its way.
+struct Sending {
+    /// The text that the database has after the save.
+    after: Document,
+    /// The blocks that the save writes.
+    blocks: HashSet<BlockId>,
+    /// The renames that the database did in its links after this save.
+    renames: Vec<Rename>,
+    /// Whether it is a try after a save that failed. The user saw the alert of the first one, thus the next
+    /// failures go only to the error output.
+    again: bool,
+    answer: Waiting,
+}
 
 /// An open note.
 pub struct Note {
@@ -66,27 +99,27 @@ pub struct Note {
     id: PageId,
     /// The text of the note.
     document: Document,
-    /// The text that the database has, as far as the note knows.
+    /// The text that the database has, without the job on its way and without the changes of other
+    /// programs that the note does not know yet.
     saved: Document,
-    /// The ops that turn `saved` into `document`, and the number of them that the saves have.
-    pending: Vec<Op>,
-    pending_sent: usize,
     /// The blocks that changed, came, or went since the last save.
     unsaved: HashSet<BlockId>,
-    /// The versions of the blocks in the saves that `saved` does not have yet, and the number of the
-    /// saves with no answer.
-    sent: HashMap<BlockId, KnownBlock>,
-    saves: usize,
-    /// The versions of the blocks with a link to a renamed page, with the old and the new title. The
-    /// database changes the titles on its own, and that job can come later or fail.
-    retitled: HashMap<BlockId, KnownBlock>,
-    /// Whether the database did not take one of the saves, and no newer save has its blocks.
-    refused: bool,
+    /// The save on its way.
+    sending: Option<Sending>,
+    /// The number of jobs on their way that change the links in the database: see `rename_saved`.
+    link_jobs: usize,
+    /// The note itself, while its text waits for the end of these jobs. The last view can close before.
+    waits: Option<Entity<Self>>,
+    /// The number of saves and changes of the links until now. A text that the database read before one of
+    /// them is too old for `meet`.
+    jobs: u64,
+    /// Whether to load the text again after the jobs on their way.
+    is_old: bool,
     /// The undo history. All the views of the note share it, as they share the text.
     history: History,
     /// The timer of the next save, while changes wait.
     save_timer: Option<Task<()>>,
-    /// The tries after a save that failed, until the database has all the text.
+    /// The next try after a save that failed.
     retry: Option<Task<()>>,
     /// The pages service that saves the text. `None` for a preview, which must never be saved.
     pages_service: Option<PagesService>,
@@ -94,19 +127,24 @@ pub struct Note {
 
 impl Note {
     /// Makes the open note `id` with its text from the database. With no `pages_service`, the note only
-    /// shows an old text, and nothing can save it over the text of now.
-    pub fn new(id: PageId, document: Document, pages_service: Option<PagesService>) -> Self {
+    /// shows an old text, and nothing can save it over the text of now. `link_jobs` is the number of jobs
+    /// on their way that change the links in the database.
+    pub fn new(
+        id: PageId,
+        document: Document,
+        pages_service: Option<PagesService>,
+        link_jobs: usize,
+    ) -> Self {
         Self {
             id,
             saved: document.clone(),
             document,
-            pending: Vec::new(),
-            pending_sent: 0,
             unsaved: HashSet::new(),
-            sent: HashMap::new(),
-            saves: 0,
-            retitled: HashMap::new(),
-            refused: false,
+            sending: None,
+            link_jobs,
+            waits: None,
+            jobs: 0,
+            is_old: false,
             history: History::default(),
             save_timer: None,
             retry: None,
@@ -168,70 +206,80 @@ impl Note {
     pub fn rename_links(&mut self, rename: Rename, cx: &mut Context<Self>) {
         let ops = page_links::rename(&self.document, &rename);
         let by = cx.entity_id();
-        self.know_titles(&rename, ops.iter().map(Op::block).collect());
         for op in ops.iter().cloned() {
-            let block = self.document.apply(&op);
             // The database gets the same text on its own, thus no save has to send it.
-            self.pending.push(op.clone());
+            let block = self.document.apply(&op);
             cx.emit(Edited { op, block, by });
         }
         self.history.push_rename(rename, ops);
     }
 
-    /// Notes that the database can have each version of `blocks` with the old title of `rename` and also
-    /// with the new one.
-    fn know_titles(&mut self, rename: &Rename, blocks: HashSet<BlockId>) {
-        let mut saved = versions(&self.saved, &blocks);
-        for id in blocks {
-            let retitled = self.retitled.entry(id).or_default();
-            let mut old = mem::take(retitled);
-            old.push(saved.remove(&id));
-            old.extend(self.sent.get(&id).into_iter().flatten().cloned());
-            for (before, block) in old.into_iter().flatten() {
-                let mut text = Document::new(vec![block.clone()]);
-                for op in page_links::rename(&text, rename) {
-                    text.apply(&op);
-                }
-                for block in [block, text.blocks()[0].clone()] {
-                    let version = Some((before, block));
-                    if !retitled.contains(&version) {
-                        retitled.push(version);
-                    }
-                }
-            }
-        }
+    /// Notes that a job on its way gives the links in the database the new titles. The library then calls
+    /// `links_renamed` with the answer.
+    pub(super) fn rename_saved(&mut self) {
+        self.link_jobs += 1;
+        self.jobs += 1;
     }
 
-    /// Takes the text `theirs`, which the database has now, such as after a change of an assistant. The
-    /// text that the user typed since the last save stays. ⌘Z takes the change back, as an edit.
-    pub fn meet(&mut self, theirs: Document, cx: &mut Context<Self>) {
+    /// Takes the end of a job of `rename_saved`, with the renames that the database did. There are none
+    /// after a job that failed.
+    pub(super) fn links_renamed(&mut self, renames: &[Rename], cx: &mut Context<Self>) {
+        self.link_jobs -= 1;
+        for rename in renames {
+            change_links(&mut self.saved, rename);
+            if let Some(sending) = &mut self.sending {
+                sending.renames.push(rename.clone());
+            }
+        }
+        self.after_job(cx);
+    }
+
+    /// Loads the text again, such as after a change of an assistant. The text that the user typed since the
+    /// last save stays. ⌘Z takes the change back, as an edit.
+    pub(super) fn reload(&mut self, cx: &mut Context<Self>) {
+        let Some(pages_service) = &self.pages_service else {
+            return;
+        };
+        if self.is_busy() {
+            self.is_old = true;
+            return;
+        }
+        let (text, jobs) = (pages_service.text(self.id), self.jobs);
+        cx.spawn(async move |this, cx| {
+            let text = text.await;
+            let _ = this.update(cx, |note, cx| match text {
+                Ok(text) if note.jobs == jobs => note.meet(text, cx),
+                Ok(_) => note.reload(cx),
+                Err(error) => eprintln!("mind: the note did not load again: {error}"),
+            });
+        })
+        .detach();
+    }
+
+    /// Takes the text `theirs`, which the database has now, and merges it with the text of the user.
+    fn meet(&mut self, theirs: Document, cx: &mut Context<Self>) {
         if theirs == self.saved {
             return;
         }
-        let base = with_known(&self.saved, &self.known(), &theirs);
-        let merged = merge(&base, &self.document, &theirs);
-        let ops = turn(&self.document, &merged);
-        if !ops.is_empty() {
-            self.end_action(cx);
-            let by = cx.entity_id();
-            for op in ops {
-                self.history.push(op.clone());
-                let block = self.document.apply(&op);
-                cx.emit(Edited { op, block, by });
-            }
-            self.end_action(cx);
-        }
-        self.pending = turn(&theirs, &merged);
-        self.pending_sent = 0;
-        self.unsaved.clear();
+        let merged = merge(&self.saved, &self.document, &theirs);
         let mut text = theirs.clone();
-        for op in &self.pending {
-            let block = text.apply(op);
+        self.unsaved.clear();
+        for op in turn(&theirs, &merged) {
+            let block = text.apply(&op);
             op.changed_blocks(&text, block, |id| _ = self.unsaved.insert(id));
         }
         self.saved = theirs;
-        // The saves on their way have an older text than this one.
-        self.refused = !self.unsaved.is_empty() || self.saves > 0;
+        let ops = turn(&self.document, &merged);
+        if !ops.is_empty() {
+            self.end_action(cx);
+            for op in &ops {
+                self.history.push(op.clone());
+            }
+            self.end_action(cx);
+            let before = mem::replace(&mut self.document, merged);
+            cx.emit(Merged { before, ops });
+        }
+        cx.emit(Saved);
         if !self.unsaved.is_empty() {
             self.save_soon(cx);
         }
@@ -244,7 +292,6 @@ impl Note {
         op.changed_blocks(&self.document, block, |id| {
             self.unsaved.insert(id);
         });
-        self.pending.push(op.clone());
         cx.emit(Edited { op, block, by });
         self.save_soon(cx);
         block
@@ -260,199 +307,166 @@ impl Note {
         }
     }
 
-    /// The versions of the blocks that the database can have from the app itself, other than `saved`.
-    fn known(&self) -> HashMap<BlockId, KnownBlock> {
-        let mut known = self.retitled.clone();
-        for (id, versions) in &self.sent {
-            let all = known.entry(*id).or_default();
-            all.extend(versions.iter().cloned());
-        }
-        known
+    /// Whether a job on its way changes the text in the database.
+    fn is_busy(&self) -> bool {
+        self.sending.is_some() || self.link_jobs > 0
     }
 
-    /// Sends the changes to the database thread, and returns the result of the save with the
-    /// blocks that it saves. The database has the job when this returns, thus the save does not
-    /// need the future. The caller gives the answer to `answered`. `None` when no change waits.
-    fn save(&mut self) -> Option<(impl Future<Output = Answer> + use<>, Vec<BlockId>)> {
+    /// Saves the changes now, such as when a view closes. Returns the wait for the save on its way, or
+    /// `None` when there is none. The text that waits goes to the database right after that save. When a
+    /// save fails, an alert tells the user, and the note tries again.
+    pub fn save_now(&mut self, cx: &mut Context<Self>) -> Option<Waiting> {
+        self.save(false, cx)
+    }
+
+    /// As `save_now`. `again` tells whether it is a try after a save that failed.
+    fn save(&mut self, again: bool, cx: &mut Context<Self>) -> Option<Waiting> {
+        self.save_timer = None;
+        if let Some(sending) = &self.sending {
+            return Some(sending.answer.clone());
+        }
         let pages_service = self.pages_service.as_ref()?;
         if self.unsaved.is_empty() {
             return None;
         }
-        self.save_timer = None;
-        let ids = mem::take(&mut self.unsaved);
-        let (mut old, mut new) = (versions(&self.saved, &ids), versions(&self.document, &ids));
-        let mut known = HashMap::with_capacity(ids.len());
-        for &id in &ids {
-            let sent = self.sent.entry(id).or_default();
-            let mut all = vec![old.remove(&id)];
-            all.extend(sent.iter().cloned());
-            all.extend(self.retitled.get(&id).into_iter().flatten().cloned());
-            known.insert(id, all);
-            sent.push(new.remove(&id));
+        // A strong handle: the last view can close before the answer.
+        let note = cx.entity();
+        if self.link_jobs > 0 {
+            self.waits = Some(note);
+            return None;
         }
-        let saved = pages_service.save_known(self.id, &self.document, known);
-        self.pending_sent = self.pending.len();
-        self.refused = false;
-        self.saves += 1;
-        Some((saved, ids.into_iter().collect()))
+        let blocks = mem::take(&mut self.unsaved);
+        let known = known(&self.saved, &blocks);
+        let answer = pages_service.save_known(self.id, &self.document, known);
+        let answer = async move { answer.await.map_err(Rc::new) };
+        let answer = answer.boxed_local().shared();
+        self.jobs += 1;
+        self.sending = Some(Sending {
+            after: self.document.clone(),
+            blocks,
+            renames: Vec::new(),
+            again,
+            answer: answer.clone(),
+        });
+        let waiting = answer.clone();
+        cx.spawn(async move |_, cx| {
+            let answer = waiting.clone().await;
+            note.update(cx, |note, cx| note.answered(&waiting, answer, cx));
+        })
+        .detach();
+        Some(answer)
     }
 
-    /// As `save`, but also with the blocks of the saves that have no answer yet, because these can still
-    /// fail. `None` when the database has all the text.
-    pub(super) fn save_all(
-        &mut self,
-    ) -> Option<(impl Future<Output = Answer> + use<>, Vec<BlockId>)> {
-        self.unsaved.extend(self.sent.keys());
-        self.save()
+    /// Takes the answer of the database to the save `waiting`. When two wait for one save, the second one
+    /// changes nothing.
+    pub(super) fn answered(&mut self, waiting: &Waiting, answer: Answer, cx: &mut Context<Self>) {
+        let sending = self.sending.take_if(|save| save.answer.ptr_eq(waiting));
+        let Some(sending) = sending else {
+            return;
+        };
+        let with_renames = |mut text: Document| {
+            for rename in &sending.renames {
+                change_links(&mut text, rename);
+            }
+            text
+        };
+        match answer {
+            Ok(None) => {
+                self.saved = with_renames(sending.after);
+                cx.emit(Saved);
+            }
+            Ok(Some(theirs)) => self.meet(with_renames(theirs), cx),
+            Err(error) => {
+                self.unsaved.extend(sending.blocks);
+                match sending.again {
+                    true => eprintln!("mind: {SAVE_FAILED}: {error}"),
+                    false => alert::show(SAVE_FAILED, &*error, cx),
+                }
+                self.save_again(cx);
+            }
+        }
+        self.after_job(cx);
     }
 
-    /// Saves all the text when the app quits. No answer can come back to the note then, thus the merge
-    /// with a change of another program is a part of the future.
+    /// Goes on with the work that waited for the end of a job.
+    fn after_job(&mut self, cx: &mut Context<Self>) {
+        if self.is_busy() {
+            return;
+        }
+        self.waits = None;
+        if mem::take(&mut self.is_old) {
+            self.reload(cx);
+        }
+        // The last view can be closed, thus this does not wait for a timer.
+        if self.save_timer.is_none() && self.retry.is_none() {
+            self.save_now(cx);
+        }
+    }
+
+    /// Tries to save the changes again after `RETRY_DELAY`.
+    fn save_again(&mut self, cx: &mut Context<Self>) {
+        // A strong handle: the note must stay while the database does not have its text. The note
+        // keeps the task, thus the two hold each other until the task ends.
+        let note = cx.entity();
+        self.retry = Some(cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(RETRY_DELAY).await;
+            note.update(cx, |note, cx| {
+                note.retry = None;
+                note.save(true, cx);
+            });
+        }));
+    }
+
+    /// Saves all the text when the app quits, after `renames`, which a job on its way gives the links. No
+    /// answer can come back to the note then, thus the merge with a change of another program is a part of
+    /// the future.
     pub(super) fn save_last(
         &mut self,
-    ) -> Option<impl Future<Output = mind_core::Result<()>> + use<>> {
-        let (saved, _) = self.save_all()?;
-        let service = self.pages_service.clone()?;
-        let (id, base, known) = (self.id, self.saved.clone(), self.known());
-        let mine = self.document.clone();
+        renames: &[Rename],
+    ) -> Option<impl Future<Output = Result<(), Rc<Error>>> + use<>> {
+        let pages_service = self.pages_service.clone()?;
+        let sending = self.sending.take();
+        if sending.is_none() && self.unsaved.is_empty() {
+            return None;
+        }
+        let (id, renames) = (self.id, renames.to_vec());
+        let (mut saved, text) = (self.saved.clone(), self.document.clone());
         Some(async move {
-            if let Some(theirs) = saved.await? {
-                let merged = merge(&with_known(&base, &known, &theirs), &mine, &theirs);
-                service.save_merged(id, theirs, merged).await?;
+            if let Some(sending) = sending
+                && let Ok(None) = sending.answer.await
+            {
+                saved = sending.after;
             }
+            for rename in &renames {
+                change_links(&mut saved, rename);
+            }
+            pages_service.save_merged(id, saved, text).await?;
             Ok(())
         })
     }
+}
 
-    /// Takes the answer of the database to a save of the blocks `ids`: `None` when it has them, or the
-    /// text of the page when another program changed one of them.
-    pub(super) fn answered(
-        &mut self,
-        theirs: Option<Document>,
-        ids: Vec<BlockId>,
-        cx: &mut Context<Self>,
-    ) {
-        self.saves -= 1;
-        if let Some(theirs) = theirs {
-            self.unsaved.extend(ids);
-            self.refused = true;
-            return self.meet(theirs, cx);
-        }
-        if self.saves == 0 && !self.refused {
-            self.sent.clear();
-            for op in self.pending.drain(..self.pending_sent) {
-                self.saved.apply(&op);
-            }
-            self.pending_sent = 0;
-            debug_assert!(!self.pending.is_empty() || self.saved == self.document);
-        }
-    }
-
-    /// Saves the changes now, such as when a view closes. When the save fails, an alert tells the
-    /// user, and the note tries again.
-    pub fn save_now(&mut self, cx: &mut Context<Self>) {
-        let Some((saved, ids)) = self.save() else {
-            return;
-        };
-        // A strong handle: the last view can close before the answer.
-        let note = cx.entity();
-        cx.spawn(async move |_, cx| match saved.await {
-            Ok(theirs) => note.update(cx, |note, cx| {
-                let merged = theirs.is_some();
-                note.answered(theirs, ids, cx);
-                match merged {
-                    // The last view can be closed, thus this does not wait for a timer.
-                    true => note.save_now(cx),
-                    false => cx.emit(Saved),
-                }
-            }),
-            Err(error) => {
-                cx.update(|cx| alert::show(SAVE_FAILED, &error, cx));
-                note.update(cx, |note, cx| note.save_failed(ids, cx));
-            }
-        })
-        .detach();
-    }
-
-    /// Keeps the blocks `ids` of a save that the database refused, and tries to save them again.
-    pub(super) fn save_failed(&mut self, ids: Vec<BlockId>, cx: &mut Context<Self>) {
-        self.failed(ids);
-        self.save_again(cx);
-    }
-
-    /// Keeps the blocks `ids` of a save that failed for the next save.
-    fn failed(&mut self, ids: Vec<BlockId>) {
-        self.saves -= 1;
-        self.unsaved.extend(ids);
-        self.refused = true;
-    }
-
-    /// Tries to save the changes each `RETRY_DELAY`, until no change waits. The user saw the alert
-    /// of the first save, thus the next failures go only to the error output.
-    fn save_again(&mut self, cx: &mut Context<Self>) {
-        if self.retry.is_some() {
-            return;
-        }
-        // A strong handle: the note must stay while the database does not have its text. The note
-        // keeps the task, thus the two hold each other until the last try drops the task.
-        let note = cx.entity();
-        self.retry = Some(cx.spawn(async move |_, cx| {
-            loop {
-                cx.background_executor().timer(RETRY_DELAY).await;
-                let save = note.update(cx, |note, _| {
-                    let save = note.save();
-                    if save.is_none() {
-                        note.retry = None;
-                    }
-                    save
-                });
-                let Some((saved, ids)) = save else {
-                    return;
-                };
-                let saved = saved.await;
-                note.update(cx, |note, cx| match saved {
-                    Ok(theirs) => note.answered(theirs, ids, cx),
-                    Err(error) => {
-                        eprintln!("mind: {SAVE_FAILED}: {error}");
-                        note.failed(ids);
-                    }
-                });
-            }
-        }));
+/// Does in `document` what the database does in its links after `rename`.
+fn change_links(document: &mut Document, rename: &Rename) {
+    for op in page_links::rename(document, rename) {
+        document.apply(&op);
     }
 }
 
-/// The blocks `ids` of `document`, each with the block before it.
-fn versions(
-    document: &Document,
-    ids: &HashSet<BlockId>,
-) -> HashMap<BlockId, (Option<BlockId>, Block)> {
+/// The blocks `ids` as `saved` has them.
+fn known(saved: &Document, ids: &HashSet<BlockId>) -> HashMap<BlockId, KnownBlock> {
+    let mut known: HashMap<BlockId, KnownBlock> = ids.iter().map(|id| (*id, None)).collect();
     let mut before = None;
-    let blocks = document.blocks().iter();
-    let blocks = blocks.map(|block| (before.replace(block.id()), block));
-    blocks
-        .filter(|(_, block)| ids.contains(&block.id()))
-        .map(|(before, block)| (block.id(), (before, block.clone())))
-        .collect()
+    for block in saved.blocks() {
+        if let Some(known) = known.get_mut(&block.id()) {
+            *known = Some((before, block.clone()));
+        }
+        before = Some(block.id());
+    }
+    known
 }
 
-/// `saved` with the blocks of `known` that `theirs` has already. They come from the app itself, and are
-/// no change of the other program.
-fn with_known(
-    saved: &Document,
-    known: &HashMap<BlockId, KnownBlock>,
-    theirs: &Document,
-) -> Document {
-    let arrived = theirs.blocks().iter().filter(|block| {
-        let mut versions = known.get(&block.id()).into_iter().flatten().flatten();
-        versions.any(|(_, known)| known == *block)
-    });
-    let arrived: HashMap<BlockId, &Block> = arrived.map(|block| (block.id(), block)).collect();
-    let blocks = saved.blocks().iter();
-    let blocks = blocks.map(|block| arrived.get(&block.id()).copied().unwrap_or(block));
-    Document::new(blocks.cloned().collect())
-}
-
-// Lets the views listen for `Edited`, and the library for `Saved`.
+// Lets the views listen for `Edited` and `Merged`, and the library for `Saved`.
 impl EventEmitter<Edited> for Note {}
+impl EventEmitter<Merged> for Note {}
 impl EventEmitter<Saved> for Note {}

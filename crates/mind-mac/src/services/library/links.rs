@@ -61,16 +61,26 @@ impl Library {
         self.update_open_links(cx);
         let done = self.renames.clone();
         let updated = self.pages_service.update_links(done.clone());
-        self.when_answered(cx, async move |this, cx| match updated.await {
-            Ok(()) => {
-                let _ = this.update(cx, |library, _| {
-                    // After a newer rename, its own job has all of them.
-                    if library.renames == done {
-                        library.renames.clear();
-                    }
-                });
+        self.link_jobs += 1;
+        for note in self.open_notes.values().filter_map(WeakEntity::upgrade) {
+            note.update(cx, |note, _| note.rename_saved());
+        }
+        self.when_answered(cx, async move |this, cx| {
+            let updated = updated.await;
+            let _ = this.update(cx, |library, cx| {
+                library.link_jobs -= 1;
+                let renamed = if updated.is_ok() { &done[..] } else { &[] };
+                for note in library.open_notes.values().filter_map(WeakEntity::upgrade) {
+                    note.update(cx, |note, cx| note.links_renamed(renamed, cx));
+                }
+                // After a newer rename, its own job has all of them.
+                if updated.is_ok() && library.renames == done {
+                    library.renames.clear();
+                }
+            });
+            if let Err(error) = updated {
+                cx.update(|cx| alert::show(LINKS_NOT_UPDATED, &error, cx));
             }
-            Err(error) => cx.update(|cx| alert::show(LINKS_NOT_UPDATED, &error, cx)),
         });
     }
 

@@ -174,7 +174,7 @@ use crate::{
     containers::backlinks::{Backlinks, OpenPage},
     services::{
         library::Library,
-        note::{Edited, Note},
+        note::{Edited, Merged, Note},
         pictures::Pictures,
     },
     theme::{
@@ -333,7 +333,7 @@ pub struct EditorView {
     /// The listener for changes of the title text.
     _title_edits: Subscription,
     /// The listener for changes of the text.
-    _note_edits: Subscription,
+    _note_edits: [Subscription; 2],
     /// The listener for the pictures that finished their load.
     _picture_loads: Subscription,
     /// The listeners for the backlinks, and for the notes that a link shows as gone.
@@ -368,9 +368,12 @@ impl EditorView {
                 cx.notify();
             }
         });
-        let note_edits = cx.subscribe(&note, |this, _, edit, cx| this.note_edited(edit, cx));
+        let note_edits = [
+            cx.subscribe(&note, |this, _, edit, cx| this.note_edited(edit, cx)),
+            cx.subscribe(&note, |this, _, edit, cx| this.note_merged(edit, cx)),
+        ];
         // The text goes to the database at once when the view closes.
-        cx.on_release(|this, cx| this.note.update(cx, |note, cx| note.save_now(cx)))
+        cx.on_release(|this, cx| this.note.update(cx, |note, cx| _ = note.save_now(cx)))
             .detach();
         let (page, shared) = (page.id(), library.read(cx));
         let (pictures, web_views) = (shared.pictures().clone(), shared.web_views().clone());

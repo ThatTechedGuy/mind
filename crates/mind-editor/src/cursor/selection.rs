@@ -99,6 +99,14 @@ impl Selection {
         }
     }
 
+    /// The same text after `ops`, which turned `before` into `document`: see `Caret::after_turn`.
+    pub fn after_turn(self, before: &Document, ops: &[Op], document: &Document) -> Self {
+        Self {
+            anchor: self.anchor.after_turn(before, ops, document),
+            head: self.head.after_turn(before, ops, document),
+        }
+    }
+
     /// The ops that remove the selected text from `document`, in their order. After them, the
     /// first block of the selection has the text before the selection and the text after it,
     /// and the blocks after the selection obey the rules of the depth. `None` when the selection

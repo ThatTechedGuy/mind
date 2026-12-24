@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use super::{merge, turn};
 use crate::{
-    Block, BlockId, BlockKind, Caret, Document, InlineStyle, Mark, Marks, Spans, Table, table,
+    Block, BlockId, BlockKind, Caret, Document, InlineStyle, Mark, Marks, Span, Spans, Table, table,
 };
 
 /// Random numbers that are the same in each run.
@@ -127,6 +127,12 @@ fn a_merge_keeps_each_new_word_of_both_sides() {
             assert!(caret.block < document.blocks().len());
         }
         assert_eq!(document, merged);
+        // The caret of a view, which gets all the ops at once, stays in its block.
+        let block = random.below(mine.blocks().len());
+        let id = mine.blocks()[block].id();
+        let caret = Caret::new(block, 0).after_turn(&mine, &ops, &merged);
+        let stays = merged.index_of(id);
+        assert!(stays.is_none_or(|index| caret == Caret::new(index, 0)));
         for op in ops.iter().rev() {
             document.apply(&op.inverse());
         }
@@ -152,19 +158,105 @@ fn a_change_from_outside_does_not_move_the_caret_in_the_text() {
     let theirs = Document::new(blocks);
 
     let merged = merge(&base, &mine, &theirs);
-    let mut document = mine.clone();
-    let mut caret = Caret::new(2, typed.len());
-    for op in turn(&mine, &merged) {
-        let block = document.apply(&op);
-        caret = caret.after(&op, block, &document);
-    }
-    assert_eq!(document, merged);
+    let ops = turn(&mine, &merged);
+    let caret = Caret::new(2, typed.len()).after_turn(&mine, &ops, &merged);
     let block = &merged.blocks()[caret.block];
     assert_eq!(block.id(), base.blocks()[2].id());
     assert_eq!(block.text(), "é2 good word2 end2 and milk");
     assert_eq!(caret.offset, block.text().len());
     let ids = |document: &Document| -> Vec<_> { document.blocks().iter().map(Block::id).collect() };
     assert_eq!(ids(&merged), ids(&theirs));
+}
+
+/// 5,000 random pairs of changes to a block of ten words. Each side writes a word, or changes the style
+/// of a word, or does both. Each old word has the style of the side that changed it, and the style of the
+/// user when both did.
+#[test]
+fn a_merge_keeps_the_new_styles_of_both_sides() {
+    let mut random = Random(9);
+    let style = |mark| InlineStyle {
+        marks: Marks::default().with(mark),
+        ..InlineStyle::default()
+    };
+    // A block with the words and their styles.
+    let id = BlockId::new();
+    let page = |words: &[(String, InlineStyle)]| {
+        let (mut text, mut spans) = (String::new(), Vec::new());
+        for (word, style) in words {
+            let start = text.len();
+            text.push_str(word);
+            spans.push(Span {
+                range: start..text.len(),
+                style: style.clone(),
+            });
+            text.push(' ');
+        }
+        let spans = Spans::from_spans(spans).unwrap();
+        Document::new(vec![Block::new(id, text).with_spans(spans)])
+    };
+    let mut checked = 0;
+    for _ in 0..5_000 {
+        let base: Vec<(String, InlineStyle)> = (0..10)
+            .map(|n| {
+                let old = [InlineStyle::default(), style(Mark::Underline)];
+                (format!("é{n}"), old[random.below(2)].clone())
+            })
+            .collect();
+        let mut side = |mark, new: &str| {
+            let (mut words, what) = (base.clone(), random.below(3));
+            let styled = (what != 0).then(|| random.below(10));
+            if let Some(at) = styled {
+                words[at].1 = style(mark);
+            }
+            if what != 1 {
+                words.insert(random.below(11), (new.to_owned(), InlineStyle::default()));
+            }
+            (page(&words), styled)
+        };
+        let (mine, my_word) = side(Mark::Bold, "mine");
+        let (theirs, their_word) = side(Mark::Italic, "theirs");
+        let merged = merge(&page(&base), &mine, &theirs);
+        let block = &merged.blocks()[0];
+        for (at, (word, old)) in base.iter().enumerate() {
+            let places: Vec<_> = block.text().match_indices(word).collect();
+            // Two new words at one place take their neighbours with them.
+            let [(start, _)] = places[..] else { continue };
+            let want = match () {
+                () if my_word == Some(at) => style(Mark::Bold),
+                () if their_word == Some(at) => style(Mark::Italic),
+                () => old.clone(),
+            };
+            let end = start + word.len();
+            assert_eq!(
+                block.spans().slice(start..end),
+                Spans::whole(word.len(), want)
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 45_000);
+}
+
+/// An assistant turns the order of 1,000 blocks around and writes in one of them. The page gets few ops,
+/// thus it does not stop the window, and the caret stays in its block.
+#[test]
+fn a_page_in_a_new_order_gets_few_ops() {
+    let old = page(1_000);
+    let mut blocks = old.blocks().to_vec();
+    blocks[10] = Block::new(blocks[10].id(), "é".into());
+    blocks.reverse();
+    let new = Document::new(blocks);
+    let ops = turn(&old, &new);
+    assert!(ops.len() < 10);
+    let mut document = old.clone();
+    for op in &ops {
+        document.apply(op);
+    }
+    assert_eq!(document, new);
+    for (block, offset, want) in [(20, 3, 3), (10, 1, 0)] {
+        let caret = Caret::new(block, offset).after_turn(&old, &ops, &new);
+        assert_eq!(caret, Caret::new(999 - block, want));
+    }
 }
 
 /// Both sides change the same word, or write at the same place. The block has both texts as whole

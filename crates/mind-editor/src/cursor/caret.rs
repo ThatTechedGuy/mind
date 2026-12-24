@@ -193,6 +193,27 @@ impl Caret {
         }
     }
 
+    /// The same place in the text after `ops`, which `merge::turn` made and which turned `before` into
+    /// `document`. A caret in a block that went goes to the start of the block before.
+    pub fn after_turn(self, before: &Document, ops: &[Op], document: &Document) -> Self {
+        let blocks = before.blocks()[..=self.block].iter().rev();
+        let stays = blocks.map(|old| document.index_of(old.id()).map(|index| (old.id(), index)));
+        let Some((id, block)) = stays.flatten().next() else {
+            return Self::default();
+        };
+        if id != before.blocks()[self.block].id() {
+            return Self::new(block, 0);
+        }
+        let of_block = ops.iter().filter(|op| op.block() == id);
+        let caret = of_block.fold(Self::new(block, self.offset), |caret, op| match op {
+            Op::InsertText { .. } | Op::DeleteText { .. } => caret.after(op, block, document),
+            _ => caret,
+        });
+        // The block can come again with another text: see `turn`.
+        let offset = text(document, block).floor_char_boundary(caret.offset);
+        Self::new(block, offset)
+    }
+
     /// The caret at the start of the first block that holds text.
     pub fn document_start(document: &Document) -> Self {
         let block = match document.blocks().first() {

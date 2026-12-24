@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// Makes a page for each title and text. A "@" in a text becomes a link to the first page.
-fn pages(database: &Path, pages: &[(&str, &str)]) -> (PagesService, Vec<PageId>) {
+pub fn pages(database: &Path, pages: &[(&str, &str)]) -> (PagesService, Vec<PageId>) {
     let service = PagesService::new(&Database::open(database).unwrap());
     let mut ids: Vec<PageId> = Vec::new();
     for (title, text) in pages {

@@ -74,21 +74,8 @@ impl Library {
     pub(super) fn reload_all(&mut self, cx: &mut Context<Self>) {
         self.reload(cx);
         for note in self.open_notes.values().filter_map(WeakEntity::upgrade) {
-            let id = note.read(cx).id();
-            let text = self.history_service.open(id, None);
-            self.load_marks(id, cx);
-            // A weak handle: a note that closes has nothing to show.
-            let note = note.downgrade();
-            cx.spawn(async move |this, cx| match text.await {
-                Ok((_, text)) => {
-                    let _ = note.update(cx, |note, cx| note.meet(text, cx));
-                    // The links in the note can be new.
-                    let _ = this.update(cx, |_, cx| cx.emit(LibraryEvent::NoteSaved));
-                }
-                // The page is deleted for ever, and its tab closes with the new tree.
-                Err(error) => eprintln!("mind: the note did not load again: {error}"),
-            })
-            .detach();
+            self.load_marks(note.read(cx).id(), cx);
+            note.update(cx, |note, cx| note.reload(cx));
         }
         for database in self.open_databases.values().filter_map(WeakEntity::upgrade) {
             database.update(cx, |database, cx| database.reload(cx));
@@ -112,7 +99,7 @@ impl Library {
     pub(super) fn undo_assistant(&mut self, id: ChangeId, cx: &mut Context<Self>) {
         // The text that waits must be in the database, thus Undo can keep it.
         for note in self.open_notes.values().filter_map(WeakEntity::upgrade) {
-            note.update(cx, |note, cx| note.save_now(cx));
+            note.update(cx, |note, cx| _ = note.save_now(cx));
         }
         self.writes += 1;
         let undone = self.assistants_service.undo(id);
