@@ -3,7 +3,8 @@
 //! row is outside of its table, or a block is inside a table, where it does not show.
 //! How: a row, a cell, and a tab go under the table, the row, or the tabs above them. Each other block goes one
 //! level under the last block above it that is less deep and no part of a table. A block between two tabs goes
-//! with its children to the place after the tabs. A tabs block with no tab goes.
+//! with its children to the place after the tabs. A tabs block with no tab goes, and a tab with no tabs block is a
+//! paragraph.
 
 use crate::{Block, BlockKind};
 
@@ -17,7 +18,11 @@ pub(super) fn repair(blocks: &mut Vec<Block>) {
     // The old depth and the kind of the parents of the next block.
     let mut above: Vec<(u8, BlockKind)> = Vec::new();
     for block in &mut *blocks {
-        let (old, kind) = (block.depth(), block.kind());
+        let (old, mut kind) = (block.depth(), block.kind());
+        // One side made a list of the tabs, and the other side added a tab.
+        if kind == BlockKind::Tab && !above.iter().any(|(_, kind)| kind.active_tab().is_some()) {
+            kind = BlockKind::Paragraph;
+        }
         let parent = |holds: &dyn Fn(u8, BlockKind) -> bool| {
             above.iter().rposition(|&(depth, kind)| holds(depth, kind))
         };
@@ -31,7 +36,7 @@ pub(super) fn repair(blocks: &mut Vec<Block>) {
         above.truncate(parent.map_or(0, |at| at + 1));
         let depth = above.len() as u8;
         above.push((old, kind));
-        if depth != old {
+        if (depth, kind) != (old, block.kind()) {
             *block = block.clone().with_kind(kind, depth);
         }
     }

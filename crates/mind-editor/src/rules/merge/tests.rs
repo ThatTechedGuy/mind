@@ -286,6 +286,51 @@ fn two_changes_of_one_word_both_stay() {
     }
 }
 
+/// Two apps bring the same block back, each with its own Undo, and both write in it before a save. The saved page does
+/// not have the block, and no word goes.
+#[test]
+fn a_block_that_both_brought_back_keeps_the_words_of_both() {
+    let [top, back] = ["top", "Tent"].map(|text| Block::new(BlockId::new(), text.into()));
+    let write = |text: &str| Block::new(back.id(), text.into());
+    let page = |blocks: &[&Block]| Document::new(blocks.iter().copied().cloned().collect());
+    for (mine, theirs, want) in [
+        ("Tent", "Tent two", "Tent two"),
+        ("Tent two", "Tent", "Tent two"),
+        ("Tent one", "Tent two", "Tent one Tent two"),
+    ] {
+        let (mine, theirs) = (write(mine), write(theirs));
+        let merged = merge(
+            &page(&[&top]),
+            &page(&[&top, &mine]),
+            &page(&[&top, &theirs]),
+        );
+        assert_eq!(merged, page(&[&top, &write(want)]));
+    }
+}
+
+/// One side makes a list of the tabs, and the other side adds a tab. A tab with no tabs block is a paragraph.
+#[test]
+fn a_new_tab_of_tabs_that_went_is_a_paragraph() {
+    let block =
+        |text: &str, kind, depth| Block::new(BlockId::new(), text.into()).with_kind(kind, depth);
+    let tabs = block("", BlockKind::Tabs { active: 0 }, 0);
+    let [a, b] = ["a", "b"].map(|text| block(text, BlockKind::Tab, 1));
+    let inside = block("inside", BlockKind::Paragraph, 2);
+    let item = a.clone().with_kind(BlockKind::BulletItem, 0);
+    let page = |blocks: &[&Block]| Document::new(blocks.iter().copied().cloned().collect());
+    let (base, mine) = (page(&[&tabs, &a]), page(&[&item]));
+    let theirs = page(&[&tabs, &a, &b, &inside]);
+    for merged in [merge(&base, &mine, &theirs), merge(&base, &theirs, &mine)] {
+        let kind_of = |id| merged.blocks()[merged.index_of(id).unwrap()].kind();
+        let has_tabs = merged.index_of(tabs.id()).is_some();
+        assert_eq!(kind_of(b.id()) == BlockKind::Tab, has_tabs);
+        assert!(merged.index_of(inside.id()).is_some());
+    }
+    let loose = page(&[&item, &b, &inside]);
+    let want = [b.clone().with_kind(BlockKind::Paragraph, 1), inside.clone()];
+    assert_eq!(merge(&loose, &loose, &loose).blocks()[1..], want);
+}
+
 /// One side makes a divider of a block, and the other side writes in it. A divider shows no text, thus the text goes
 /// before it.
 #[test]

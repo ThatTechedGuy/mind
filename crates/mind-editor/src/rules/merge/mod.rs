@@ -208,12 +208,11 @@ fn changed(
     changed
 }
 
-/// The block with the changes of both sides. With no `base`, both sides made a block with the same id,
-/// and `mine` stays.
+/// The block with the changes of both sides. With no `base`, both sides brought the same block back, each with its
+/// own Undo, and possibly wrote in it: both texts stay.
 fn merge_block(base: Option<&Block>, mine: &Block, theirs: &Block) -> Block {
-    let Some(base) = base else {
-        return mine.clone();
-    };
+    let none = Block::new(mine.id(), String::new()).with_kind(theirs.kind(), theirs.depth());
+    let base = base.unwrap_or(&none);
     let kind = match mine.kind() == base.kind() {
         true => theirs.kind(),
         false => mine.kind(),
