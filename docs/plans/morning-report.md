@@ -1,27 +1,30 @@
 # Morning report: slices 7 to 12
 
-Slices 7, 8, and 9 are on main. Slice 10 waits for its last review. You put slices 11 and 12 on hold.
+Slices 7, 8, 9, and 10 are on main. Slice 10 has four known faults in Undo and in the merge of tabs, and
+their fix comes in the next PR. You put slices 11 and 12 on hold.
 
 | Slice | Status | PR | Tests | Audit and review |
 |---|---|---|---|---|
 | 7 Find and link | Merged, `91a5e1b` | [#166](https://github.com/ThatTechedGuy/mind/pull/166) | 217 pass on main | Clean |
 | 8 Safe and open | Merged, `15a79ec` | [#169](https://github.com/ThatTechedGuy/mind/pull/169) | 238 pass on main | Clean. The last commit, one line for the focus and its test, had no second review |
 | 9 Databases | Merged, `9d9efb8` | [#168](https://github.com/ThatTechedGuy/mind/pull/168) | 194 pass on main | Clean |
-| 10 AI assistants | In review | [#170](https://github.com/ThatTechedGuy/mind/pull/170) | 326 pass on the branch | Not clean: faults in Undo are being fixed |
+| 10 AI assistants | Merged, `11543f8` | [#170](https://github.com/ThatTechedGuy/mind/pull/170) | 330 pass on main | **Not clean.** You decided to merge with four known faults and to fix them after |
 | 11 Sync | On hold, not started | none | none | none |
 | 12a iPhone base | On hold, draft | [#167](https://github.com/ThatTechedGuy/mind/pull/167) | 2 iPhone tests fail in CI | Not finished |
 | 12b iPhone features | On hold, not started | none | none | none |
 
 ## What needs you
 
-1. **Choose the access of AI assistants before you connect one.** The default is "Change freely", so an
+1. **Do not make a release before the Undo fix is on main.** The faults are below. A merge to main does not
+   change your installed app: only a version tag makes a release.
+2. **Choose the access of AI assistants before you connect one.** The default is "Change freely", so an
    assistant can change each note with no question. Settings → Assistants has "Only read", "Ask before each
    change", and a limit to some pages. The same screen has the commands for Claude Code and Amp.
-2. **Say when sync (slice 11) can start.** The build and its tests need nothing from you: they use an S3
+3. **Say when sync (slice 11) can start.** The build and its tests need nothing from you: they use an S3
    server on this Mac. To use sync you then need your own S3 bucket and its keys.
-3. **Say when the iPhone app (slice 12) can start again.** Its code is on the branch `slice12a`. Two tests
+4. **Say when the iPhone app (slice 12) can start again.** Its code is on the branch `slice12a`. Two tests
    must be fixed first: typing in a wide table, and dragging a page. The cause is not known.
-4. **Give the Apple Team ID** when you want the app on a real iPhone. The steps are in `blockers.md`.
+5. **Give the Apple Team ID** when you want the app on a real iPhone. The steps are in `blockers.md`.
 
 ## Decisions made for you
 
@@ -56,10 +59,20 @@ All numbers are medians of release builds on this Mac, if the text does not say 
 
 ## Known issues
 
+**Faults of slice 10 that can harm notes, until the next PR.** They occur when you change the same part of a
+page as an assistant. Until then, use Restore in the page history, not Undo, in these cases:
+
+- Undo can bring a table back as loose rows, when you deleted the line that replaced it.
+- Undo can write a text two times, when you took the assistant's change back with ⌘Z and then typed.
+- Undo can move a line back to its old place, when you brought it back with ⌘Z and moved it.
+- A tabs block can fall apart into indented lines, when you type in a line that an assistant makes into tabs.
+
+**Limits that stay:**
+
 - **Only the last change of an assistant has the bar with Undo.** A change while Mind is closed has no bar.
   Use the page history, or `mind change list` and `mind change undo ID`.
-- **Undo can say no** when you changed the same lines after the assistant, or added, removed, or moved lines
-  after a change that did the same. It then changes nothing, and the page history can bring back an older
+- **With the fix, Undo says no** when you changed the same lines after the assistant, or added, removed, or
+  moved lines after a change that did the same. It then changes nothing, and the page history can bring back an older
   version.
 - **The file grows with the changes of assistants.** 300 new blocks, one by one, in a page of 1,400 blocks
   add about 24 MB.
@@ -80,4 +93,5 @@ All numbers are medians of release builds on this Mac, if the text does not say 
 ## The run
 
 The Mac had no power from about 05:20 to 10:00 on Dec 24, and all work stopped. No work was lost. No usage
-reset was used.
+reset was used. Slice 10 took the most time: its reviews found new faults in Undo and in merges in almost
+each round.

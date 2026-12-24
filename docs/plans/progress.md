@@ -1,6 +1,6 @@
 # Progress of slices 7 to 12
 
-Only the orchestrator changes this file. It is newest on the branch `slices-7-12-docs`.
+The orchestrator has finished. The thread of Slice 10 updates this file on main until its Undo fix is merged.
 To resume: read this file, then `slices-7-12.md`. Do not start finished work again.
 
 | Slice | Status | Branch | PR | Last step done | Next step |
@@ -8,15 +8,15 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
 | 7 Find and link | Merged | `slice7` | #166 | Merged as `91a5e1b`. Schema version 12. The full suite passes on main: 217 tests | Done |
 | 8 Safe and open | Merged | `slice8` | #169 | Merged as `15a79ec`. Schema version 13. The full suite passes on main: 238 tests | Done |
 | 9 Databases | Merged | `slice9` | #168 | Merged as `9d9efb8`. Schema version 11. The full suite passes on main: 194 tests | Done |
-| 10 AI assistants | Running | `slice10` | #170, draft | Built. **The merge is blocked.** The check of `a625cd5` confirms the fixes of the 4 faults before, and CI is green, but it found 4 other faults that harm notes, 3 of them in Undo. The thread makes Undo smaller (see the decisions), then the same reviewer checks only that. The owner said "no merge it quickly": merge when no fault that harms notes stays and CI is green. Schema version 14. Thread `T-01a2a651-287c-7686-bc58-f2b162e14274` | Wait for its reply, check it, and merge. Then write the morning report and stop |
+| 10 AI assistants | Merged, a fix follows | `slice10`, then `slice10-undo` | #170 | Merged as `11543f8` by decision of the owner, with four known faults. Schema version 14. The full suite passes on main: 330 tests | The thread `T-01a2a651-287c-7686-bc58-f2b162e14274` fixes Undo and the tabs merge in a new PR, merges it, and updates this file |
 | 11 Sync | **On hold** | | | Not started | Do not start until the owner says so |
 | 12a iPhone base | **On hold** | `slice12a` | #167, draft | Stopped at `c1738e7`. The CI jobs "iPhone app (blocks)" and "iPhone app (all the others)" failed there. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Keep the branch. Do not merge, change, or delete it until the owner starts Slice 12 again |
 | 12b iPhone features | **On hold** | | | Not started | Do not start |
 
 ## Hold on Slice 11
 
-On Dec 24 at about 18:15 the owner said: "Pause after slice 10, and do not start sync yet". Finish and merge
-Slice 10, write the morning report, and stop. Start Slice 11 only when the owner says so.
+On Dec 24 at about 18:15 the owner said: "Pause after slice 10, and do not start sync yet". Slice 10 is
+merged, and only its Undo fix is still in work. Start Slice 11 only when the owner says so.
 
 ## Hold on Slice 12
 
@@ -42,7 +42,7 @@ says so. Slice 10 goes on, and uses nothing from `slice12a`.
   but only when its date shows that it is the correct one. Write the choice and the wait here.
   Not used.
 - The Mac had no power from about 05:20 to 10:00 on Dec 24, and all work stopped. No work was
-  lost. It is on its charger again since about 18:09.
+  lost. At 18:52 it was on its battery, at 83%.
 - Slice 8 speed with a page of 10,000 blocks: the part of a save on the UI thread stays at 0.07 ms. A
   whole save takes 0.18 ms, and its maximum went from 3.89 to 7.63 ms. A restore takes 40 ms.
 - Baseline on `939c63f`: all the tests pass, 91 e2e tests in 3.8 s.
