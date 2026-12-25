@@ -173,8 +173,8 @@ fn a_change_from_outside_does_not_move_the_caret_in_the_text() {
 }
 
 /// 5,000 random pairs of changes to a block of ten words. Each side writes a word, or changes the style
-/// of a word, or does both. Each old word has the style of the side that changed it, and the style of the
-/// user when both did.
+/// of a word, or does both. Each old word is there one time, with the style of the side that changed it,
+/// and the style of the user when both did.
 #[test]
 fn a_merge_keeps_the_new_styles_of_both_sides() {
     let mut random = Random(9);
@@ -223,8 +223,10 @@ fn a_merge_keeps_the_new_styles_of_both_sides() {
         let block = &merged.blocks()[0];
         for (at, (word, old)) in base.iter().enumerate() {
             let places: Vec<_> = block.text().match_indices(word).collect();
-            // Two new words at one place take their neighbours with them.
-            let [(start, _)] = places[..] else { continue };
+            // A word that both sides kept next to their new words comes one time.
+            let [(start, _)] = places[..] else {
+                panic!("{word} is not one time in {:?}", block.text())
+            };
             let want = match () {
                 () if my_word == Some(at) => style(Mark::Bold),
                 () if their_word == Some(at) => style(Mark::Italic),
@@ -238,7 +240,7 @@ fn a_merge_keeps_the_new_styles_of_both_sides() {
             checked += 1;
         }
     }
-    assert!(checked > 45_000);
+    assert_eq!(checked, 50_000);
 }
 
 /// An assistant turns the order of 1,000 blocks around and writes in one of them. The page gets few ops,
@@ -268,24 +270,6 @@ fn a_page_in_a_new_order_gets_few_ops() {
         assert!(!document.blocks().is_empty());
     }
     assert_eq!(document, other);
-}
-
-/// Both sides change the same word, or write at the same place. The block has both texts as whole
-/// words. A text that the other side has already does not come two times.
-#[test]
-fn two_changes_of_one_word_both_stay() {
-    let id = BlockId::new();
-    let page = |text: &str| Document::new(vec![Block::new(id, text.to_owned())]);
-    for (base, mine, theirs, want) in [
-        ("a cat sat", "a cart sat", "a cast sat", "a cart cast sat"),
-        ("buy", "buy milk", "buy bread", "buy milk buy bread"),
-        ("", "milk", "bread", "milk bread"),
-        ("to", "to do now", "to do", "to do now"),
-        ("one two", "one", "one two three", "one two three"),
-    ] {
-        let merged = merge(&page(base), &page(mine), &page(theirs));
-        assert_eq!(merged.blocks()[0].text(), want);
-    }
 }
 
 /// Two apps bring the same block back, each with its own Undo, and both write in it before a save. The saved page does
@@ -363,29 +347,4 @@ fn a_new_block_does_not_take_the_child_of_the_block_before_it() {
     let want = page(&[&a, &child, &new, &b]);
     assert_eq!(merge(&page(&[&a, &b]), &mine, &theirs), want);
     assert_eq!(merge(&page(&[&a, &b]), &theirs, &mine), want);
-}
-
-/// Both sides write new words next to the same words. Each new word stays whole: no two new words become one.
-#[test]
-fn new_words_at_one_place_stay_whole() {
-    let id = BlockId::new();
-    let page = |text: &str| Document::new(vec![Block::new(id, text.into())]);
-    let cases = [
-        ("w15 w16", "w112 w15 w82 w16 w96", "w15 w168 w16"),
-        ("tea at four", "green tea at four", "tea at fourteen"),
-        ("cat", "cart", "cast"),
-    ];
-    for (base, mine, theirs) in cases {
-        for merged in [
-            merge(&page(base), &page(mine), &page(theirs)),
-            merge(&page(base), &page(theirs), &page(mine)),
-        ] {
-            let text = merged.blocks()[0].text();
-            let words: Vec<&str> = text.split_whitespace().collect();
-            let new = mine.split_whitespace().chain(theirs.split_whitespace());
-            for word in new.filter(|word| !base.split_whitespace().any(|old| old == *word)) {
-                assert!(words.contains(&word), "{word} in {text:?}");
-            }
-        }
-    }
 }

@@ -5,15 +5,16 @@
 //! iPhone app must get the same page.
 //! How: `merge` compares each block with the saved one. A change of one side goes in. When both sides
 //! changed the text of one block, both texts stay: apart when they are at different places, or else one
-//! after the other. A block that one side removed stays when the other side changed it. The order comes
-//! from the side that moved blocks, and the new blocks of the other side go after the block that was
-//! before them. A table is one unit: its cells merge only when both sides have the same rows and columns, and else
+//! after the other, with a word that both kept next to their new text one time (`twice`). A block that one
+//! side removed stays when the other side changed it. The order comes from the side that moved blocks, and
+//! the new blocks of the other side go after the block that was before them. A table is one unit: its cells merge only when both sides have the same rows and columns, and else
 //! both tables stay. `repair` keeps the structure, `styles` merges the styles, and `turn` makes the ops for a view.
 
 mod common;
 mod repair;
 mod styles;
 mod turn;
+mod twice;
 
 pub use common::common;
 pub use turn::turn;
@@ -25,6 +26,7 @@ use std::{
 
 use crate::{Block, BlockId, BlockKind, Document, Spans};
 use repair::{OwnTabs, is_part, repair};
+use twice::{kept_edges, without_twice};
 
 /// A block, or a table with all its rows and cells.
 type Unit<'a> = &'a [Block];
@@ -354,9 +356,26 @@ fn merge_text(base: &str, mine: &Block, theirs: &Block) -> Block {
         if their_text.contains(my_text) {
             return theirs.clone();
         }
-        pieces.add(mine, 0..my_part.end);
-        pieces.text.push(' ');
-        pieces.add(theirs, their_part.start..theirs.text().len());
+        let sides = [
+            (mine, my_part.clone(), kept_edges(base, mine.text())),
+            (theirs, their_part.clone(), kept_edges(base, theirs.text())),
+        ];
+        let kept = without_twice(base, sides);
+        let (first, end, second, start) =
+            kept.unwrap_or((mine, my_part.end, theirs, their_part.start));
+        pieces.add(first, 0..end);
+        let is_space = |letter: Option<char>| letter.is_some_and(char::is_whitespace);
+        let (last, next) = (
+            first.text()[..end].chars().next_back(),
+            second.text()[start..].chars().next(),
+        );
+        // Punctuation after a kept word stays on it, as in "The Overstory, a novel".
+        let is_mark = |letter: Option<char>| letter.is_some_and(|letter| !letter.is_alphanumeric());
+        let on_word = kept.is_some() && last.is_some_and(char::is_alphanumeric) && is_mark(next);
+        if !is_space(last) && !is_space(next) && !on_word {
+            pieces.text.push(' ');
+        }
+        pieces.add(second, start..second.text().len());
     }
     Block::new(mine.id(), pieces.text).with_spans(pieces.spans)
 }
@@ -425,3 +444,5 @@ mod table_tests;
 mod tabs_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod text_tests;
