@@ -6,6 +6,7 @@
 //! with `If-None-Match` and GET. It refuses an object that it has before it reads the bytes, as S3 does, and
 //! it counts the requests at one time. It checks the id of the key and the time, but not the signature: the
 //! same tests against SeaweedFS check that.
+//! `storages` adds a real storage to the tests when the environment names one.
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -19,6 +20,24 @@ use std::{
 use jiff::{SignedDuration, Timestamp, civil::DateTime, tz::TimeZone};
 
 use super::remote::Storage;
+
+/// The storages that the tests of the sync use: a new server of the test program, and a real storage when
+/// `MIND_TEST_S3` has its address. `MIND_TEST_S3_REGION`, `MIND_TEST_S3_BUCKET`, `MIND_TEST_S3_KEY_ID`, and
+/// `MIND_TEST_S3_SECRET` give the rest. Each one that is not there is the one of the test server. The keys stay
+/// out of the messages of the tests, because the `Debug` of a storage does not show them.
+#[cfg(test)]
+pub(crate) fn storages() -> Vec<Storage> {
+    let here = TestServer::start().storage();
+    let var = |name: &str, here: &str| std::env::var(name).unwrap_or_else(|_| here.to_owned());
+    let real = std::env::var("MIND_TEST_S3").ok().map(|address| Storage {
+        address,
+        region: var("MIND_TEST_S3_REGION", &here.region),
+        bucket: var("MIND_TEST_S3_BUCKET", &here.bucket),
+        key_id: var("MIND_TEST_S3_KEY_ID", &here.key_id),
+        secret: var("MIND_TEST_S3_SECRET", &here.secret),
+    });
+    [here].into_iter().chain(real).collect()
+}
 
 /// What goes wrong in the next request.
 #[derive(Debug, Clone, Copy)]
@@ -47,6 +66,8 @@ struct State {
     writes_over: bool,
     /// Answers 403 for an object that is not there, as S3 does for a key that cannot list the bucket.
     cannot_list: bool,
+    /// Keeps the connection open after it refuses a large upload, as a proxy in front of a storage can do.
+    keeps_open: bool,
     connections: usize,
     /// The names of the objects that the server made, in their order.
     made: Vec<String>,
@@ -116,6 +137,11 @@ impl TestServer {
     /// Answers 403 for an object that is not there, as S3 does for a key that cannot list the bucket.
     pub fn forbid_listing(&self) {
         self.state.lock().unwrap().cannot_list = true;
+    }
+
+    /// Keeps the connection open after it refuses a large upload, and waits for the next request.
+    pub fn keep_open(&self) {
+        self.state.lock().unwrap().keeps_open = true;
     }
 
     /// The number of connections that the clients opened.
@@ -241,9 +267,10 @@ fn answer(
 
     let length = header("content-length").map_or(0, |length| length.parse().unwrap());
     // As S3, the server refuses a large upload before it reads it, and closes the connection.
-    let closes = refusal.is_some() && length > 64 * 1024;
-    let mut body = vec![0; if closes { 0 } else { length }];
-    if !closes {
+    let unread = refusal.is_some() && length > 64 * 1024;
+    let closes = unread && !state.lock().unwrap().keeps_open;
+    let mut body = vec![0; if unread { 0 } else { length }];
+    if !unread {
         if header("expect").is_some() {
             stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
         }

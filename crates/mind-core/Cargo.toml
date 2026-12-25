@@ -34,7 +34,10 @@ chacha20poly1305 = "0.11.0"
 sha2 = "0.11.3"
 # The requests of the sync: `rusty-s3` signs them, and `ureq` sends them. Both need no async runtime.
 rusty-s3 = { version = "0.12.0", default-features = false, features = ["rustcrypto"] }
-ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
+# shortcut: `ureq` is the commit ed7b011 of its main branch, after 3.6.0. In 3.6.0, the refusal of a large upload on
+# a new connection that the storage keeps open ends as a timeout. Go back to a release of crates.io when one
+# after 3.6.0 is out.
+ureq = { git = "https://github.com/algesten/ureq", rev = "ed7b011d370e45af1ee159cca23dd7318b8f07f9", default-features = false, features = ["rustls"] }
 # The setup code of sync is text that the user copies, thus its bytes are in URL-safe Base64.
 base64 = "0.22.1"
 

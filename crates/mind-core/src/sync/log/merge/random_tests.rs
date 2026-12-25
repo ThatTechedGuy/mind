@@ -14,9 +14,10 @@ use crate::{
     sync::{
         log::{
             Syncer,
-            tests::{Device, Log, device, same, storages},
+            tests::{Device, Log, device, same},
         },
         random_tests::Notes,
+        test_server::storages,
         tests::all_unsent,
     },
 };

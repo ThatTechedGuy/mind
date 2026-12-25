@@ -21,7 +21,7 @@ use crate::{
     components::{
         OnClick, OnPick,
         met_list::{MetItem, MetList},
-        sync_form::{StorageFields, SyncCallbacks, SyncForm, SyncStep},
+        sync_form::{StorageFields, StorageKind, SyncCallbacks, SyncForm, SyncStep},
         sync_status::sentence,
     },
     services::{
@@ -38,6 +38,7 @@ pub(super) struct SyncTab {
     library: Entity<Library>,
     /// The scroll position of the changes that met.
     met_scroll: UniformListScrollHandle,
+    kind: StorageKind,
     storage: StorageFields,
     join_code: Entity<InputState>,
     /// Whether the user picked "Another Mac syncs already".
@@ -66,7 +67,11 @@ impl SyncTab {
             })
         };
         let storage = StorageFields {
-            address: input("https://s3.us-east-1.amazonaws.com", false),
+            address: input("https://s3.example.com", false),
+            r2_address: input(
+                "https://<account id>.r2.cloudflarestorage.com/my-notes",
+                false,
+            ),
             region: input("us-east-1", false),
             bucket: input("my-notes", false),
             key_id: input("AKIA…", false),
@@ -81,6 +86,7 @@ impl SyncTab {
             sync,
             library,
             met_scroll: UniformListScrollHandle::new(),
+            kind: StorageKind::AmazonS3,
             storage,
             join_code,
             join: false,
@@ -90,23 +96,31 @@ impl SyncTab {
         }
     }
 
-    /// The storage of the fields, when the region, the bucket, and both keys are there.
+    /// The storage of the fields of the kind that the user picked, when all of them are there.
     fn storage(&self, cx: &Context<Self>) -> Option<Storage> {
         let value = |input: &Entity<InputState>| input.read(cx).value().to_string();
         let fields = &self.storage;
-        Storage::from_fields(
-            &value(&fields.address),
-            &value(&fields.region),
-            &value(&fields.bucket),
-            &value(&fields.key_id),
-            &value(&fields.secret),
-        )
+        let (region, bucket) = (value(&fields.region), value(&fields.bucket));
+        let (key_id, secret) = (value(&fields.key_id), value(&fields.secret));
+        match self.kind {
+            StorageKind::AmazonS3 => Storage::amazon_s3(&region, &bucket, &key_id, &secret),
+            StorageKind::CloudflareR2 => Storage::r2(&value(&fields.r2_address), &key_id, &secret),
+            StorageKind::Other => {
+                Storage::from_fields(&value(&fields.address), &region, &bucket, &key_id, &secret)
+            }
+        }
     }
 
     /// Starts sync on this Mac with the storage of the fields.
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(storage) = self.storage(cx) else {
-            let text = "Fill in the region, the bucket, and both keys.";
+            let text = match self.kind {
+                StorageKind::AmazonS3 => "Fill in the region, the bucket, and both keys.",
+                StorageKind::CloudflareR2 => {
+                    "Fill in the S3 API address with the bucket at its end, and both keys."
+                }
+                StorageKind::Other => "Fill in the address, the region, the bucket, and both keys.",
+            };
             self.error = Some((SyncStep::Start, text.into()));
             return cx.notify();
         };
@@ -327,6 +341,16 @@ impl Render for SyncTab {
                 cx,
             ),
             on_turn_off: self.callback(Self::turn_off, cx),
+            on_pick_kind: {
+                let this = cx.weak_entity();
+                Rc::new(move |kind, _, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        this.kind = kind;
+                        this.error = None;
+                        cx.notify();
+                    });
+                })
+            },
             on_pick_join: {
                 let this = cx.weak_entity();
                 Rc::new(move |join, _, cx| {
@@ -341,6 +365,7 @@ impl Render for SyncTab {
         SyncForm {
             state,
             place,
+            kind: self.kind,
             storage: self.storage.clone(),
             join_code: self.join_code.clone(),
             join: self.join,

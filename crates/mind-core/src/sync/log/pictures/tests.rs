@@ -16,9 +16,9 @@ use crate::{
     AssetsService, Error, MAX_ASSET_BYTES, PagesService,
     sync::{
         SyncError,
-        log::tests::{Log, device, pictures, same, storages, title, two_devices},
+        log::tests::{Log, device, pictures, same, title, two_devices},
         rows::{Row, mark_agreed},
-        test_server::{Fault, TestServer},
+        test_server::{Fault, TestServer, storages},
         tests::{FullCopy, all_unsent, copy},
     },
 };

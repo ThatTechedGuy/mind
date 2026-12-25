@@ -21,10 +21,10 @@ use crate::{
         SyncError,
         log::{
             Syncer,
-            tests::{Device, Log, device, same, storages, title, two_devices},
+            tests::{Device, Log, device, same, title, two_devices},
         },
         random_tests::Notes,
-        test_server::{Fault, TestServer},
+        test_server::{Fault, TestServer, storages},
         tests::copy,
     },
 };

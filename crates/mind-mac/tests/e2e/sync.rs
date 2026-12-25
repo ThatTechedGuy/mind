@@ -1,6 +1,6 @@
-//! What: This file is responsible for testing sync in the app: the setup in Settings, a second Mac that joins
-//! with the code, a picture that goes to the other Mac, the icon of each state, "Try again", the code after
-//! Touch ID, and turn off.
+//! What: This file is responsible for testing sync in the app: the setup in Settings, a bucket of Cloudflare
+//! R2, a second Mac that joins with the code, a picture that goes to the other Mac, the icon of each state,
+//! "Try again", the code after Touch ID, and turn off.
 //! Why: the user sets up sync only in the app. A wrong setup must tell why and change no notes, and Mind
 //! must not go online for sync while it is off.
 //! How: the S3 server of the test program is the storage, and memory is the Keychain. The second Mac is a
@@ -63,7 +63,7 @@ pub(crate) fn type_in(
     keys(&["cmd-a", "backspace", &format!("'{text}")], window, cx);
 }
 
-/// Types the storage of `server`, with `change` on it, and clicks "Turn on sync".
+/// Picks another S3 storage, types the storage of `server` with `change` on it, and clicks "Turn on sync".
 fn start(
     server: &TestServer,
     change: impl Fn(&mut mind_core::Storage),
@@ -72,6 +72,7 @@ fn start(
 ) {
     let mut storage = server.storage();
     change(&mut storage);
+    click("storage-custom", window, cx);
     type_in("sync-address", &storage.address, window, cx);
     type_in("sync-region", &storage.region, window, cx);
     type_in("sync-bucket", &storage.bucket, window, cx);
@@ -232,6 +233,39 @@ fn a_wrong_setup_tells_why_and_changes_nothing(cx: &mut TestAppContext) {
     let file = Connection::open(folder.paths().database).unwrap();
     assert_eq!(title(&file, page).as_deref(), Some("Tea at 4"));
     assert!(!window_has(window, cx, "sync-icon"));
+}
+
+/// The user picks Cloudflare R2, and gives only the S3 API address of the bucket and the keys. An address with no
+/// bucket at its end tells what is missing. Sync then starts, and the code has the bucket and the region `auto`.
+#[gpui_kit::test]
+fn a_cloudflare_r2_bucket_needs_only_its_address_and_the_keys(cx: &mut TestAppContext) {
+    let server = TestServer::start();
+    let (folder, secrets) = (TempFolder::new(), Arc::new(MemorySecrets::default()));
+    let (window, _) = open_sync_tab(&folder, &secrets, cx);
+    click("storage-r2", window, cx);
+    for gone in ["sync-region", "sync-bucket", "sync-address"] {
+        assert!(!window_has(window, cx, gone), "{gone}");
+    }
+    let storage = server.storage();
+    type_in("sync-r2-address", &storage.address, window, cx);
+    type_in("sync-key-id", &storage.key_id, window, cx);
+    type_in("sync-secret", &storage.secret, window, cx);
+    click("sync-start", window, cx);
+    let error = "Fill in the S3 API address with the bucket at its end, and both keys.";
+    wait_for_error(error, window, cx);
+
+    let address = format!("{}/mind/", storage.address);
+    type_in("sync-r2-address", &address, window, cx);
+    click("sync-start", window, cx);
+    wait_for_state("Synced", window, cx);
+    let code = SetupCode::parse(secrets.code.lock().unwrap().as_ref().unwrap()).unwrap();
+    let made = code.storage();
+    let made = (
+        made.address.as_str(),
+        made.region.as_str(),
+        made.bucket.as_str(),
+    );
+    assert_eq!(made, (storage.address.as_str(), "auto", "mind"));
 }
 
 /// A second setup while the first one checks the storage is refused at once. Two setups at the same time could

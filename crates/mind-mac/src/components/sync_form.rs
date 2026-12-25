@@ -1,8 +1,8 @@
 //! What: This file is responsible for the Sync tab of the settings. With sync off, the user picks the first
-//! Mac or another Mac. The first Mac has the fields of the storage, and another Mac has the field of a setup
-//! code. With sync on, it has the state of sync, the storage, the setup
-//! code after Touch ID, and the button that turns sync off. The list of the changes that met shows under the
-//! state, thus a click on the sync icon shows it at once.
+//! Mac or another Mac. The first Mac picks Amazon S3, Cloudflare R2, or another S3 storage, and has only the
+//! fields of that storage. Another Mac has the field of a setup code. With sync on, it has the state of sync,
+//! the storage, the setup code after Touch ID, and the button that turns sync off. The list of the changes
+//! that met shows under the state, thus a click on the sync icon shows it at once.
 //! Why: the user starts sync on the first Mac with an S3 bucket, and on each other Mac with the code. Without
 //! the code nobody can read the bucket, thus the tab asks the user to keep it in a password manager.
 //! How: a component. The settings own the fields, the work on its way, and its error, and give each click to
@@ -12,7 +12,7 @@ use gpui_kit::{
     AnyElement, App, Div, Entity, SharedString, TestSupportExt as _, Window,
     base::input::InputState,
     component::{
-        Disableable as _, Icon, Sizable as _,
+        Disableable as _, Icon, Selectable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
     },
     div,
@@ -23,7 +23,7 @@ use mind_core::SyncState;
 use crate::{
     components::{
         OnClick, OnPick,
-        controls::{copy_field, destructive, field_box},
+        controls::{copy_field, destructive, field_box, segment},
         option_row::option_row,
         settings_tab::{setting_label, setting_row, settings_tab},
         sync_status::{SyncLook, sync_look},
@@ -49,11 +49,40 @@ pub enum SyncStep {
     ShowCode,
 }
 
+/// The kind of storage that the user picked. Each kind shows only the fields that it needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StorageKind {
+    /// Amazon S3: the region, the bucket, and the keys.
+    AmazonS3,
+    /// Cloudflare R2: the address of the bucket, and the keys.
+    CloudflareR2,
+    /// Another storage with the S3 API: the address, the region, the bucket, and the keys.
+    Other,
+}
+
+impl StorageKind {
+    /// The advice over the fields.
+    fn hint(self) -> &'static str {
+        match self {
+            Self::AmazonS3 => "Use a bucket and an access key for only that bucket.",
+            Self::CloudflareR2 => {
+                "Copy the S3 API address from the settings of the bucket. Make an API token with \
+                 Object Read & Write for only that bucket."
+            }
+            Self::Other => {
+                "Any storage with the S3 API. Use a bucket and an access key for only that bucket."
+            }
+        }
+    }
+}
+
 /// The fields of the storage, in the order that they show.
 #[derive(Clone)]
 pub struct StorageFields {
-    /// The web address of the storage. Empty is Amazon S3.
+    /// The web address of another S3 storage.
     pub address: Entity<InputState>,
+    /// The S3 API address of a bucket of Cloudflare R2, with the bucket at its end.
+    pub r2_address: Entity<InputState>,
     /// The region of the bucket.
     pub region: Entity<InputState>,
     /// The name of the bucket.
@@ -80,6 +109,8 @@ pub struct SyncCallbacks {
     pub on_turn_off: OnClick,
     /// Gives `true` for "Another Mac syncs already", and `false` for the first Mac.
     pub on_pick_join: OnPick<bool>,
+    /// Gives the kind of storage that the user picked.
+    pub on_pick_kind: OnPick<StorageKind>,
 }
 
 /// The Sync tab.
@@ -89,6 +120,8 @@ pub struct SyncForm {
     pub state: Option<SyncState>,
     /// The bucket and the address of the storage, while sync is on.
     pub place: Option<SharedString>,
+    /// The kind of storage that the user picked.
+    pub kind: StorageKind,
     /// The fields of the storage.
     pub storage: StorageFields,
     /// The field of the setup code of another Mac.
@@ -114,7 +147,7 @@ impl RenderOnce for SyncForm {
         let tab = settings_tab("Sync", palette);
         let met = self.met.take();
         match self.state.clone() {
-            None => tab.child(self.off(palette)).children(met),
+            None => tab.child(self.off(palette, cx)).children(met),
             Some(state) => tab.child(self.on(&state, met, palette, cx)),
         }
     }
@@ -122,7 +155,7 @@ impl RenderOnce for SyncForm {
 
 impl SyncForm {
     /// The tab while sync is off: the pick of the first Mac or another Mac, and its form.
-    fn off(&self, palette: &Palette) -> Div {
+    fn off(&self, palette: &Palette, cx: &App) -> Div {
         let picks = [
             (
                 false,
@@ -175,13 +208,13 @@ impl SyncForm {
             )
             .child(div().pt(SPACE).children(picks))
             .child(match self.join {
-                false => self.first(palette),
+                false => self.first(palette, cx),
                 true => self.other(palette),
             })
     }
 
-    /// The form of the first Mac: the storage.
-    fn first(&self, palette: &Palette) -> Div {
+    /// The form of the first Mac: the kind of storage, and its fields.
+    fn first(&self, palette: &Palette, cx: &App) -> Div {
         let storage = &self.storage;
         // Two fields in each row, thus the form fits in the panel with no scroll.
         let pair = |one: Div, other: Div| {
@@ -191,21 +224,28 @@ impl SyncForm {
                 .child(one.flex_1().min_w_0())
                 .child(other.flex_1().min_w_0())
         };
-        div()
-            .child(
-                setting_label(
-                    "Your storage",
-                    "Use a bucket and an access key for only that bucket. An empty address is \
-                     Amazon S3 in the region.",
-                    palette,
-                )
-                .pt(SPACE_L),
-            )
-            .child(field("Address", "sync-address", &storage.address, palette))
-            .child(pair(
+        let region_bucket = || {
+            pair(
                 field("Region", "sync-region", &storage.region, palette),
                 field("Bucket", "sync-bucket", &storage.bucket, palette),
-            ))
+            )
+        };
+        let fields = match self.kind {
+            StorageKind::AmazonS3 => div().child(region_bucket()),
+            StorageKind::CloudflareR2 => div().child(field(
+                "S3 API address",
+                "sync-r2-address",
+                &storage.r2_address,
+                palette,
+            )),
+            StorageKind::Other => div()
+                .child(field("Address", "sync-address", &storage.address, palette))
+                .child(region_bucket()),
+        };
+        div()
+            .child(setting_label("Your storage", self.kind.hint(), palette).pt(SPACE_L))
+            .child(self.kinds(cx))
+            .child(fields)
             .child(pair(
                 field("Access key ID", "sync-key-id", &storage.key_id, palette),
                 field("Secret access key", "sync-secret", &storage.secret, palette),
@@ -216,6 +256,30 @@ impl SyncForm {
                 "sync-start",
                 "Turn on sync",
             ))
+    }
+
+    /// The buttons that pick the kind of storage. They wrap when the panel is narrow, such as at 150%.
+    fn kinds(&self, cx: &App) -> Div {
+        let buttons = [
+            (StorageKind::AmazonS3, "storage-s3", "Amazon S3"),
+            (StorageKind::CloudflareR2, "storage-r2", "Cloudflare R2"),
+            (StorageKind::Other, "storage-custom", "Other"),
+        ];
+        let buttons = buttons.map(|(kind, id, label)| {
+            let (picked, on_pick) = (self.kind == kind, self.callbacks.on_pick_kind.clone());
+            Button::new(id)
+                .small()
+                .label(label)
+                .custom(segment(picked, cx))
+                .selected(picked)
+                .on_click(move |_, window, cx| on_pick(kind, window, cx))
+        });
+        div()
+            .pt(SPACE)
+            .flex()
+            .flex_wrap()
+            .gap(SPACE_XS)
+            .children(buttons)
     }
 
     /// The form of another Mac: the setup code.
