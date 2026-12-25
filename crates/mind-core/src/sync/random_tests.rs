@@ -17,7 +17,7 @@ use super::{
 use crate::{
     AssetsService, AssistantsService, Change, Database, DatabasesService, Error, FieldKind,
     HistoryService, Layout, PageId, PagePlace, PagesService, PeopleService, Result, Setting,
-    SettingsService, Value,
+    SettingsService, SyncService, Value,
 };
 
 /// A number from 0 to `n` − 1, from a linear congruential generator.
@@ -263,7 +263,7 @@ impl Notes {
         // An app opens, copies, or adds a page inside only a page that is there. These calls fail as a
         // database error for a page that went for ever.
         let there = self.is_there(page)?;
-        match random(&mut self.seed, 22) {
+        match random(&mut self.seed, 23) {
             0 => block_on(pages.rename(page, title)),
             1 => block_on(pages.set_icon(page, self.pick(&[Some("🌱"), None]))),
             2..=5 => self.edit_blocks(),
@@ -308,6 +308,18 @@ impl Notes {
                 Ok(Some(change)) => block_on(AssistantsService::new(&self.user).undo(change)),
                 _ => Ok(()),
             },
+            // The user removes an item of the list of the changes that met, which syncs.
+            21 => {
+                let sync = SyncService::new(&self.user);
+                let list = block_on(sync.conflicts())?;
+                match list.is_empty() {
+                    true => Ok(()),
+                    false => {
+                        let item = list[random(&mut self.seed, list.len())].id;
+                        block_on(sync.forget_conflicts(vec![item]))
+                    }
+                }
+            }
             // Settings stay on this device.
             _ => {
                 let settings = SettingsService::new(&self.user);

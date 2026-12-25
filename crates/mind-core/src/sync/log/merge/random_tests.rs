@@ -2,8 +2,9 @@
 //! Why: each device edits offline, some of them hundreds of times, and then all of them sync in a random
 //! order. A merge that loses a word, or devices that end with different notes, can be repaired only by hand.
 //! How: the edits come from the random edits of the services, as the user and as an assistant. Each new
-//! word of a text is unique. After each sync, all three devices must have the same notes, and each word
-//! that a device had before the sync must be in them.
+//! word of a text is unique. After each sync, all three devices must have the same notes and the same list of
+//! the changes that met, and each word that a device had before the sync must be in them. The devices also
+//! remove items of the list offline, and no item may tell of an item.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -67,6 +68,8 @@ fn settle(syncers: &mut [Syncer; 3], order: [usize; 3], devices: &[Device; 3]) -
 fn three_devices_with_random_offline_edits_end_with_the_same_notes() {
     for storage in storages() {
         let is_real = storage.address.starts_with("http://127.0.0.1:8333");
+        // The items on the devices after each sync, thus the test sees that changes met.
+        let mut made_items = 0;
         for seed in 0..if is_real { 2 } else { 6 } {
             let log = Log::new(storage.clone());
             let devices = [device(), device(), device()];
@@ -101,11 +104,22 @@ fn three_devices_with_random_offline_edits_end_with_the_same_notes() {
                 settle(&mut syncers, order, &devices);
                 same(&devices[0], &devices[1]);
                 same(&devices[1], &devices[2]);
+                // The list of the changes that met is the same on all three, and no item tells of an item.
+                let count = |sql: &str| -> i64 {
+                    devices[0]
+                        .file
+                        .query_row(sql, [], |row| row.get(0))
+                        .unwrap()
+                };
+                let sql = "SELECT count(*) FROM sync_conflict WHERE kind = 'sync_conflict'";
+                assert_eq!(count(sql), 0, "seed {seed}, turn {turn}");
+                made_items += count("SELECT count(*) FROM sync_conflict");
                 let kept = words(&devices[0].file);
                 let mut lost: Vec<_> = written.difference(&kept).collect();
                 lost.sort();
                 assert!(lost.is_empty(), "seed {seed}, turn {turn}: lost {lost:?}");
             }
         }
+        assert!(made_items > 0, "no change met");
     }
 }

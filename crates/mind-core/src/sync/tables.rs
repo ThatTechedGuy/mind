@@ -135,6 +135,28 @@ pub(crate) const TABLES: &[Table] = &[
         order_in: None,
         removals_sync: true,
     },
+    // The list of the changes that met. The device that merges makes each item, and the other devices copy
+    // it. An item never changes, and its removal syncs, thus all the devices show the same list. `page_id`
+    // has no `REFERENCES`, because an item can name a page that went. `version_id` names a version of the
+    // history of the device that merged, which the other devices do not have.
+    Table {
+        name: "sync_conflict",
+        key: &["id"],
+        columns: &[
+            "id",
+            "made_at",
+            "reason",
+            "page_id",
+            "kind",
+            "key",
+            "name",
+            "other",
+            "version_id",
+        ],
+        refers_to_itself: false,
+        order_in: None,
+        removals_sync: true,
+    },
 ];
 
 /// The columns of the tables in `TABLES`, as "table.column", that go as encrypted objects of their own, and
@@ -176,5 +198,4 @@ pub(crate) const LOCAL: &[&str] = &[
     "sync_row",
     "sync_cell",
     "sync_log",
-    "sync_conflict",
 ];

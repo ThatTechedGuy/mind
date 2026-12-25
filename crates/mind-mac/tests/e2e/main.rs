@@ -67,6 +67,7 @@ mod support;
 mod sync;
 mod sync_copy;
 mod sync_met;
+mod sync_met_copied;
 mod tab_blocks;
 mod table_cells;
 mod table_drag;

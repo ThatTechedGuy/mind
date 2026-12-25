@@ -29,7 +29,7 @@ use rusqlite::Connection;
 use crate::support::{TempFolder, click, keys, label, open_app_with_secrets};
 
 /// Runs rounds of sync on the database `file` until one ends with "Synced".
-fn sync_once(file: std::path::PathBuf, code: &SetupCode) {
+pub(crate) fn sync_once(file: std::path::PathBuf, code: &SetupCode) {
     let (tell, states) = mpsc::channel();
     let _run = SyncLoop::start(file, code.clone(), move |state| {
         let _ = tell.send(state);
@@ -45,15 +45,15 @@ fn sync_once(file: std::path::PathBuf, code: &SetupCode) {
 }
 
 /// The notes of the app and of the other device, which agree through `server`, and the setup code.
-struct Devices {
-    app: TempFolder,
-    other: TempFolder,
-    code: SetupCode,
+pub(crate) struct Devices {
+    pub(crate) app: TempFolder,
+    pub(crate) other: TempFolder,
+    pub(crate) code: SetupCode,
 }
 
 impl Devices {
     /// Two devices that agree on the pages that `make` puts in the app database first.
-    fn new(server: &TestServer, make: impl FnOnce(&PagesService)) -> Self {
+    pub(crate) fn new(server: &TestServer, make: impl FnOnce(&PagesService)) -> Self {
         let (app, other) = (TempFolder::new(), TempFolder::new());
         let code = SetupCode::new(server.storage());
         let mut make = Some(make);
@@ -73,7 +73,7 @@ impl Devices {
     }
 
     /// The pages service of the app database, or of the other device with `other`.
-    fn pages(&self, other: bool) -> (Database, PagesService) {
+    pub(crate) fn pages(&self, other: bool) -> (Database, PagesService) {
         let folder = if other { &self.other } else { &self.app };
         let db = Database::open(folder.paths().database).unwrap();
         let pages = PagesService::new(&db);
@@ -81,7 +81,7 @@ impl Devices {
     }
 
     /// The other device sends its changes, and then the app opens and merges them with its own.
-    fn open_app(&self, cx: &mut TestAppContext) -> AnyWindowHandle {
+    pub(crate) fn open_app(&self, cx: &mut TestAppContext) -> AnyWindowHandle {
         sync_once(self.other.paths().database, &self.code);
         let secrets = Arc::new(MemorySecrets::default());
         *secrets.code.lock().unwrap() = Some(self.code.text());
@@ -92,14 +92,14 @@ impl Devices {
 }
 
 /// The id of the page with the title `title` in `pages`.
-fn page(pages: &PagesService, title: &str) -> PageId {
+pub(crate) fn page(pages: &PagesService, title: &str) -> PageId {
     let tree = block_on(pages.tree()).unwrap();
     let found = tree.pages().iter().find(|page| page.title() == title);
     found.expect("the page is there").id()
 }
 
 /// Gives the line `at` of `page` the text `text`.
-fn edit_line(pages: &PagesService, page: PageId, at: usize, text: &str) {
+pub(crate) fn edit_line(pages: &PagesService, page: PageId, at: usize, text: &str) {
     let blocks = block_on(pages.text(page)).unwrap().blocks().to_vec();
     let before = at.checked_sub(1).map(|before| blocks[before].id());
     let block = Block::new(blocks[at].id(), text.into());
@@ -128,7 +128,11 @@ fn move_into(pages: &PagesService, page: PageId, parent: PageId) {
 /// Draws frames until `done` is true, up to 10 seconds. The clock of the test goes on, thus the app sees
 /// the changes of other programs, such as its own sync.
 #[track_caller]
-fn wait_for(window: AnyWindowHandle, cx: &mut TestAppContext, done: impl Fn(&mut Window) -> bool) {
+pub(crate) fn wait_for(
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+    done: impl Fn(&mut Window) -> bool,
+) {
     for _ in 0..1000 {
         cx.executor().advance_clock(Duration::from_millis(250));
         cx.run_until_parked();
@@ -167,7 +171,7 @@ fn wait_for(window: AnyWindowHandle, cx: &mut TestAppContext, done: impl Fn(&mut
 }
 
 /// The labels of the items of the list, the newest first.
-fn items(window: &mut Window) -> Vec<String> {
+pub(crate) fn items(window: &mut Window) -> Vec<String> {
     (0u32..20)
         .map_while(|index| label(window, ("met-item", index)))
         .collect()

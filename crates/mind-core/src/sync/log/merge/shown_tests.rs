@@ -3,7 +3,7 @@
 //! Why: the user reads the list long after the merge. A page can have a new title, go to the Trash, or be
 //! deleted, and a line can go. The list must tell the truth of now in plain words.
 //! How: two devices merge as in `tests`, and the second device, which merged, reads its list after each
-//! later change.
+//! later change. The first device, and a device that joins later, read the same list.
 
 use futures_executor::block_on;
 use mind_editor::Colour;
@@ -13,7 +13,7 @@ use super::tests::{change_time, database, delete, edit, exchange, met, with_line
 use crate::{
     DatabasesService, FieldKind, HistoryService, Met, PagePlace, PagesService, SyncService, Value,
     sync::{
-        log::tests::{Device, Log, two_devices},
+        log::tests::{Device, Log, device, two_devices},
         test_server::TestServer,
     },
 };
@@ -218,5 +218,70 @@ fn a_change_shows_one_time_and_a_restore_of_its_version_ends_it() {
         .unwrap();
     let own = versions[other + 1].id().unwrap();
     block_on(history.restore(page, own)).unwrap();
+    assert_eq!(met(&devices[1]), []);
+}
+
+/// The device that did not merge shows the same item and the same line, but no other version, because old
+/// versions do not sync. A device that joins later from the full copy gets the list. A removal on a device
+/// that did not merge goes from all of them.
+#[test]
+fn each_device_shows_the_list_and_a_removal_goes_from_all() {
+    let log = Log::new(TestServer::start().storage());
+    let (devices, mut syncers, page) = with_lines(&log, &["Tea at 4", "the cat sat"]);
+    edit(&devices[0], page, 1, Some("the cart sat"));
+    edit(&devices[1], page, 1, Some("the cast sat"));
+    syncers[1].copy_every(1);
+    exchange(&devices, &mut syncers);
+    syncers[1].wait_copy().unwrap();
+    let (merged, copied) = (met(&devices[1]), met(&devices[0]));
+    assert_eq!(
+        (merged.len(), copied.len()),
+        (1, 1),
+        "{merged:?} {copied:?}"
+    );
+    let (merged, copied) = (&merged[0], &copied[0]);
+    assert!(merged.version.is_some());
+    assert_eq!(
+        (copied.id, copied.met, copied.block, copied.line_here),
+        (merged.id, Met::Merged, merged.block, true)
+    );
+    assert_eq!((&copied.summary, copied.version), (&merged.summary, None));
+    assert_eq!(copied.detail, "Both versions are in the line.");
+
+    let joining = device();
+    let mut joiner = log.syncer(&joining);
+    joiner.round().unwrap();
+    assert_eq!(
+        joining
+            .file
+            .query_row("SELECT copy FROM sync_log", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    assert_eq!(met(&joining), std::slice::from_ref(copied));
+
+    block_on(SyncService::new(&devices[0].db).forget_conflicts(vec![copied.id])).unwrap();
+    assert_eq!(syncers[0].round().unwrap().sent, 1);
+    syncers[1].round().unwrap();
+    joiner.round().unwrap();
+    assert_eq!((met(&devices[1]), met(&joining)), (vec![], vec![]));
+
+    // A restore of a version from before the merge, on the device that did not merge, ends the item there and
+    // on the device that merged.
+    edit(&devices[0], page, 0, Some("Tea at 5"));
+    edit(&devices[1], page, 0, Some("Tea at 6"));
+    exchange(&devices, &mut syncers);
+    assert_eq!((met(&devices[0]).len(), met(&devices[1]).len()), (1, 1));
+    let history = HistoryService::new(&devices[0].db);
+    let versions = block_on(history.list(page)).unwrap();
+    let oldest = versions
+        .iter()
+        .rev()
+        .find_map(|version| version.id())
+        .unwrap();
+    block_on(history.restore(page, oldest)).unwrap();
+    assert_eq!(met(&devices[0]), []);
+    syncers[0].round().unwrap();
+    syncers[1].round().unwrap();
     assert_eq!(met(&devices[1]), []);
 }
