@@ -93,8 +93,8 @@ impl RenderOnce for MetList {
                     .text_size(TEXT_SMALL)
                     .text_color(palette.content_secondary)
                     .child(
-                        "Two devices changed the same thing, and this Mac joined the changes. \
-                         Only this Mac lists them.",
+                        "Two devices changed the same thing, and Mind joined the changes. \
+                         Each device that syncs lists them.",
                     ),
             );
         let scroll = self.scroll.clone();

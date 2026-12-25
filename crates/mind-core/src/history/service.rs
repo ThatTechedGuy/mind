@@ -117,15 +117,21 @@ impl HistoryService {
             // The user chose this version, thus the changes of sync that met in it are done. So are the changes
             // of a merge that came after this version, because the merged text is gone now. The merge keeps
             // the version of this device, then the other version, then starts the merged text, all at one
-            // time, thus the time and the id together give their order. The list stays on this device and is
-            // not in the guard, thus Undo of a restore by an assistant does not bring the items back.
+            // time, thus the time and the id together give their order. Another device that merged keeps the
+            // versions in its own history, thus its items of this page go when the merge came after this
+            // version. shortcut: that test compares the clock of the storage with the clock of this device;
+            // keep the merge in the version if users see a wrong removal. The removal syncs, thus the items go
+            // from the other devices also. The list is not in the guard, thus Undo of a restore by an assistant
+            // does not bring the items back.
             db.prepare_cached(
                 "DELETE FROM sync_conflict WHERE version_id IN (SELECT other.id \
                  FROM page_version AS other, page_version AS chosen WHERE chosen.id = ?1 \
                  AND other.page_id = chosen.page_id \
-                 AND (other.started_at, other.id) >= (chosen.edited_at, chosen.id))",
+                 AND (other.started_at, other.id) >= (chosen.edited_at, chosen.id)) \
+                 OR (version_id NOT IN (SELECT id FROM page_version) AND page_id = ?2 \
+                 AND made_at >= (SELECT edited_at FROM page_version WHERE id = ?1))",
             )?
-            .execute([version.0])?;
+            .execute([version.0, page.0])?;
             // The last step, because it can remove the version of this restore.
             storage::thin(db, page, now)?;
             Ok((title, document))

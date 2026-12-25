@@ -295,7 +295,7 @@ fn ask_remove_all(remove_all: OnClick, window: &mut Window, cx: &mut App) {
     let answer = window.prompt(
         PromptLevel::Info,
         "Remove all the changes from the list?",
-        Some("Your notes do not change, and the page history keeps the other versions."),
+        Some("Your notes do not change. The changes also go from the list on your other devices."),
         &["Remove All", "Cancel"],
         cx,
     );

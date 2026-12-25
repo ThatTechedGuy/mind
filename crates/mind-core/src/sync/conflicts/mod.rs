@@ -3,9 +3,11 @@
 //! Why: a merge keeps the work of both devices, but a value can lose, a page can come back, or a move can go
 //! back. The user must be able to see what happened and find the other version.
 //! How: one row of `sync_conflict` for each change that met. The merge writes the rows in the transaction of
-//! the entry, thus the list and the notes always agree. The list stays on this device. When the list loads,
-//! `facts` finds what the change is now, such as the title of its page, and `words` tells it in two
-//! sentences, thus each app shows the same words.
+//! the entry, thus the list and the notes always agree. The table syncs, as `tables` tells, thus each device
+//! shows the items that any device made, and a removal goes from all of them. When the list loads, `facts`
+//! finds what the change is now on this device, such as the title of its page, and `words` tells it in two
+//! sentences, thus each app shows the same words. Only the device that merged has the version of the other
+//! device in its history, thus only that device offers it.
 
 mod facts;
 mod words;
@@ -18,11 +20,11 @@ use uuid::Uuid;
 
 use crate::{PageId, VersionId, sync::rows::hex};
 
-/// What happened when a change of this device met a change of another device.
+/// What happened when the changes of two devices met.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Met {
     /// Both devices changed one block, or one table, of a page. The page has the work of both, and both whole
-    /// versions are in its history.
+    /// versions are in its history on the device that merged.
     Merged,
     /// Both devices changed one value, such as a title, an icon, a place, or a value of a database. The newest
     /// change stays.
@@ -64,7 +66,7 @@ impl Met {
     }
 }
 
-/// A change of this device that met a change of another device.
+/// A change that met a change of another device, in the merge of one of the devices.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Conflict {
     /// The id of the item of the list.
@@ -85,7 +87,7 @@ pub struct Conflict {
     /// names of choices. `None` when it was empty.
     pub other: Option<String>,
     /// The version of the other device in the history of the page, for a `Met::Merged`. `None` also when
-    /// the history does not have it now.
+    /// the history does not have it now, such as on a device that did not merge.
     pub version: Option<VersionId>,
     /// The title of `page` now. `None` when the page is gone, or the change has no page.
     pub title: Option<String>,

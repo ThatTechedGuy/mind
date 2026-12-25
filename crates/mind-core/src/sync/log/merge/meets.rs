@@ -4,8 +4,9 @@
 //! changes that took 3,000 entries read them 3,000 times: 34 s in place of 2 s.
 //! How: a few reads of the marks, with no agreed versions. An entry meets a change when one of its rows has
 //! a mark, refers to a row with a mark, or is a block or a page of a page whose blocks have a mark. Each
-//! removal of a row that is not a block can bring back a row of this device, and each move of a page can make
-//! a loop with a move of this device, thus these go to the merge.
+//! removal of a row that is not a block or an item of the list of the changes that met can bring back a row
+//! of this device, and each move of a page can make a loop with a move of this device, thus these go to the
+//! merge.
 
 use std::collections::HashSet;
 
@@ -34,7 +35,8 @@ pub(super) fn meets(db: &Connection, rows: &[Row]) -> rusqlite::Result<bool> {
         let Some(values) = row.values.as_ref().or(local.as_ref()) else {
             continue;
         };
-        if row.values.is_none() && table.name != "block" {
+        // An item of the list of the changes that met is in no `LINKS`, thus its removal brings back nothing.
+        if row.values.is_none() && !matches!(table.name, "block" | "sync_conflict") {
             return Ok(true);
         }
         for (_, parent) in parents(table, key, values) {

@@ -66,13 +66,13 @@ impl SyncService {
             .write_as_user(|db: &Connection| Ok(marks::turn_off(db)?))
     }
 
-    /// The changes of this device that met changes of another device, the newest first, for the list of the
-    /// sync.
+    /// The changes that met in a merge of any device that syncs, the newest first, for the list of the sync.
     pub fn conflicts(&self) -> impl Future<Output = Result<Vec<Conflict>>> + use<> {
         self.db.call(|db: &mut Connection| Ok(conflicts::list(db)?))
     }
 
-    /// Removes the items `ids` from the list of the changes that met, such as after the user saw them.
+    /// Removes the items `ids` from the list of the changes that met, such as after the user saw them. The
+    /// removal syncs, thus the items go from the other devices also.
     pub fn forget_conflicts(&self, ids: Vec<Uuid>) -> impl Future<Output = Result<()>> + use<> {
         self.db
             .write_as_user(move |db: &Connection| Ok(conflicts::forget(db, &ids)?))
