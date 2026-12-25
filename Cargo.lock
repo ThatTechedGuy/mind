@@ -8176,8 +8176,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 [[package]]
 name = "ureq"
 version = "3.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d14ef2a0a9a4a8ae4425f87bf7e33a29dcbb7ccfa382d5becaae62dca7e588a4"
+source = "git+https://github.com/algesten/ureq?rev=ed7b011d370e45af1ee159cca23dd7318b8f07f9#ed7b011d370e45af1ee159cca23dd7318b8f07f9"
 dependencies = [
  "base64 0.23.1",
  "log",

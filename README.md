@@ -144,3 +144,22 @@ cargo test --workspace
 ```
 
 The tests open the full app in windows with no screen, and click and type as a person does.
+
+The tests of sync use a small S3 server in the test program. To run them also against a real
+storage, give its address in `MIND_TEST_S3`. The other variables are for a bucket that is not the
+local SeaweedFS one, which has the bucket `mind`, the key `mind`, and the secret `mind-secret`:
+
+```sh
+docker run -d --name mind-s3 -p 127.0.0.1:8333:8333 -e AWS_ACCESS_KEY_ID=mind \
+  -e AWS_SECRET_ACCESS_KEY=mind-secret -e S3_BUCKET=mind chrislusf/seaweedfs:4.55 mini -dir=/data
+MIND_TEST_S3=http://127.0.0.1:8333 cargo test -p mind-core --locked sync::
+
+# A bucket of Cloudflare R2, or of Amazon S3 with its region, such as eu-west-1.
+export MIND_TEST_S3=https://<account id>.r2.cloudflarestorage.com MIND_TEST_S3_REGION=auto
+export MIND_TEST_S3_BUCKET=<bucket> MIND_TEST_S3_KEY_ID=<key id>
+read -rs MIND_TEST_S3_SECRET && export MIND_TEST_S3_SECRET
+cargo test -p mind-core --locked sync::
+```
+
+Use a bucket only for the tests, with a key for only that bucket. The tests leave their objects in
+it. `read -s` keeps the secret out of the shell history, and no test prints the secret.

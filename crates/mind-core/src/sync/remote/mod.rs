@@ -1,5 +1,5 @@
-//! What: This file is responsible for the requests to the storage of the sync, such as an Amazon S3 bucket.
-//! It also makes the storage from the fields of a setup screen.
+//! What: This file is responsible for the requests to the storage of the sync, such as a bucket of Amazon S3 or
+//! Cloudflare R2. It also tells each refusal of the storage as an error that the user can repair.
 //! Why: the sync needs only two requests: make an object that is not there, and get an object. All the
 //! devices agree on the order of the changes, because the storage lets only one of them make an object.
 //! How: `rusty-s3` signs a request, and `ureq` sends it and waits. The sync has its own threads, thus no async
@@ -9,11 +9,11 @@
 //! The storage refuses a request that a wrong clock signed. Thus `Remote` takes the time from the answers of
 //! the storage, and signs again.
 
+mod storage;
 #[cfg(test)]
 mod tests;
 
 use std::{
-    fmt,
     io::Read as _,
     sync::atomic::{AtomicI64, Ordering},
     time::Duration,
@@ -24,6 +24,7 @@ use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};
 use ureq::{Agent, Body, http::Response};
 
 use super::SyncError;
+pub use storage::Storage;
 
 /// The largest object of the sync, in bytes. An entry with more rows is split, and a picture goes in parts.
 pub(super) const LARGEST: usize = 64 * 1024 * 1024;
@@ -49,64 +50,6 @@ const SILENCE_AFTER_LARGE: Duration = Duration::from_secs(120);
 
 /// The difference of the clocks, in seconds, that starts a second try. S3 allows more than this.
 const CLOCKS_DIFFER: i64 = 60;
-
-/// The storage that the user picked.
-#[derive(Clone)]
-pub struct Storage {
-    /// The web address, such as `https://s3.eu-west-1.amazonaws.com`.
-    pub address: String,
-    /// The region of the bucket, such as `eu-west-1`.
-    pub region: String,
-    /// The name of the bucket.
-    pub bucket: String,
-    /// The id of the access key.
-    pub key_id: String,
-    /// The secret of the access key.
-    pub secret: String,
-}
-
-/// The keys never go into a log.
-impl fmt::Debug for Storage {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Storage")
-            .field("address", &self.address)
-            .field("region", &self.region)
-            .field("bucket", &self.bucket)
-            .finish_non_exhaustive()
-    }
-}
-
-impl Storage {
-    /// The storage of the fields of a setup screen, with no spaces at the ends. An empty address is Amazon S3 in
-    /// the region. `None` when the region, the bucket, or a key is empty.
-    pub fn from_fields(
-        address: &str,
-        region: &str,
-        bucket: &str,
-        key_id: &str,
-        secret: &str,
-    ) -> Option<Self> {
-        let [address, region, bucket, key_id, secret] =
-            [address, region, bucket, key_id, secret].map(|field| field.trim().to_owned());
-        if [&region, &bucket, &key_id, &secret]
-            .iter()
-            .any(|field| field.is_empty())
-        {
-            return None;
-        }
-        let address = match address.is_empty() {
-            true => format!("https://s3.{region}.amazonaws.com"),
-            false => address,
-        };
-        Some(Self {
-            address,
-            region,
-            bucket,
-            key_id,
-            secret,
-        })
-    }
-}
 
 /// The answer to `Remote::make`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,9 +127,8 @@ impl Remote {
             if bytes.len() <= LARGE {
                 return request.send(bytes);
             }
-            // shortcut: when the storage refuses and keeps a new connection open, `ureq` 3.6.0 misses the answer
-            // and ends with a timeout. S3 closes it after the refusals that we saw. Update `ureq` when a version
-            // after 3.6.0 is out, and before Mind supports Cloudflare R2.
+            // The storage answers before the bytes go. A refusal then comes at once, whether the storage closes
+            // the connection, as S3 does, or keeps it open.
             let request = request.header("expect", "100-continue").config();
             let request = request
                 .timeout_await_100(Some(CONNECT))
@@ -290,6 +232,8 @@ fn refusal(answer: &mut Response<Body>) -> SyncError {
     match (status, code) {
         (_, "NoSuchBucket") => SyncError::NoBucket,
         (_, "InvalidAccessKeyId" | "SignatureDoesNotMatch") => SyncError::WrongKeys,
+        // Cloudflare R2 answers so to a key id that it does not know.
+        (401, _) => SyncError::WrongKeys,
         // S3 signs for a region, and tells about a wrong one in different ways.
         (301 | 307, _) => SyncError::WrongRegion,
         // The same code comes for an id that is no id, such as the secret in its place. Only the error of the
@@ -298,9 +242,11 @@ fn refusal(answer: &mut Response<Body>) -> SyncError {
             true => SyncError::WrongRegion,
             false => SyncError::WrongKeys,
         },
+        // R2 checks the length of the id first: "Credential access key has length 40, should be 32".
+        (400, "InvalidArgument") if text.contains("Credential access key") => SyncError::WrongKeys,
         // The upload stopped for too long.
         (400, "RequestTimeout") => SyncError::Busy(status),
-        (401 | 403, _) => SyncError::NotAllowed,
+        (403, _) => SyncError::NotAllowed,
         // The storage does not know `If-None-Match`.
         (501, _) => SyncError::NoCreateOnly,
         // 409: another device writes the same object at this moment.

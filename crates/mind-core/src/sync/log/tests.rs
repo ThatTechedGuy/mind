@@ -3,10 +3,10 @@
 //! Why: devices that end with different notes, a lost change, or a change that comes two times can be
 //! repaired only by hand.
 //! How: each device is a database file of its own with its own `Syncer`, as after a start of the app. The
-//! tests use the server of the test program, and with `MIND_TEST_S3` a real S3 server also. A new `Syncer`
+//! tests use the server of the test program, and with `MIND_TEST_S3` a real storage also. A new `Syncer`
 //! after an error is a restart. A trigger that raises an error is a full disk.
 
-use std::{collections::BTreeMap, env, path::PathBuf, time::Duration};
+use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
 use futures_executor::block_on;
 use rusqlite::Connection;
@@ -18,7 +18,7 @@ use crate::{
     sync::{
         Key, Storage, SyncError,
         random_tests::{Notes, png},
-        test_server::{Fault, TestServer},
+        test_server::{Fault, TestServer, storages},
         tests::{Folder, FullCopy, all_unsent, copy, open},
     },
 };
@@ -61,16 +61,6 @@ impl Log {
     pub(super) fn syncer(&self, device: &Device) -> Syncer {
         Syncer::open(&device.path, &self.storage, self.key.clone(), &self.folder).unwrap()
     }
-}
-
-/// The storages to test.
-pub(super) fn storages() -> Vec<Storage> {
-    let here = TestServer::start().storage();
-    let real = env::var("MIND_TEST_S3").ok().map(|address| Storage {
-        address,
-        ..here.clone()
-    });
-    [here].into_iter().chain(real).collect()
 }
 
 /// Checks that two devices have the same notes, and the same bytes of each picture that both have. A

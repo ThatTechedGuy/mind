@@ -1,11 +1,11 @@
 //! What: This file is responsible for testing the client of the storage.
 //! Why: all the devices agree on the changes only when the storage takes one writer for each number. A
 //! failure must not look like an empty storage, or a device would send all its notes again.
-//! How: the tests use the server of the test program. With `MIND_TEST_S3`, the address of a real S3 server
-//! with the bucket `mind`, the key `mind`, and the secret `mind-secret`, they use that server also.
+//! How: the tests use the server of the test program, and with `MIND_TEST_S3` a real storage also, as
+//! `test_server::storages` tells.
 
 use std::{
-    env, thread,
+    thread,
     time::{Duration, Instant},
 };
 
@@ -15,18 +15,8 @@ use uuid::Uuid;
 use super::{LARGE, LARGEST, Made, Remote, Storage};
 use crate::sync::{
     SyncError,
-    test_server::{Fault, TestServer},
+    test_server::{Fault, TestServer, storages},
 };
-
-/// The storages to test, each with a name for the messages.
-fn storages() -> Vec<Storage> {
-    let here = TestServer::start().storage();
-    let real = env::var("MIND_TEST_S3").ok().map(|address| Storage {
-        address,
-        ..here.clone()
-    });
-    [here].into_iter().chain(real).collect()
-}
 
 /// A name that no other run of the tests used.
 fn new_name() -> String {
@@ -49,8 +39,11 @@ fn only_one_device_makes_an_object() {
                         scope.spawn(move || {
                             loop {
                                 match remote.make(name, &[writer; 1000]) {
-                                    // S3 can ask for a second try when two writers meet.
-                                    Err(SyncError::Busy(409)) => {}
+                                    // S3 can ask for a second try when two writers meet, and R2 allows one
+                                    // write of a name in each second.
+                                    Err(SyncError::Busy(409 | 429)) => {
+                                        thread::sleep(Duration::from_millis(200));
+                                    }
                                     made => return made.unwrap(),
                                 }
                             }
@@ -165,18 +158,24 @@ fn a_failure_is_no_empty_storage() {
         let answer = get(Fault::Answer(status, code));
         assert!(matches!(answer, Err(SyncError::WrongRegion)), "{answer:?}");
     }
+    // Cloudflare R2 answers 401 to a key id that it does not know, and checks the length of the id first.
+    let length = "InvalidArgument</Code><Message>Credential access key has length 5, should be 32</Message><Code>";
     for (status, code) in [
         (403, "SignatureDoesNotMatch"),
         (400, "AuthorizationQueryParametersError"),
+        (401, "Unauthorized"),
+        (400, length),
     ] {
         let answer = get(Fault::Answer(status, code));
         assert!(matches!(answer, Err(SyncError::WrongKeys)), "{answer:?}");
     }
-    let answer = get(Fault::Answer(400, "InvalidRequest"));
-    assert!(
-        matches!(&answer, Err(SyncError::Refused { status: 400, code }) if code == "InvalidRequest"),
-        "{answer:?}"
-    );
+    for code in ["InvalidRequest", "InvalidArgument"] {
+        let answer = get(Fault::Answer(400, code));
+        assert!(
+            matches!(&answer, Err(SyncError::Refused { status: 400, code: c }) if c == code),
+            "{answer:?}"
+        );
+    }
     let answer = get(Fault::Answer(404, "NotTheStorage"));
     assert!(
         matches!(answer, Err(SyncError::Refused { status: 404, .. })),
@@ -258,18 +257,34 @@ fn an_answer_with_no_time_keeps_the_clock() {
 }
 
 /// The user took a right away from the key. A large upload tells it, and does not look like a lost connection.
+/// The storage closes the connection after the refusal, as S3 does, or keeps it open, as a proxy can do. A large
+/// upload of an object that is there ends at once also.
 #[test]
 fn a_refused_large_upload_tells_why() {
-    let server = TestServer::start();
-    let remote = Remote::new(&server.storage()).unwrap();
-    // On a slow line, the refusal takes more than a second.
-    server.fail([Fault::SlowAnswer(
-        Duration::from_millis(1500),
-        403,
-        "AccessDenied",
-    )]);
-    let answer = remote.make(&new_name(), &vec![0; 20 * 1024 * 1024]);
-    assert!(matches!(answer, Err(SyncError::NotAllowed)), "{answer:?}");
+    for keeps_open in [false, true] {
+        let server = TestServer::start();
+        if keeps_open {
+            server.keep_open();
+        }
+        // A new client each time, thus each upload has a new connection.
+        let remote = || Remote::new(&server.storage()).unwrap();
+        // On a slow line, the refusal takes more than a second.
+        server.fail([Fault::SlowAnswer(
+            Duration::from_millis(1500),
+            403,
+            "AccessDenied",
+        )]);
+        let start = Instant::now();
+        let answer = remote().make(&new_name(), &vec![0; 20 * 1024 * 1024]);
+        assert!(matches!(answer, Err(SyncError::NotAllowed)), "{answer:?}");
+        assert!(start.elapsed() < Duration::from_secs(5), "{keeps_open}");
+
+        let (name, bytes) = (new_name(), vec![0; 4 * 1024 * 1024]);
+        assert_eq!(remote().make(&name, &bytes).unwrap(), Made::New);
+        let start = Instant::now();
+        assert_eq!(remote().make(&name, &bytes).unwrap(), Made::WasThere);
+        assert!(start.elapsed() < Duration::from_secs(5), "{keeps_open}");
+    }
 }
 
 /// A new connection to S3 takes some round trips. Requests one after the other use the same one, also after an
@@ -285,19 +300,4 @@ fn requests_share_a_connection() {
         assert_eq!(remote.get(&new_name()).unwrap(), None);
     }
     assert_eq!(server.connections(), 1);
-}
-
-#[test]
-fn the_fields_of_a_setup_give_a_storage_only_when_complete() {
-    let storage = Storage::from_fields(" ", " eu-west-1 ", "notes", "id", "secret").unwrap();
-    assert_eq!(storage.address, "https://s3.eu-west-1.amazonaws.com");
-    assert_eq!(storage.region, "eu-west-1");
-    let here = Storage::from_fields("http://127.0.0.1:8333", "r", "b", "k", "s").unwrap();
-    assert_eq!(here.address, "http://127.0.0.1:8333");
-    for empty in 1..5 {
-        let mut fields = ["a", "r", "b", "k", "s"];
-        fields[empty] = "  ";
-        let [address, region, bucket, key_id, secret] = fields;
-        assert!(Storage::from_fields(address, region, bucket, key_id, secret).is_none());
-    }
 }

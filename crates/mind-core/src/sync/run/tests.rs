@@ -3,7 +3,7 @@
 //! Why: a loop that waits too long makes the other device late. A loop that does not wait sends a request at
 //! each tick to a storage that is offline. A loop that does not stop sends the notes after sync went off.
 //! How: the rules of the wait get exact times. The loops run on real threads against the server of the test
-//! program, and with `MIND_TEST_S3` a real S3 server also. A channel gets their states.
+//! program, and with `MIND_TEST_S3` a real storage also. A channel gets their states.
 
 use std::{
     env,
@@ -19,8 +19,7 @@ use super::{FIRST_WAIT, LONGEST_WAIT, SyncLoop, SyncState, TICK, Timing, wait_af
 use crate::{
     Database, Error, PageId, PagesService, SetupCode, SyncError, SyncService,
     sync::{
-        Storage,
-        test_server::{Fault, TestServer},
+        test_server::{Fault, TestServer, storages},
         tests::Folder,
     },
 };
@@ -142,16 +141,6 @@ impl Device {
         }
         start.elapsed()
     }
-}
-
-/// The storages to test.
-fn storages() -> Vec<Storage> {
-    let here = TestServer::start().storage();
-    let real = env::var("MIND_TEST_S3").ok().map(|address| Storage {
-        address,
-        ..here.clone()
-    });
-    [here].into_iter().chain(real).collect()
 }
 
 /// With both loops on, a new title on one device shows on the other in less than 5 s, in both directions.

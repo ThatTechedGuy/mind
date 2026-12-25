@@ -125,6 +125,20 @@ pub fn destructive(cx: &App) -> ButtonCustomVariant {
     control_variant(cx).foreground(RED.into())
 }
 
+/// The style of one button of a row where the user picks one value, such as the kind of storage. The picked one
+/// has the fill of a picked row, and the others have grey text. Use it with `Button::custom`.
+pub fn segment(picked: bool, cx: &App) -> ButtonCustomVariant {
+    let palette = Theme::global(cx).palette();
+    let text = match picked {
+        true => palette.content_primary,
+        false => palette.content_secondary,
+    };
+    control_variant(cx)
+        .color(palette.border_primary.into())
+        .foreground(text.into())
+        .active(palette.sidebar_selected.into())
+}
+
 /// A clear button with the hover and pressed fills of the theme.
 fn control_variant(cx: &App) -> ButtonCustomVariant {
     let palette = Theme::global(cx).palette();
