@@ -14,75 +14,118 @@
 </p>
 
 <p align="center">
-  <img alt="A note open in Mind, with the favourites and the private notes in the sidebar" src=".github/assets/screenshot-page.png" width="900">
+  <img alt="A note in Mind with a callout, to-dos, and a list, and the favourites and the page tree in the sidebar" src=".github/assets/screenshot-page.png" width="900">
 </p>
 
-Mind is a notes app for one person. It feels like Notion, but it is a native Mac app: it opens
-in a moment, it works with no internet, and your notes never leave your Mac.
+Mind is a notes app for one person. It feels like Notion, but it is a native Mac app: it opens in a moment,
+it works with no internet, and your notes stay in one file on your Mac.
 
 ## Why Mind
 
-- **Fast.** Mind draws on the GPU at the full refresh rate of your screen, up to 120 Hz. It
-  draws only the part of a note that is on the screen, thus a note of 10,000 paragraphs
-  scrolls like a short one.
-- **Yours.** Your notes are in one database on your Mac. Mind needs no account and sends no
-  usage data.
-- **Offline.** Each feature works with no internet connection.
-- **Familiar.** If you know Notion, you know Mind: the same sidebar, tabs, menus, and calm
-  look, in light or dark.
+- **Fast.** Mind draws on the GPU at the full refresh rate of your screen, up to 120 Hz. It draws only the
+  part of a note that is on the screen, thus a note of 10,000 paragraphs scrolls like a short one.
+- **Yours.** Your notes are in one database on your Mac. Mind needs no account and sends no usage data.
+- **Offline.** Mind needs no internet. It goes online only to look for updates, for sync when you turn it
+  on, and for an HTML artifact when you let it.
+- **Familiar.** If you know Notion, you know Mind: the same sidebar, tabs, blocks, `/` menu, and calm look,
+  in light or dark.
 
-## What you can do today
+## Write
 
-- Make a note with one click, and give it a title and an emoji or icon.
-- Open notes in tabs, or open a second note in a side peek next to the first.
-- Pin the notes that you use most to Favourites.
-- Find any note with ⌘P, by its title or its text, also with a typing error.
-- Find text in the open note with ⌘F.
-- Link notes with `[[`, and see which notes link to the open one.
-- See all your notes in the Library, sorted and filtered as you like.
-- Rename, duplicate, or move a note to the Trash from its menu.
-- See the old versions of a note, and restore one.
-- Restore a note from the Trash in its first 30 days there.
-- Open a note in a new window.
-- Keep notes with the same fields in a database, as a table or as a board, each view with its own
-  filter, sort, and group.
-- Let an AI assistant, such as Claude Code or Amp, read and change your notes. You see each change at
-  once, and you can undo it.
+- Type `/` for each kind of block: headings, bulleted, numbered, and to-do lists, quotes, dividers,
+  toggles, callouts, tabs, tables, pictures, code with the colours of 18 languages, and HTML artifacts.
+- Select text to make it bold, italic, coloured, or a link. Drag a block by its handle to a new place.
+- Put pages inside pages. The sidebar shows them as a tree, and you drag them to a new place.
+- Open notes in tabs, next to each other in a side peek, or in a new window. Pin the notes that you use
+  most to Favourites.
+
+## Find and link
 
 <p align="center">
-  <img alt="The menu of a note in the sidebar" src=".github/assets/screenshot-menu.png" width="900">
+  <img alt="Quick find with ⌘P: the search finds “quarterly” when you type “quartrely”" src=".github/assets/screenshot-find.png" width="900">
 </p>
 
-## Coming next
+- Press ⌘P to find a note by its title or its text, also with a typing error.
+- Press ⌘F to find text in the open note.
+- Type `[[` to link to another note. Each note shows the notes that link to it.
+- See all your notes in the Library, sorted and filtered as you like.
 
-Mind is in early development. Next on the list:
+## Go back in time
 
-- A full block editor: headings, lists, to-dos, tables, code, images, and `/` commands.
-- Sync between your Mac and your iPhone, with no account and no server that can read your
-  notes.
+<p align="center">
+  <img alt="Page history: the old versions of a note by time, with who made each one, and Restore" src=".github/assets/screenshot-history.png" width="900">
+</p>
+
+- Mind keeps the old versions of each note. Open **Page history** in the menu of a note, look at a version,
+  and restore it. The text from before the restore becomes a version too.
+- A note that you delete goes to the Trash. You can restore it there for 30 days.
+
+## Databases
+
+<p align="center">
+  <img alt="A reading list database as a board, grouped by status" src=".github/assets/screenshot-board.png" width="900">
+</p>
+
+Keep notes with the same fields in a database, such as books, trips, or tasks. Each row is a note. Show a
+database as a table or as a board, and give each view its own filter, sort, and group.
+
+## Let an AI assistant help
+
+Claude Code, Amp, and other assistants with MCP can read and change your notes through `mind`, a program
+in Mind.app. You see each change at once, with the name of the assistant, and you can undo it. You choose
+what assistants can do. [How to set it up](#use-mind-with-an-ai-assistant).
+
+## Sync your Macs (early)
+
+<p align="center">
+  <img alt="Settings › Sync: pick Amazon S3, Cloudflare R2, or another storage, and give the bucket and the keys" src=".github/assets/screenshot-sync.png" width="900">
+</p>
+
+Sync keeps your notes the same on two or more Macs, through a bucket that you own on Amazon S3, Cloudflare
+R2, or another storage with the S3 requests. There is no server of Mind. Mind encrypts your notes before
+they leave your Mac, and only the setup code can open them. The keys and the setup code stay in the
+Keychain of your Mac.
+
+> [!WARNING]
+> Sync is new. Its tests ran only against a local S3 server, not yet against real Amazon S3 or Cloudflare
+> R2. Start with a new, empty bucket and with notes that do not matter. Keep your important notes out of
+> sync until it has worked for you for some time.
+
+1. On the first Mac, open **Settings › Sync**, pick **This is my first Mac**, and give your storage, the
+   bucket, and an access key for only that bucket.
+2. Click **Show code**. Mind asks for Touch ID or your password, then shows the setup code.
+3. On the next Mac, pick **Another Mac syncs already**, and give the setup code.
+
+An icon in the sidebar shows when Mind syncs, when it is offline, and when it has a problem. When two Macs
+change the same words at the same time, Mind keeps both texts, marks the line, and lists it for you.
+
+## Not yet in Mind
+
+- **No iPhone app.** Mind is only for the Mac now.
+- **No iCloud.** Sync works only through a bucket of your own.
+- **No sharing.** Mind is for one person.
 
 ## Download
 
-Mind needs macOS 26 or later on a Mac with an Apple M4 chip or later. The release is built and
-tuned for the M4. Mind does not support M1, M2, or M3 Macs, and a release can stop on them without a
-warning. On those Macs, build Mind from source.
+Mind needs macOS 26 or later on a Mac with an Apple M4 chip or later. The release is built and tuned for
+the M4. Mind does not support M1, M2, or M3 Macs, and a release can stop on them without a warning. On
+those Macs, build Mind from source.
 
 1. Download `Mind-<version>.dmg` from the
-   [latest release](https://github.com/ThatTechedGuy/mind/releases/latest), open it, and drag
-   **Mind** onto the Applications folder next to it.
-2. Open Mind from Applications. macOS says that it could not verify Mind, because Apple does
-   not notarize it (that needs a paid developer account). Click **Done**.
-3. Open **System Settings › Privacy & Security**, scroll down to the message that Mind was
-   blocked, and click **Open Anyway**. You do this one time only. Or do steps 2 and 3 in
-   Terminal:
+   [latest release](https://github.com/ThatTechedGuy/mind/releases/latest), open it, and drag **Mind**
+   onto the Applications folder next to it.
+2. Open Mind from Applications. macOS says that it could not verify Mind, because Apple does not notarize
+   it (that needs a paid developer account). Click **Done**.
+3. Open **System Settings › Privacy & Security**, scroll down to the message that Mind was blocked, and
+   click **Open Anyway**. You do this one time only. Or do steps 2 and 3 in Terminal:
 
    ```sh
    xattr -dr com.apple.quarantine /Applications/Mind.app
    ```
 
-Mind updates itself. One time each day it looks for a new version, and it installs the new
-version when you quit, thus the next time that you open Mind, you have the newest version.
-Updates open with no extra step, because each release has the same signature.
+Mind updates itself. One time each day it looks for a new version, and it installs the new version when
+you quit, thus the next time that you open Mind, you have the newest version. Updates open with no extra
+step, because each release has the same signature. An update keeps your notes.
 
 ## Use Mind with an AI assistant
 
