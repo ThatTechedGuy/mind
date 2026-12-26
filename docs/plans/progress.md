@@ -1,6 +1,6 @@
 # Progress of slices 7 to 12
 
-The run has finished: slices 7 to 10 are on main, and slices 11 and 12 are on hold.
+The run has finished: slices 7 to 11 are on main, and slice 12 is on hold.
 To resume: read this file, then `slices-7-12.md`. Do not start finished work again.
 
 | Slice | Status | Branch | PR | Last step done | Next step |
@@ -9,14 +9,26 @@ To resume: read this file, then `slices-7-12.md`. Do not start finished work aga
 | 8 Safe and open | Merged | `slice8` | #169 | Merged as `15a79ec`. Schema version 13. The full suite passes on main: 238 tests | Done |
 | 9 Databases | Merged | `slice9` | #168 | Merged as `9d9efb8`. Schema version 11. The full suite passes on main: 194 tests | Done |
 | 10 AI assistants | Merged | `slice10`, then `slice10-undo` | #170, #172 | Merged as `11543f8`. The fix of Undo and tabs is merged as `6ee9bcc`. Schema version 14. The full suite passes on main: 333 tests | Done |
-| 11 Sync | **On hold** | | | Not started | Do not start until the owner says so |
+| 11 Sync | Merged | one for each step | #174 to #185 | Merged as `7eb09ae`. Schema version 18. The full suite passes on main, with the S3 server in Docker: 424 tests | Test a real bucket before the owner syncs real notes |
 | 12a iPhone base | **On hold** | `slice12a` | #167, draft | Stopped at `c1738e7`. The CI jobs "iPhone app (blocks)" and "iPhone app (all the others)" failed there. Thread `T-01a2a42b-5de3-7426-8178-0222b114fca1` | Keep the branch. Do not merge, change, or delete it until the owner starts Slice 12 again |
 | 12b iPhone features | **On hold** | | | Not started | Do not start |
 
-## Hold on Slice 11
+## Slice 11
 
-On Dec 24 at about 18:15 the owner said: "Pause after slice 10, and do not start sync yet". Slice 10 and
-its Undo fix are merged. Start Slice 11 only when the owner says so.
+On Dec 24 the owner agreed to the plan and said: "go ahead and implement, merge to main". On Dec 26 the
+owner said to test with Docker and not with a real bucket: "use docker dude".
+
+- Settings has Amazon S3, Cloudflare R2, and other storages with the S3 requests. No real one was tested.
+  The README has the command that runs the tests on a real bucket.
+- iCloud waits. It needs the paid membership of Apple, and the owner agreed to wait.
+- Speed, release build, two devices through SeaweedFS and Toxiproxy in Docker. "Home" has 60 ms of delay and
+  5 MB/s up for each connection, and "bad" has 250 ms and 0.6 MB/s. One change shows on the other device
+  after 1.8 s with no delay, 2.1 s at home, and 2.9 s on the bad line (median of 60). The longest took 4.3 s,
+  and the limit is 5 s. At home, 50,000 pages take 106 s for the first send, 3.2 s for the full copy, and
+  27 s for the join. The first send is long because it sends 1,000 rows at a time, one entry after the other.
+- When both devices wrote at the same time, and when the line was cut and came back, both ended with the
+  same notes and no work of the user. The limit of Toxiproxy is for each connection, thus many uploads at
+  the same time are slower on a real line.
 
 ## Hold on Slice 12
 
