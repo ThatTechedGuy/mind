@@ -178,7 +178,9 @@ allowed pages; two writers at once; bad input; the MCP handshake and a call of e
 **Decision: merge, not a CRDT.** The data is rows: pages, blocks, fields, and values. Mind keeps for
 each row the version that the devices last agreed on. For two changes of one row, each field takes
 the newest change, and the text of a block gets a three-way merge. When the two texts change the same
-words, Mind keeps both blocks, and marks and tells it. A CRDT such as Loro would replace the
+words, Mind keeps both texts in the line, marks the line, and lists it on each device. Only one device
+merges each conflict, and the others copy its result, because the merge of Slice 10 does not give the
+same result from both sides. A CRDT such as Loro would replace the
 storage, the undo, and the history of slices 1 to 10, and would add a large library for one person
 with two devices. The change log can feed a CRDT later, thus the choice can be changed.
 
@@ -198,13 +200,16 @@ with two devices. The change log can feed a CRDT later, thus the choice can be c
 - With both apps open, a change shows on the other device in less than 5 s.
 - Mind goes online for sync only when the user turned it on.
 
-**Files.** `mind-core`: new `sync` folder (`log`, `merge`, `crypto`, `remote`), one schema version.
-`mind-mac`: `settings`, a sync icon in the sidebar, `services` for the Keychain. `docs/plans` or the
-module has the format of the log.
+**Storage.** Amazon S3, Cloudflare R2, or another storage with the S3 requests that refuses a second
+write of a name (`If-None-Match: *`). iCloud waits, because it needs the paid membership of Apple.
+
+**Files.** `mind-core`: the folder `sync`, and schema versions 15 to 18. `mind-mac`: `settings`, a sync
+icon in the sidebar, `services` for the Keychain. The format of the log is in the comments of
+`sync/log/entry.rs` and `sync/log/copy/mod.rs`.
 
 **Crates.** `rusty-s3` to sign and `ureq` to send, because they need no async runtime.
-`chacha20poly1305` and `hkdf` with `sha2` for the encryption, all of RustCrypto. `similar` or
-`diffy` for the text merge. `security-framework` for the Keychain. Check each before use.
+`chacha20poly1305` and `sha2` for the encryption, both of RustCrypto. `security-framework` for the
+Keychain. The merge of Slice 10 joins the texts.
 
 **E2e tests.** Two real apps with an S3 server in Docker on this Mac, and with a small S3 server in
 the test program for CI, which has no Docker. Cases: the setup code, both ways, offline and back, the
