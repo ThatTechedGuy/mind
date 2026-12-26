@@ -90,6 +90,8 @@ jobs:
         env:
           MACOSX_DEPLOYMENT_TARGET: "26.0"
         run: |
+          # `mind --version` and its MCP server show this version. A run on main has no version.
+          if [ "$GITHUB_REF_TYPE" = tag ]; then export MIND_VERSION="${GITHUB_REF_NAME#v}"; fi
           cargo build --release --locked -p mind-mac -p mind-cli --target "$RELEASE_TARGET"
           for program in mind-mac mind; do
             test "$(lipo -archs "target/$RELEASE_TARGET/release/$program")" = arm64
@@ -150,6 +152,7 @@ jobs:
           cp "target/$RELEASE_TARGET/release/mind-mac" "$app/Contents/MacOS/Mind"
           # The program for AI assistants. In MacOS, `mind` and `Mind` would be one file.
           cp "target/$RELEASE_TARGET/release/mind" "$app/Contents/Helpers/mind"
+          test "$("$app/Contents/Helpers/mind" --version)" = "mind $version"
           cp crates/mind-mac/macos/Mind.icns "$app/Contents/Resources/"
           cp crates/mind-mac/macos/Info.plist "$app/Contents/"
           # Sparkle offers an update only when its CFBundleVersion is higher than the installed one.

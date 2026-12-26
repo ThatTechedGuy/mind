@@ -15,6 +15,13 @@ use crate::actions::{ACTIONS, Action, Kind, Param};
 /// The name of the command that starts the MCP server.
 pub const MCP: &str = "mcp";
 
+/// The version of Mind. The release build gives it in `MIND_VERSION`, from the tag. Other builds have the
+/// version of the crate.
+pub const VERSION: &str = match option_env!("MIND_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 /// The groups of the commands and what they are for.
 const GROUPS: &[(&str, &str)] = &[
     ("page", "Pages and their text"),
@@ -55,7 +62,7 @@ pub fn command() -> Command {
     let single = ACTIONS.iter().filter(|action| !action.name.contains(' '));
     Command::new("mind")
         .about("Reads and changes the notes of Mind, for AI assistants")
-        .version(env!("CARGO_PKG_VERSION"))
+        .version(VERSION)
         .subcommand_required(true)
         .arg_required_else_help(true)
         .arg(json)

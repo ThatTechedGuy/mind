@@ -37,7 +37,7 @@ use tokio::{
 
 use crate::{
     actions::{ACTIONS, Action, Kind, Param, text},
-    author,
+    author, command,
     mind::{Failure, Mind},
 };
 
@@ -113,7 +113,7 @@ struct Server {
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("mind", env!("CARGO_PKG_VERSION")))
+            .with_server_info(Implementation::new("mind", command::VERSION))
             .with_instructions(INSTRUCTIONS)
     }
 
